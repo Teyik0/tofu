@@ -6,11 +6,15 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Changed
 
+- Replace the vendored Furin archives with the published `@teyik0/furin@0.9.0-alpha.1` and `@teyik0/furin-electrobun@0.2.0` packages, and move to Elysia `2.0.0-rc.4`, `@elysia/eden@2.0.0-rc.1`, TypeBox `1.4.6` and Exact Mirror `1.2.7`. Electrobun is aligned on 2.0.2, the SDK the desktop integration pins, so desktop builds bundle Bun 1.4.0. Desktop API routes await the asynchronous `desktop` context.
+- Use local libtorrent sessions for transfer test peers and remove the legacy JavaScript torrent engine and its types from development dependencies.
 - Remove the Jev/TypeSafe plugin and its settings, remote evaluations, and cache; migrate existing rules to local exact matching.
-
 - Rebuild the integration suite around 15 essential API scenarios with real server processes, local peers, HTTP provider fixtures, and shared resource cleanup; cover missing-file recovery across restarts and remote permissions.
-- Update the vendored Furin core and Electrobun packages to PR #163 revision `f272df9`, isolating route discovery imports before AOT while retaining the local AOT process-isolation patch.
 - Move stable release builds, signing, artifact preparation, and publication into GitHub Actions; use `bun run build` for local desktop builds.
+
+### Fixed
+
+- Keep the torrent worker available when an HTTPS source closes TCP without completing TLS shutdown in the embedded desktop runtime.
 
 ## [0.2.7] - 2026-10-19
 

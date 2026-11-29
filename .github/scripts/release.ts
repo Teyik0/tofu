@@ -1,7 +1,13 @@
 import { chmod, mkdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+
 import { version } from "../../package.json";
-import { hostDesktopTarget, installerExtension, installerName, releaseTargets } from "./platform";
+import {
+  hostDesktopTarget,
+  installerExtension,
+  installerName,
+  releaseTargets,
+} from "../../src/lib/platform";
 
 const artifacts = ".furin/electrobun/artifacts";
 const temporary = process.env.RUNNER_TEMP;
@@ -14,7 +20,7 @@ async function command(args: string[]) {
 }
 
 if (Bun.argv[2] === "validate") {
-  if (!/^\d+\.\d+\.\d+$/.test(version)) {
+  if (!/^\d+\.\d+\.\d+$/u.test(version)) {
     throw new Error("The version must follow major.minor.patch");
   }
   if (process.env.EXPECTED_ARCH !== process.arch) {
@@ -40,18 +46,16 @@ if (Bun.argv[2] === "validate") {
     process.env.ELECTROBUN_APPLEAPIKEY ||
     process.env.ELECTROBUN_APPLEAPIISSUER
   ) {
-    if (
-      !(
-        certificate &&
-        password &&
-        identity &&
-        apiKey &&
-        process.env.ELECTROBUN_APPLEAPIKEY &&
-        process.env.ELECTROBUN_APPLEAPIISSUER &&
-        temporary &&
-        keychain
-      )
-    ) {
+    if (!(
+      certificate &&
+      password &&
+      identity &&
+      apiKey &&
+      process.env.ELECTROBUN_APPLEAPIKEY &&
+      process.env.ELECTROBUN_APPLEAPIISSUER &&
+      temporary &&
+      keychain
+    )) {
       throw new Error("All six Apple signing/notarization secrets must be configured together");
     }
     const secret = crypto.randomUUID();
@@ -104,8 +108,8 @@ if (Bun.argv[2] === "validate") {
     }
     await Promise.all(
       ["tofu-certificate.p12", "tofu-notary.p8"].map((name) =>
-        rm(join(temporary, name), { force: true })
-      )
+        rm(join(temporary, name), { force: true }),
+      ),
     );
   }
 } else if (Bun.argv[2] === "artifacts") {
@@ -116,7 +120,7 @@ if (Bun.argv[2] === "validate") {
   ];
   if (installers.length !== 1 || !installers[0]) {
     throw new Error(
-      `Expected exactly one ${target.platform}/${target.arch} installer in ${artifacts}`
+      `Expected exactly one ${target.platform}/${target.arch} installer in ${artifacts}`,
     );
   }
   if (target.platform === "macos") {
@@ -168,13 +172,13 @@ if (Bun.argv[2] === "validate") {
       ) {
         throw new Error(`Invalid update metadata or missing archive for ${prefix}`);
       }
-    })
+    }),
   );
   const checksums = await Promise.all(
     paths.map(
       async (name) =>
-        `${Bun.SHA256.hash(await Bun.file(join(artifacts, name)).arrayBuffer(), "hex")}  ${name}`
-    )
+        `${Bun.SHA256.hash(await Bun.file(join(artifacts, name)).arrayBuffer(), "hex")}  ${name}`,
+    ),
   );
   await Bun.write(join(artifacts, "SHA256SUMS"), `${checksums.join("\n")}\n`);
   const existing = Bun.spawn(["gh", "release", "view", tag, "--repo", repository], {

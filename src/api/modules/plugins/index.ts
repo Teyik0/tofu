@@ -1,56 +1,66 @@
-import { furinInvalidate } from "@teyik0/furin";
-import { furinSync } from "@teyik0/furin/sync";
 import { desktopContext } from "@teyik0/furin-electrobun/server";
+import { furinSync } from "@teyik0/furin/sync";
 import { Effect } from "effect";
 import { Elysia, ElysiaStatus, problem } from "elysia";
-import { nativeControl } from "../../../native/control";
-import { sync } from "../../../sync";
 
+import { sync } from "../../../sync";
+import { httpPolicyPlugin } from "../../lib/http-policy";
 import { openExternalUrl } from "../../lib/native-opening";
 import { accessPlugin } from "../access/plugin";
 import { anilistServicePlugin } from "../anilist/plugin";
-import { pluginConfigurationSchema, pluginCredentialPages } from "./model";
+import { pluginConfigurationSchema, pluginCredentialPages, rssSourceSchema } from "./model";
 
-export const pluginsPlugin = new Elysia({ name: "tofu-pluginmanagement-api" })
+export const pluginsPlugin = new Elysia({ name: "tofu-plugins-api" })
   .use(desktopContext)
   .use(furinSync(sync))
   .use(anilistServicePlugin)
-  .use(furinInvalidate())
   .use(accessPlugin)
+  .use(httpPolicyPlugin)
   .guard({ administration: true })
-  .post("/plugins/:id/credentials/open", { idempotent: false }, ({ caller, desktop, params }) => {
-    const sdk = nativeControl.tofuNativeSdk;
-    if (params.id !== "c411") {
-      return problem(400, { detail: "This plugin does not use an API key" });
-    }
-    const url = pluginCredentialPages[params.id];
-    // Only the host's own window opens the host browser; remote callers open it themselves.
-    if (caller.kind !== "owner" || !desktop || !sdk) {
-      return { opened: false, url };
-    }
-    const { Utils } = sdk;
-    const failed = openExternalUrl(Utils, url, "Unable to open the API key page in your browser");
-    if (failed) {
-      return failed;
-    }
-    return { opened: true, url };
-  })
+  .get("/plugins/rss", { noStore: true }, ({ plugins }) => plugins.rssSources())
+  .post(
+    "/plugins/:id/credentials/open",
+    { idempotent: false },
+    async ({ caller, desktop, params }) => {
+      if (params.id !== "c411") {
+        return problem(400, { detail: "This plugin does not use an API key" });
+      }
+      const url = pluginCredentialPages[params.id];
+      // Only the host's own window opens the host browser; remote callers open it themselves.
+      if (caller.kind !== "owner" || !desktop) {
+        return { opened: false, url };
+      }
+      const failed = await openExternalUrl(
+        desktop,
+        url,
+        "Unable to open the API key page in your browser",
+      );
+      if (failed) {
+        return failed;
+      }
+      return { opened: true, url };
+    },
+  )
   // Plugin changes alter the dashboard, the plugin pages and the AniList library.
   .onBeforeHandle(({ invalidate }) => {
     invalidate("/api/automation");
+    invalidate("/api/plugins/rss");
     invalidate({ path: "/", type: "layout" });
     invalidate({ path: "/plugins", type: "layout" });
     invalidate({ path: "/anilist", type: "page" });
   })
+  .post("/plugins/rss", { body: rssSourceSchema }, ({ plugins, body }) =>
+    plugins.saveRss(null, body),
+  )
+  .put("/plugins/rss/:id", { body: rssSourceSchema }, ({ plugins, params, body }) =>
+    plugins.saveRss(params.id, body),
+  )
+  .delete("/plugins/rss/:id", ({ plugins, params }) => plugins.removeRss(params.id))
   .post("/plugins/:id/test", async ({ anilist, releaseAutomation, plugins, params }) => {
-    if (params.id === "anilist") {
-      const listed = await Effect.runPromise(anilist.list());
-      if (listed instanceof ElysiaStatus) {
-        return listed;
-      }
-      return releaseAutomation.snapshot();
-    }
-    const tested = await Effect.runPromise(plugins.test(params.id));
+    const tested =
+      params.id === "anilist"
+        ? await Effect.runPromise(anilist.list())
+        : await Effect.runPromise(plugins.test(params.id));
     if (tested instanceof ElysiaStatus) {
       return tested;
     }
@@ -65,7 +75,7 @@ export const pluginsPlugin = new Elysia({ name: "tofu-pluginmanagement-api" })
         return connected;
       }
       return releaseAutomation.snapshot();
-    }
+    },
   )
   .put(
     "/plugins/:id",
@@ -79,5 +89,5 @@ export const pluginsPlugin = new Elysia({ name: "tofu-pluginmanagement-api" })
         anilist.suspend();
       }
       return releaseAutomation.snapshot();
-    }
+    },
   );

@@ -1,14 +1,19 @@
 import { Context } from "effect";
 import { Elysia } from "elysia";
-import { services } from "../../lib/services-runtime";
+
+import { databasePlugin, services } from "../../lib/services-runtime";
 import { discoveryServicePlugin } from "../discovery/plugin";
 import { pluginRegistryPlugin } from "../plugins/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
-import { automationPlugin } from ".";
-import { ReleaseAutomation } from "./integration";
+import { ReleaseAutomation } from "./release-automation";
+import { Automation } from "./service";
 
-export const releaseAutomationPlugin = new Elysia({ name: "tofu-release-automation-integration" })
-  .use(automationPlugin)
+export const automationServicePlugin = new Elysia({ name: "tofu-automation-service" })
+  .use(databasePlugin)
+  .decorate("automation", Context.get(services, Automation));
+
+export const releaseAutomationPlugin = new Elysia({ name: "tofu-release-automation-service" })
+  .use(automationServicePlugin)
   .use(discoveryServicePlugin)
   .use(pluginRegistryPlugin)
   .use(torrentServicePlugin)

@@ -1,7 +1,8 @@
 import type { TorrentStatus } from "../api/modules/torrents/types";
-import { Icon, type IconName } from "./icon";
+import type { IconName } from "./icon";
+import { Icon } from "./icon";
 
-const glyphs: { [Status in TorrentStatus]: IconName } = {
+export const glyphs: { [Status in TorrentStatus]: IconName } = {
   checking: "shield",
   downloading: "download",
   error: "alert",
@@ -9,6 +10,7 @@ const glyphs: { [Status in TorrentStatus]: IconName } = {
   metadata: "info",
   moving: "folder",
   paused: "pause",
+  queued: "clock",
   seeding: "upload",
 };
 
@@ -25,11 +27,26 @@ export function StatusGlyph({
   const radius = size / 2 - 2;
   const circumference = 2 * Math.PI * radius;
   return (
-    <span className="status-glyph" data-status={status} style={{ height: size, width: size }}>
-      <svg aria-hidden="true" height={size} viewBox={`0 0 ${size} ${size}`} width={size}>
-        <circle className="status-glyph-track" cx={size / 2} cy={size / 2} r={radius} />
+    <span
+      className="relative grid shrink-0 place-items-center rounded-full bg-(--status-soft) text-(--status)"
+      data-status={status}
+      style={{ height: size, width: size }}
+    >
+      <svg
+        aria-hidden="true"
+        className="absolute inset-0"
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        width={size}
+      >
         <circle
-          className="status-glyph-value"
+          className="fill-none stroke-(--progress-track) stroke-[2.5]"
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+        />
+        <circle
+          className="fill-none stroke-(--status) stroke-[2.5] transition-[stroke-dashoffset] duration-600 ease-[ease] [stroke-linecap:round]"
           cx={size / 2}
           cy={size / 2}
           r={radius}

@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+
 import { treaty } from "@elysia/eden";
 import { createSyncClient, furinSync } from "@teyik0/furin/sync/client";
+
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
@@ -12,7 +14,7 @@ test("the server detects new episodes in the background and invalidates the inbo
   await using app = await application({ provider: upstream.url });
   const { client, url } = await app.start();
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   const initial = success(await client.anilist.notifications.check.post());
   expect(initial.hasUpdates).toBe(false);
@@ -24,11 +26,11 @@ test("the server detects new episodes in the background and invalidates the inbo
   cleanup.defer(
     live.subscribe(reader.anilist.notifications.status.get.live(), ({ data }) => {
       badge = data;
-    })
+    }),
   );
   await waitFor(
     () => badge,
-    (value) => value?.revision === initial.revision
+    (value) => value?.revision === initial.revision,
   );
   upstream.state.notifications.unshift({
     ...upstream.state.notifications[0],
@@ -41,14 +43,14 @@ test("the server detects new episodes in the background and invalidates the inbo
   await waitFor(
     () => badge,
     (value) => value?.hasUpdates === true,
-    70_000
+    70_000,
   );
   expect(upstream.state.notificationRequests).toHaveLength(2);
   expect(success(await client.anilist.notifications.get()).notifications[0]?.id).toBe(1000);
   success(await client.anilist.notifications.read.post({}));
   await waitFor(
     () => badge,
-    (value) => value?.hasUpdates === false
+    (value) => value?.hasUpdates === false,
   );
   expect(upstream.state.unreadCount).toBe(0);
 }, 85_000);
@@ -56,16 +58,16 @@ test("the server detects new episodes in the background and invalidates the inbo
 test("wake-up checks deduplicate, ignore social notifications and back off after provider failures", async () => {
   await using upstream = provider();
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   const initial = success(await client.anilist.notifications.check.post());
   const duplicates = await Promise.all(
-    Array.from({ length: 4 }, () => client.anilist.notifications.check.post())
+    Array.from({ length: 4 }, () => client.anilist.notifications.check.post()),
   );
   expect(duplicates.map(success)).toEqual(Array.from({ length: 4 }, () => initial));
   expect(upstream.state.notificationRequests).toHaveLength(1);
@@ -82,11 +84,11 @@ test("wake-up checks deduplicate, ignore social notifications and back off after
   upstream.state.anilistGate = gate.promise;
   const before = upstream.state.anilistRequests;
   const checking = Promise.all(
-    Array.from({ length: 4 }, () => client.anilist.notifications.check.post())
+    Array.from({ length: 4 }, () => client.anilist.notifications.check.post()),
   );
   await waitFor(
     () => upstream.state.anilistRequests,
-    (value) => value === before + 1
+    (value) => value === before + 1,
   );
   gate.resolve();
   upstream.state.anilistGate = null;
@@ -112,12 +114,12 @@ test("wake-up checks deduplicate, ignore social notifications and back off after
 test("shutdown cancels an in-flight notification check", async () => {
   await using upstream = provider();
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client, stop } = await app.start();
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   const gate = Promise.withResolvers<void>();
   using release = new DisposableStack();
@@ -127,7 +129,7 @@ test("shutdown cancels an in-flight notification check", async () => {
   const checking = Promise.allSettled([client.anilist.notifications.check.post()]);
   await waitFor(
     () => upstream.state.anilistRequests,
-    (value) => value === before + 1
+    (value) => value === before + 1,
   );
   await stop();
   await checking;

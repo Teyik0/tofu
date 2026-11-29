@@ -1,40 +1,41 @@
 import { Effect, Schema } from "effect";
+
 import type { FeedRelease } from "../discovery/model";
 import type { SourcePluginId } from "./model";
 
-const feedExpression1 = /^([\d.]+)\s*(Bytes|B|KiB|MiB|GiB|TiB|KB|MB|GB)$/i;
-const feedExpression2 = /\bS(\d{1,3})E(\d{1,4})\b/i;
-const releaseSeasonOnly = /\bS(\d{1,3})(?:v\d+)?\b/i;
-const releaseSeasonWords = /\b(?:season|saison)\s*(\d{1,3})\b/i;
-const feedExpression3 = /\s[-–]\s(\d{1,4})(?:v\d+)?(?:\s|\b)/i;
-const feedExpression4 = /\b(2160|1080|900|720|480)p\b/i;
-const feedExpression5 = /\b(VOSTFR|SUBFRENCH|FRENCH[ ._-]+(?:SUBS?|SUBTITLES))\b/i;
-const feedExpression6 = /\bMULTI\b/i;
-const feedExpression7 = /\b(VF|FRENCH|TRUEFRENCH)\b/i;
-const feedExpression8 = /\b(x265|h[ .]?265|HEVC)\b/i;
-const feedExpression9 = /\b(x264|h[ .]?264|AVC)\b/i;
-const feedExpression10 = /\bAV1\b/i;
-const feedExpression11 = /^\[[^\]]+\]\s*/;
+const feedExpression1 = /^(?<value>[\d.]+)\s*(?<unit>Bytes|B|KiB|MiB|GiB|TiB|KB|MB|GB)$/iu;
+const feedExpression2 = /\bS(?<season>\d{1,3})E(?<episode>\d{1,4})\b/iu;
+const releaseSeasonOnly = /\bS(?<season>\d{1,3})(?:v\d+)?\b/iu;
+const releaseSeasonWords = /\b(?:season|saison)\s*(?<season>\d{1,3})\b/iu;
+const feedExpression3 = /\s[-–]\s(?<episode>\d{1,4})(?:v\d+)?(?:\s|\b)/iu;
+const feedExpression4 = /\b(?:2160|1080|900|720|480)p\b/iu;
+const feedExpression5 = /\b(?:VOSTFR|SUBFRENCH|FRENCH[ ._-]+(?:SUBS?|SUBTITLES))\b/iu;
+const feedExpression6 = /\bMULTI\b/iu;
+const feedExpression7 = /\b(?:VF|FRENCH|TRUEFRENCH)\b/iu;
+const feedExpression8 = /\b(?:x265|h[ .]?265|HEVC)\b/iu;
+const feedExpression9 = /\b(?:x264|h[ .]?264|AVC)\b/iu;
+const feedExpression10 = /\bAV1\b/iu;
+const feedExpression11 = /^\[[^\]]+\]\s*/u;
 const feedExpression12 =
-  /\s+S\d+(?:E\d+|v\d+)?\b|\s+(?:season|saison)\s*\d+\b|\s+[-–]\s+\d+(?:v\d+)?\b|\s+[[(](?:\d{3,4}p|batch|complete|multi|HEVC|AVC|AV1|x26[45])\b|\s+(?:VOSTFR|SUBFRENCH|MULTI|VF|FRENCH|TRUEFRENCH|\d{3,4}p)\b/i;
-const feedExpression13 = /\b(batch|complete|complet|integrale|pack)\b/i;
-const feedExpression14 = /\bS\d+E\d+\s*[-–]\s*(?:E)?\d+\b/i;
-const feedExpression15 = /^(https?:\/\/|magnet:\?)/i;
-const feedExpression16 = /^[a-f\d]{40}$/i;
-const feedExpression17 = /&amp;/g;
-const feedExpression18 = /&quot;/g;
-const feedExpression19 = /&#(?:x([a-f\d]+)|(\d+));/gi;
-const feedExpression20 = /&lt;/g;
-const feedExpression21 = /&gt;/g;
-const feedExpression22 = /<tr\b[^>]*>([\s\S]*?)<\/tr>/gi;
-const feedExpression23 = /<a\b([^>]+)>([\s\S]*?)<\/a>/gi;
-const feedExpression24 = /href=["']\/?view\/\d+["']/;
-const feedExpression25 = /class=["'][^"']*comments/;
-const feedExpression26 = /href=["']([^"']+)["']/;
-const feedExpression27 = /title=["']([^"']+)["']/;
-const feedExpression28 = /<[^>]*>/g;
-const feedExpression29 = /href=["']([^"']*\/download\/\d+\.torrent)["']/;
-const episodeRange = /\s[-–]\s\d{1,4}(?:v\d+)?\s*[-–]\s*\d{1,4}\b/i;
+  /\s+S\d+(?:E\d+|v\d+)?\b|\s+(?:season|saison)\s*\d+\b|\s+[-–]\s+\d+(?:v\d+)?\b|\s+[[(](?:\d{3,4}p|batch|complete|multi|HEVC|AVC|AV1|x26[45])\b|\s+(?:VOSTFR|SUBFRENCH|MULTI|VF|FRENCH|TRUEFRENCH|\d{3,4}p)\b/iu;
+const feedExpression13 = /\b(?:batch|complete|complet|integrale|pack)\b/iu;
+const feedExpression14 = /\bS\d+E\d+\s*[-–]\s*(?:E)?\d+\b/iu;
+const feedExpression15 = /^(?:https?:\/\/|magnet:\?)/iu;
+const feedExpression16 = /^[a-fA-F\d]{40}$/u;
+const feedExpression17 = /&amp;/gu;
+const feedExpression18 = /&quot;/gu;
+const feedExpression19 = /&#(?:[xX](?<hex>[a-fA-F\d]+)|(?<decimal>\d+));/gu;
+const feedExpression20 = /&lt;/gu;
+const feedExpression21 = /&gt;/gu;
+const feedExpression22 = /<tr\b[^>]*>(?<content>[\s\S]*?)<\/tr>/giu;
+const feedExpression23 = /<a\b(?<attributes>[^>]+)>(?<content>[\s\S]*?)<\/a>/giu;
+const feedExpression24 = /href=["']\/?view\/\d+["']/u;
+const feedExpression25 = /class=["'][^"']*comments/u;
+const feedExpression26 = /href=["'](?<href>[^"']+)["']/u;
+const feedExpression27 = /title=["'](?<title>[^"']+)["']/u;
+const feedExpression28 = /<[^>]*>/gu;
+const feedExpression29 = /href=["'](?<download>[^"']*\/download\/\d+\.torrent)["']/u;
+const episodeRange = /\s[-–]\s\d{1,4}(?:v\d+)?\s*[-–]\s*\d{1,4}\b/iu;
 
 class FeedError extends Schema.TaggedError<FeedError>()("FeedError", {
   cause: Schema.optional(Schema.Defect()),
@@ -49,10 +50,10 @@ const rssItem = Schema.Struct({
     Schema.Struct({
       "@length": Schema.optional(Schema.String),
       "@url": Schema.optional(Schema.String),
-    })
+    }),
   ),
   guid: Schema.optional(
-    Schema.Union([Schema.String, Schema.Struct({ "#text": Schema.optional(Schema.String) })])
+    Schema.Union([Schema.String, Schema.Struct({ "#text": Schema.optional(Schema.String) })]),
   ),
   link: Schema.optional(Schema.String),
   "nyaa:infoHash": Schema.optional(Schema.String),
@@ -62,7 +63,7 @@ const rssItem = Schema.Struct({
   size: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
   "torznab:attr": Schema.optional(
-    Schema.Union([xmlAttribute, Schema.Array(xmlAttribute).pipe(Schema.mutable)])
+    Schema.Union([xmlAttribute, Schema.Array(xmlAttribute).pipe(Schema.mutable)]),
   ),
 });
 const decodeRss = Schema.decodeUnknownEffect(
@@ -74,14 +75,14 @@ const decodeRss = Schema.decodeUnknownEffect(
             Schema.Literal(""),
             Schema.Struct({
               item: Schema.optional(
-                Schema.Union([rssItem, Schema.Array(rssItem).pipe(Schema.mutable)])
+                Schema.Union([rssItem, Schema.Array(rssItem).pipe(Schema.mutable)]),
               ),
             }),
-          ])
+          ]),
         ),
-      })
+      }),
     ),
-  })
+  }),
 );
 const decodeTsundere = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
@@ -98,10 +99,10 @@ const decodeTsundere = Schema.decodeUnknownEffect(
             Schema.NullOr(
               Schema.Struct({
                 anilistId: Schema.optional(
-                  Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0)))
+                  Schema.NullOr(Schema.Int.check(Schema.isGreaterThan(0))),
                 ),
-              })
-            )
+              }),
+            ),
           ),
           publishedAt: Schema.optional(Schema.String),
           quality: Schema.optional(Schema.String),
@@ -110,15 +111,15 @@ const decodeTsundere = Schema.decodeUnknownEffect(
           title: Schema.optional(Schema.String),
           torrentUrl: Schema.optional(Schema.NullOr(Schema.String)),
           url: Schema.optional(Schema.String),
-        })
+        }),
       ),
       options: Schema.Struct({
         codec: Schema.Array(Schema.String),
         quality: Schema.Array(Schema.String),
       }),
       total: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-    })
-  )
+    }),
+  ),
 );
 export function numberOrNull(value: string | number | null | undefined) {
   if (value === null || value === undefined || value === "") {
@@ -143,16 +144,16 @@ function fileSize(value: string | undefined) {
     mib: 2,
     tib: 4,
   };
-  const unit = match[2]?.toLowerCase() ?? "";
+  const unit = match.groups?.unit?.toLowerCase() ?? "";
   const power = powers[unit];
   return power === undefined
     ? null
-    : Number(match[1]) * (unit.includes("i") ? 1024 : 1000) ** power;
+    : Number(match.groups?.value) * (unit.includes("i") ? 1024 : 1000) ** power;
 }
 export function releaseMetadata(value: string) {
   const title = value.replaceAll(".", " ");
   const seasonEpisode = title.match(feedExpression2);
-  const episode = seasonEpisode?.[2] ?? title.match(feedExpression3)?.[1];
+  const episode = seasonEpisode?.groups?.episode ?? title.match(feedExpression3)?.groups?.episode;
   const resolution = title.match(feedExpression4)?.[0].toLowerCase() ?? null;
   const language = detectLanguage(title);
   const codec = detectCodec(title);
@@ -168,9 +169,9 @@ export function releaseMetadata(value: string) {
       (episode === undefined && (releaseSeasonOnly.test(title) || releaseSeasonWords.test(title))),
     resolution,
     season: numberOrNull(
-      seasonEpisode?.[1] ??
-        title.match(releaseSeasonOnly)?.[1] ??
-        title.match(releaseSeasonWords)?.[1]
+      seasonEpisode?.groups?.season ??
+        title.match(releaseSeasonOnly)?.groups?.season ??
+        title.match(releaseSeasonWords)?.groups?.season,
     ),
     workTitle,
   } satisfies Partial<FeedRelease>;
@@ -188,7 +189,7 @@ function date(value: string | undefined) {
 
 export const parseRss = Effect.fn("Feeds.parseRss")(function* (
   body: string,
-  sourceId: SourcePluginId
+  sourceId: SourcePluginId,
 ): Effect.fn.Return<FeedRelease[], FeedError> {
   if (body.length > 8 * 1024 * 1024) {
     return yield* new FeedError({ message: "Invalid RSS feed" });
@@ -198,7 +199,7 @@ export const parseRss = Effect.fn("Feeds.parseRss")(function* (
     try: () => Bun.XML.parse(body),
   });
   const document = yield* decodeRss(parsed).pipe(
-    Effect.mapError((cause) => new FeedError({ cause, message: "Invalid RSS feed" }))
+    Effect.mapError((cause) => new FeedError({ cause, message: "Invalid RSS feed" })),
   );
   if (document.rss?.channel === undefined) {
     return yield* new FeedError({ message: "RSS feed missing" });
@@ -237,7 +238,7 @@ export const parseRss = Effect.fn("Feeds.parseRss")(function* (
 });
 export const parseTsundere = Effect.fn("Feeds.parseTsundere")(function* (body: string) {
   const document = yield* decodeTsundere(body).pipe(
-    Effect.mapError((cause) => new FeedError({ cause, message: "Invalid JSON feed" }))
+    Effect.mapError((cause) => new FeedError({ cause, message: "Invalid JSON feed" })),
   );
   const releases = document.entries.flatMap((entry): FeedRelease[] => {
     if (typeof entry.title !== "string" || !validDownload(entry.torrentUrl)) {
@@ -274,7 +275,7 @@ export const parseTsundere = Effect.fn("Feeds.parseTsundere")(function* (body: s
   });
   return {
     identities: document.entries.map((entry) =>
-      String(entry.id ?? entry.torrentUrl ?? entry.url ?? entry.title)
+      String(entry.id ?? entry.torrentUrl ?? entry.url ?? entry.title),
     ),
     options: document.options,
     releases,
@@ -282,13 +283,10 @@ export const parseTsundere = Effect.fn("Feeds.parseTsundere")(function* (body: s
   };
 });
 function asArray<T>(value: T | T[] | undefined): T[] {
-  if (Array.isArray(value)) {
-    return value;
+  if (value === undefined) {
+    return [];
   }
-  if (value !== undefined) {
-    return [value];
-  }
-  return [];
+  return Array.isArray(value) ? value : [value];
 }
 function detectLanguage(title: string): FeedRelease["language"] {
   if (feedExpression5.test(title)) {
@@ -321,22 +319,25 @@ function decodeHtml(value: string) {
     .replace(feedExpression18, '"')
     .replace(feedExpression19, (_match, hex: string | undefined, decimal: string | undefined) =>
       String.fromCodePoint(
-        Math.min(0x10_ff_ff, Number.parseInt(hex ?? decimal ?? "0", hex ? 16 : 10))
-      )
+        Math.min(0x10_ff_ff, Number.parseInt(hex ?? decimal ?? "0", hex ? 16 : 10)),
+      ),
     )
     .replace(feedExpression20, "<")
     .replace(feedExpression21, ">");
 }
 export function parseNyaaHtml(body: string, base: string): FeedRelease[] {
   return [...body.matchAll(feedExpression22)].flatMap((row) => {
-    const text = row[1] ?? "";
+    const text = row.groups?.content ?? "";
     const anchor = [...text.matchAll(feedExpression23)].find(
-      (match) => feedExpression24.test(match[1] ?? "") && !feedExpression25.test(match[1] ?? "")
+      (match) =>
+        feedExpression24.test(match.groups?.attributes ?? "") &&
+        !feedExpression25.test(match.groups?.attributes ?? ""),
     );
-    const href = anchor?.[1]?.match(feedExpression26)?.[1];
+    const href = anchor?.groups?.attributes?.match(feedExpression26)?.groups?.href;
     const name =
-      anchor?.[1]?.match(feedExpression27)?.[1] ?? anchor?.[2]?.replace(feedExpression28, "");
-    const download = text.match(feedExpression29)?.[1];
+      anchor?.groups?.attributes?.match(feedExpression27)?.groups?.title ??
+      anchor?.groups?.content?.replace(feedExpression28, "");
+    const download = text.match(feedExpression29)?.groups?.download;
     if (!(href && name && download)) {
       return [];
     }

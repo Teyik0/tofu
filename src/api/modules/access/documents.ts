@@ -1,4 +1,5 @@
 import { Elysia } from "elysia";
+
 import { version } from "../../../../package.json";
 import { accessPlugin } from "./plugin";
 

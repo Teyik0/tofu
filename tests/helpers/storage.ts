@@ -8,10 +8,10 @@ export function changeStorageDevice(databasePath: string, id: string) {
     `UPDATE torrents SET value = json_set(value,
       '$.storageRoot.dev', json_extract(value, '$.storageRoot.dev') + 1,
       '$.detail.storageIssue', json(?), '$.detail.error', ?)
-      WHERE id = ?`
+      WHERE id = ?`,
   ).run(
     JSON.stringify({ detectedAt: Date.now(), kind: "no-space", message, paths: [] }),
     message,
-    id
+    id,
   );
 }

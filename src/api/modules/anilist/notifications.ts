@@ -1,4 +1,4 @@
-import type { AvailabilityQuery, EpisodeSource } from "../library-links/availability";
+import type { AvailabilityQuery, EpisodeSource } from "../linked-libraries/availability";
 import type { NotificationsQuery, NotificationType } from "./graphql/generated";
 import type { NotificationFilters } from "./model";
 import { animeEpisodeOffset, localAnimeSearch } from "./releases";
@@ -34,7 +34,9 @@ export function notificationView(notification: Notification, sources: EpisodeSou
                 media.title?.native,
                 media.title?.userPreferred,
                 ...(media.synonyms ?? []),
-              ].filter((name): name is string => typeof name === "string" && name.trim().length > 0)
+              ].filter(
+                (name): name is string => typeof name === "string" && name.trim().length > 0,
+              ),
             ),
           ].slice(0, 30),
           bannerImage: media.bannerImage ?? null,
@@ -42,7 +44,7 @@ export function notificationView(notification: Notification, sources: EpisodeSou
           episodes: media.episodes ?? null,
           format: media.format ?? null,
           genres: (media.genres ?? []).filter(
-            (genre): genre is string => typeof genre === "string"
+            (genre): genre is string => typeof genre === "string",
           ),
           mediaId: media.id,
           season: media.season ?? null,
@@ -79,7 +81,7 @@ export type AniListNotification = ReturnType<typeof notificationView>;
 
 export function notificationAvailabilityQueries(
   notifications: AniListNotification[],
-  entries: AniListEntry[]
+  entries: AniListEntry[],
 ): AvailabilityQuery[] {
   return notifications.flatMap((notification) => {
     const { anime, episode } = notification;

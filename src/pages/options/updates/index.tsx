@@ -1,7 +1,8 @@
 import { defineRoute } from "@teyik0/furin";
+
 import { UpdatesPanel } from "../../../components/updates";
 
-export const route = defineRoute("/options/updates")
+export const route = defineRoute("/options/updates/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Updates — Tofu" }] }))
   .page(() => (

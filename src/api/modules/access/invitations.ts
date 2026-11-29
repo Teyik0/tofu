@@ -1,13 +1,16 @@
 import { Context, Effect, Layer } from "effect";
+
 import { AccessControl } from "./service";
 import "@teyik0/furin/server-only";
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, gte, isNull, lt } from "drizzle-orm";
 import { problem } from "elysia";
+
 import { authorizedDevices, deviceSessions, pairingInvitations } from "../../../db/schema";
 import { Database } from "../../lib/db";
+import { LOOPBACK_PEER } from "./admission";
 import { grantsOf, holds } from "./grants";
 import type { DeviceKind, DeviceRole, SessionKind } from "./model";
-import { type AccessService, type Caller, DAY, type Device, type Invitation } from "./service";
+import type { Caller, Device, Invitation } from "./service";
 import { hash, randomToken } from "./tokens";
 
 const PAIRING_RETRY_WINDOW = 120_000;
@@ -21,7 +24,7 @@ const sessionKinds: { [Kind in DeviceKind]: SessionKind } = {
   server: "link",
 };
 
-export interface InvitationInput {
+interface InvitationInput {
   canDeleteFiles: boolean;
   expiresInMinutes: number;
   label: string;
@@ -29,7 +32,7 @@ export interface InvitationInput {
   role: DeviceRole;
 }
 
-export interface PairingInput {
+interface PairingInput {
   code?: string;
   kind: DeviceKind;
   label: string;
@@ -43,19 +46,13 @@ function randomCode(length: number) {
 }
 
 /** Crockford base32 normalization: ignores separators and accepts common look-alikes. */
-export function normalizeCode(code: string) {
+function normalizeCode(code: string) {
   return code
     .toUpperCase()
-    .replaceAll(/[\s-]/g, "")
+    .replaceAll(/[\s-]/gu, "")
     .replaceAll("O", "0")
-    .replaceAll(/[IL]/g, "1")
+    .replaceAll(/[IL]/gu, "1")
     .replaceAll("U", "V");
-}
-
-interface InvitationsOptions {
-  access: AccessService;
-  db: Database["Service"];
-  now: () => number;
 }
 
 /**
@@ -65,11 +62,8 @@ interface InvitationsOptions {
 const make = Effect.gen(function* () {
   const db = yield* Database;
   const access = yield* AccessControl;
-  const options: InvitationsOptions = { access, db, now: Date.now };
 
-  const serviceOptions = options;
-
-  let serviceFailedCodes: number[] = [];
+  const serviceFailedClients = new Map<string, number[]>();
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep one-time invitation validation and redemption atomic.
   function serviceCreate(issuer: Caller, input: InvitationInput) {
@@ -89,7 +83,7 @@ const make = Effect.gen(function* () {
     if (!label || label.length > 64) {
       return problem(400, { detail: "Enter a device name of 64 characters or fewer" });
     }
-    const now = serviceOptions.now();
+    const now = Date.now();
     const secret = randomToken(16);
     // The first three characters select the invitation; the other seven are its secret.
     const selectors = new Set(serviceActive(now).map((active) => active.codeHash.slice(0, 3)));
@@ -116,7 +110,7 @@ const make = Effect.gen(function* () {
       role: input.role,
       secretHash: hash(secret),
     };
-    serviceOptions.db.insert(pairingInvitations).values(invitation).run();
+    db.insert(pairingInvitations).values(invitation).run();
     return {
       code: `${code.slice(0, 5)}-${code.slice(5)}`,
       invitation: serviceSummary({
@@ -129,20 +123,20 @@ const make = Effect.gen(function* () {
     };
   }
   function serviceActive(now: number) {
-    return serviceOptions.db
+    return db
       .select()
       .from(pairingInvitations)
       .where(
         and(
           isNull(pairingInvitations.consumedAt),
           isNull(pairingInvitations.revokedAt),
-          gt(pairingInvitations.expiresAt, now)
-        )
+          gt(pairingInvitations.expiresAt, now),
+        ),
       )
       .all();
   }
   function serviceSummary(invitation: Invitation) {
-    const now = serviceOptions.now();
+    const now = Date.now();
     let status: "active" | "used" | "expired" | "revoked" = "active";
     if (invitation.revokedAt !== null) {
       status = "revoked";
@@ -161,18 +155,8 @@ const make = Effect.gen(function* () {
       status,
     };
   }
-  function serviceList() {
-    const recent = serviceOptions.now() - DAY;
-    return serviceOptions.db
-      .select()
-      .from(pairingInvitations)
-      .where(or(gt(pairingInvitations.createdAt, recent), isNull(pairingInvitations.consumedAt)))
-      .all()
-      .map((invitation) => serviceSummary(invitation))
-      .sort((left, right) => right.createdAt - left.createdAt);
-  }
   function serviceRevoke(issuer: Caller, id: string) {
-    const invitation = serviceOptions.db
+    const invitation = db
       .select()
       .from(pairingInvitations)
       .where(eq(pairingInvitations.id, id))
@@ -184,19 +168,18 @@ const make = Effect.gen(function* () {
     if (!holds(grants, { canDeleteFiles: invitation.canDeleteFiles, role: invitation.role })) {
       return problem(403, { detail: "You can revoke only invitations within your permissions" });
     }
-    serviceOptions.db
-      .update(pairingInvitations)
-      .set({ revokedAt: invitation.revokedAt ?? serviceOptions.now() })
+    db.update(pairingInvitations)
+      .set({ revokedAt: invitation.revokedAt ?? Date.now() })
       .where(eq(pairingInvitations.id, id))
       .run();
     return serviceSummary({
       ...invitation,
-      revokedAt: invitation.revokedAt ?? serviceOptions.now(),
+      revokedAt: invitation.revokedAt ?? Date.now(),
     });
   }
   function serviceFind(input: PairingInput) {
     if (input.secret) {
-      return serviceOptions.db
+      return db
         .select()
         .from(pairingInvitations)
         .where(eq(pairingInvitations.secretHash, hash(input.secret)))
@@ -206,24 +189,29 @@ const make = Effect.gen(function* () {
     if (code.length !== 10) {
       return;
     }
-    const candidates = serviceOptions.db
+    // ";" follows ":", so this range is the selector's prefix and uses the unique index.
+    const candidates = db
       .select()
       .from(pairingInvitations)
-      .all()
-      .filter((invitation) => invitation.codeHash.startsWith(`${code.slice(0, 3)}:`));
+      .where(
+        and(
+          gte(pairingInvitations.codeHash, `${code.slice(0, 3)}:`),
+          lt(pairingInvitations.codeHash, `${code.slice(0, 3)};`),
+        ),
+      )
+      .all();
     const match = candidates.find(
-      (invitation) => invitation.codeHash === `${code.slice(0, 3)}:${hash(code)}`
+      (invitation) => invitation.codeHash === `${code.slice(0, 3)}:${hash(code)}`,
     );
     if (match) {
       return match;
     }
     // A wrong secret for a live selector counts against that invitation and burns it.
-    const now = serviceOptions.now();
+    const now = Date.now();
     for (const invitation of candidates) {
       if (invitation.consumedAt === null && invitation.revokedAt === null) {
         const failedAttempts = invitation.failedAttempts + 1;
-        serviceOptions.db
-          .update(pairingInvitations)
+        db.update(pairingInvitations)
           .set({
             failedAttempts,
             revokedAt: failedAttempts >= MAX_CODE_ATTEMPTS ? now : null,
@@ -233,24 +221,63 @@ const make = Effect.gen(function* () {
       }
     }
   }
-  function servicePreview(input: PairingInput) {
-    const now = serviceOptions.now();
-    serviceFailedCodes = serviceFailedCodes.filter((time) => now - time < 60_000);
-    if (serviceFailedCodes.length >= FAILED_CODE_BUCKET) {
+  /** The client behind the companion or a trusted proxy, which overwrite X-Forwarded-For. */
+  function serviceClient(request: Request, peerAddress: string | undefined) {
+    const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    if (
+      forwarded &&
+      peerAddress &&
+      (LOOPBACK_PEER.test(peerAddress) || access.policy().trustedProxies.includes(peerAddress))
+    ) {
+      return forwarded;
+    }
+    return peerAddress ?? "unknown";
+  }
+  /** Failed attempts are limited per client so one client cannot block pairing for others. */
+  function serviceLimited(client: string, now: number) {
+    for (const [key, times] of serviceFailedClients) {
+      const recent = times.filter((time) => now - time < 60_000);
+      if (recent.length) {
+        serviceFailedClients.set(key, recent);
+      } else {
+        serviceFailedClients.delete(key);
+      }
+    }
+    return (serviceFailedClients.get(client)?.length ?? 0) >= FAILED_CODE_BUCKET;
+  }
+  /** An invitation is only as valid as its issuer's current, unrevoked grants. */
+  function serviceIssuerHolds(invitation: Invitation) {
+    if (invitation.issuer === "owner") {
+      return true;
+    }
+    const issuer = db
+      .select()
+      .from(authorizedDevices)
+      .where(eq(authorizedDevices.id, invitation.issuer))
+      .get();
+    return Boolean(issuer && issuer.revokedAt === null && holds(issuer, invitation));
+  }
+  function servicePreview(input: PairingInput, request: Request, peerAddress: string | undefined) {
+    const now = Date.now();
+    const client = serviceClient(request, peerAddress);
+    if (serviceLimited(client, now)) {
       return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
     }
     const invitation = input.secret ? serviceFind(input) : undefined;
     if (!invitation) {
-      serviceFailedCodes.push(now);
+      serviceFailedClients.set(client, [...(serviceFailedClients.get(client) ?? []), now]);
       return problem(401, { detail: "This invitation is not valid. Check the link or code" });
     }
-    const summary = serviceSummary(invitation);
+    const summary = serviceSummary({
+      ...invitation,
+      revokedAt: invitation.revokedAt ?? (serviceIssuerHolds(invitation) ? null : now),
+    });
     if (summary.status !== "active") {
       return problem(410, {
         detail: `This invitation was ${summary.status === "used" ? "already used" : summary.status}. Ask for a new one`,
       });
     }
-    const identity = serviceOptions.access.identity();
+    const identity = access.identity();
     return {
       canDeleteFiles: invitation.canDeleteFiles,
       expiresAt: invitation.expiresAt,
@@ -260,10 +287,10 @@ const make = Effect.gen(function* () {
   }
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep one-time invitation validation and redemption atomic.
-  function serviceRedeem(input: PairingInput) {
-    const now = serviceOptions.now();
-    serviceFailedCodes = serviceFailedCodes.filter((time) => now - time < 60_000);
-    if (serviceFailedCodes.length >= FAILED_CODE_BUCKET) {
+  function serviceRedeem(input: PairingInput, request: Request, peerAddress: string | undefined) {
+    const now = Date.now();
+    const client = serviceClient(request, peerAddress);
+    if (serviceLimited(client, now)) {
       return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
     }
     if (!(input.secret || input.code) || input.nonce.length < 22) {
@@ -275,12 +302,12 @@ const make = Effect.gen(function* () {
     }
     const invitation = serviceFind(input);
     if (!invitation) {
-      serviceFailedCodes.push(now);
+      serviceFailedClients.set(client, [...(serviceFailedClients.get(client) ?? []), now]);
       return problem(401, { detail: "This invitation is not valid. Check the link or code" });
     }
     if (invitation.consumedAt !== null) {
       const device = invitation.consumedBy
-        ? serviceOptions.db
+        ? db
             .select()
             .from(authorizedDevices)
             .where(eq(authorizedDevices.id, invitation.consumedBy))
@@ -293,15 +320,15 @@ const make = Effect.gen(function* () {
         device.redemptionNonceHash === hash(input.nonce) &&
         now - invitation.consumedAt <= PAIRING_RETRY_WINDOW
       ) {
-        const session = serviceOptions.db.transaction((tx) => {
+        const session = db.transaction((tx) => {
           tx.delete(deviceSessions).where(eq(deviceSessions.deviceId, device.id)).run();
-          return serviceOptions.access.issueSession(device.id, sessionKinds[device.kind]);
+          return access.issueSession(device.id, sessionKinds[device.kind]);
         });
         return { device, session };
       }
       return problem(410, { detail: "This invitation was already used. Ask for a new one" });
     }
-    if (invitation.revokedAt !== null) {
+    if (invitation.revokedAt !== null || !serviceIssuerHolds(invitation)) {
       return problem(410, { detail: "This invitation was revoked. Ask for a new one" });
     }
     if (invitation.expiresAt <= now) {
@@ -324,7 +351,7 @@ const make = Effect.gen(function* () {
       revokedAt: null,
       role: invitation.role,
     };
-    const session = serviceOptions.db.transaction((tx) => {
+    const session = db.transaction((tx) => {
       const claimed = tx
         .update(pairingInvitations)
         .set({ consumedAt: now, consumedBy: id })
@@ -335,7 +362,7 @@ const make = Effect.gen(function* () {
         return null;
       }
       tx.insert(authorizedDevices).values(device).run();
-      return serviceOptions.access.issueSession(id, sessionKinds[input.kind]);
+      return access.issueSession(id, sessionKinds[input.kind]);
     });
     if (!session) {
       return problem(410, { detail: "This invitation was already used. Ask for a new one" });
@@ -345,7 +372,6 @@ const make = Effect.gen(function* () {
 
   return {
     create: serviceCreate,
-    list: serviceList,
     preview: servicePreview,
     redeem: serviceRedeem,
     revoke: serviceRevoke,
@@ -353,8 +379,8 @@ const make = Effect.gen(function* () {
   };
 });
 
-export type Invitations = Effect.Success<typeof make>;
-export class PairingInvitations extends Context.Service<PairingInvitations, Invitations>()(
-  "tofu/invitations"
-) {}
+export class PairingInvitations extends Context.Service<
+  PairingInvitations,
+  Effect.Success<typeof make>
+>()("tofu/invitations") {}
 export const pairingInvitationsLayer = Layer.effect(PairingInvitations, make);

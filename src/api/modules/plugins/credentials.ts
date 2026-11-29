@@ -1,10 +1,11 @@
 import { Effect, Result } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { problem } from "elysia";
+
 import { parseRss } from "./feeds";
 import type { CredentialPluginId } from "./model";
 
-const urlCredential = /^[a-z][a-z\d+.-]*:/i;
+const urlCredential = /^[a-zA-Z][a-zA-Z\d+.-]*:/u;
 
 /** The API key in `input`, or a returned 400 when a C411 link cannot carry one. */
 export function normalizePluginCredential(id: CredentialPluginId, input: string) {
@@ -43,7 +44,7 @@ export const validatePluginCredential = Effect.fn("Plugins.validateCredentialRes
     const fetched = yield* Effect.result(
       http
         .execute(request)
-        .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }))
+        .pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" })),
     );
     if (Result.isFailure(fetched)) {
       return problem(502, {
@@ -67,8 +68,8 @@ export const validatePluginCredential = Effect.fn("Plugins.validateCredentialRes
     const parsed = yield* Effect.result(
       response.text.pipe(
         Effect.flatMap((text) => parseRss(text, "c411")),
-        Effect.asVoid
-      )
+        Effect.asVoid,
+      ),
     );
     if (parsed._tag === "Failure") {
       return problem(502, {
@@ -77,5 +78,5 @@ export const validatePluginCredential = Effect.fn("Plugins.validateCredentialRes
     }
     return null;
   },
-  Effect.scoped
+  Effect.scoped,
 );

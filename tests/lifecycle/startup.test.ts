@@ -1,10 +1,11 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 
-const invalidJson = /JSON|Parse/i;
+const invalidJson = /JSON|Parse/iu;
 
 test("a failed service initialization releases resources before the process exits", async () => {
   await using app = await application();
@@ -15,7 +16,7 @@ test("a failed service initialization releases resources before the process exit
       process.execPath,
       "--preload",
       "./tests/helpers/preload.ts",
-      "tests/helpers/failed-startup.ts",
+      "tests/helpers/servers/failed-startup.ts",
       "0",
       app.directory,
     ],
@@ -30,7 +31,7 @@ test("a failed service initialization releases resources before the process exit
       },
       stderr: "pipe",
       stdout: "pipe",
-    }
+    },
   );
   using cleanup = new DisposableStack();
   cleanup.defer(() => child.kill());
@@ -44,7 +45,7 @@ test("a failed service initialization releases resources before the process exit
   expect(stderr).toMatch(invalidJson);
   expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
   expect(stderr).toContain("SchemaError");
-  expect(stdout).toContain("Failed startup released the database and torrent worker");
+  expect(stdout).toContain("Failed startup released the database and torrent session");
 
   {
     using database = new Database(join(dataDir, "tofu.sqlite"));

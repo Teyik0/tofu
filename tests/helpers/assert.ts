@@ -11,7 +11,7 @@ export function success<T>(result: { data: T | null; error: unknown; status: num
 
 export function expectBytes(
   result: { data: unknown; error: unknown; status: number },
-  expected: Uint8Array
+  expected: Uint8Array,
 ) {
   const data = success(result);
   if (!(data instanceof ArrayBuffer)) {

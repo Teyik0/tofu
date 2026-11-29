@@ -1,4 +1,4 @@
-import { hostDesktopTarget, installerName } from "../../.github/scripts/platform";
+import { hostDesktopTarget, installerName } from "../../src/lib/platform";
 
 export function updatesProvider() {
   const name = installerName("99.0.0", hostDesktopTarget());
@@ -42,14 +42,11 @@ export function updatesProvider() {
               start(controller) {
                 controller.enqueue(bytes);
               },
-            })
+            }),
           );
         }
         if (state.signedRedirect && !state.invalidRedirect) {
-          return Response.redirect(
-            "https://release-assets.githubusercontent.com/tofu-installer",
-            302
-          );
+          return Response.redirect(new URL("/github-assets/tofu-installer", request.url).href, 302);
         }
         return state.invalidRedirect
           ? Response.redirect("https://untrusted.example/installer", 302)

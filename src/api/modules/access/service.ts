@@ -1,11 +1,14 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { createLogger } from "evlog";
+
 import { PROTOCOL_MAJOR } from "../../../lib/protocol";
 import { instance } from "../../lib/instance";
 import "@teyik0/furin/server-only";
 import { hostname } from "node:os";
+
 import { and, eq, gt, isNull, lt, or } from "drizzle-orm";
 import { problem } from "elysia";
+
 import {
   authorizedDevices,
   connectionState,
@@ -26,18 +29,20 @@ import {
 } from "./admission";
 import { rank } from "./grants";
 import type { DeviceRole, SessionKind } from "./model";
+import type { SharingConfig } from "./persistence";
+import { decodePendingChange, decodeSharingConfig } from "./persistence";
 import { hash, randomToken } from "./tokens";
 
-const LOCAL_HOST_SUFFIX = /\.local$/i;
+const LOCAL_HOST_SUFFIX = /\.local$/iu;
 
-export const DAY = 86_400_000;
+const DAY = 86_400_000;
 const SESSION_IDLE = 30 * DAY;
 const SESSION_ABSOLUTE = 365 * DAY;
 const WINDOW_SESSION_ABSOLUTE = 7 * DAY;
 const LAST_SEEN_PRECISION = 10 * 60_000;
 
 export type Device = typeof authorizedDevices.$inferSelect;
-export type DeviceSession = typeof deviceSessions.$inferSelect;
+type DeviceSession = typeof deviceSessions.$inferSelect;
 export type Invitation = typeof pairingInvitations.$inferSelect;
 
 /** Every network caller carries the browser-facing origin admission established for it. */
@@ -58,124 +63,15 @@ export type Caller =
  */
 export const callers = new WeakMap<Request, Caller>();
 
-export interface RemoteAccessPolicy {
-  /** Whether devices other than the owner may connect. */
-  enabled: boolean;
-  /** HTTPS origins through which browsers reach this server behind a TLS-terminating proxy. */
-  proxiedOrigins: string[];
-  /** Immediate peers allowed to forward client addresses and hosts, besides loopback. */
-  trustedProxies: string[];
-}
-
-interface AccessServiceOptions {
-  db: Database["Service"];
-  defaultLanPort: number;
-  /** The host runs headless; with remote access off its loopback clients act as owner. */
-  headless: () => boolean;
-  now: () => number;
-}
-
 /**
  * Identity, sessions and admission of network requests. Invitations (`invitations.ts`) and device
  * grants (`devices.ts`) build on it. Every expected failure is a returned Elysia problem so routes
  * keep literal statuses in Eden types.
  */
-export type Exposure = "lan" | "tailscale" | "proxy";
-
-/**
- * Independent ways other devices reach this server. Each terminates HTTPS outside the
- * application and forwards to its loopback HTTP listener.
- */
-export interface SharingConfig {
-  /** HTTPS served by the native companion on every interface with the installation CA. */
-  lan: {
-    enabled: boolean;
-    /** Extra host names covered by the local network certificate, such as `nas.local`. */
-    hostnames: string[];
-    /** Public HTTPS port on the local network, distinct from the application listener. */
-    port: number;
-  };
-  /** A custom TLS-terminating reverse proxy. */
-  proxy: {
-    enabled: boolean;
-    /** Browser-facing HTTPS origin of the proxy. */
-    origin: string | null;
-    /** Immediate peers (besides loopback) allowed to forward client addresses and hosts. */
-    trustedProxies: string[];
-  };
-  tailscale: {
-    enabled: boolean;
-    mode: "embedded" | "system";
-    /** Tailscale HTTPS origin, learned from a successful check. */
-    origin: string | null;
-    /** Tofu created the system Serve mapping and removes it once it is no longer used. */
-    serveOwned: boolean;
-  };
-}
-
-/** The exclusive single-transport configuration stored by earlier versions. */
-interface LegacyConfig {
-  enabled: boolean;
-  lanHostnames?: string[];
-  port: number;
-  proxyOrigin: string | null;
-  tailscaleMode?: "embedded" | "system";
-  tailscaleOrigin: string | null;
-  tailscaleServeOwned?: boolean;
-  transport: Exposure;
-  trustedProxies?: string[];
-}
-
-/** A change journaled before its exposure is activated. */
-interface PendingChange {
-  config: SharingConfig;
-  /** Tofu was about to create the system Serve mapping for this change. */
-  serveIntent: boolean;
-}
-
-const sharingConfigSchema = Schema.Struct({
-  lan: Schema.Struct({
-    enabled: Schema.Boolean,
-    hostnames: Schema.Array(Schema.String).pipe(Schema.mutable),
-    port: Schema.Number,
-  }),
-  proxy: Schema.Struct({
-    enabled: Schema.Boolean,
-    origin: Schema.NullOr(Schema.String),
-    trustedProxies: Schema.Array(Schema.String).pipe(Schema.mutable),
-  }),
-  tailscale: Schema.Struct({
-    enabled: Schema.Boolean,
-    mode: Schema.Literals(["embedded", "system"]),
-    origin: Schema.NullOr(Schema.String),
-    serveOwned: Schema.Boolean,
-  }),
-});
-const legacyConfigSchema = Schema.Struct({
-  enabled: Schema.Boolean,
-  lanHostnames: Schema.optional(Schema.Array(Schema.String).pipe(Schema.mutable)),
-  port: Schema.Number,
-  proxyOrigin: Schema.NullOr(Schema.String),
-  tailscaleMode: Schema.optional(Schema.Literals(["embedded", "system"])),
-  tailscaleOrigin: Schema.NullOr(Schema.String),
-  tailscaleServeOwned: Schema.optional(Schema.Boolean),
-  transport: Schema.Literals(["lan", "tailscale", "proxy"]),
-  trustedProxies: Schema.optional(Schema.Array(Schema.String).pipe(Schema.mutable)),
-});
-const decodeSharingConfig = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Union([sharingConfigSchema, legacyConfigSchema]))
-);
-const decodePendingChange = Schema.decodeUnknownSync(
-  Schema.fromJsonString(
-    Schema.Union([
-      Schema.Struct({ config: sharingConfigSchema, serveIntent: Schema.Boolean }),
-      Schema.Struct({ config: legacyConfigSchema }),
-    ])
-  )
-);
+export type Exposure = keyof SharingConfig;
 
 /** Reads a stored configuration, including the exclusive single-transport format. */
-function upgrade(value: SharingConfig | LegacyConfig, defaultLanPort: number) {
+function upgrade(value: ReturnType<typeof decodeSharingConfig>, defaultLanPort: number) {
   if (!("transport" in value)) {
     return { lan: value.lan, proxy: value.proxy, tailscale: value.tailscale };
   }
@@ -203,14 +99,7 @@ function upgrade(value: SharingConfig | LegacyConfig, defaultLanPort: number) {
 
 const make = Effect.gen(function* () {
   const db = yield* Database;
-  const options: AccessServiceOptions = {
-    db,
-    defaultLanPort: instance.profile === "dev" ? 3442 : 3443,
-    headless: () => !instance.desktop,
-    now: Date.now,
-  };
-
-  const serviceOptions = options;
+  const defaultLanPort = instance.profile === "dev" ? 3442 : 3443;
 
   let serviceSharing: SharingConfig;
   let serviceListenerPort: number | null = null;
@@ -222,29 +111,24 @@ const make = Effect.gen(function* () {
   const serviceSessionReaders = new Map<string, Set<AbortController>>();
   function serviceRead<Value>(
     key: "active" | "pending" | "last-good",
-    decode: (value: string) => Value
+    decode: (value: string) => Value,
   ) {
-    const row = serviceOptions.db
-      .select()
-      .from(connectionState)
-      .where(eq(connectionState.key, key))
-      .get();
+    const row = db.select().from(connectionState).where(eq(connectionState.key, key)).get();
     return row ? decode(row.value) : undefined;
   }
   function serviceWrite(
     key: "active" | "pending" | "last-good",
-    value: SharingConfig | PendingChange
+    value: SharingConfig | { config: SharingConfig; serveIntent: boolean },
   ) {
-    const now = serviceOptions.now();
+    const now = Date.now();
     const text = JSON.stringify(value);
-    serviceOptions.db
-      .insert(connectionState)
+    db.insert(connectionState)
       .values({ key, updatedAt: now, value: text })
       .onConflictDoUpdate({ set: { updatedAt: now, value: text }, target: connectionState.key })
       .run();
   }
   function serviceRemove(key: "pending") {
-    serviceOptions.db.delete(connectionState).where(eq(connectionState.key, key)).run();
+    db.delete(connectionState).where(eq(connectionState.key, key)).run();
   }
   function serviceReserve() {
     const previous = serviceOperation;
@@ -252,7 +136,7 @@ const make = Effect.gen(function* () {
     serviceOperation = turn.promise;
     return { previous, release: turn.resolve };
   }
-  function servicePolicy(): RemoteAccessPolicy {
+  function servicePolicy() {
     const { lan, proxy, tailscale } = serviceSharing;
     return {
       enabled: lan.enabled || proxy.enabled || tailscale.enabled,
@@ -266,12 +150,6 @@ const make = Effect.gen(function* () {
   }
   function serviceLanOrigins() {
     return serviceLanHosts.map((host) => `https://${host}`);
-  }
-  function serviceJournal(config: SharingConfig, serveIntent: boolean) {
-    serviceWrite("pending", { config, serveIntent } satisfies PendingChange);
-  }
-  function serviceAbandon() {
-    serviceRemove("pending");
   }
   function serviceSave(config: SharingConfig) {
     serviceSharing = config;
@@ -332,23 +210,11 @@ const make = Effect.gen(function* () {
     };
   }
   function serviceIdentity() {
-    const identity = serviceOptions.db
-      .select()
-      .from(serverIdentity)
-      .where(eq(serverIdentity.key, "server"))
-      .get();
+    const identity = db.select().from(serverIdentity).where(eq(serverIdentity.key, "server")).get();
     if (!identity) {
       throw new Error("The server identity is missing");
     }
     return identity;
-  }
-  function serviceRename(name: string) {
-    serviceOptions.db
-      .update(serverIdentity)
-      .set({ name: name.trim() })
-      .where(eq(serverIdentity.key, "server"))
-      .run();
-    return serviceIdentity();
   }
   function serviceDisconnectRemoteReaders() {
     for (const id of [...serviceAborts.keys()]) {
@@ -386,7 +252,7 @@ const make = Effect.gen(function* () {
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep the existing admission decisions ordered before authentication and authorization.
   function serviceAdmit(
     request: Request,
-    context: { desktopSession: boolean; desktopHost?: boolean; peerAddress: string | undefined }
+    context: { desktopSession: boolean; desktopHost?: boolean; peerAddress: string | undefined },
   ): Response | undefined {
     const url = new URL(request.url);
     const policy = servicePolicy();
@@ -400,11 +266,10 @@ const make = Effect.gen(function* () {
       LOOPBACK_HOSTS.has(url.hostname);
     if (!policy.enabled) {
       if (
-        !context.desktopHost &&
-        serviceOptions.headless() &&
+        !(context.desktopHost || instance.desktop) &&
         loopback &&
         !["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"].some((name) =>
-          request.headers.has(name)
+          request.headers.has(name),
         )
       ) {
         const origin = request.headers.get("origin");
@@ -437,7 +302,7 @@ const make = Effect.gen(function* () {
     ) {
       return Response.json(
         { detail: "Cross-site requests are not allowed", status: 403, title: "Forbidden" },
-        { headers: { "content-type": "application/problem+json" }, status: 403 }
+        { headers: { "content-type": "application/problem+json" }, status: 403 },
       );
     }
     if (isPublicRequest(request.method, url.pathname)) {
@@ -448,7 +313,7 @@ const make = Effect.gen(function* () {
     const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
     const cookie = readCookie(
       request.headers.get("cookie"),
-      cookieName(serviceIdentity().serverId, secure)
+      cookieName(serviceIdentity().serverId, secure),
     );
     let authenticated: ReturnType<typeof serviceAuthenticate> = null;
     if (bearer) {
@@ -471,7 +336,7 @@ const make = Effect.gen(function* () {
       ) {
         return Response.json(
           { detail: "Missing request origin", status: 403, title: "Forbidden" },
-          { headers: { "content-type": "application/problem+json" }, status: 403 }
+          { headers: { "content-type": "application/problem+json" }, status: 403 },
         );
       }
       callers.set(request, {
@@ -488,7 +353,7 @@ const make = Effect.gen(function* () {
       let reason = "missing-session";
       let deviceId: string | null = null;
       if (presented) {
-        const stored = serviceOptions.db
+        const stored = db
           .select({ device: authorizedDevices, session: deviceSessions })
           .from(deviceSessions)
           .innerJoin(authorizedDevices, eq(authorizedDevices.id, deviceSessions.deviceId))
@@ -497,7 +362,7 @@ const make = Effect.gen(function* () {
         reason = "unknown-session";
         if (stored) {
           deviceId = stored.device.id;
-          const now = serviceOptions.now();
+          const now = Date.now();
           if (stored.device.revokedAt !== null) {
             reason = "revoked-device";
           } else if (stored.session.expiresAt <= now) {
@@ -545,12 +410,12 @@ const make = Effect.gen(function* () {
         status: 401,
         title: "Unauthorized",
       },
-      { headers: { "content-type": "application/problem+json" }, status: 401 }
+      { headers: { "content-type": "application/problem+json" }, status: 401 },
     );
   }
   function serviceAuthenticate(token: string, kinds: SessionKind[]) {
-    const now = serviceOptions.now();
-    const row = serviceOptions.db
+    const now = Date.now();
+    const row = db
       .select({ device: authorizedDevices, session: deviceSessions })
       .from(deviceSessions)
       .innerJoin(authorizedDevices, eq(authorizedDevices.id, deviceSessions.deviceId))
@@ -559,15 +424,15 @@ const make = Effect.gen(function* () {
           eq(deviceSessions.tokenHash, hash(token)),
           gt(deviceSessions.expiresAt, now),
           gt(deviceSessions.idleExpiresAt, now),
-          isNull(authorizedDevices.revokedAt)
-        )
+          isNull(authorizedDevices.revokedAt),
+        ),
       )
       .get();
     if (!(row && kinds.includes(row.session.kind))) {
       return null;
     }
     if (now - row.session.lastSeenAt > LAST_SEEN_PRECISION) {
-      serviceOptions.db.transaction((tx) => {
+      db.transaction((tx) => {
         tx.update(deviceSessions)
           .set({
             idleExpiresAt: Math.min(now + SESSION_IDLE, row.session.expiresAt),
@@ -603,13 +468,13 @@ const make = Effect.gen(function* () {
       readers.add(controller);
       serviceSessionReaders.set(caller.session.id, readers);
       const expiry = () => {
-        const current = serviceOptions.db
+        const current = db
           .select()
           .from(deviceSessions)
           .where(eq(deviceSessions.id, caller.session.id))
           .get();
         const remaining = current
-          ? Math.min(current.expiresAt, current.idleExpiresAt) - serviceOptions.now()
+          ? Math.min(current.expiresAt, current.idleExpiresAt) - Date.now()
           : 0;
         if (remaining <= 0) {
           controller.abort(new Error("This session expired"));
@@ -655,16 +520,15 @@ const make = Effect.gen(function* () {
   function serviceIssueSession(
     deviceId: string,
     kind: SessionKind,
-    until = Number.POSITIVE_INFINITY
+    until = Number.POSITIVE_INFINITY,
   ) {
-    const now = serviceOptions.now();
+    const now = Date.now();
     const token = randomToken(32);
     const expiresAt = Math.min(
       now + (kind === "window" ? WINDOW_SESSION_ABSOLUTE : SESSION_ABSOLUTE),
-      until
+      until,
     );
-    serviceOptions.db
-      .insert(deviceSessions)
+    db.insert(deviceSessions)
       .values({
         createdAt: now,
         deviceId,
@@ -682,20 +546,20 @@ const make = Effect.gen(function* () {
     if (caller.kind !== "device" || caller.session.kind !== "browser") {
       return problem(403, { detail: "Only a paired browser can transfer its session" });
     }
-    const now = serviceOptions.now();
+    const now = Date.now();
     const expiresAt = Math.min(
       now + 60_000,
       caller.session.expiresAt,
-      caller.session.idleExpiresAt
+      caller.session.idleExpiresAt,
     );
     const secret = randomToken(32);
-    serviceOptions.db.transaction((tx) => {
+    db.transaction((tx) => {
       tx.delete(sessionTransfers)
         .where(
           or(
             lt(sessionTransfers.expiresAt, now),
-            eq(sessionTransfers.sourceSessionId, caller.session.id)
-          )
+            eq(sessionTransfers.sourceSessionId, caller.session.id),
+          ),
         )
         .run();
       tx.insert(sessionTransfers)
@@ -711,8 +575,8 @@ const make = Effect.gen(function* () {
     return { expiresAt, secret };
   }
   function serviceRedeemSessionTransfer(secret: string, origin: string) {
-    const now = serviceOptions.now();
-    return serviceOptions.db.transaction((tx) => {
+    const now = Date.now();
+    return db.transaction((tx) => {
       const stored = tx
         .select({ device: authorizedDevices, session: deviceSessions, transfer: sessionTransfers })
         .from(sessionTransfers)
@@ -755,7 +619,7 @@ const make = Effect.gen(function* () {
   }
   function serviceSessionView(
     caller: Exclude<Caller, { kind: "anonymous" }>,
-    host: { native: boolean; remoteAccess: boolean }
+    host: { native: boolean; remoteAccess: boolean },
   ) {
     const identity = serviceIdentity();
     const owner = caller.kind === "owner";
@@ -807,7 +671,7 @@ const make = Effect.gen(function* () {
     if (caller.session.kind !== "window") {
       return serviceRevoke(caller.device.id);
     }
-    serviceOptions.db.delete(deviceSessions).where(eq(deviceSessions.id, caller.session.id)).run();
+    db.delete(deviceSessions).where(eq(deviceSessions.id, caller.session.id)).run();
     for (const controller of serviceSessionReaders.get(caller.session.id) ?? []) {
       controller.abort(new Error("This window signed out"));
     }
@@ -815,22 +679,32 @@ const make = Effect.gen(function* () {
     return { signedOut: true as const };
   }
   function serviceRevoke(id: string) {
-    const now = serviceOptions.now();
-    serviceOptions.db.transaction((tx) => {
+    const now = Date.now();
+    db.transaction((tx) => {
       tx.update(authorizedDevices)
         .set({ revokedAt: now })
         .where(and(eq(authorizedDevices.id, id), isNull(authorizedDevices.revokedAt)))
         .run();
       tx.delete(deviceSessions).where(eq(deviceSessions.deviceId, id)).run();
+      // Unused invitations never outlive the device that issued them.
+      tx.update(pairingInvitations)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(pairingInvitations.issuer, id),
+            isNull(pairingInvitations.consumedAt),
+            isNull(pairingInvitations.revokedAt),
+          ),
+        )
+        .run();
     });
     serviceInterrupt(id);
     return { signedOut: true as const };
   }
   function serviceAdoptOwnerBrowser() {
-    const now = serviceOptions.now();
+    const now = Date.now();
     const id = crypto.randomUUID();
-    serviceOptions.db
-      .insert(authorizedDevices)
+    db.insert(authorizedDevices)
       .values({
         canDeleteFiles: true,
         createdAt: now,
@@ -850,21 +724,8 @@ const make = Effect.gen(function* () {
       .run();
     return { id, token: serviceIssueSession(id, "browser").token };
   }
-  function servicePrune() {
-    const now = serviceOptions.now();
-    serviceOptions.db
-      .delete(deviceSessions)
-      .where(or(lt(deviceSessions.expiresAt, now), lt(deviceSessions.idleExpiresAt, now)))
-      .run();
-    serviceOptions.db.delete(sessionTransfers).where(lt(sessionTransfers.expiresAt, now)).run();
-    serviceOptions.db
-      .delete(pairingInvitations)
-      .where(lt(pairingInvitations.expiresAt, now - 30 * DAY))
-      .run();
-  }
-  const now = options.now();
-  options.db
-    .insert(serverIdentity)
+  const now = Date.now();
+  db.insert(serverIdentity)
     .values({
       createdAt: now,
       identityEpoch: 1,
@@ -877,9 +738,9 @@ const make = Effect.gen(function* () {
   const stored = serviceRead("active", decodeSharingConfig);
   const lastGood = serviceRead("last-good", decodeSharingConfig);
   let active = stored
-    ? upgrade(stored, options.defaultLanPort)
+    ? upgrade(stored, defaultLanPort)
     : {
-        lan: { enabled: false, hostnames: [], port: options.defaultLanPort },
+        lan: { enabled: false, hostnames: [], port: defaultLanPort },
         proxy: { enabled: false, origin: null, trustedProxies: [] },
         tailscale: { enabled: false, mode: "system" as const, origin: null, serveOwned: false },
       };
@@ -887,7 +748,7 @@ const make = Effect.gen(function* () {
   if (pending && "serveIntent" in pending) {
     // An interrupted change never widens access: an exposure stays enabled only if both the
     // last good and the interrupted configuration enabled it, with the last good settings.
-    const previous = lastGood ? upgrade(lastGood, options.defaultLanPort) : active;
+    const previous = lastGood ? upgrade(lastGood, defaultLanPort) : active;
     const next = pending.config;
     active = {
       ...previous,
@@ -903,7 +764,7 @@ const make = Effect.gen(function* () {
     };
   } else if (pending) {
     // Earlier versions journaled unconfirmed listener changes; restore the last good one.
-    active = lastGood ? upgrade(lastGood, options.defaultLanPort) : active;
+    active = lastGood ? upgrade(lastGood, defaultLanPort) : active;
   }
   serviceSharing = active;
   if (pending || JSON.stringify(stored) !== JSON.stringify(active)) {
@@ -911,10 +772,8 @@ const make = Effect.gen(function* () {
   }
 
   return {
-    abandon: serviceAbandon,
     admit: serviceAdmit,
     adoptOwnerBrowser: serviceAdoptOwnerBrowser,
-    authenticate: serviceAuthenticate,
     callerReader: serviceCallerReader,
     closed: serviceClosed,
     createSessionTransfer: serviceCreateSessionTransfer,
@@ -922,12 +781,10 @@ const make = Effect.gen(function* () {
     descriptor: serviceDescriptor,
     deviceSignal: serviceDeviceSignal,
     disconnectRemoteReaders: serviceDisconnectRemoteReaders,
-    effectiveOrigin: serviceEffectiveOrigin,
     exposures: serviceExposures,
     identity: serviceIdentity,
     interrupt: serviceInterrupt,
     issueSession: serviceIssueSession,
-    journal: serviceJournal,
     lanOrigins: serviceLanOrigins,
     opened: serviceOpened,
     policy: servicePolicy,
@@ -937,9 +794,8 @@ const make = Effect.gen(function* () {
       }
       return serviceListenerPort;
     },
-    prune: servicePrune,
     redeemSessionTransfer: serviceRedeemSessionTransfer,
-    rename: serviceRename,
+    removeState: serviceRemove,
     reserve: serviceReserve,
     revoke: serviceRevoke,
     save: serviceSave,
@@ -949,11 +805,13 @@ const make = Effect.gen(function* () {
     },
     sharing: () => serviceSharing,
     signOut: serviceSignOut,
+    writeState: serviceWrite,
   };
 });
 
-export type AccessService = Effect.Success<typeof make>;
-export class AccessControl extends Context.Service<AccessControl, AccessService>()(
-  "tofu/access-control"
+export class AccessControl extends Context.Service<AccessControl, Effect.Success<typeof make>>()(
+  "tofu/access-control",
 ) {}
+
+export type AccessService = AccessControl["Service"];
 export const accessControlLayer = Layer.effect(AccessControl, make);

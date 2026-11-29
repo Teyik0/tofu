@@ -2,7 +2,8 @@ import { useMutation } from "@teyik0/furin/client";
 import { useRouter } from "@teyik0/furin/link";
 import { useSetAtom } from "jotai";
 import { DownloadIcon } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffectEvent, useRef, useState } from "react";
+
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
 import { showTorrent, useRefresh } from "../lib/navigation";
@@ -52,7 +53,8 @@ export function TorrentDrop({
       await (added ? showTorrent(router, serverId, activeDestination, added) : refresh());
     }
   });
-  useEffect(() => {
+  // Stable ref callback: connects the window drag listeners once and removes them on unmount.
+  const registerDropHandlers = useCallback(() => {
     const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files");
     const modalOpen = () =>
       document.querySelector('[role="dialog"][data-open], [role="alertdialog"][data-open]');
@@ -90,7 +92,7 @@ export function TorrentDrop({
         return;
       }
       const files = Array.from(event.dataTransfer?.files ?? []).filter((file) =>
-        file.name.toLowerCase().endsWith(".torrent")
+        file.name.toLowerCase().endsWith(".torrent"),
       );
       if (files.length > 0) {
         void dropped(files);
@@ -98,27 +100,28 @@ export function TorrentDrop({
         setError("Drop a .torrent file.");
       }
     };
-    window.addEventListener("dragenter", enter);
-    window.addEventListener("dragover", over);
-    window.addEventListener("dragleave", leave);
-    window.addEventListener("drop", drop);
-    return () => {
-      window.removeEventListener("dragenter", enter);
-      window.removeEventListener("dragover", over);
-      window.removeEventListener("dragleave", leave);
-      window.removeEventListener("drop", drop);
-    };
+    const controller = new AbortController();
+    const { signal } = controller;
+    window.addEventListener("dragenter", enter, { signal });
+    window.addEventListener("dragover", over, { signal });
+    window.addEventListener("dragleave", leave, { signal });
+    window.addEventListener("drop", drop, { signal });
+    return () => controller.abort();
   }, []);
   return (
     <>
-      {dragging === true && (
-        <div className="torrent-drop-overlay">
-          <DownloadIcon />
+      <span aria-hidden="true" className="hidden" ref={registerDropHandlers} />
+      {dragging ? (
+        <div className="border-primary text-primary pointer-events-none fixed inset-3 z-60 flex flex-col items-center justify-center gap-4 rounded-[16px] border-2 border-dashed bg-[color-mix(in_srgb,var(--background)_92%,transparent)]">
+          <DownloadIcon className="size-9" />
           <p>Drop your .torrent files</p>
         </div>
-      )}
+      ) : null}
       {error !== null && (
-        <Alert className="torrent-drop-error" variant="destructive">
+        <Alert
+          className="fixed right-6 bottom-6 z-60 w-[min(420px,calc(100vw-48px))]"
+          variant="destructive"
+        >
           <AlertDescription>
             {error}
             <Button onClick={() => setError(null)} size="sm" variant="ghost">

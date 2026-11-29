@@ -1,9 +1,17 @@
 import { Result, Schema } from "effect";
 import { problem } from "elysia";
+
 import { aniListScoreScales } from "../../../lib/anilist-score";
 import type { AniListListEntryFragment, EditorQuery } from "./graphql/generated";
 import type { AniListListUpdate } from "./model";
-import { isAniListStatus } from "./service";
+import type { AniListStatus } from "./types";
+
+export function isAniListStatus(value: string | null): value is AniListStatus {
+  return (
+    value !== null &&
+    ["CURRENT", "PLANNING", "COMPLETED", "PAUSED", "DROPPED", "REPEATING"].includes(value)
+  );
+}
 
 const decodeJsonRecord = Schema.decodeUnknownResult(Schema.Record(Schema.String, Schema.Unknown));
 function jsonEntries(value: unknown): [string, unknown][] {
@@ -19,12 +27,12 @@ export function listEntry(entry: AniListListEntryFragment) {
   return {
     ...entry,
     advancedScores: jsonEntries(entry.advancedScores).flatMap(([name, score]) =>
-      typeof score === "number" ? [{ name, score }] : []
+      typeof score === "number" ? [{ name, score }] : [],
     ),
     customLists: Array.isArray(entry.customLists)
       ? entry.customLists.filter((name): name is string => typeof name === "string")
       : jsonEntries(entry.customLists).flatMap(([name, selected]) =>
-          selected === true ? [name] : []
+          selected === true ? [name] : [],
         ),
     progress: entry.progress,
     status: entry.status,
@@ -47,11 +55,11 @@ export function editorState(result: EditorQuery, mediaId: number) {
       typeof result.Media.isFavouriteBlocked === "boolean" ? result.Media.isFavouriteBlocked : null,
     options: {
       advancedScoring: (options?.animeList?.advancedScoring ?? []).filter(
-        (name): name is string => name !== null
+        (name): name is string => name !== null,
       ),
       advancedScoringEnabled: options?.animeList?.advancedScoringEnabled ?? false,
       customLists: (options?.animeList?.customLists ?? []).filter(
-        (name): name is string => name !== null
+        (name): name is string => name !== null,
       ),
       scoreFormat: options?.scoreFormat ?? null,
     },
@@ -61,7 +69,7 @@ export function editorState(result: EditorQuery, mediaId: number) {
 export function validateEntryUpdate(
   body: AniListListUpdate,
   editor: AniListEditor,
-  episodes: number | null
+  episodes: number | null,
 ) {
   const { options } = editor;
   if (body.score !== undefined) {

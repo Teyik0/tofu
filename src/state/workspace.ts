@@ -1,9 +1,10 @@
 import { atom, createStore } from "jotai";
-import type { LibraryState, LiveState } from "../api/modules/dashboard/projection";
+
 import type { Destination } from "../api/modules/destinations/model";
-import type { ThemePreference } from "../api/modules/settings/model";
-import type { AutomationSection } from "../components/automation-center";
-import type { FormModalKind } from "../components/modal";
+import type { LibraryState, LiveState } from "../api/modules/torrents/projection";
+import type { ThemePreference } from "../api/modules/torrents/settings-model";
+import type { AutomationSection } from "../components/automation/automation-center";
+import type { FormModalKind } from "../components/modals/modal";
 import type { api } from "../lib/client";
 
 /** Effective grants of this browser or window on the displayed server, read after mount. */
@@ -24,14 +25,17 @@ export const anilistBackPathAtom = atom<"/anilist" | "/anilist/notifications">("
 export const anilistHasUpdatesAtom = atom(false);
 export const anilistNotificationRevisionAtom = atom(0);
 export const themeAtom = atom<ThemePreference>("system");
+export type DetailPosition = "right" | "bottom";
+export const detailPositionAtom = atom<DetailPosition>("right");
 export const globalSearchOpenAtom = atom<boolean | { query: string; destinationId: string }>(false);
 export const recentSearchesAtom = atom<string[]>([]);
 export const searchDestinationAtom = atom<string | null>(null);
 
-export function createTofuStore(dashboard: LibraryState) {
+export function createTofuStore(dashboard: LibraryState, detailPosition: DetailPosition) {
   const store = createStore();
   store.set(dashboardAtom, { ...dashboard, detailHost: null, host: null });
   store.set(themeAtom, dashboard.appearance.theme);
+  store.set(detailPositionAtom, detailPosition);
   return store;
 }
 
@@ -39,6 +43,9 @@ export function createTofuStore(dashboard: LibraryState) {
 export function themeStorageKey(serverId: string) {
   return `tofu-theme:${serverId}`;
 }
+
+/** Where the torrent details sit next to the library: a cookie of this device, read by SSR. */
+export const detailPositionCookie = "tofu-detail-position";
 
 export type ModalKind =
   | FormModalKind

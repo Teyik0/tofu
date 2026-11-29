@@ -1,4 +1,5 @@
 import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
 import type { DeviceKind, DeviceRole, SessionKind } from "../api/modules/access/model";
 import type { Destination } from "../api/modules/destinations/model";
 
@@ -9,6 +10,8 @@ export const torrentConfig = sqliteTable("config", {
 
 export const torrentRecords = sqliteTable("torrents", {
   id: text().primaryKey(),
+  // The base64 torrent file is stored apart from the frequently rewritten JSON row.
+  metadata: text(),
   value: text().notNull(),
 });
 
@@ -133,7 +136,7 @@ export const playbackPositions = sqliteTable(
     sessionId: text().notNull(),
     updatedAt: integer().notNull(),
   },
-  (table) => [primaryKey({ columns: [table.profileId, table.mediaKey] })]
+  (table) => [primaryKey({ columns: [table.profileId, table.mediaKey] })],
 );
 
 /** Last accepted sequence for every playback session, including interleaved players. */
@@ -146,7 +149,7 @@ export const playbackSequences = sqliteTable(
     sessionId: text().notNull(),
     updatedAt: integer().notNull(),
   },
-  (table) => [primaryKey({ columns: [table.profileId, table.mediaKey, table.sessionId] })]
+  (table) => [primaryKey({ columns: [table.profileId, table.mediaKey, table.sessionId] })],
 );
 
 /** Host folders beneath which remote administrators may create destinations. Owner only. */

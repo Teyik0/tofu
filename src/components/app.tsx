@@ -1,23 +1,27 @@
 import { useQuery } from "@teyik0/furin/client";
+import { cn } from "cn";
 import { useAtomValue } from "jotai";
-import { AlertCircleIcon, LayersIcon, PlusIcon, ZapIcon } from "lucide-react";
-import { version } from "../../package.json";
-import type { LibraryState, LibraryTorrentDetail } from "../api/modules/dashboard/projection";
+import { AlertCircleIcon, PlusIcon, ZapIcon } from "lucide-react";
+import { useId } from "react";
+
+import type { LibraryState, LibraryTorrentDetail } from "../api/modules/torrents/projection";
+import { useTorrentLibrary } from "../hooks/use-torrent-library";
 import { api } from "../lib/client";
-import { dashboardAtom, sessionAtom } from "../state/workspace";
+import { dashboardAtom, detailPositionAtom, sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
-import type { AutomationSection } from "./automation-center";
-import { DestinationIcon } from "./destination-icon";
-import { Detail } from "./detail";
+import type { AutomationSection } from "./automation/automation-center";
+import { Detail } from "./detail/detail";
 import { speed } from "./format";
 import { Icon } from "./icon";
 import { SidebarToggle } from "./sidebar-toggle";
-import { TorrentLibraryList, TorrentLibraryToolbar } from "./torrent-library-views";
+import {
+  TorrentLibraryList,
+  TorrentLibraryToolbar,
+  TorrentLibraryTree,
+} from "./torrent-library-views";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { Skeleton } from "./ui/skeleton";
-import { useTorrentLibrary } from "./use-torrent-library";
 
 export function App({
   dashboard,
@@ -34,6 +38,7 @@ export function App({
 }) {
   const data = useAtomValue(dashboardAtom) ?? { ...dashboard, detailHost: null, host: null };
   const capabilities = useAtomValue(sessionAtom)?.capabilities;
+  const position = useAtomValue(detailPositionAtom);
   const model = useTorrentLibrary({ activeDestination, dashboard: data, requested });
   const { setModal, pending, error, setError, selectedId, destination, add, act } = model;
   const folder = data.host?.destinations.find((item) => item.id === destination?.id)?.downloadPath;
@@ -41,21 +46,23 @@ export function App({
   const selectedDetail = [data.detail, detail].find((item) => item && item.id === selectedId);
   const summary = data.torrents.find((torrent) => torrent.id === selectedId);
   return (
-    <div className="main">
-      <header className="library-topbar">
-        <div className="library-title">
-          <SidebarToggle className="mobile-sidebar-toggle" />
-          <span aria-hidden="true" className="library-glyph">
-            {destination ? <DestinationIcon name={destination.icon} /> : <LayersIcon />}
-          </span>
-          <div className="library-heading">
-            <h1>{destination?.name ?? "All torrents"}</h1>
-            <span className="topbar-path" title={folder ?? data.server.name}>
-              {folder ?? (destination ? `On ${data.server.name}` : "Every destination")}
-            </span>
-          </div>
+    <div className="@container/main flex h-svh min-h-0 min-w-0 flex-none flex-col overflow-hidden md:h-[calc(100svh-16px)]">
+      <header className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-3.5 max-md:px-3">
+        <SidebarToggle className="md:hidden" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <h1 className="truncate text-[21px]/[1.15] font-bold tracking-[-0.03em]">
+            {destination?.name ?? "All torrents"}
+          </h1>
+          <p
+            className="text-muted-foreground truncate text-[12px] data-[path=true]:font-mono data-[path=true]:text-[11.5px]"
+            data-path={folder !== undefined}
+            title={folder ?? data.server.name}
+          >
+            {folder ?? (destination ? `On ${data.server.name}` : "Every destination")}
+          </p>
         </div>
-        <div className="library-actions">
+        <ThroughputPulse history={data.history} session={data.session} />
+        <div className="flex shrink-0 items-center gap-2">
           {capabilities?.administer ? (
             <AutomationsButton
               open={(section) =>
@@ -68,17 +75,20 @@ export function App({
             />
           ) : null}
           {capabilities?.manage ? (
-            <Button className="add-button" onClick={add}>
+            <Button
+              className="bg-foreground text-background hover:bg-foreground/90 h-[34px] rounded-[10px] px-3! font-semibold max-md:px-2.5!"
+              onClick={add}
+            >
               <PlusIcon data-icon="inline-start" />
-              Add a torrent
+              Add torrent
             </Button>
           ) : null}
         </div>
       </header>
       {error !== null && (
-        <Alert className="connection-banner">
+        <Alert className="text-destructive mx-5 mb-3 w-auto shrink-0 border-(--danger-border) bg-(--danger-soft) max-md:mx-3">
           <AlertCircleIcon />
-          <AlertDescription>
+          <AlertDescription className="flex items-center justify-between gap-3">
             {error}
             <ActionTooltip>
               <Button
@@ -94,23 +104,27 @@ export function App({
           </AlertDescription>
         </Alert>
       )}
-      <div className="library-workspace">
-        <section aria-label="Torrent list" className="library">
-          <TorrentLibraryToolbar model={model} />
-          <TorrentLibraryList model={model} />
+      <TorrentLibraryToolbar model={model} />
+      <div
+        className={cn(
+          "grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)] overflow-hidden border-t border-(--line)",
+          selectedId !== null &&
+            (position === "bottom"
+              ? "grid-rows-[minmax(170px,1fr)_minmax(250px,1.15fr)] *:not-first:border-t @min-[900px]/main:grid-rows-[minmax(0,1fr)_300px]"
+              : "grid-cols-[minmax(0,1fr)_clamp(340px,36%,440px)] *:not-first:border-l @max-[760px]/main:grid-cols-[minmax(0,1fr)] @max-[760px]/main:grid-rows-[minmax(170px,1fr)_minmax(250px,1.15fr)] @max-[760px]/main:*:not-first:border-t @max-[760px]/main:*:not-first:border-l-0"),
+        )}
+      >
+        <section
+          aria-label="Torrent list"
+          className="@container/library flex min-h-0 min-w-0 flex-col overflow-hidden"
+        >
+          {model.view === "tree" ? (
+            <TorrentLibraryTree model={model} />
+          ) : (
+            <TorrentLibraryList model={model} />
+          )}
         </section>
-        {selectedId === null ? (
-          <section aria-label="Torrent details" className="detail-pane">
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>No torrent selected</EmptyTitle>
-                <EmptyDescription>
-                  Select a torrent to inspect its files and transfer activity.
-                </EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          </section>
-        ) : selectedDetail && summary ? (
+        {selectedId === null ? null : selectedDetail && summary ? (
           <Detail
             act={act}
             busy={pending.has(selectedId)}
@@ -122,28 +136,85 @@ export function App({
           <DetailLoading />
         )}
       </div>
-      <footer className="status-bar">
-        {data.host ? (
-          <span className="status-port">
-            Port <b>{data.host.session.port}</b>
-          </span>
-        ) : (
-          <span className="status-port">{data.server.name}</span>
-        )}
-        <span className="status-throughput">
-          <span data-direction="down">
-            <Icon name="download" size={12} />
-            {speed(data.session.downloadSpeed)}
-          </span>
-          <span data-direction="up">
-            <Icon name="upload" size={12} />
-            {speed(data.session.uploadSpeed)}
-          </span>
-        </span>
-        <span className="status-version">
-          Tofu {version} <span>·</span> {capabilities?.hostNative ? "Native app" : "Web workspace"}
-        </span>
-      </footer>
+    </div>
+  );
+}
+
+/** Live session throughput with a sparkline of the server's recent speed history. */
+function ThroughputPulse({
+  history,
+  session,
+}: {
+  history: LibraryState["history"];
+  session: LibraryState["session"];
+}) {
+  const gradient = useId();
+  const samples = history.slice(-48);
+  const peak = Math.max(1, ...samples.map((sample) => Math.max(sample.download, sample.upload)));
+  const line = (key: "download" | "upload") =>
+    samples
+      .map(
+        (sample, index) =>
+          `${((index / Math.max(1, samples.length - 1)) * 120).toFixed(1)},${(26 - (sample[key] / peak) * 22).toFixed(1)}`,
+      )
+      .join(" ");
+  const [downValue, downUnit] = speed(session.downloadSpeed).split(" ");
+  const [upValue, upUnit] = speed(session.uploadSpeed).split(" ");
+  return (
+    <div className="[&_em]:text-muted-foreground flex h-11 shrink-0 items-center gap-3.5 rounded-xl border border-(--line) bg-(--panel) pr-3.5 pl-3 @max-[640px]/main:hidden [&_b]:font-mono [&_b]:text-[14px] [&_b]:font-medium [&_b]:tabular-nums [&_em]:ml-0.5 [&_em]:text-[11px] [&_em]:not-italic [&_small]:flex [&_small]:items-center [&_small]:gap-1 [&_small]:text-[10px] [&_small]:font-semibold [&_small]:tracking-[0.06em] [&_small]:text-(--direction) [&_small]:uppercase">
+      <span className="flex flex-col leading-[1.1]" data-direction="down">
+        <small>
+          <Icon name="download" size={10} />
+          Down
+        </small>
+        <b>
+          {downValue}
+          <em>{downUnit}</em>
+        </b>
+      </span>
+      {samples.length > 1 ? (
+        <svg
+          aria-hidden="true"
+          className="h-7 w-[120px] @max-[900px]/main:hidden"
+          preserveAspectRatio="none"
+          viewBox="0 0 120 28"
+        >
+          <defs>
+            <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor="var(--inbound)" stopOpacity="0.35" />
+              <stop offset="1" stopColor="var(--inbound)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <polygon fill={`url(#${gradient})`} points={`0,28 ${line("download")} 120,28`} />
+          <polyline
+            fill="none"
+            points={line("download")}
+            stroke="var(--inbound)"
+            strokeLinejoin="round"
+            strokeWidth="1.6"
+            vectorEffect="non-scaling-stroke"
+          />
+          <polyline
+            fill="none"
+            opacity="0.85"
+            points={line("upload")}
+            stroke="var(--outbound)"
+            strokeLinejoin="round"
+            strokeWidth="1.2"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      ) : null}
+      <span className="flex flex-col leading-[1.1]" data-direction="up">
+        <small>
+          <Icon name="upload" size={10} />
+          Up
+        </small>
+        <b>
+          {upValue}
+          <em>{upUnit}</em>
+        </b>
+      </span>
     </div>
   );
 }
@@ -154,7 +225,7 @@ function AutomationsButton({ open }: { open: (section: AutomationSection) => voi
   const waiting =
     data && "decisions" in data
       ? data.decisions.filter(
-          (decision) => decision.status === "review" || decision.status === "error"
+          (decision) => decision.status === "review" || decision.status === "error",
         ).length
       : 0;
   return (
@@ -162,14 +233,17 @@ function AutomationsButton({ open }: { open: (section: AutomationSection) => voi
       <Button
         aria-describedby={waiting ? "automation-attention" : undefined}
         aria-label="Automations"
-        className="automations-button"
+        className="relative size-[34px] rounded-[10px] border-(--line) bg-(--panel) dark:bg-(--panel)"
         onClick={() => open(waiting ? "inbox" : "rules")}
         size="icon"
         variant="outline"
       >
         <ZapIcon />
         {waiting ? (
-          <span aria-hidden="true" className="automations-count">
+          <span
+            aria-hidden="true"
+            className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full border-2 border-(--background) bg-(--outbound) px-1 text-[10px] font-bold text-(--background) tabular-nums"
+          >
             {waiting}
           </span>
         ) : null}
@@ -185,7 +259,11 @@ function AutomationsButton({ open }: { open: (section: AutomationSection) => voi
 
 function DetailLoading() {
   return (
-    <section aria-busy="true" aria-label="Loading details" className="detail-pane detail-loading">
+    <section
+      aria-busy="true"
+      aria-label="Loading details"
+      className="flex min-h-0 min-w-0 flex-col gap-5 overflow-auto bg-(--panel) p-6"
+    >
       <Skeleton className="h-5 w-64" />
       <Skeleton className="h-32 w-full" />
     </section>

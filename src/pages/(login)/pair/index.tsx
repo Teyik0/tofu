@@ -1,6 +1,10 @@
+import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { defineRoute } from "@teyik0/furin";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import * as v from "valibot";
+
 import type { DeviceRole } from "../../../api/modules/access/model";
+import { pairSchema } from "../../../api/modules/access/model";
 import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
@@ -62,7 +66,7 @@ async function sendPair(payload: Parameters<typeof api.auth.pair.post>[0]) {
   }
 }
 
-export const route = defineRoute("/(login)/pair")
+export const route = defineRoute("/(login)/pair/")
   .config({ mode: "ssr" })
   .loader(async () => {
     const { instance } = await import("../../../api/lib/instance");
@@ -76,134 +80,151 @@ export const route = defineRoute("/(login)/pair")
     ],
   }))
   .page(({ scheme }) => {
-    const [label, setLabel] = useState("");
-    const [code, setCode] = useState("");
+    const form = useForm({
+      initialInput: { code: "", label: "", secret: undefined },
+      schema: v.pipe(
+        v.object({
+          code: pairSchema.entries.code,
+          label: v.pipe(v.string(), v.trim(), pairSchema.entries.label),
+          secret: pairSchema.entries.secret,
+        }),
+        v.check(
+          (input) => Boolean(input.secret || input.code?.trim()),
+          "Enter the invitation code.",
+        ),
+      ),
+    });
+    const labelField = useField(form, { path: ["label"] });
+    const codeField = useField(form, { path: ["code"] });
+    const { input: label = "", onChange: setLabel } = labelField;
+    const { input: code = "", onChange: setCode } = codeField;
     const [preview, setPreview] = useState<Preview | null>(null);
     const [ready, setReady] = useState(false);
-    const [secret, setSecret] = useState<string | undefined>();
+    const { input: secret, onChange: setSecret } = useField(form, { path: ["secret"] });
     const [desktop, setDesktop] = useState(false);
     const [busy, setBusy] = useState(false);
     const [invalid, setInvalid] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
-    const errorRef = useRef<HTMLDivElement>(null);
     const invitation = useRef<{ nonce: string; secret?: string; until: number } | null>(null);
 
-    useEffect(() => {
-      let active = true;
-      // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Bootstrap preserves the one-time invitation through reloads, optional storage and preview failures.
-      const load = async () => {
-        if (!invitation.current) {
-          const fragment = new URLSearchParams(window.location.hash.slice(1));
-          if (window.location.hash) {
-            window.history.replaceState(null, "", window.location.pathname);
-          }
-          let stored: { secret?: unknown; until?: unknown } | null = null;
-          try {
-            stored = JSON.parse(sessionStorage.getItem("tofu-invitation") ?? "null");
-          } catch {
-            // An invitation can still be used from memory when storage is unavailable.
-          }
-          const navigation = performance.getEntriesByType("navigation")[0] as
-            | PerformanceNavigationTiming
-            | undefined;
-          const restored =
-            ["reload", "back_forward"].includes(navigation?.type ?? "") &&
-            typeof stored?.secret === "string" &&
-            typeof stored.until === "number" &&
-            stored.until > Date.now();
-          const value = fragment.get("i") || (restored ? String(stored?.secret) : undefined);
-          invitation.current = {
-            nonce: crypto.randomUUID().replaceAll("-", ""),
-            secret: value,
-            until:
-              restored && stored?.secret === value
-                ? Number(stored?.until)
-                : Date.now() + 15 * 60_000,
-          };
-          try {
-            if (value) {
-              sessionStorage.setItem("tofu-invitation", JSON.stringify(invitation.current));
-            } else {
-              sessionStorage.removeItem("tofu-invitation");
-            }
-          } catch {
-            // Storage is optional; the current page retains the invitation.
-          }
-        }
-        const pending = invitation.current;
-        setSecret(pending.secret);
-        const agent = navigator.userAgent;
-        const browser = browsers.find(([name]) => agent.includes(name))?.[1] ?? "Browser";
-        const system = systems.find(([name]) => agent.includes(name))?.[1] ?? "this device";
-        setLabel(`${browser} on ${system}`);
-        setDesktop(!["iPhone", "iPad", "Android"].some((name) => agent.includes(name)));
-        if (!pending.secret) {
-          setReady(true);
+    const bootstrap = useCallback(
+      (node: HTMLDivElement | null) => {
+        if (!node) {
           return;
         }
-        try {
-          const { data, error: failure } = await sendPair({
-            kind: "browser",
-            label: "preview",
-            nonce: pending.nonce,
-            preview: true,
-            secret: pending.secret,
-          });
-          if (!active) {
+        let active = true;
+        // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Bootstrap preserves the one-time invitation through reloads, optional storage and preview failures.
+        const load = async () => {
+          if (!invitation.current) {
+            const fragment = new URLSearchParams(window.location.hash.slice(1));
+            if (window.location.hash) {
+              window.history.replaceState(null, "", window.location.pathname);
+            }
+            let stored: { secret?: unknown; until?: unknown } | null = null;
+            try {
+              stored = JSON.parse(sessionStorage.getItem("tofu-invitation") ?? "null");
+            } catch {
+              // An invitation can still be used from memory when storage is unavailable.
+            }
+            const navigation = performance.getEntriesByType("navigation")[0] as
+              PerformanceNavigationTiming | undefined;
+            const restored =
+              ["reload", "back_forward"].includes(navigation?.type ?? "") &&
+              typeof stored?.secret === "string" &&
+              typeof stored.until === "number" &&
+              stored.until > Date.now();
+            const value = fragment.get("i") || (restored ? String(stored?.secret) : undefined);
+            invitation.current = {
+              nonce: crypto.randomUUID().replaceAll("-", ""),
+              secret: value,
+              until:
+                restored && stored?.secret === value
+                  ? Number(stored?.until)
+                  : Date.now() + 15 * 60_000,
+            };
+            try {
+              if (value) {
+                sessionStorage.setItem("tofu-invitation", JSON.stringify(invitation.current));
+              } else {
+                sessionStorage.removeItem("tofu-invitation");
+              }
+            } catch {
+              // Storage is optional; the current page retains the invitation.
+            }
+          }
+          const pending = invitation.current;
+          setSecret(pending.secret);
+          const agent = navigator.userAgent;
+          const browser = browsers.find(([name]) => agent.includes(name))?.[1] ?? "Browser";
+          const system = systems.find(([name]) => agent.includes(name))?.[1] ?? "this device";
+          setLabel(`${browser} on ${system}`);
+          setDesktop(!["iPhone", "iPad", "Android"].some((name) => agent.includes(name)));
+          if (!pending.secret) {
+            setReady(true);
             return;
           }
-          if (failure) {
-            if (failure.status === 401 || failure.status === 410) {
-              setInvalid(true);
+          try {
+            const { data, error: failure } = await sendPair({
+              kind: "browser",
+              label: "preview",
+              nonce: pending.nonce,
+              preview: true,
+              secret: pending.secret,
+            });
+            if (!active) {
+              return;
+            }
+            if (failure) {
+              if (failure.status === 401 || failure.status === 410) {
+                setInvalid(true);
+                try {
+                  sessionStorage.removeItem("tofu-invitation");
+                } catch {
+                  // Storage is optional.
+                }
+              }
+              setError(errorMessage(failure, "This invitation cannot be used."));
+              return;
+            }
+            if ("role" in data) {
+              setPreview(data);
+              pending.until = Math.min(pending.until, data.expiresAt);
               try {
-                sessionStorage.removeItem("tofu-invitation");
+                sessionStorage.setItem("tofu-invitation", JSON.stringify(pending));
               } catch {
                 // Storage is optional.
               }
             }
-            setError(errorMessage(failure, "This invitation cannot be used."));
-            return;
-          }
-          if ("role" in data) {
-            setPreview(data);
-            pending.until = Math.min(pending.until, data.expiresAt);
-            try {
-              sessionStorage.setItem("tofu-invitation", JSON.stringify(pending));
-            } catch {
-              // Storage is optional.
+          } catch {
+            if (active) {
+              setError(
+                "Tofu could not reach this server. Check your connection and reload this page.",
+              );
+            }
+          } finally {
+            if (active) {
+              setReady(true);
             }
           }
-        } catch {
-          if (active) {
-            setError(
-              "Tofu could not reach this server. Check your connection and reload this page."
-            );
-          }
-        } finally {
-          if (active) {
-            setReady(true);
-          }
+        };
+        void load();
+        return () => {
+          active = false;
+        };
+      },
+      [setLabel, setSecret],
+    );
+
+    const focusError = useCallback(
+      (node: HTMLDivElement | null) => {
+        if (error) {
+          node?.focus();
         }
-      };
-      void load();
-      return () => {
-        active = false;
-      };
-    }, []);
+      },
+      [error],
+    );
 
-    useEffect(() => {
-      if (error) {
-        errorRef.current?.focus();
-      }
-    }, [error]);
-
-    let validationError: string | null = null;
-    if (!label.trim()) {
-      validationError = "Enter a name for this device.";
-    } else if (!(secret || code.trim())) {
-      validationError = "Enter the invitation code.";
-    }
     let intro = "Checking your invitation…";
     if (preview) {
       intro = `You've been invited to connect to ${preview.server.name}.`;
@@ -211,11 +232,11 @@ export const route = defineRoute("/(login)/pair")
       intro = "Enter the invitation code you received.";
     }
     return (
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6" ref={bootstrap}>
         <div>
           <p className="text-muted-foreground text-xs">1. Invitation · 2. Open your library</p>
-          <h1 className="mt-4 font-semibold text-2xl tracking-tight">A library, within reach.</h1>
-          <p className="mt-2 text-muted-foreground text-sm">{intro}</p>
+          <h1 className="mt-4 text-2xl font-semibold tracking-tight">A library, within reach.</h1>
+          <p className="text-muted-foreground mt-2 text-sm">{intro}</p>
         </div>
         {preview ? (
           <Alert>
@@ -237,18 +258,14 @@ export const route = defineRoute("/(login)/pair")
             </AlertDescription>
           </Alert>
         ) : null}
-        <form
+        <Form
           aria-busy={busy || !ready}
-          onSubmit={async (event) => {
-            event.preventDefault();
+          of={form}
+          onSubmit={async () => {
             if (!invitation.current || busy || invalid || !ready) {
               return;
             }
             setError(null);
-            if (validationError) {
-              setError(validationError);
-              return;
-            }
             setBusy(true);
             try {
               const { error: failure } = await sendPair({
@@ -272,7 +289,7 @@ export const route = defineRoute("/(login)/pair")
               window.location.replace(desktop ? "/" : "/session-transfer");
             } catch {
               setError(
-                "The connection was interrupted. Try again; this invitation is not used twice."
+                "The connection was interrupted. Try again; this invitation is not used twice.",
               );
             } finally {
               setBusy(false);
@@ -281,9 +298,11 @@ export const route = defineRoute("/(login)/pair")
         >
           <FieldGroup>
             {ready && !secret ? (
-              <Field>
+              <Field data-invalid={Boolean(codeField.errors)}>
                 <FieldLabel htmlFor="pair-code">Invitation code</FieldLabel>
                 <Input
+                  {...codeField.props}
+                  aria-invalid={Boolean(codeField.errors)}
                   autoCapitalize="characters"
                   autoComplete="one-time-code"
                   id="pair-code"
@@ -295,10 +314,12 @@ export const route = defineRoute("/(login)/pair")
                 />
               </Field>
             ) : null}
-            <Field>
+            <Field data-invalid={Boolean(labelField.errors)}>
               <FieldLabel htmlFor="pair-label">Name this device</FieldLabel>
               <Input
+                {...labelField.props}
                 aria-describedby="pair-label-note"
+                aria-invalid={Boolean(labelField.errors)}
                 autoComplete="off"
                 id="pair-label"
                 maxLength={64}
@@ -309,9 +330,9 @@ export const route = defineRoute("/(login)/pair")
                 Shown to the server owner in Authorized devices.
               </FieldDescription>
             </Field>
-            {error ? (
-              <Alert ref={errorRef} tabIndex={-1} variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
+            {error || getDeepError(form) ? (
+              <Alert ref={focusError} tabIndex={-1} variant="destructive">
+                <AlertDescription>{error ?? getDeepError(form)}</AlertDescription>
               </Alert>
             ) : null}
             <Button disabled={!ready || busy || invalid} type="submit">
@@ -325,7 +346,7 @@ export const route = defineRoute("/(login)/pair")
                   target.searchParams.set("server", window.location.origin);
                   window.location.href = `${target.href}#i=${encodeURIComponent(secret)}`;
                   setNotice(
-                    "If Tofu did not open, install the Tofu app or continue in this browser."
+                    "If Tofu did not open, install the Tofu app or continue in this browser.",
                   );
                 }}
                 variant="outline"
@@ -339,7 +360,7 @@ export const route = defineRoute("/(login)/pair")
               </p>
             ) : null}
           </FieldGroup>
-        </form>
+        </Form>
         <p className="text-muted-foreground text-xs">
           This invitation works once. Choose where you want to use it. Your playback does not update
           the owner's AniList account.

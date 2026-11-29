@@ -1,5 +1,6 @@
 import { defineRoute } from "@teyik0/furin";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { api } from "../../../lib/client";
@@ -41,7 +42,7 @@ function restoreReconnection() {
   return restored;
 }
 
-export const route = defineRoute("/(login)/reconnect")
+export const route = defineRoute("/(login)/reconnect/")
   .config({ mode: "ssr" })
   .head(() => ({
     meta: [
@@ -51,19 +52,25 @@ export const route = defineRoute("/(login)/reconnect")
     ],
   }))
   .page(() => {
-    const [pending, setPending] = useState<{ browserSecret: string; id: string } | null>(null);
-    const [code, setCode] = useState<string | null>(null);
+    const [pending, setPending] = useState<{
+      browserSecret: string;
+      code: string | null;
+      id: string;
+    } | null>(null);
     const [error, setError] = useState<string | null>(null);
     const claim = useRef<Claim | null>(null);
     const input = useRef<{ browserSecret: string; secret: string; expiresAt: number } | null>(null);
-    useEffect(() => {
+    const bootstrap = useCallback((element: HTMLDivElement | null) => {
+      if (!element) {
+        return;
+      }
       let active = true;
       const connect = async () => {
         try {
           input.current ??= restoreReconnection();
           if (!input.current) {
             setError(
-              "Generate a reconnection QR code in Edit access on the Mac, then scan it here."
+              "Generate a reconnection QR code in Edit access on the Mac, then scan it here.",
             );
             return;
           }
@@ -72,7 +79,7 @@ export const route = defineRoute("/(login)/reconnect")
           const label = agent.includes("iPhone") ? "Browser on iPhone" : "New browser";
           claim.current ??= api.auth.reconnections.claim.post(
             { browserSecret, label, secret },
-            { fetch: { signal: AbortSignal.timeout(10_000) } }
+            { fetch: { signal: AbortSignal.timeout(10_000) } },
           );
           const { data, error: failure } = await claim.current;
           if (!active) {
@@ -82,12 +89,11 @@ export const route = defineRoute("/(login)/reconnect")
             setError(errorMessage(failure, "Unable to request browser access."));
             return;
           }
-          setCode(data.code);
-          setPending({ browserSecret, id: data.id });
+          setPending({ browserSecret, code: data.code, id: data.id });
         } catch {
           if (active) {
             setError(
-              "The server could not be reached. Generate a new QR code if this request cannot be restored."
+              "The server could not be reached. Generate a new QR code if this request cannot be restored.",
             );
           }
         }
@@ -97,62 +103,67 @@ export const route = defineRoute("/(login)/reconnect")
         active = false;
       };
     }, []);
-    useEffect(() => {
-      if (!pending) {
-        return;
-      }
-      let active = true;
-      let timer: ReturnType<typeof setTimeout>;
-      const poll = async () => {
-        try {
-          const { data: result, error: rejected } = await api.auth.reconnections.complete.post(
-            { browserSecret: pending.browserSecret, id: pending.id },
-            { fetch: { signal: AbortSignal.timeout(10_000) } }
-          );
-          if (!active) {
-            return;
-          }
-          if (rejected) {
-            setError(errorMessage(rejected, "This request can no longer connect."));
-            return;
-          }
-          if ("connected" in result) {
-            try {
-              sessionStorage.removeItem("tofu-reconnection");
-            } catch {
-              /* An unavailable storage area does not prevent sign-in. */
-            }
-            window.location.replace("/");
-            return;
-          }
-          timer = setTimeout(poll, 1500);
-        } catch {
-          if (active) {
-            setError(
-              "The server could not be reached. Reload to retry before the QR code expires."
-            );
-          }
+    const awaitApproval = useCallback(
+      (element: HTMLElement | null) => {
+        if (!(element && pending)) {
+          return;
         }
-      };
-      void poll();
-      return () => {
-        active = false;
-        clearTimeout(timer);
-      };
-    }, [pending]);
+        let active = true;
+        let timer: ReturnType<typeof setTimeout>;
+        const poll = async () => {
+          try {
+            const { data: result, error: rejected } = await api.auth.reconnections.complete.post(
+              { browserSecret: pending.browserSecret, id: pending.id },
+              { fetch: { signal: AbortSignal.timeout(10_000) } },
+            );
+            if (!active) {
+              return;
+            }
+            if (rejected) {
+              setError(errorMessage(rejected, "This request can no longer connect."));
+              return;
+            }
+            if ("connected" in result) {
+              try {
+                sessionStorage.removeItem("tofu-reconnection");
+              } catch {
+                /* An unavailable storage area does not prevent sign-in. */
+              }
+              window.location.replace("/");
+              return;
+            }
+            timer = setTimeout(poll, 1500);
+          } catch {
+            if (active) {
+              setError(
+                "The server could not be reached. Reload to retry before the QR code expires.",
+              );
+            }
+          }
+        };
+        void poll();
+        return () => {
+          active = false;
+          clearTimeout(timer);
+        };
+      },
+      [pending],
+    );
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-5" ref={bootstrap}>
         <div>
-          <h1 className="font-semibold text-2xl tracking-tight">
+          <h1 className="text-2xl font-semibold tracking-tight">
             Approve this browser on your Mac
           </h1>
-          <p className="mt-2 text-muted-foreground text-sm">
+          <p className="text-muted-foreground mt-2 text-sm">
             Compare the code below with Edit access on the Mac. Approve there only when both codes
             match.
           </p>
         </div>
-        {code && !error ? (
-          <strong className="text-center font-mono text-3xl tracking-widest">{code}</strong>
+        {pending?.code && !error ? (
+          <strong className="text-center font-mono text-3xl tracking-widest" ref={awaitApproval}>
+            {pending.code}
+          </strong>
         ) : null}
         {error ? (
           <Alert variant="destructive">

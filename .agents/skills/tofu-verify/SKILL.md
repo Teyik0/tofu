@@ -21,6 +21,25 @@ bun fix && bun tscheck
 Keep failures outside the requested scope separate from regressions
 introduced by the change. Report both accurately.
 
+## API route consumers
+
+When changing API routes or their callers, check the affected routes for unused
+endpoints and redundant alternatives, including methods on the same path.
+Use `rg` to search frontend calls, typed Eden clients, native integrations,
+server-to-server requests, scripts, tests, and documented URLs. Include raw
+HTTP requests and dynamically constructed paths; absence of a frontend call
+alone does not establish that a route is unused.
+
+Keep routes with an established purpose, such as native callbacks, streaming,
+downloads, health checks, diagnostics, or playback-link revocation. Distinguish
+production consumers from test-only coverage; tests alone do not establish a
+product need. Report uncertain cases instead of deleting them speculatively.
+
+Within the authorized scope, remove confirmed unused routes and any schemas,
+imports, or service operations left without callers. Verify the remaining
+consumer flows with focused integration tests and report the removed routes
+with their HTTP methods and paths.
+
 ## Integration checks
 
 Choose existing scenarios by the behavior affected. Useful entry points:

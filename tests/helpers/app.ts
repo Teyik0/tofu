@@ -1,15 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { treaty } from "@elysia/eden";
-import type { Api } from "../../src/api";
-import type { SavedServer } from "../../src/native/catalog";
-import { waitFor } from "./poll";
 
-export interface RemoteServerFixture {
-  server: SavedServer;
-  token: string;
-}
+import { treaty } from "@elysia/eden";
+
+import type { Api } from "../../src/api";
+import { waitFor } from "./poll";
 
 function availablePort() {
   const listener = Bun.listen({
@@ -26,8 +22,8 @@ function availablePort() {
 
 export async function application(options?: {
   entry?: string;
+  runtime?: string;
   provider?: string;
-  remoteServers?: RemoteServerFixture[];
 }) {
   const directory = await mkdtemp(join(tmpdir(), "tofu-integration-"));
   const downloadPath = join(directory, "downloads");
@@ -43,7 +39,7 @@ export async function application(options?: {
       const origin = `http://127.0.0.1:${port}`;
       const child = Bun.spawn(
         [
-          process.execPath,
+          options?.runtime ?? process.execPath,
           "--preload",
           join(import.meta.dir, "preload.ts"),
           options?.entry ?? "src/server.ts",
@@ -60,15 +56,12 @@ export async function application(options?: {
             TOFU_DISCOVERY: "0",
             TOFU_TAILSCALE_CLI: join(directory, "tailscale-not-installed"),
             TOFU_TEST_PROVIDER: options?.provider,
-            TOFU_TEST_REMOTE_SERVERS: options?.remoteServers
-              ? JSON.stringify(options.remoteServers)
-              : undefined,
             TOFU_TEST_SHUTDOWN: process.platform === "win32" ? shutdownPath : undefined,
           },
           ipc: listen?.onMessage,
           stderr: "pipe",
           stdout: "pipe",
-        }
+        },
       );
       const output = (async () => {
         const streams = await Promise.all([
@@ -118,7 +111,7 @@ export async function application(options?: {
             }
           },
           (value) => value !== null,
-          20_000
+          20_000,
         );
         if (!url) {
           throw new Error("Application did not publish its address");

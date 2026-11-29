@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
@@ -9,12 +10,12 @@ test("notification automation keeps one anime rule, its preferences and download
   await using source = await peer();
   await using upstream = provider(source);
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   success(await client.plugins({ id: "nyaa" }).put({ enabled: true }));
   success(await client.anilist.list.post({}));
@@ -27,7 +28,7 @@ test("notification automation keeps one anime rule, its preferences and download
     await client.automations.interpret.post({
       destinationId: "default",
       query: 'Download "Example"',
-    })
+    }),
   );
   const rule = success(
     await client.anilist.entries({ mediaId }).automation.put({
@@ -38,7 +39,7 @@ test("notification automation keeps one anime rule, its preferences and download
       resolutions: ["1080p", "720p"],
       sources: ["nyaa"],
       waitMinutes: 0,
-    })
+    }),
   );
   expect(rule).toMatchObject({
     enabled: true,
@@ -49,35 +50,35 @@ test("notification automation keeps one anime rule, its preferences and download
   success(await client.automations({ id: rule.id }).run.post());
   await waitFor(
     async () => success(await client.torrents({ id: source.id }).get()),
-    (torrent) => torrent.status === "seeding"
+    (torrent) => torrent.status === "seeding",
   );
   expectBytes(
     await client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-    source.bytes
+    source.bytes,
   );
   const changed = success(
     await client.anilist
       .entries({ mediaId })
-      .automation.put({ ...rule, resolutions: ["720p", "1080p"] })
+      .automation.put({ ...rule, resolutions: ["720p", "1080p"] }),
   );
   expect(changed.id).toBe(rule.id);
   expect(changed.languages).toEqual(["VOSTFR", "MULTI"]);
   expect(changed.codecs).toEqual(rule.codecs);
   const paused = success(
-    await client.anilist.entries({ mediaId }).automation.put({ ...changed, enabled: false })
+    await client.anilist.entries({ mediaId }).automation.put({ ...changed, enabled: false }),
   );
   expect(paused).toMatchObject({ enabled: false, id: rule.id, paused: false });
   expect(success(await client.automation.get()).automations).toContainEqual(
-    expect.objectContaining({ id: rule.id, status: "paused" })
+    expect.objectContaining({ id: rule.id, status: "paused" }),
   );
   const resumed = success(
-    await client.anilist.entries({ mediaId }).automation.put({ ...paused, enabled: true })
+    await client.anilist.entries({ mediaId }).automation.put({ ...paused, enabled: true }),
   );
   expect(resumed.id).toBe(rule.id);
   const state = success(await client.automation.get());
   expect(state.automations).toHaveLength(1);
   expect(state.decisions).toContainEqual(
-    expect.objectContaining({ automationId: rule.id, status: "added", torrentId: source.id })
+    expect.objectContaining({ automationId: rule.id, status: "added", torrentId: source.id }),
   );
   expect(success(await client.state.get()).torrents).toHaveLength(1);
 });
@@ -86,12 +87,12 @@ test("an anime notification can be added to Watching before enabling its automat
   await using upstream = provider();
   upstream.state.listed = false;
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   success(await client.anilist.list.post({}));
   expect(success(await client.anilist.get()).entries).toHaveLength(0);
@@ -105,12 +106,12 @@ test("an anime notification can be added to Watching before enabling its automat
     await client.automations.interpret.post({
       destinationId: "default",
       query: 'Download "Example"',
-    })
+    }),
   );
   const rule = success(
     await client.anilist
       .entries({ mediaId })
-      .automation.put({ ...draft, includeExisting: true, sources: ["nyaa"] })
+      .automation.put({ ...draft, includeExisting: true, sources: ["nyaa"] }),
   );
   expect(rule.enabled).toBe(true);
   expect(success(await client.anilist.get()).entries[0]).toMatchObject({

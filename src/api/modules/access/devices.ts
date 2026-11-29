@@ -1,26 +1,22 @@
 import { Context, Effect, Layer } from "effect";
+
 import { AccessControl } from "./service";
 import "@teyik0/furin/server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { ElysiaStatus, problem } from "elysia";
-import { authorizedDevices, deviceSessions, pairingInvitations } from "../../../db/schema";
+
+import { authorizedDevices, deviceSessions } from "../../../db/schema";
 import { Database } from "../../lib/db";
 import { grantsOf, holds } from "./grants";
 import type { DeviceRole } from "./model";
-import type { AccessService, Caller, Device } from "./service";
+import type { Caller, Device } from "./service";
 import { hash, randomToken } from "./tokens";
 
-export interface GrantChange {
+interface GrantChange {
   canDeleteFiles?: boolean;
   label?: string;
   profileId?: string;
   role?: DeviceRole;
-}
-
-interface DevicesOptions {
-  access: AccessService;
-  db: Database["Service"];
-  now: () => number;
 }
 
 interface Reconnection {
@@ -44,13 +40,10 @@ interface Reconnection {
 const make = Effect.gen(function* () {
   const db = yield* Database;
   const access = yield* AccessControl;
-  const options: DevicesOptions = { access, db, now: Date.now };
-
-  const serviceOptions = options;
 
   const serviceReconnections = new Map<string, Reconnection>();
   function serviceList() {
-    return serviceOptions.db
+    return db
       .select()
       .from(authorizedDevices)
       .where(isNull(authorizedDevices.revokedAt))
@@ -58,7 +51,7 @@ const make = Effect.gen(function* () {
       .map((device) => serviceSummary(device));
   }
   function serviceSummary(device: Device) {
-    const sessions = serviceOptions.db
+    const sessions = db
       .select()
       .from(deviceSessions)
       .where(eq(deviceSessions.deviceId, device.id))
@@ -76,7 +69,7 @@ const make = Effect.gen(function* () {
     };
   }
   function serviceFind(id: string) {
-    return serviceOptions.db
+    return db
       .select()
       .from(authorizedDevices)
       .where(and(eq(authorizedDevices.id, id), isNull(authorizedDevices.revokedAt)))
@@ -124,8 +117,7 @@ const make = Effect.gen(function* () {
       label: label ?? device.label,
       profileId: change.profileId ?? device.profileId,
     };
-    serviceOptions.db
-      .update(authorizedDevices)
+    db.update(authorizedDevices)
       .set({
         canDeleteFiles: updated.canDeleteFiles,
         grantVersion: updated.grantVersion,
@@ -136,7 +128,7 @@ const make = Effect.gen(function* () {
       .where(eq(authorizedDevices.id, id))
       .run();
     if (grantsChanged) {
-      serviceOptions.access.interrupt(id);
+      access.interrupt(id);
     }
     return serviceSummary(updated);
   }
@@ -149,12 +141,12 @@ const make = Effect.gen(function* () {
     if (!holds(grants, device)) {
       return problem(403, { detail: "You can revoke only devices within your permissions" });
     }
-    return serviceOptions.access.revoke(id);
+    return access.revoke(id);
   }
   function serviceCreateReconnection(
     editor: Exclude<Caller, { kind: "anonymous" }>,
     id: string,
-    origin: string
+    origin: string,
   ) {
     const device = serviceFind(id);
     const grants = grantsOf(editor);
@@ -164,7 +156,7 @@ const make = Effect.gen(function* () {
     if (device.kind !== "browser") {
       return problem(400, { detail: "Only browser devices support browser reconnection" });
     }
-    const now = serviceOptions.now();
+    const now = Date.now();
     for (const [key, request] of serviceReconnections) {
       if (
         request.expiresAt <= now ||
@@ -191,7 +183,7 @@ const make = Effect.gen(function* () {
     return { expiresAt: request.expiresAt, id: request.id, secret };
   }
   function serviceValidReconnection(request: Reconnection | undefined) {
-    if (!request || request.expiresAt <= serviceOptions.now()) {
+    if (!request || request.expiresAt <= Date.now()) {
       return problem(410, {
         detail: "This reconnection expired. Generate a new QR code on the Mac",
       });
@@ -202,12 +194,12 @@ const make = Effect.gen(function* () {
     }
     if (request.editor.kind === "device") {
       const editor = serviceFind(request.editor.device.id);
-      const session = serviceOptions.db
+      const session = db
         .select()
         .from(deviceSessions)
         .where(eq(deviceSessions.id, request.editor.session.id))
         .get();
-      const now = serviceOptions.now();
+      const now = Date.now();
       if (
         !editor ||
         editor.grantVersion !== request.editor.device.grantVersion ||
@@ -243,7 +235,7 @@ const make = Effect.gen(function* () {
     id: string,
     requestId: string,
     code: string,
-    approve: boolean
+    approve: boolean,
   ) {
     const request = serviceReconnection(editor, id, requestId);
     if (request instanceof ElysiaStatus) {
@@ -265,10 +257,10 @@ const make = Effect.gen(function* () {
     secret: string,
     browserSecret: string,
     label: string,
-    origin: string
+    origin: string,
   ) {
     const request = serviceValidReconnection(
-      [...serviceReconnections.values()].find((item) => item.secretHash === hash(secret))
+      [...serviceReconnections.values()].find((item) => item.secretHash === hash(secret)),
     );
     if (request instanceof ElysiaStatus) {
       return request;
@@ -308,7 +300,7 @@ const make = Effect.gen(function* () {
     if (!request.approved) {
       return { pending: true as const };
     }
-    const now = serviceOptions.now();
+    const now = Date.now();
     const deviceId = crypto.randomUUID();
     const device: Device = {
       ...request.device,
@@ -323,9 +315,9 @@ const make = Effect.gen(function* () {
       redemptionNonceHash: null,
       revokedAt: null,
     };
-    const session = serviceOptions.db.transaction((tx) => {
+    const session = db.transaction((tx) => {
       tx.insert(authorizedDevices).values(device).run();
-      return serviceOptions.access.issueSession(deviceId, "browser");
+      return access.issueSession(deviceId, "browser");
     });
     request.completed = true;
     return { deviceId, session };
@@ -336,40 +328,17 @@ const make = Effect.gen(function* () {
       return problem(401, { detail: "Sign in to this server" });
     }
     let revoked = 0;
-    for (const device of serviceOptions.db
+    for (const device of db
       .select()
       .from(authorizedDevices)
       .where(isNull(authorizedDevices.revokedAt))
       .all()) {
       if (!(editor.kind === "device" && editor.device.id === device.id) && holds(grants, device)) {
-        serviceOptions.access.revoke(device.id);
+        access.revoke(device.id);
         revoked += 1;
       }
     }
     return { revoked };
-  }
-  function serviceRevokeAll() {
-    const now = serviceOptions.now();
-    const devices = serviceOptions.db
-      .select({ id: authorizedDevices.id })
-      .from(authorizedDevices)
-      .where(isNull(authorizedDevices.revokedAt))
-      .all();
-    serviceOptions.db.transaction((tx) => {
-      tx.update(authorizedDevices)
-        .set({ revokedAt: now })
-        .where(isNull(authorizedDevices.revokedAt))
-        .run();
-      tx.delete(deviceSessions).run();
-      tx.update(pairingInvitations)
-        .set({ revokedAt: now })
-        .where(and(isNull(pairingInvitations.consumedAt), isNull(pairingInvitations.revokedAt)))
-        .run();
-    });
-    for (const device of devices) {
-      serviceOptions.access.interrupt(device.id);
-    }
-    return { revoked: devices.length };
   }
 
   return {
@@ -380,15 +349,14 @@ const make = Effect.gen(function* () {
     list: serviceList,
     reconnection: serviceReconnection,
     revoke: serviceRevoke,
-    revokeAll: serviceRevokeAll,
     revokeOthers: serviceRevokeOthers,
     summary: serviceSummary,
     update: serviceUpdate,
   };
 });
 
-export type Devices = Effect.Success<typeof make>;
-export class AuthorizedDevices extends Context.Service<AuthorizedDevices, Devices>()(
-  "tofu/devices"
-) {}
+export class AuthorizedDevices extends Context.Service<
+  AuthorizedDevices,
+  Effect.Success<typeof make>
+>()("tofu/devices") {}
 export const authorizedDevicesLayer = Layer.effect(AuthorizedDevices, make);

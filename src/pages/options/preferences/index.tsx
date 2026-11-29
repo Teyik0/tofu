@@ -1,12 +1,13 @@
 import { defineRoute } from "@teyik0/furin";
 import { useQuery } from "@teyik0/furin/client";
 import { useAtomValue } from "jotai";
+
 import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
 import { GeneralPreferences } from "../../../components/general-preferences";
 import { api } from "../../../lib/client";
 import { sessionAtom } from "../../../state/workspace";
 
-export const route = defineRoute("/options/preferences")
+export const route = defineRoute("/options/preferences/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "General preferences — Tofu" }] }))
   .page(() => {

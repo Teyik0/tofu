@@ -1,16 +1,5 @@
-export type SoundCue = "added" | "removed";
-
-interface Note {
-  /** Seconds after the cue starts. */
-  at: number;
-  duration: number;
-  from: number;
-  to: number;
-  volume: number;
-}
-
-/** Short synthesized cues: a bright rising chime for additions, a soft falling tone for removals. */
-const cues: { [Cue in SoundCue]: Note[] } = {
+/** Short synthesized cues: a bright rising chime for additions, a soft falling tone for removals; `at` is seconds after the cue starts. */
+const cues = {
   added: [
     { at: 0, duration: 0.12, from: 660, to: 880, volume: 0.08 },
     { at: 0.07, duration: 0.18, from: 990, to: 1320, volume: 0.06 },
@@ -19,15 +8,17 @@ const cues: { [Cue in SoundCue]: Note[] } = {
     { at: 0, duration: 0.1, from: 520, to: 420, volume: 0.07 },
     { at: 0.06, duration: 0.22, from: 360, to: 180, volume: 0.07 },
   ],
-};
+} satisfies Record<
+  string,
+  { at: number; duration: number; from: number; to: number; volume: number }[]
+>;
 
 let context: AudioContext | null = null;
 
 function audioContext() {
-  const Context: typeof AudioContext | undefined = Reflect.get(globalThis, "AudioContext");
-  if (context === null && typeof Context === "function") {
+  if (context === null && typeof AudioContext === "function") {
     try {
-      context = new Context();
+      context = new AudioContext();
     } catch {
       return null;
     }
@@ -38,7 +29,14 @@ function audioContext() {
 function unlock() {
   const current = audioContext();
   if (current?.state === "suspended") {
-    void current.resume().catch(() => undefined);
+    const resume = async () => {
+      try {
+        await current.resume();
+      } catch {
+        // Audio is optional when the browser refuses to resume its context.
+      }
+    };
+    void resume();
   }
   return current;
 }
@@ -66,7 +64,7 @@ export function armSoundCues(target: EventTarget) {
 }
 
 /** Plays a cue when audio output is available; stays silent otherwise. */
-export function playSoundCue(cue: SoundCue) {
+export function playSoundCue(cue: keyof typeof cues) {
   const current = unlock();
   if (current === null) {
     return;

@@ -1,22 +1,25 @@
 import { defineRoute } from "@teyik0/furin";
 import { useAtomValue } from "jotai";
 import { useContext, useState } from "react";
+
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useNow } from "@/hooks/use-now";
 import { dashboardAtom } from "@/state/workspace";
-import type { AniListCatalogFilters, AniListCatalogSort } from "../../api/modules/anilist/catalog";
-import type { AniListMedia, AniListState } from "../../api/modules/anilist/types";
-import type { AutomationState } from "../../api/modules/automation/model";
-import type { LibraryState } from "../../api/modules/dashboard/projection";
-import { browseRequest, catalogSortOptions } from "./_browse-filters";
-import { aniListContext } from "./_context";
-import { AniListEpisodeModal } from "./_episode-modal";
-import { LibraryControls } from "./_library-controls";
-import { noFilters, type SortValue, sortOptions, useLibraryFilters } from "./_library-filters";
-import { LibraryResults } from "./_library-results";
-import { useAniListCatalog } from "./hooks/_use-anilist-catalog";
 
-export const route = defineRoute("/anilist")
+import type { AniListCatalogFilters, AniListCatalogSort } from "../../api/modules/anilist/catalog";
+import type { AniListMedia } from "../../api/modules/anilist/types";
+import type { LibraryState } from "../../api/modules/torrents/projection";
+import { browseRequest, catalogSortOptions } from "./-browse-filters";
+import { aniListContext } from "./-context";
+import { AniListEpisodeModal } from "./-episode-modal";
+import { pageBodyClass } from "./-header";
+import { LibraryControls } from "./-library-controls";
+import type { SortValue } from "./-library-filters";
+import { noFilters, sortOptions, useLibraryFilters } from "./-library-filters";
+import { LibraryResults } from "./-library-results";
+import { useAniListCatalog } from "./hooks/-use-anilist-catalog";
+
+export const route = defineRoute("/anilist/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "AniList — Tofu" }] }))
   .page(({ dashboard: loaded }) => {
@@ -24,26 +27,15 @@ export const route = defineRoute("/anilist")
     if (!(context && loaded)) {
       return null;
     }
-    return (
-      <AniListLibrary
-        automationState={context.automation}
-        loaded={loaded}
-        openSettings={context.openSettings}
-        state={context.anilist}
-      />
-    );
+    return <AniListLibrary context={context} loaded={loaded} />;
   });
 
 function AniListLibrary({
   loaded,
-  state,
-  automationState,
-  openSettings,
+  context: { anilist: state, automation: automationState, openSettings },
 }: {
   loaded: LibraryState;
-  state: AniListState;
-  automationState: AutomationState;
-  openSettings: () => void;
+  context: NonNullable<React.ContextType<typeof aniListContext>>;
 }) {
   const dashboard = useAtomValue(dashboardAtom) ?? { ...loaded, detailHost: null, host: null };
   const actions = useAsyncAction("Unable to update AniList");
@@ -80,7 +72,7 @@ function AniListLibrary({
     now,
     catalog.data,
     filters,
-    setFilters
+    setFilters,
   );
   const [selected, setSelected] = useState<AniListMedia | null>(null);
   const selectedEntry = selected
@@ -89,7 +81,7 @@ function AniListLibrary({
   const [view, setView] = useState<"cards" | "compact" | "list">("cards");
   return (
     <>
-      <div className="anilist-page-body">
+      <div className={pageBodyClass} ref={catalog.requestRef}>
         <LibraryControls
           availableSorts={browsing ? catalogSortOptions : sortOptions}
           browsing={browsing}

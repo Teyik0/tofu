@@ -1,5 +1,9 @@
+import type * as v from "valibot";
+
 import type { Destination } from "../destinations/model";
-import type { Settings } from "../settings/model";
+import type { torrentSeedingSchema } from "./model";
+import type { TorrentTransport } from "./network";
+import type { Settings } from "./settings-model";
 
 export type TorrentStatus =
   | "metadata"
@@ -8,6 +12,7 @@ export type TorrentStatus =
   | "downloading"
   | "seeding"
   | "paused"
+  | "queued"
   | "idle"
   | "error";
 
@@ -54,6 +59,7 @@ export interface PeerStats {
   downloadSpeed: number;
   flags: string;
   id: string;
+  ip: string | null;
   progress: number | null;
   transport: string;
   uploaded: number;
@@ -62,41 +68,59 @@ export interface PeerStats {
 
 export interface TorrentSummary {
   addedAt: number;
+  autoManaged: boolean;
+  categoryId: string | null;
   completedAt: number | null;
   destinationId: string;
   downloaded: number | null;
+  downloadLimit: number;
   downloadSpeed: number;
   error: string | null;
   eta: number | null;
+  /** Number of files in the torrent, 0 until its metadata is known. */
+  fileCount: number;
+  firstLastPriority: boolean;
+  forceStart: boolean;
   id: string;
   length: number;
   name: string;
   peers: number;
   progress: number | null;
+  queuePosition: number;
   ratio: number | null;
   received: number;
+  seedLimitReached: "ratio" | "time" | "inactive" | null;
   seeds: number;
+  sharedData?: boolean;
   status: TorrentStatus;
   storageIssue: TorrentStorageIssue | null;
+  strategy: "rarest" | "sequential";
+  superSeeding: boolean;
   swarmPeers: number | null;
   swarmSeeds: number | null;
+  tags: string[];
   uploaded: number;
+  uploadLimit: number;
   uploadSpeed: number;
 }
 
-export interface TorrentDetail extends TorrentSummary {
+/** The file list replaces the summary's derived `fileCount`. */
+export interface TorrentDetail extends Omit<TorrentSummary, "fileCount"> {
   activeSeconds: number;
   comment: string;
   createdBy: string;
   files: FileStats[];
   lastTransferAt: number | null;
   magnet: string;
+  payloadUploaded: number;
   peerList: PeerStats[];
   pieceLength: number;
   pieceMap: number[];
   pieces: number;
   private: boolean;
   savePath: string;
+  seedIdleSeconds: number;
+  seeding: v.InferOutput<typeof torrentSeedingSchema>;
   seedSeconds: number;
   trackers: TrackerStats[];
   verifiedPieces: number | null;
@@ -110,11 +134,14 @@ export interface SpeedSample {
 
 export interface SessionStats {
   active: number;
+  alternateSpeedActive: boolean;
   dhtNodes: number;
   downloadSpeed: number;
   engine: string;
   freeSpace: number | null;
   mode: "desktop" | "server";
+  networkEffective: TorrentTransport["effective"] | null;
+  networkError: string | null;
   peers: number;
   port: number;
   received: number;
@@ -130,13 +157,6 @@ export interface DashboardState {
   session: SessionStats;
   settings: Settings;
   torrents: TorrentSummary[];
-}
-
-export interface EngineSnapshot {
-  sampledAt: number;
-  state: DashboardState;
-  stateRevision: number;
-  telemetryRevision: number;
 }
 
 export interface EngineChange {
