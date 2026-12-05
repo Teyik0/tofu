@@ -11,5 +11,6 @@ static FARPROC WINAPI resolve_runtime(unsigned notification, PDelayLoadInfo info
   return nullptr;
 }
 
-extern "C" PfnDliHook __pfnDliNotifyHook2 = resolve_runtime;
+// Match delayimp.h, which declares the hook const in current Windows SDKs.
+decltype(__pfnDliNotifyHook2) __pfnDliNotifyHook2 = resolve_runtime;
 #endif
