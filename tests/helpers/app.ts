@@ -7,16 +7,22 @@ import { treaty } from "@elysia/eden";
 import type { Api } from "../../src/api";
 import { waitFor } from "./poll";
 
-function availablePort(): number {
+function availablePort() {
   // bind(0) can hand a just-released port to the parallel test process before the child listens.
   // Ports below the ephemeral ranges (Linux 32768, macOS and Windows 49152) are never assigned so.
-  const port = 20_000 + Math.floor(Math.random() * 12_000);
-  try {
-    Bun.listen({ hostname: "127.0.0.1", port, socket: { data: () => undefined } }).stop();
-    return port;
-  } catch {
-    return availablePort();
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    try {
+      Bun.listen({ hostname: "127.0.0.1", port, socket: { data: () => undefined } }).stop();
+      return port;
+    } catch (error) {
+      // Windows reports ports inside its excluded ranges as EACCES.
+      if (!["EACCES", "EADDRINUSE"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        throw error;
+      }
+    }
   }
+  throw new Error("No free test port below the ephemeral range");
 }
 
 export async function application(options?: {
@@ -95,7 +101,9 @@ export async function application(options?: {
             console.error(failure.message);
             throw failure;
           }
-          const diagnostics = (await output).match(/^error\.Unexpected NTSTATUS=.*(?:\n.+)*/gmu);
+          const diagnostics = (await output).match(
+            /^error\.Unexpected NTSTATUS=[^\r\n]*(?:\r?\n[^\r\n]+){0,40}/gmu,
+          );
           if (diagnostics) {
             // The Windows engine traces unmapped NTSTATUS codes that it reports only as "Unexpected".
             console.error(diagnostics.join("\n"));
