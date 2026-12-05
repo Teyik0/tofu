@@ -47,7 +47,9 @@ if(APPLE)
 elseif(WIN32)
   target_sources(tofu-libtorrent PRIVATE windows-delay-load.cc)
   target_link_options(tofu-libtorrent PRIVATE "/DELAYLOAD:node.exe")
-  target_link_libraries(tofu-libtorrent PRIVATE "${NODE_LIBRARY}" delayimp)
+  # node.lib also exports OpenSSL, but the host is Bun: static OpenSSL must resolve first.
+  target_link_libraries(tofu-libtorrent PRIVATE
+    OpenSSL::SSL OpenSSL::Crypto "${NODE_LIBRARY}" delayimp)
 else()
   target_link_options(tofu-libtorrent PRIVATE
     "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/exports.map"
