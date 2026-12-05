@@ -501,10 +501,7 @@ export class RemoteThreads extends EventEmitter {
           if (signal.aborted) {
             return;
           }
-          if (status === "reconnecting" && reason === "network") {
-            // The sync client only retries this address; reopen through every saved address.
-            completed.resolve(ended);
-          } else if (status === "unauthorized") {
+          if (status === "unauthorized") {
             completed.resolve(
               error?.status === 403
                 ? problem(403, { detail: "This connection cannot read this server" })
@@ -513,6 +510,10 @@ export class RemoteThreads extends EventEmitter {
           } else if (status === "reconnecting") {
             this.#generations.delete(serverId);
             this.#fail(serverId, { id: serverId, name: server.name }, ended);
+            if (reason === "network") {
+              // The sync client only retries this address; reopen through every saved address.
+              completed.resolve(ended);
+            }
           }
         }),
       );
