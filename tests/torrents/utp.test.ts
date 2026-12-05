@@ -100,4 +100,5 @@ test("µTP transfers real files in both roles with TCP refused and restores its 
     await download.client.torrents({ id: parsed.infoHash }).files({ index: "0" }).content.get(),
     bytes,
   );
-});
+  // Three server lifecycles, a rate-limited transfer and three 15 s waits: report the stuck wait.
+}, 60_000);

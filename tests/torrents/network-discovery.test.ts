@@ -163,8 +163,8 @@ test("a lost DHT SOCKS association never rebuilds the network with a direct UDP 
     source.bytes,
   );
   expect(success(await client.health.get()).ready).toBe(true);
-  // Several sequential 15 s waits: a longer budget lets the failing wait report its last value.
-}, 60_000);
+  // Five sequential 15 s waits: the budget lets whichever fails report its last value.
+}, 90_000);
 
 for (const family of [4, 6] as const) {
   test.skipIf(family === 6 && !ipv6)(
