@@ -91,7 +91,10 @@ export async function application(options?: {
           }
           const code = await child.exited;
           if (forced || code !== 0) {
-            throw new Error(`Application shutdown failed (${code}).\n${await output}`);
+            const failure = new Error(`Application shutdown failed (${code}).\n${await output}`);
+            // Disposal errors can be wrapped in a SuppressedError that Bun prints without its causes.
+            console.error(failure.message);
+            throw failure;
           }
         } finally {
           clearTimeout(deadline);
