@@ -521,7 +521,6 @@ export class RemoteThreads extends EventEmitter {
       resources.defer(
         client.subscribe(
           library.state.get.live({ query: { detail: "false" } }),
-          // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep each live state update's ordered failure and change checks together.
           ({ data, error }) => {
             if (signal.aborted) {
               return;
