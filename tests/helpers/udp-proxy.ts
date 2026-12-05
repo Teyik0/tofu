@@ -4,6 +4,10 @@ import { once } from "node:events";
 import type { Socket } from "node:net";
 import { connect, createServer, isIP } from "node:net";
 
+// Linux reports ICMP errors for relayed datagrams on UDP sockets; like a real SOCKS5 proxy
+// (RFC 1928), the association ends only with its TCP control connection.
+const icmpErrors = new Set(["ECONNREFUSED", "EHOSTDOWN", "EHOSTUNREACH", "ENETUNREACH"]);
+
 function canonicalAddress(host: string) {
   return isIP(host) === 6 ? new URL(`http://[${host}]`).hostname.slice(1, -1) : host;
 }
@@ -88,6 +92,7 @@ export async function udpProxy(
   };
   const rogue = createSocket(family === 6 ? "udp6" : "udp4");
   datagrams.add(rogue);
+  rogue.on("error", () => undefined);
   const rogueListening = once(rogue, "listening");
   rogue.bind(0, hostname);
   await rogueListening;
@@ -210,7 +215,12 @@ export async function udpProxy(
       const relay = createSocket(family === 6 ? "udp6" : "udp4");
       datagrams.add(relay);
       upstreams.set(family, relay);
-      relay.on("error", () => socket.destroy());
+      const datagramError = (error: NodeJS.ErrnoException) => {
+        if (!icmpErrors.has(error.code ?? "")) {
+          socket.destroy();
+        }
+      };
+      relay.on("error", datagramError);
       let client: { address: string; port: number } | undefined;
       const remotes = new Set<string>();
       const deliver = (payload: Buffer, sender: RemoteInfo) => {
@@ -282,7 +292,7 @@ export async function udpProxy(
           upstream = createSocket(targetFamily === 6 ? "udp6" : "udp4");
           datagrams.add(upstream);
           upstreams.set(targetFamily, upstream);
-          upstream.on("error", () => socket.destroy());
+          upstream.on("error", datagramError);
           const sending = upstream;
           upstream.once("listening", () => relayPorts.push(sending.address().port));
           upstream.on("message", deliver);
