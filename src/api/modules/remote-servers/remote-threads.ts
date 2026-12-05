@@ -496,16 +496,14 @@ export class RemoteThreads extends EventEmitter {
       const aborted = () => completed.resolve(ended);
       signal.addEventListener("abort", aborted, { once: true });
       resources.defer(() => signal.removeEventListener("abort", aborted));
-      let reconnecting = false;
       resources.defer(
         client.subscribeConnection(({ status, error, reason }) => {
           if (signal.aborted) {
             return;
           }
-          if (status === "connected" && reconnecting) {
-            // Renew the cache before restoring a server that was previously offline.
-            reconnecting = false;
-            client.reconnect();
+          if (status === "reconnecting" && reason === "network") {
+            // The sync client only retries this address; reopen through every saved address.
+            completed.resolve(ended);
           } else if (status === "unauthorized") {
             completed.resolve(
               error?.status === 403
@@ -513,7 +511,6 @@ export class RemoteThreads extends EventEmitter {
                 : problem(401, { detail: "This connection expired or was revoked" }),
             );
           } else if (status === "reconnecting") {
-            reconnecting = reason === "network";
             this.#generations.delete(serverId);
             this.#fail(serverId, { id: serverId, name: server.name }, ended);
           }
