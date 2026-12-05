@@ -96,6 +96,11 @@ export async function application(options?: {
             console.error(failure.message);
             throw failure;
           }
+          const diagnostics = (await output).match(/^error\.Unexpected NTSTATUS=.*$/gmu);
+          if (diagnostics) {
+            // The Windows engine traces unmapped NTSTATUS codes that it reports only as "Unexpected".
+            console.error(diagnostics.join("\n"));
+          }
         } finally {
           clearTimeout(deadline);
         }
