@@ -1,6 +1,6 @@
 import { useMutation } from "@teyik0/furin/client";
 import { useRouter } from "@teyik0/furin/link";
-import { useSetAtom } from "jotai";
+import { useAtom, useSetAtom } from "jotai";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
 import type { LibraryTorrent, LiveState } from "../api/modules/torrents/projection";
@@ -8,7 +8,8 @@ import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
 import { selectedTorrentId, useRefresh } from "../lib/navigation";
 import { armSoundCues } from "../lib/sound-cues";
-import { modalAtom } from "../state/workspace";
+import type { LibraryView } from "../state/workspace";
+import { libraryViewAtom, libraryViewCookie, modalAtom } from "../state/workspace";
 
 /** Snapshot of event subscriptions that report through side effects, never through state. */
 const neverChanged = () => 0;
@@ -55,7 +56,12 @@ export function useTorrentLibrary({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [tagFilter, setTagFilter] = useState("all");
   const [sort, setSort] = useState<"added" | "name" | "progress" | "queue">("added");
-  const [view, setView] = useState<"tree" | "list">("tree");
+  const [view, setViewState] = useAtom(libraryViewAtom);
+  const setView = (next: LibraryView) => {
+    setViewState(next);
+    // biome-ignore lint/suspicious/noDocumentCookie: SSR reads this device preference from the request.
+    document.cookie = `${libraryViewCookie}=${next}; path=/; max-age=31536000; samesite=lax`;
+  };
   const [pending, setPending] = useState<Set<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
   const scoped = useMemo(

@@ -68,7 +68,7 @@ export function DestinationIconPicker({
           const { icon: Glyph, label } = threadIcons[name];
           return (
             <FieldLabel
-              className="text-muted-foreground hover:bg-muted hover:text-foreground has-data-checked:bg-secondary data-[selected=true]:bg-secondary data-[selected=true]:text-secondary-foreground dark:has-data-checked:bg-secondary relative flex aspect-square w-full cursor-pointer items-center justify-center rounded-md transition-[background-color,color] duration-[120ms] ease-[ease] has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-[color-mix(in_srgb,var(--ring)_60%,transparent)] has-focus-visible:outline-solid has-data-disabled:cursor-default has-data-disabled:opacity-50 data-[selected=true]:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_45%,transparent)] [&>svg]:size-4"
+              className="text-muted-foreground hover:bg-muted hover:text-foreground has-data-checked:bg-secondary data-[selected=true]:bg-secondary data-[selected=true]:text-secondary-foreground dark:has-data-checked:bg-secondary relative flex aspect-square w-full min-w-0 cursor-pointer items-center justify-center gap-0 rounded-md transition-[background-color,color] duration-[120ms] ease-[ease] has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-[color-mix(in_srgb,var(--ring)_60%,transparent)] has-focus-visible:outline-solid has-data-disabled:cursor-default has-data-disabled:opacity-50 data-[selected=true]:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--primary)_45%,transparent)] [&>svg]:size-4"
               data-selected={value === name}
               htmlFor={`${id}-${name}`}
               key={name}
@@ -76,7 +76,8 @@ export function DestinationIconPicker({
             >
               <RadioGroupItem
                 aria-label={`${label} icon`}
-                className="sr-only"
+                // Out of the flex flow, so the glyph stays centered in its cell.
+                className="sr-only absolute"
                 id={`${id}-${name}`}
                 value={name}
               />

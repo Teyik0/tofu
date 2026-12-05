@@ -117,10 +117,6 @@ function TorrentCreator({ hostNative }: { hostNative: boolean }) {
     >
       <FieldSet disabled={busy}>
         <FieldLegend className="sr-only">Create a torrent</FieldLegend>
-        <FieldDescription>
-          Share an existing file or folder. Hashing reads the selected content and may take a while
-          for large folders.
-        </FieldDescription>
         <FieldGroup className="border-border gap-0 overflow-hidden rounded-[14px] border">
           <SettingsRow
             data-invalid={Boolean(pathField.errors)}

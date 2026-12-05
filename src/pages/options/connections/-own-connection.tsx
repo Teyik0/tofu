@@ -37,10 +37,6 @@ export function OwnConnection({ session }: { session: ServerSession }) {
   };
   return (
     <div className="flex flex-col gap-6">
-      <div className="[&_p]:text-muted-foreground [&_h2]:text-[21px] [&_h2]:tracking-[-0.7px] [&_p]:mt-[7px] [&_p]:text-[12px]">
-        <h2>Your connection</h2>
-        <p>Your access to {server.name}. Server settings are managed by its owner.</p>
-      </div>
       <div className={list}>
         <div className={row}>
           <ShieldIcon aria-hidden="true" className={oliveIcon} />

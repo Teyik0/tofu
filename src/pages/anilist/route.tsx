@@ -19,7 +19,7 @@ import { AniListHeader, pageBodyClass, pageHeaderClass } from "./-header";
 import { LibrarySettings } from "./-library-settings";
 
 const libraryClass =
-  "h-full min-h-dvh overflow-auto bg-background text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";
+  "h-svh min-h-0 overflow-auto bg-background md:h-[calc(100svh-16px)] text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";
 
 export const route = defineRoute("/anilist")
   .config({ mode: "ssr" })

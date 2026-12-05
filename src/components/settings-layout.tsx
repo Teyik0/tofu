@@ -116,7 +116,7 @@ export function SettingsLayout({
         </header>
         <div
           className={cn(
-            "[&_[data-slot=field-legend]]:text-muted-foreground mx-auto flex w-[min(100%,960px)] flex-col gap-7 px-12 pt-7 pb-16 max-[760px]:px-5 max-[760px]:pt-5 max-[760px]:pb-10 max-[520px]:pb-[max(32px,env(safe-area-inset-bottom))] [&_[data-slot=field-legend]]:mb-4 [&_[data-slot=field-legend]]:pl-4 [&_[data-slot=field-legend]]:text-[13px] [&_[data-slot=field-legend]]:font-normal [&>div:not([hidden])]:flex [&>div:not([hidden])]:flex-col [&>div:not([hidden])]:gap-8",
+            "[&_[data-slot=field-legend]]:text-muted-foreground mx-auto flex w-[min(100%,960px)] flex-col gap-7 px-12 pt-7 pb-16 max-[760px]:px-5 max-[760px]:pt-5 max-[760px]:pb-10 max-[520px]:pb-[max(32px,env(safe-area-inset-bottom))] [&_[data-slot=field-legend]]:mb-4 [&_[data-slot=field-legend]]:pl-5 [&_[data-slot=field-legend]]:text-[13px] [&_[data-slot=field-legend]]:font-normal [&>div:not([hidden])]:flex [&>div:not([hidden])]:flex-col [&>div:not([hidden])]:gap-8",
             contentClassName,
           )}
         >

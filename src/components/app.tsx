@@ -161,8 +161,8 @@ function ThroughputPulse({
   const [downValue, downUnit] = speed(session.downloadSpeed).split(" ");
   const [upValue, upUnit] = speed(session.uploadSpeed).split(" ");
   return (
-    <div className="[&_em]:text-muted-foreground flex h-11 shrink-0 items-center gap-3.5 rounded-xl border border-(--line) bg-(--panel) pr-3.5 pl-3 @max-[640px]/main:hidden [&_b]:font-mono [&_b]:text-[14px] [&_b]:font-medium [&_b]:tabular-nums [&_em]:ml-0.5 [&_em]:text-[11px] [&_em]:not-italic [&_small]:flex [&_small]:items-center [&_small]:gap-1 [&_small]:text-[10px] [&_small]:font-semibold [&_small]:tracking-[0.06em] [&_small]:text-(--direction) [&_small]:uppercase">
-      <span className="flex flex-col leading-[1.1]" data-direction="down">
+    <div className="[&_em]:text-muted-foreground flex h-[34px] shrink-0 items-center gap-3 rounded-[10px] border border-(--line) bg-(--panel) pr-3 pl-2.5 @max-[640px]/main:hidden [&_b]:font-mono [&_b]:text-[13px] [&_b]:font-medium [&_b]:tabular-nums [&_em]:ml-0.5 [&_em]:text-[11px] [&_em]:not-italic [&_small]:flex [&_small]:items-center [&_small]:gap-1 [&_small]:text-[10px] [&_small]:font-semibold [&_small]:tracking-[0.06em] [&_small]:text-(--direction) [&_small]:uppercase">
+      <span className="flex flex-col gap-0.5 leading-none" data-direction="down">
         <small>
           <Icon name="download" size={10} />
           Down
@@ -175,7 +175,7 @@ function ThroughputPulse({
       {samples.length > 1 ? (
         <svg
           aria-hidden="true"
-          className="h-7 w-[120px] @max-[900px]/main:hidden"
+          className="h-6 w-[120px] @max-[900px]/main:hidden"
           preserveAspectRatio="none"
           viewBox="0 0 120 28"
         >
@@ -205,7 +205,7 @@ function ThroughputPulse({
           />
         </svg>
       ) : null}
-      <span className="flex flex-col leading-[1.1]" data-direction="up">
+      <span className="flex flex-col gap-0.5 leading-none" data-direction="up">
         <small>
           <Icon name="upload" size={10} />
           Up

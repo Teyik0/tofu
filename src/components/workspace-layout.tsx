@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import type { LibraryState } from "../api/modules/torrents/projection";
 import { destinationFromPath, isPreferencesPath, threadFromPath } from "../lib/navigation";
-import type { DetailPosition } from "../state/workspace";
+import type { DevicePreferences } from "../state/workspace";
 import { createTofuStore, dashboardAtom, sessionAtom } from "../state/workspace";
 import { DestinationSidebar } from "./destinations/destination-sidebar";
 import { GlobalSearch } from "./global-search";
@@ -17,16 +17,16 @@ import { WorkspaceDialogs } from "./workspace-dialogs";
 
 export function WorkspaceLayout({
   children,
-  detailPosition,
   loaded,
   path,
+  preferences,
 }: {
   children: ReactNode;
-  detailPosition: DetailPosition;
   loaded: LibraryState;
   path: string;
+  preferences: DevicePreferences;
 }) {
-  const [store] = useState(() => createTofuStore(loaded, detailPosition));
+  const [store] = useState(() => createTofuStore(loaded, preferences));
   const dashboard = useAtomValue(dashboardAtom, { store }) ?? {
     ...loaded,
     detailHost: null,
@@ -43,14 +43,15 @@ export function WorkspaceLayout({
         <SidebarProvider
           style={{ "--sidebar-width": "232px", "--sidebar-width-icon": "56px" } as CSSProperties}
         >
-          {!isPreferencesPath(path) && (
+          {/* The full-screen player stays inside the inset's stacking context, under a fixed sidebar. */}
+          {!(isPreferencesPath(path) || path.startsWith("/player/")) && (
             <DestinationSidebar
               active={activeDestination}
               data={dashboard}
               remoteThread={remoteThread}
             />
           )}
-          <SidebarInset className="isolate min-w-0 overflow-hidden before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-1 before:h-[220px] before:bg-[radial-gradient(60%_100%_at_20%_0%,var(--glow),transparent_70%)] md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-(--line) md:peer-data-[variant=inset]:shadow-(--raised-shadow)">
+          <SidebarInset className="isolate min-w-0 overflow-hidden before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-1 before:h-[220px] before:bg-[radial-gradient(60%_100%_at_20%_0%,var(--glow),transparent_70%)] md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-(--line) md:peer-data-[variant=inset]:shadow-(--raised-shadow) md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0.5">
             {children}
           </SidebarInset>
           {remoteThread === null && (

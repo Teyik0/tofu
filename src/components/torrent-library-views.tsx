@@ -87,12 +87,13 @@ export function TorrentLibraryToolbar({ model }: { model: ReturnType<typeof useT
     act,
   } = model;
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-3 max-md:px-3">
+    // One stable row: only the status chips shrink and scroll, so new statuses never reflow it.
+    <div className="flex shrink-0 items-center gap-2 px-5 pb-3 max-md:px-3 @max-[1100px]/main:flex-wrap">
       <ToggleGroup
         aria-label="Torrents by status"
         className={cn(
           SEGMENTS,
-          "min-w-0 [scrollbar-width:none] overflow-x-auto @max-[760px]/main:hidden",
+          "min-w-0 [scrollbar-width:none] overflow-x-auto @max-[1100px]/main:hidden",
         )}
         onValueChange={(values) => setFilter((values[0] as typeof filter | undefined) ?? "all")}
         size="sm"
@@ -107,7 +108,7 @@ export function TorrentLibraryToolbar({ model }: { model: ReturnType<typeof useT
           <ToggleGroupItem
             className={cn(
               SEGMENT,
-              "[&>b]:text-muted-foreground [&>b]:font-mono [&>b]:text-[10.5px] [&>b]:font-medium [&>b]:tabular-nums",
+              "[&>b]:text-muted-foreground shrink-0 [&>b]:font-mono [&>b]:text-[10.5px] [&>b]:font-medium [&>b]:tabular-nums",
             )}
             data-status={item.id === "all" ? undefined : item.id}
             key={item.id}
@@ -120,7 +121,7 @@ export function TorrentLibraryToolbar({ model }: { model: ReturnType<typeof useT
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <InputGroup className="ml-auto h-8 w-[230px] min-w-[140px] flex-[0_1_230px] rounded-[10px] border-(--line) bg-(--panel) @max-[760px]/main:ml-0 @max-[760px]/main:flex-1 dark:bg-(--panel) [&_input::-webkit-search-cancel-button]:hidden">
+      <InputGroup className="ml-auto h-8 w-[230px] min-w-[140px] flex-[0_1_230px] rounded-[10px] border-(--line) bg-(--panel) @max-[1100px]/main:ml-0 @max-[1100px]/main:flex-1 dark:bg-(--panel) [&_input::-webkit-search-cancel-button]:hidden">
         <InputGroupInput
           aria-label="Filter torrents, categories or tags"
           className="text-[12.5px]"
@@ -148,7 +149,7 @@ export function TorrentLibraryToolbar({ model }: { model: ReturnType<typeof useT
       </InputGroup>
       <div
         className={cn(
-          "flex shrink-0 items-center gap-1.5 @max-[760px]/main:order-last @max-[760px]/main:grid @max-[760px]/main:w-full @max-[760px]/main:grid-cols-4 @max-[760px]/main:*:data-[slot=select-trigger]:w-full @max-[760px]/main:*:data-[slot=select-trigger]:min-w-0 @max-[480px]/main:grid-cols-2",
+          "flex shrink-0 items-center gap-1.5 @max-[1100px]/main:order-last @max-[1100px]/main:grid @max-[1100px]/main:w-full @max-[1100px]/main:grid-cols-4 @max-[1100px]/main:*:data-[slot=select-trigger]:w-full @max-[1100px]/main:*:data-[slot=select-trigger]:min-w-0 @max-[480px]/main:grid-cols-2",
           "*:data-[slot=select-trigger]:h-8 *:data-[slot=select-trigger]:rounded-[10px] *:data-[slot=select-trigger]:border-(--line) *:data-[slot=select-trigger]:bg-transparent *:data-[slot=select-trigger]:px-2.5 *:data-[slot=select-trigger]:text-[12px] *:data-[slot=select-trigger]:font-medium *:data-[slot=select-trigger]:text-(--text-secondary) *:data-[slot=select-trigger]:hover:bg-(--panel) *:data-[slot=select-trigger]:data-popup-open:bg-(--panel) dark:*:data-[slot=select-trigger]:bg-transparent dark:*:data-[slot=select-trigger]:hover:bg-(--panel)",
         )}
       >
@@ -188,7 +189,7 @@ export function TorrentLibraryToolbar({ model }: { model: ReturnType<typeof useT
         >
           <SelectTrigger
             aria-label="Filter torrents by status"
-            className="hidden shrink-0 @max-[760px]/main:inline-flex"
+            className="hidden shrink-0 @max-[1100px]/main:inline-flex"
           >
             <SelectValue />
           </SelectTrigger>
@@ -379,7 +380,7 @@ export function TorrentLibraryList({ model }: { model: ReturnType<typeof useTorr
                       </>
                     ) : null}
                     {SEPARATOR}
-                    <span className="shrink-0 font-mono tabular-nums">
+                    <span className="min-w-0 truncate font-mono tabular-nums">
                       {torrent.downloaded === null || torrent.progress === 1
                         ? bytes(torrent.length)
                         : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}

@@ -61,16 +61,28 @@ export const route = defineRoute("/options")
       >
         {/* The redirect runs from this always-attached node: it must not wait for the session. */}
         <div hidden ref={redirectToUpdates} />
-        {(path === "/options" || path === "/options/downloads") && server ? (
-          <p className="text-muted-foreground mb-3 text-[13px]">
-            Applies to {server}. Changes apply automatically.
+        {/* Every section opens with the same heading. */}
+        <header className="flex flex-col gap-1.5">
+          <h2 className="text-[24px] font-semibold tracking-[-0.6px]">
+            {sections.find((section) => section.to === path)?.label}
+          </h2>
+          <p className="text-muted-foreground text-[13px] leading-normal">
+            {
+              {
+                "/options": `Applies to ${server ?? "this server"}. Changes apply automatically.`,
+                "/options/appearance": "Applies to this device. Changes apply automatically.",
+                "/options/bittorrent": "Choose how Tofu connects to peers.",
+                "/options/connections": `Share ${server ?? "this server"}'s library and play from another Tofu or browser.`,
+                "/options/create":
+                  "Share an existing file or folder. Hashing reads the selected content and may take a while for large folders.",
+                "/options/preferences":
+                  "New rules and AniList tracking start from these settings. Existing rules keep their own; edit a rule to change it.",
+                "/options/downloads": `Applies to ${server ?? "this server"}. Changes apply automatically.`,
+                "/options/updates": "Check for and install new versions of Tofu.",
+              }[path]
+            }
           </p>
-        ) : null}
-        {path === "/options/appearance" ? (
-          <p className="text-muted-foreground mb-3 text-[13px]">
-            Applies to this device. Changes apply automatically.
-          </p>
-        ) : null}
+        </header>
         {children}
       </SettingsLayout>
     );

@@ -27,15 +27,28 @@ export const anilistNotificationRevisionAtom = atom(0);
 export const themeAtom = atom<ThemePreference>("system");
 export type DetailPosition = "right" | "bottom";
 export const detailPositionAtom = atom<DetailPosition>("right");
+export type LibraryView = "tree" | "list";
+export const libraryViewAtom = atom<LibraryView>("tree");
+export type AniListView = "cards" | "compact" | "list";
+export const anilistViewAtom = atom<AniListView>("cards");
 export const globalSearchOpenAtom = atom<boolean | { query: string; destinationId: string }>(false);
 export const recentSearchesAtom = atom<string[]>([]);
 export const searchDestinationAtom = atom<string | null>(null);
 
-export function createTofuStore(dashboard: LibraryState, detailPosition: DetailPosition) {
+/** Layout choices of this device, read from cookies by SSR so the first paint already uses them. */
+export interface DevicePreferences {
+  anilistView: AniListView;
+  detailPosition: DetailPosition;
+  libraryView: LibraryView;
+}
+
+export function createTofuStore(dashboard: LibraryState, preferences: DevicePreferences) {
   const store = createStore();
   store.set(dashboardAtom, { ...dashboard, detailHost: null, host: null });
   store.set(themeAtom, dashboard.appearance.theme);
-  store.set(detailPositionAtom, detailPosition);
+  store.set(detailPositionAtom, preferences.detailPosition);
+  store.set(libraryViewAtom, preferences.libraryView);
+  store.set(anilistViewAtom, preferences.anilistView);
   return store;
 }
 
@@ -46,6 +59,8 @@ export function themeStorageKey(serverId: string) {
 
 /** Where the torrent details sit next to the library: a cookie of this device, read by SSR. */
 export const detailPositionCookie = "tofu-detail-position";
+export const libraryViewCookie = "tofu-library-view";
+export const anilistViewCookie = "tofu-anilist-view";
 
 export type ModalKind =
   | FormModalKind

@@ -155,6 +155,10 @@ export function AutomationHistorySection({
 export function AutomationPreferencesSection({ state }: AutomationPanelProps) {
   return (
     <AutomationSectionPanel value="preferences">
+      <SectionHeading
+        description="New rules and AniList tracking start from these settings. Existing rules keep their own; edit a rule to change it."
+        title="General preferences"
+      />
       <GeneralPreferences initialPreferences={state.preferences} />
     </AutomationSectionPanel>
   );

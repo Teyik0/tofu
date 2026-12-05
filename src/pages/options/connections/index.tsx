@@ -65,10 +65,6 @@ export const route = defineRoute("/options/connections/")
     }
     return (
       <div className="flex flex-col gap-6" ref={loadConnections}>
-        <div className="[&_p]:text-muted-foreground [&_h2]:text-[21px] [&_h2]:tracking-[-0.7px] [&_p]:mt-[7px] [&_p]:text-[12px]">
-          <h2>Connect your devices</h2>
-          <p>Share {session.server.name}'s library and play from another Tofu or browser.</p>
-        </div>
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>

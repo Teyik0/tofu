@@ -114,6 +114,7 @@ export const desktopPlugin = new Elysia({ name: "tofu-desktop-api" })
     await desktop.open();
     return { ok: true };
   })
+  .post("/desktop/browser", async ({ desktop }) => ({ opened: await desktop.browser.open("/") }))
   .post("/desktop/background", async ({ desktop, torrents }) => {
     if (!torrents.settings().runInBackground) {
       return problem(409, { detail: "Enable Run in background in settings first" });

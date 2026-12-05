@@ -24,23 +24,28 @@ export const route = defineRoute("/options/")
     const live = useAtomValue(dashboardAtom);
     const session = useAtomValue(sessionAtom);
     const owner = session?.capabilities.owner === true;
+    const hostNative = session?.capabilities.hostNative === true;
     const [instance, setInstance] = useState<{
       data: Awaited<ReturnType<typeof api.instance.get>>["data"];
       error: string | null;
     } | null>(null);
     // The loader epoch invalidates privileged browser reads after a successful route refresh.
-    const readInstance = useMountedLoad<HTMLDivElement>([owner, requestedAt], async (signal) => {
-      if (!owner) {
-        return;
-      }
-      const { data, error } = await api.instance.get();
-      if (!signal.aborted) {
-        setInstance({
-          data,
-          error: error ? errorMessage(error, "Unable to read this server") : null,
-        });
-      }
-    });
+    // Only the desktop host exposes its instance; a web workspace has nothing native to read.
+    const readInstance = useMountedLoad<HTMLDivElement>(
+      [owner, hostNative, requestedAt],
+      async (signal) => {
+        if (!(owner && hostNative)) {
+          return;
+        }
+        const { data, error } = await api.instance.get();
+        if (!signal.aborted) {
+          setInstance({
+            data,
+            error: error ? errorMessage(error, "Unable to read this server") : null,
+          });
+        }
+      },
+    );
     let content: ReactNode;
     if (session && !owner) {
       content = (
@@ -55,11 +60,11 @@ export const route = defineRoute("/options/")
           <AlertDescription>{instance.error}</AlertDescription>
         </Alert>
       );
-    } else if (session && live?.host && instance?.data) {
+    } else if (session && live?.host && (instance?.data || !hostNative)) {
       content = (
         <GeneralSettings
-          hostNative={session.capabilities.hostNative}
-          instance={instance.data}
+          hostNative={hostNative}
+          instance={instance?.data ?? null}
           settings={live.host.settings}
         />
       );
@@ -81,18 +86,18 @@ function GeneralSettings({
   settings,
 }: {
   hostNative: boolean;
-  instance: NonNullable<Awaited<ReturnType<typeof api.instance.get>>["data"]>;
+  instance: Awaited<ReturnType<typeof api.instance.get>>["data"];
   settings: HostState["settings"];
 }) {
   const { dispatchAction, busy, error, feedback } = useSettingsAction();
   return (
-    <div aria-busy={busy}>
+    <div aria-busy={busy} className="flex flex-col gap-8">
       <SettingsGroup legend="Behavior">
         {hostNative ? (
           <>
             <SettingsRow
               description={
-                instance.profile === "release"
+                instance?.profile === "release"
                   ? "Open .torrent files from your file manager with Tofu. Your system may ask you to choose Tofu in its default application settings."
                   : "Use the installed release of Tofu to change default applications. Development builds keep your current associations."
               }
@@ -102,7 +107,7 @@ function GeneralSettings({
             >
               <Button
                 aria-describedby="default-torrent-app-description"
-                disabled={busy || instance.profile !== "release"}
+                disabled={busy || instance?.profile !== "release"}
                 id="default-torrent-app"
                 onClick={() =>
                   startTransition(() => dispatchAction({ type: "default-torrent-app" }))
@@ -204,7 +209,7 @@ function GeneralSettings({
           {feedback}
         </p>
       )}
-      <p className="text-muted-foreground px-4 text-[12px]">
+      <p className="text-muted-foreground -mt-4 px-5 text-[12px]">
         Your transfers and preferences are stored on this machine.
       </p>
     </div>

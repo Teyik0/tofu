@@ -210,6 +210,9 @@ export function summarizeTorrent(entry: Entry): TorrentDetail {
   detail.peers = torrent?.numPeers ?? 0;
   if (torrent?.ready) {
     summarizeTransfer(detail, torrent);
+  } else if (torrent && detail.status === "checking") {
+    // While the engine hashes existing data, its progress counts the bytes verified so far.
+    detail.progress = torrent.progress;
   }
   const seeds = detail.trackers.flatMap((row) => (row.seeds === null ? [] : [row.seeds]));
   const leeches = detail.trackers.flatMap((row) => (row.leeches === null ? [] : [row.leeches]));

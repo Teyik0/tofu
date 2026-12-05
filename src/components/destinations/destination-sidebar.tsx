@@ -2,6 +2,7 @@ import { Link, useRouter } from "@teyik0/furin/link";
 import { cn } from "cn";
 import { useAtomValue, useSetAtom } from "jotai";
 import {
+  GlobeIcon,
   HardDriveIcon,
   LayersIcon,
   PencilIcon,
@@ -24,6 +25,7 @@ import { version } from "../../../package.json";
 import type { Destination } from "../../api/modules/destinations/model";
 import type { LiveState } from "../../api/modules/torrents/projection";
 import { useAsyncAction } from "../../hooks/use-async-action";
+import { api } from "../../lib/client";
 import { errorMessage } from "../../lib/errors";
 import type { ThreadSelection } from "../../lib/navigation";
 import { isSupersededNavigation, showDestination } from "../../lib/navigation";
@@ -31,7 +33,6 @@ import type { ModalKind } from "../../state/workspace";
 import {
   anilistBackPathAtom,
   anilistHasUpdatesAtom,
-  connectionAtom,
   modalAtom,
   sessionAtom,
 } from "../../state/workspace";
@@ -243,7 +244,13 @@ export const DestinationSidebar = memo(
       getShiftHeldSnapshot,
       getShiftHeldServerSnapshot,
     );
-    const connection = useAtomValue(connectionAtom);
+    const [browserError, openBrowser] = useActionState<string | null, void>(async () => {
+      const { data: opened, error } = await api.desktop.browser.post();
+      if (error) {
+        return errorMessage(error, "Unable to open the browser");
+      }
+      return opened.opened ? null : "Unable to open the browser";
+    }, null);
     return (
       <Sidebar
         className={cn(
@@ -502,28 +509,7 @@ export const DestinationSidebar = memo(
             aria-label="Sidebar actions"
             className="text-muted-foreground flex items-center gap-1.5 px-1 text-[11.5px] group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:[&_button]:size-9 [&_svg]:size-4!"
           >
-            {/* Collapsed, only the dot stays: its title keeps the port, version and host kind. */}
-            <span
-              className="flex min-w-0 items-center gap-1.5 group-data-[collapsible=icon]:py-1.5"
-              title={`${connection === "connected" ? "Connected" : connection === "connecting" ? "Connecting…" : "Reconnecting…"} · ${data?.host ? `Port ${data.host.session.port}` : (data?.server.name ?? "")} · Tofu ${version} · ${capabilities?.hostNative ? "Native app" : "Web workspace"}`}
-            >
-              <i
-                aria-hidden="true"
-                className="size-[7px] shrink-0 rounded-full bg-(--paused) data-[connected=true]:bg-(--primary) data-[connected=true]:shadow-[0_0_0_3px_var(--sidebar-glow-strong)]"
-                data-connected={connection === "connected"}
-              />
-              <span className="sr-only">
-                {connection === "connected"
-                  ? "Connected"
-                  : connection === "connecting"
-                    ? "Connecting"
-                    : "Reconnecting"}
-              </span>
-              <span className="truncate font-mono tabular-nums group-data-[collapsible=icon]:sr-only">
-                {data?.host ? `Port ${data.host.session.port}` : data?.server.name}
-              </span>
-            </span>
-            <span className="ml-auto flex items-center gap-0.5 group-data-[collapsible=icon]:m-0 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1">
+            <span className="flex items-center gap-0.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1">
               <ActionTooltip>
                 <Button
                   aria-label="Settings"
@@ -549,12 +535,25 @@ export const DestinationSidebar = memo(
                   </Button>
                 </ActionTooltip>
               ) : null}
+              {capabilities?.hostNative ? (
+                <ActionTooltip>
+                  <Button
+                    aria-label="Open in browser"
+                    onClick={() => startTransition(() => openBrowser())}
+                    size="icon"
+                    type="button"
+                    variant="ghost"
+                  >
+                    <GlobeIcon />
+                  </Button>
+                </ActionTooltip>
+              ) : null}
               <SidebarUpdateAction />
             </span>
           </fieldset>
-          {navigationError !== null && (
+          {(navigationError ?? browserError) !== null && (
             <p className="text-destructive text-xs" role="alert">
-              {navigationError}
+              {navigationError ?? browserError}
             </p>
           )}
         </SidebarFooter>

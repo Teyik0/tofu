@@ -79,10 +79,10 @@ export function LibraryControls({
     <>
       {" "}
       <div
-        className="grid grid-cols-[repeat(5,minmax(0,1fr))_42px] items-end gap-x-6 gap-y-4 max-[851px]:grid-cols-[repeat(2,minmax(0,1fr))_auto] min-[851px]:max-[1181px]:grid-cols-[repeat(3,minmax(0,1fr))_auto]"
+        className="grid grid-cols-[repeat(5,minmax(0,1fr))_42px] items-end gap-x-6 gap-y-4 max-[851px]:grid-cols-[repeat(2,minmax(0,1fr))_42px] min-[851px]:max-[1181px]:grid-cols-[repeat(3,minmax(0,1fr))_auto] max-[851px]:[&>:nth-child(3)]:col-span-2 max-[851px]:[&>:nth-child(5)]:col-span-2"
         ref={catalog.optionsRef}
       >
-        <div className={cn(filterClass, "max-[851px]:col-span-full")}>
+        <div className={cn(filterClass, "max-[851px]:col-span-2")}>
           <label htmlFor="anime-search">Search</label>
           <InputGroup className="h-[42px] w-full min-w-0 rounded-[6px] border-0 bg-(--panel) text-(--text-secondary) shadow-[0_4px_14px_var(--panel-shadow)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 dark:bg-(--panel)">
             <InputGroupAddon>
@@ -144,7 +144,7 @@ export function LibraryControls({
           <Button
             aria-expanded={advanced}
             aria-label="More filters"
-            className="text-muted-foreground hover:text-muted-foreground aria-expanded:text-muted-foreground data-[active=true]:text-primary size-[42px] bg-(--panel) shadow-[0_4px_14px_var(--panel-shadow)] hover:bg-(--panel) focus-visible:ring-0 aria-expanded:bg-(--panel) min-[851px]:max-[1181px]:col-start-4 min-[851px]:max-[1181px]:row-start-1 dark:hover:bg-(--panel)"
+            className="text-muted-foreground hover:text-muted-foreground aria-expanded:text-muted-foreground data-[active=true]:text-primary size-[42px] bg-(--panel) shadow-[0_4px_14px_var(--panel-shadow)] hover:bg-(--panel) focus-visible:ring-0 aria-expanded:bg-(--panel) max-[851px]:col-start-3 max-[851px]:row-start-1 min-[851px]:max-[1181px]:col-start-4 min-[851px]:max-[1181px]:row-start-1 dark:hover:bg-(--panel)"
             data-active={advanced || activeFilters.length > 0}
             onClick={() => setAdvanced(!advanced)}
             size="icon"

@@ -47,7 +47,9 @@ export function TorrentRenames({
     .map(([value, label]) => ({ label, value }));
   return (
     <details className="mt-4">
-      <summary className="cursor-pointer">Rename a file or folder</summary>
+      <summary className="hover:text-foreground cursor-pointer text-[12px] font-medium text-(--text-secondary)">
+        Rename a file or folder
+      </summary>
       <Form
         className="mt-4"
         of={form}

@@ -132,17 +132,6 @@ function NetworkSettings({ settings, session }: { settings: Settings; session: S
           </AlertDescription>
         </Alert>
       ) : null}
-      <header className="[&>div>p]:text-muted-foreground mb-2 flex items-center justify-between gap-5 [&_h2]:mb-1.5 [&_h2]:text-[24px] [&_h2]:font-semibold [&_h2]:tracking-[-0.6px] [&>div>p]:text-[13px] [&>div>p]:leading-normal">
-        <div>
-          <h2>BitTorrent</h2>
-          <p>Choose how Tofu connects to peers.</p>
-        </div>
-        <p className="text-muted-foreground max-w-[40%] text-right text-[12px] leading-normal wrap-anywhere max-[760px]:hidden">
-          {settings.network?.proxy.type !== "none" && settings.network?.proxy.type
-            ? "Proxy routing"
-            : settings.network?.bindInterface || "System routing"}
-        </p>
-      </header>
       <section className={sectionClass}>
         <FieldSet disabled={busy}>
           <FieldLegend>

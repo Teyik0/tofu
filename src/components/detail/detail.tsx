@@ -143,9 +143,9 @@ export const Detail = memo(function DetailView({
                   <span aria-hidden="true">
                     {whole}
                     {fraction === undefined ? null : (
-                      <sup className="text-muted-foreground ml-0.5 align-[42px] text-[22px] font-semibold tracking-normal @min-[880px]/detail:align-[34px] @min-[880px]/detail:text-[19px]">
+                      <span className="text-muted-foreground ml-0.5 text-[22px] font-semibold tracking-normal normal-nums @min-[880px]/detail:text-[19px]">
                         .{fraction}%
-                      </sup>
+                      </span>
                     )}
                   </span>
                 </p>
@@ -311,17 +311,17 @@ export const Detail = memo(function DetailView({
         >
           <TabsList
             aria-label="Details"
-            className="mx-5 w-auto shrink-0 justify-start gap-0.5 overflow-x-auto rounded-xl border border-(--line) bg-(--soft) p-[3px] group-data-horizontal/tabs:h-auto @min-[880px]/detail:mx-3.5"
+            className="mx-5 w-auto shrink-0 [scrollbar-width:none] justify-start gap-0.5 overflow-x-auto rounded-xl border border-(--line) bg-(--soft) p-[3px] group-data-horizontal/tabs:h-auto @min-[880px]/detail:mx-3.5"
           >
             {tabs.map((name) => (
               <TabsTrigger
-                className="hover:text-foreground data-active:text-foreground dark:data-active:text-foreground h-7 flex-1 rounded-[8px] px-2.5 text-[12px] font-medium text-(--text-secondary) data-active:bg-(--panel) data-active:shadow-[0_1px_2px_#0000001f,inset_0_0_0_1px_var(--line)] dark:data-active:border-transparent dark:data-active:bg-(--panel)"
+                className="hover:text-foreground data-active:text-foreground dark:data-active:text-foreground h-7 min-w-fit flex-1 rounded-[8px] px-2 text-[12px] font-medium text-(--text-secondary) data-active:bg-(--panel) data-active:shadow-[0_1px_2px_#0000001f,inset_0_0_0_1px_var(--line)] @max-[400px]/detail:px-1.5 dark:data-active:border-transparent dark:data-active:bg-(--panel)"
                 key={name}
                 value={name}
               >
-                {name}
+                {name.replace("Information", "Info")}
                 {name === "Files" || name === "Peers" || (name === "Trackers" && host) ? (
-                  <b className="text-muted-foreground font-mono text-[10px] font-medium tabular-nums">
+                  <b className="text-muted-foreground font-mono text-[10px] font-medium tabular-nums @max-[400px]/detail:hidden">
                     {name === "Files"
                       ? torrent.files.length
                       : name === "Peers"

@@ -51,15 +51,6 @@ export function GeneralPreferences({
       of={form}
       onSubmit={save}
     >
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h2 className="text-[17px]">General preferences</h2>
-          <p className="text-muted-foreground mt-1 max-w-[62ch] text-[12.5px] leading-normal">
-            New rules and AniList tracking start from these settings. Existing rules keep their own;
-            edit a rule to change it.
-          </p>
-        </div>
-      </header>
       {error && !busy ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

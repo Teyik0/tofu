@@ -1120,13 +1120,13 @@ export class TorrentTransport {
     this.resolved.blocked.rules.push(address);
   }
 
-  async resolveBootstrap(nodes = "dht.libtorrent.org:25401") {
+  async resolveBootstrap(nodes?: string) {
     const { config, address } = this.resolved;
-    // Without a proxy the engine resolves router names itself.
+    // Without a proxy the engine resolves router names itself and falls back to its default routers.
     if (!this.effective.dht || config.proxy.type === "none") {
       return { failures: [] as unknown[], nodes };
     }
-    const hosts = nodes
+    const hosts = (nodes ?? "dht.libtorrent.org:25401")
       .split(",")
       .filter(Boolean)
       .map((node) => new URL(`udp://${node}`));
