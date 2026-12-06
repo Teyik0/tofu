@@ -1,6 +1,9 @@
 import type { Engine } from "@zigtorrent/sdk";
 import { create_engine } from "@zigtorrent/sdk";
 import { Context, Effect, Layer } from "effect";
+import { createLogger } from "evlog";
+
+import { instance } from "../../lib/instance";
 
 // The native SDK allows one Engine per process, so it lives as long as the services runtime.
 const make = Effect.acquireRelease(
@@ -30,7 +33,18 @@ const make = Effect.acquireRelease(
   }),
   (engine) =>
     Effect.promise(async () => {
-      await engine.close();
+      const closed = await engine.close();
+      if (closed.error) {
+        // Shutdown has no caller to return the failure to, so a failed close is logged.
+        const log = createLogger({
+          component: "zigtorrent",
+          dataDir: instance.dataDir,
+          error: closed.error,
+          operation: "close",
+        });
+        log.setLevel("error");
+        log.emit();
+      }
     }),
 );
 

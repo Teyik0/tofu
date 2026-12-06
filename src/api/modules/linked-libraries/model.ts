@@ -30,9 +30,9 @@ export const linkServerSchema = v.object({
 
 export const linkedPlaySchema = v.object({
   fileIndex: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  torrentId: v.pipe(v.string(), v.maxLength(64)),
+  torrentId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
 });
 
 export const linkedPlaybackRevokeSchema = v.object({
-  playbackId: v.pipe(v.string(), v.maxLength(64)),
+  playbackId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
 });

@@ -40,7 +40,8 @@ export const acceptOpenedTorrentSchema = v.object({
 export const removeTorrentSchema = v.object({ deleteFiles: v.boolean() });
 
 export const locateTorrentSchema = v.object({
-  downloadPath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
+  // The dialog sends the trimmed folder, so whitespace-only input fails validation in the form.
+  downloadPath: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4096)),
 });
 
 export const filePrioritySchema = v.object({

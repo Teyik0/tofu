@@ -92,7 +92,13 @@ export async function udpProxy(
   };
   const rogue = createSocket(family === 6 ? "udp6" : "udp4");
   datagrams.add(rogue);
-  rogue.on("error", () => undefined);
+  // The rogue only sends forged replies to the client; like the relay sockets, it ignores the ICMP
+  // reports those datagrams can trigger.
+  rogue.on("error", (error: NodeJS.ErrnoException) => {
+    if (!icmpErrors.has(error.code ?? "")) {
+      throw error;
+    }
+  });
   const rogueListening = once(rogue, "listening");
   rogue.bind(0, hostname);
   await rogueListening;

@@ -20,7 +20,7 @@ export const positionSchema = v.object({
   duration: v.pipe(v.number(), v.minValue(0)),
   position: v.pipe(v.number(), v.minValue(0)),
   sequence: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  sessionId: v.pipe(v.string(), v.maxLength(64)),
+  sessionId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
 });
 
 export type PositionInput = v.InferOutput<typeof positionSchema>;

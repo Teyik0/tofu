@@ -108,7 +108,8 @@ export function libraryState(
       active: state.session.active,
       downloadSpeed: state.session.downloadSpeed,
       freeSpace: state.session.freeSpace,
-      networkError: state.session.networkError,
+      // Proxy and socket details stay in the host state; every library viewer sees only the stop.
+      networkError: state.session.networkError === null ? null : "Torrent networking is stopped",
       peers: state.session.peers,
       received: state.session.received,
       startedAt: state.session.startedAt,

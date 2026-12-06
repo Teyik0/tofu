@@ -9,6 +9,8 @@ import type { NativeTorrent as Torrent } from "./native";
 import type { FileStats, TorrentStorageIssue } from "./types";
 
 export interface StorageIdentity {
+  /** Creation time of the root folder; distinguishes another volume that reuses its inode. */
+  birthtimeMs?: number;
   canonicalPath?: string;
   dev: number;
   ino: number;
@@ -105,11 +107,14 @@ export function storageFailure(
 
 export async function storageRoot(path: string, expected: StorageIdentity | null) {
   const root = await stat(path);
-  // An OS update can renumber the volume while the folder is untouched: the same inode at the
-  // same real path is the same storage, so only a device change alone is not a replacement.
+  // An OS update can renumber the volume while the folder is untouched: the same inode created at
+  // the same time at the same real path is the same storage, so a device change alone is not a
+  // replacement. Volume roots share inode numbers, so another volume mounted there differs only
+  // by its creation time (identities recorded before it was stored accept the inode match).
   const renumbered =
     expected !== null &&
     root.ino === expected.ino &&
+    (expected.birthtimeMs === undefined || expected.birthtimeMs === root.birthtimeMs) &&
     expected.canonicalPath !== undefined &&
     expected.canonicalPath === (await realpath(path));
   if (
@@ -126,6 +131,7 @@ export async function storageRoot(path: string, expected: StorageIdentity | null
   // biome-ignore lint/suspicious/noBitwiseOperators: filesystem access modes are bit flags.
   await access(path, constants.R_OK | constants.X_OK);
   return {
+    birthtimeMs: root.birthtimeMs,
     canonicalPath: await realpath(path),
     dev: root.dev,
     ino: root.ino,

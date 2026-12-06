@@ -56,9 +56,11 @@ export function storagePath(savePath: string, filePath: string) {
 /** The parent directories of each path below the root, deepest first. */
 export function parentDirectories(root: string, paths: string[], includeRoot: boolean) {
   const directories = new Set<string>(includeRoot ? [root] : []);
+  const base = resolvePath(root);
   for (const path of paths) {
-    let parent = dirname(join(root, path));
-    while (parent !== root) {
+    let parent = dirname(resolvePath(base, path));
+    // A root given with a trailing separator must not walk past it.
+    while (parent !== base && parent.startsWith(`${base}${sep}`)) {
       directories.add(parent);
       parent = dirname(parent);
     }
@@ -86,7 +88,7 @@ export function storagePaths(ctx: EngineContext) {
   /** The last canonical root recorded for an unavailable save path. */
   function unavailableRoot(savePath: string, cause: unknown) {
     const root = [...state.entries.values()].find(
-      (entry) => resolvePath(entry.detail.savePath) === resolvePath(savePath),
+      (entry) => entry.storageRoot && resolvePath(entry.detail.savePath) === resolvePath(savePath),
     )?.storageRoot;
     const canonical = root ? canonicalStorageRoot(root) : undefined;
     if (canonical) {
@@ -100,8 +102,9 @@ export function storagePaths(ctx: EngineContext) {
     });
   }
 
-  function storageKey(savePath: string, filePath: string) {
-    const root = Effect.runSync(
+  /** The canonical root that ownership keys of one save path are resolved against. */
+  function storageKeyRoot(savePath: string) {
+    return Effect.runSync(
       Effect.try({
         catch: (cause) => cause,
         try: () => canonicalStorageRoot(statSync(savePath)) ?? realpathSync(savePath),
@@ -112,6 +115,10 @@ export function storagePaths(ctx: EngineContext) {
         ),
       ),
     );
+  }
+
+  function storageKey(savePath: string, filePath: string) {
+    const root = storageKeyRoot(savePath);
     if (root instanceof ElysiaStatus) {
       return root;
     }
@@ -124,12 +131,13 @@ export function storagePaths(ctx: EngineContext) {
       if (excluded.has(entry) || !entry.storageClaimed) {
         continue;
       }
+      // Every file of an entry shares its save path, so its root is resolved once.
+      const root = storageKeyRoot(entry.detail.savePath);
+      if (root instanceof ElysiaStatus) {
+        return root;
+      }
       for (const file of entry.detail.files) {
-        const key = storageKey(entry.detail.savePath, file.path);
-        if (key instanceof ElysiaStatus) {
-          return key;
-        }
-        reserved.add(key);
+        reserved.add(resolvePath(root, file.path));
       }
     }
     return reserved;

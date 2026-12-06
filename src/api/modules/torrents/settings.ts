@@ -36,13 +36,19 @@ export function engineSettingsUpdate(
     if (!(settings.network || settings.clearProxyPassword)) {
       return null;
     }
+    const proxy = settings.network?.proxy ?? currentNetwork.proxy;
+    // A blank password keeps the stored one only for the same proxy endpoint and user.
+    const sameProxy =
+      proxy.host === currentNetwork.proxy.host &&
+      proxy.port === currentNetwork.proxy.port &&
+      proxy.username === currentNetwork.proxy.username;
     return {
       ...(settings.network ?? currentNetwork),
       proxy: {
-        ...(settings.network?.proxy ?? currentNetwork.proxy),
+        ...proxy,
         password: settings.clearProxyPassword
           ? ""
-          : settings.network?.proxy.password || currentNetwork.proxy.password,
+          : proxy.password || (sameProxy ? currentNetwork.proxy.password : ""),
       },
     };
   }
@@ -88,16 +94,18 @@ export function engineSettingsUpdate(
     if (resolvedNetwork instanceof ElysiaStatus) {
       return resolvedNetwork;
     }
-    const saved = await saveDefaultFolder(settings);
-    if (saved instanceof ElysiaStatus) {
-      return saved;
-    }
+    // The network change restores the previous network when it fails; moving the default folder
+    // cannot be undone, so it only runs once the network is applied.
     if (resolvedNetwork) {
       const reconfigured = await reconfigureNetwork(resolvedNetwork);
       if (reconfigured instanceof ElysiaStatus) {
         const resumed = await reconcileQueue();
         return resumed instanceof ElysiaStatus ? resumed : reconfigured;
       }
+    }
+    const saved = await saveDefaultFolder(settings);
+    if (saved instanceof ElysiaStatus) {
+      return saved;
     }
     mergeSettings(settings);
     applyBandwidth(Date.now());

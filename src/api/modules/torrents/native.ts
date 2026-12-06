@@ -571,8 +571,11 @@ export class NativeClient extends EventEmitter {
       this.destroyed = true;
       clearInterval(this.timer);
       this.closing = (async () => {
-        // Opening failures were already reported; teardown only releases what was acquired.
-        await Effect.runPromise(Effect.result(Effect.tryPromise(() => this.opened)));
+        // Opening failures were already reported; teardown only releases what was acquired, and a
+        // stuck open must not hold the process shutdown.
+        await Effect.runPromise(
+          Effect.result(Effect.tryPromise(() => this.opened).pipe(Effect.timeout(5000))),
+        );
         const handles = [...this.handles.keys()];
         for (const torrent of this.torrents.values()) {
           torrent.destroyed = true;

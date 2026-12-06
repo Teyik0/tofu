@@ -3,9 +3,44 @@ import { posix } from "node:path";
 
 import { Effect, Result } from "effect";
 import { problem } from "elysia";
+import { createLogger } from "evlog";
 
+import { instance } from "../../lib/instance";
 import type { TorrentRenameInput } from "./model";
 import type { FileStats } from "./types";
+
+/**
+ * Whether a renamed path takes the name of another torrent file, or a file and a folder, on this
+ * platform's file system. Only collisions with a renamed file count, so case-only siblings
+ * elsewhere in the torrent do not block the rename.
+ */
+function renameCollides(files: FileStats[], localPaths: Map<string, string>) {
+  const insensitive = process.platform === "darwin" || process.platform === "win32";
+  // Each path key records whether a renamed file uses it.
+  const targets = new Map<string, boolean>();
+  for (const file of files) {
+    const next = localPaths.get(file.path);
+    const path = next ?? file.path;
+    const key = insensitive ? path.normalize("NFC").toLowerCase() : path;
+    const renamed = next !== undefined;
+    const existing = targets.get(key);
+    if (existing !== undefined && (renamed || existing)) {
+      return true;
+    }
+    targets.set(key, renamed);
+  }
+  for (const [path, renamed] of targets) {
+    let directory = posix.dirname(path);
+    while (directory !== "." && directory !== "/") {
+      const ancestor = targets.get(directory);
+      if (ancestor !== undefined && (renamed || ancestor)) {
+        return true;
+      }
+      directory = posix.dirname(directory);
+    }
+  }
+  return false;
+}
 
 /** Compose local renames while retaining the immutable paths encoded in the torrent metadata. */
 export function renamedPaths(
@@ -36,23 +71,8 @@ export function renamedPaths(
   if (localPaths.size === 0) {
     return problem(404, { detail: "This file or folder is not part of the torrent" });
   }
-  const insensitive = process.platform === "darwin" || process.platform === "win32";
-  const paths = files.map((file) => {
-    const path = localPaths.get(file.path) ?? file.path;
-    return insensitive ? path.normalize("NFC").toLowerCase() : path;
-  });
-  const targets = new Set(paths);
-  if (targets.size !== paths.length) {
+  if (renameCollides(files, localPaths)) {
     return problem(409, { detail: "Another torrent file already uses the requested name" });
-  }
-  for (const path of paths) {
-    let directory = posix.dirname(path);
-    while (directory !== "." && directory !== "/") {
-      if (targets.has(directory)) {
-        return problem(409, { detail: "Another torrent file already uses the requested name" });
-      }
-      directory = posix.dirname(directory);
-    }
   }
   const directories = new Set(
     [...localPaths.keys()].flatMap((path) => {
@@ -97,7 +117,17 @@ export const pruneRenameDirectories = Effect.fn("Torrent.rename.cleanupDirectori
         "code" in cause &&
         ["ENOENT", "ENOTEMPTY", "EEXIST", "ENOTDIR"].includes(String(cause.code))
       )) {
-        return yield* Effect.fail(cause);
+        // The files have already moved: a folder that cannot be removed must not leave the
+        // operation pending, so the failure is logged and the remaining folders are pruned.
+        const log = createLogger({
+          component: "torrent-rename",
+          context: { directory },
+          dataDir: instance.dataDir,
+          error: cause,
+          operation: "cleanup-directories",
+        });
+        log.setLevel("warn");
+        log.emit();
       }
     }
   }

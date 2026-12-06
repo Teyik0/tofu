@@ -40,6 +40,11 @@ export function zigTorrentStream(engine: Engine, handle: number, range: ReadRang
         controller.error(reserved.error);
         return;
       }
+      // A reservation the engine refused carries its failure in the snapshot.
+      if (reserved.data.error) {
+        controller.error(reserved.data.error);
+        return;
+      }
       reservation = reserved.data.token;
       if (cancelled) {
         const released = await release();
