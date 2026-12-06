@@ -36,7 +36,7 @@
     "@formisch/react": "1.2.0",
     "@teyik0/furin": "0.9.0-alpha.2",
     "@teyik0/furin-electrobun": "0.4.0",
-    "@zigtorrent/sdk": "file:./vendor/zigtorrent-sdk-20261206n-ff27bfa-63bb626.tgz",
+    "@zigtorrent/sdk": "file:./vendor/zigtorrent-sdk-20261206o-3c4535b-d88b9ef.tgz",
     "bun-plugin-tailwind": "0.1.2",
     "class-variance-authority": "0.7.1",
     "cn": "^0.5.2",
