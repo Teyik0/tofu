@@ -58,7 +58,9 @@ jobs:
             .cache/hutch
             .cache/libtorrent
             .cache/vcpkg
-          key: tofu-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('furin.config.ts', 'scripts/build-libtorrent.ts', 'native/libtorrent/CMakeLists.txt', 'native/libtorrent/vcpkg.json') }}
+          key: tofu-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('furin.config.ts', 'scripts/build-libtorrent.ts', 'native/libtorrent/**') }}
+          # A changed native source restores the previous build and rebuilds incrementally.
+          restore-keys: tofu-native-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
