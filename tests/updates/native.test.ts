@@ -9,7 +9,6 @@ import { waitFor } from "../helpers/poll";
 test("native updates prepare in the background and can drain services during installation", async () => {
   await using app = await application({ entry: "tests/helpers/servers/updates-native-server.ts" });
   let installed = false;
-  const listeners: boolean[] = [];
   const { client } = await app.start({
     onMessage(message) {
       if (
@@ -19,16 +18,6 @@ test("native updates prepare in the background and can drain services during ins
         message.type === "updates-installed"
       ) {
         installed = true;
-      }
-      if (
-        message &&
-        typeof message === "object" &&
-        "type" in message &&
-        message.type === "updates-listener" &&
-        "active" in message &&
-        typeof message.active === "boolean"
-      ) {
-        listeners.push(message.active);
       }
     },
   });
@@ -45,7 +34,6 @@ test("native updates prepare in the background and can drain services during ins
   );
   expect(success(await client.updates.install.post()).status).toBe("restarting");
   await waitFor(() => installed, Boolean);
-  expect(listeners).toEqual([true, false]);
   expect((await client.updates.check.post()).status).toBe(409);
 });
 

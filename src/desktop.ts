@@ -19,8 +19,11 @@ import {
 
 // Commands Elysia calls through `desktop.native`; arguments and results are plain data.
 export default defineNative({
+  // Elysia must not bundle a second SDK: the host installs through this Updater's state.
+  checkForUpdate: Updater.checkForUpdate,
   closeServerWindow,
   discoverLocalServers,
+  downloadUpdate: Updater.downloadUpdate,
   forgetServerWindow,
   notify: async (title: string, body: string) => {
     Utils.showNotification({ body, title });
@@ -39,6 +42,7 @@ export default defineNative({
     Utils.showMessageBox(options),
   showServerWindow,
   takeAniListAuthorization,
+  updateInfo: async () => Updater.updateInfo(),
 });
 
 const development = await getDesktopDevelopment();

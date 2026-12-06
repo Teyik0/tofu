@@ -14,11 +14,9 @@ import {
   Schedule,
   Schema,
   Scope,
-  ScopedRef,
   Stream,
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
-import type { Updater } from "electrobun/main";
 import { problem } from "elysia";
 import { createLogger } from "evlog";
 
@@ -104,8 +102,7 @@ const make = Effect.gen(function* () {
   const httpScope = yield* Scope.fork(scope);
   const http = HttpClient.withScope(yield* HttpClient.HttpClient);
 
-  let native: typeof Updater | undefined;
-  let installUpdate: DesktopContext["updates"]["install"] | undefined;
+  let desktop: DesktopContext | undefined;
   let notify: (version: string) => void = () => undefined;
   let closed = false;
   let asset: { id: number; name: string } | null = null;
@@ -125,8 +122,6 @@ const make = Effect.gen(function* () {
     status: "idle",
   };
   const snapshot = (): UpdateState => ({ ...current });
-
-  const nativeSubscription = yield* ScopedRef.make<void>(() => undefined);
 
   const announce = Effect.fn("Updates.announce")(function* (latest: string) {
     if (state.notifiedVersion === latest) {
@@ -152,12 +147,12 @@ const make = Effect.gen(function* () {
   });
 
   const readNativeLatest = Effect.fn("Updates.readNativeLatest")(function* (
-    updater: typeof Updater,
+    native: DesktopContext["native"],
   ) {
     // Electrobun checks the public manifest without using GitHub's REST API quota.
     const info = yield* Effect.tryPromise({
       catch: (cause) => new UpdateError({ cause, message: "Unable to verify" }),
-      try: () => updater.checkForUpdate(),
+      try: () => native.checkForUpdate(),
     });
     if (closed) {
       return snapshot();
@@ -256,7 +251,7 @@ const make = Effect.gen(function* () {
       releaseUrl: null,
       status: "checking",
     });
-    const checked = yield* Effect.result(native ? readNativeLatest(native) : githubCheck);
+    const checked = yield* Effect.result(desktop ? readNativeLatest(desktop.native) : githubCheck);
     if (Result.isFailure(checked) && !closed) {
       current.status = "error";
       current.error = checked.failure.message;
@@ -297,7 +292,6 @@ const make = Effect.gen(function* () {
       yield* Fiber.interrupt(restart);
       restart = null;
     }
-    yield* ScopedRef.set(nativeSubscription, Effect.void);
     if (timer) {
       yield* Fiber.interrupt(timer);
       timer = null;
@@ -321,43 +315,14 @@ const make = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => close());
 
   return {
-    attachNative: Effect.fn("Updates.attachNative")(function* (
-      updater: typeof Updater,
-      install: DesktopContext["updates"]["install"],
-      onAvailable: (version: string) => void,
-    ) {
+    attachNative(host: DesktopContext, onAvailable: (version: string) => void) {
       if (closed) {
         return;
       }
-      if (native !== updater) {
-        yield* ScopedRef.set(
-          nativeSubscription,
-          Effect.acquireRelease(
-            Effect.try({
-              catch: (cause) =>
-                new UpdateError({ cause, message: "Unable to observe native updates" }),
-              try: () =>
-                updater.onStatusChange((entry) => {
-                  if (closed) {
-                    return;
-                  }
-                  if (entry.status === "download-progress" && current.status === "downloading") {
-                    current.progress = entry.details?.progress ?? null;
-                  }
-                  if (entry.status === "error") {
-                    current.error = entry.details?.errorMessage ?? entry.message;
-                  }
-                }),
-            }),
-            () => Effect.sync(() => updater.onStatusChange(null)),
-          ),
-        );
-        native = updater;
-      }
-      installUpdate = install;
+      desktop = host;
       notify = onAvailable;
       current.automatic = true;
-    }, Effect.uninterruptible),
+    },
     check,
     close,
     download: Effect.fn("Updates.download")(function* () {
@@ -441,9 +406,8 @@ const make = Effect.gen(function* () {
       if (closed) {
         return problem(409, { detail: "The update service is shutting down" });
       }
-      const updater = native;
-      const install = installUpdate;
-      if (!(updater && install) || preparation || current.status !== "ready") {
+      const host = desktop;
+      if (!host || preparation || current.status !== "ready") {
         return problem(409, { detail: "Download an update before restarting" });
       }
       current.status = "restarting";
@@ -456,11 +420,13 @@ const make = Effect.gen(function* () {
                 cause,
                 message: cause instanceof Error ? cause.message : "Unable to install update",
               }),
-            try: () => install(),
+            try: () => host.updates.install(),
           }),
         );
         if (Result.isFailure(installed) && !closed) {
-          current.status = updater.updateInfo().updateReady ? "ready" : "available";
+          const info = yield* Effect.result(Effect.tryPromise(() => host.native.updateInfo()));
+          current.status =
+            Result.isSuccess(info) && info.success.updateReady ? "ready" : "available";
           current.error = installed.failure.message;
         }
       }).pipe(Effect.tapCause(report("install")));
@@ -483,8 +449,8 @@ const make = Effect.gen(function* () {
       if (closed) {
         return problem(409, { detail: "The update service is shutting down" });
       }
-      const updater = native;
-      if (!updater) {
+      const host = desktop;
+      if (!host) {
         return problem(409, { detail: "In-app updates require the installed desktop app" });
       }
       if (current.status === "downloading" || current.status === "ready") {
@@ -500,8 +466,11 @@ const make = Effect.gen(function* () {
             // The native SDK cannot cancel this download. Drain it before releasing the host.
             Effect.tryPromise({
               catch: (cause) => new UpdateError({ cause, message: "Unable to prepare update" }),
-              try: () => updater.downloadUpdate(),
-            }).pipe(Effect.map(() => updater.updateInfo())),
+              try: async () => {
+                await host.native.downloadUpdate();
+                return await host.native.updateInfo();
+              },
+            }),
           );
           if (closed) {
             return;
