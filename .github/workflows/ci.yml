@@ -76,5 +76,6 @@ jobs:
 
       - run: bunx --bun tsc --noEmit
 
-      # Integration tests spawn real servers; limit contention on Windows runners.
-      - run: bun run test ${{ runner.os == 'Windows' && '--parallel=2' || '' }}
+      # Integration tests spawn real servers; limit contention on Windows runners, where process
+      # startup and file I/O run about twice as slowly, so the default test budget doubles there.
+      - run: bun run test ${{ runner.os == 'Windows' && '--parallel=2 --timeout 60000' || '' }}
