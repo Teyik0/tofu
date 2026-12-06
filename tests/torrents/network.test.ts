@@ -408,7 +408,19 @@ test("torrent bandwidth, live IP bans and transfer choices survive restart and p
   const {
     session: { port },
   } = success(await server.client.host.get());
-  await using incoming = await idlePeer(source.torrentFile, `127.0.0.1:${port}`);
+  console.error(`tofu-diag-test ${Date.now()} idle peer connects to ${port}`);
+  let opened: Awaited<ReturnType<typeof idlePeer>>;
+  try {
+    opened = await idlePeer(source.torrentFile, `127.0.0.1:${port}`);
+  } catch (error) {
+    console.error(`tofu-diag-test ${Date.now()} idle peer failed: ${String(error)}`);
+    server.child.kill();
+    const lines = (await server.output).split(/\r?\n/).filter((line) => line.includes("tofu-diag"));
+    console.error(lines.slice(-300).join("\n"));
+    throw error;
+  }
+  await using incoming = opened;
+  console.error(`tofu-diag-test ${Date.now()} idle peer answered`);
   success(await server.client.torrents({ id: source.id }).ban.post({ address: "127.0.0.1" }));
   const stopped = await waitFor(
     async () => success(await server.client.torrents({ id: source.id }).get()),

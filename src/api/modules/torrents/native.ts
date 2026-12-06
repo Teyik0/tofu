@@ -279,6 +279,8 @@ export class NativeClient extends EventEmitter {
         "piece_progress",
         "ip_block",
         "performance_warning",
+        "peer",
+        "connect",
       ]),
       connections_limit: options.maxConnections ?? 200,
       enable_dht: options.dht !== false,
@@ -418,6 +420,8 @@ export class NativeClient extends EventEmitter {
     });
   }
 
+  private diagListener = "";
+
   private async tick() {
     // The engine ticks on its own; one state_update alert per changed torrent selects the refreshes.
     const posted = await this.engine.post_torrent_updates();
@@ -440,6 +444,9 @@ export class NativeClient extends EventEmitter {
       ),
     );
     for (const alert of batch.data.alerts) {
+      if (/^(incoming_connection|peer_|listen_|torrent_error)/.test(alert.type)) {
+        console.error(`tofu-diag ${Date.now()} alert ${JSON.stringify(alert, (_, v) => (typeof v === "bigint" ? v.toString() : v))}`);
+      }
       const torrent = this.handles.get(alert.handle);
       if (torrent) {
         changed.add(torrent);
@@ -454,6 +461,12 @@ export class NativeClient extends EventEmitter {
     // Issue the commands together: the SDK pipelines them through its native command slots.
     await Promise.all([...changed].map((torrent) => torrent.refresh()));
     this.ticks += 1;
+    const listener = await this.engine.listen_tcp_snapshot();
+    const listenerText = JSON.stringify(listener.data ?? listener.error, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+    if (listenerText !== this.diagListener) {
+      this.diagListener = listenerText;
+      console.error(`tofu-diag ${Date.now()} listener ${listenerText}`);
+    }
     if (this.ticks % 4 === 0) {
       const stats = await this.engine.session_stats();
       if (stats.error === null) {

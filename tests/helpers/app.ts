@@ -164,7 +164,7 @@ export async function application(options?: {
             }
           },
         }).api;
-        return { child, client, stop, url };
+        return { child, client, output, stop, url };
       } catch (error) {
         if (child.exitCode === null && process.platform === "win32") {
           // A startup that never listens prints no error: report every native thread stack.
