@@ -29,6 +29,11 @@ if (shutdownPath) {
   timer.unref();
 }
 
+// A stalled startup prints these marks only while its JavaScript thread still runs.
+for (const seconds of [5, 10, 15]) {
+  setTimeout(() => console.error(`tofu-test: alive after ${seconds} s`), seconds * 1000).unref();
+}
+
 // Point provider endpoints at the local HTTP fixture without replacing application services.
 const provider = process.env.TOFU_TEST_PROVIDER;
 if (provider) {

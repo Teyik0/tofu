@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -141,6 +142,15 @@ export async function application(options?: {
         }).api;
         return { child, client, stop, url };
       } catch (error) {
+        const debuggerPath = "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe";
+        if (child.exitCode === null && process.platform === "win32" && existsSync(debuggerPath)) {
+          // A startup that never listens prints no error: report every native thread stack.
+          const dump = Bun.spawnSync(
+            [debuggerPath, "-pv", "-p", String(child.pid), "-c", "~*kn 40; qd"],
+            { timeout: 60_000 },
+          );
+          console.error(`Native stacks of the stalled application:\n${dump.stdout.toString()}`);
+        }
         if (child.exitCode === null) {
           child.kill("SIGKILL");
         }
