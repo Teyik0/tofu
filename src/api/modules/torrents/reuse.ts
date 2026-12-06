@@ -65,7 +65,7 @@ export const inspectReuse = Effect.fn("Torrent.reuse.inspect")(function* (
   }
   // parse-torrent joins file paths with the platform separator ("\" on Windows). Rebuild them with
   // "/" from the raw components so a backslash inside a name still fails the unsafe-path check.
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
   const rawFiles: { path?: Uint8Array[]; "path.utf-8"?: Uint8Array[] }[] = parsed.info?.files ?? [];
   const torrentFiles = parsed.files.map((file, index) => {
     const parts = rawFiles[index]?.["path.utf-8"] ?? rawFiles[index]?.path ?? [];
