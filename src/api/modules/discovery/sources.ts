@@ -1,9 +1,9 @@
 import { Effect, Semaphore } from "effect";
+
 import type { SourcePluginId } from "../plugins/model";
 import type { DiscoveryResult, FeedRelease } from "./model";
 
 interface SourceQueries {
-  accept: (release: FeedRelease) => boolean;
   active: (source: SourcePluginId) => boolean;
   concurrency?: number;
   enough: (releases: FeedRelease[]) => Effect.Effect<boolean>;
@@ -15,7 +15,7 @@ interface SourceQueries {
 
 /** Interactive searches share three slots; automation retains ordered fallbacks. */
 export const collectSourceQueries = Effect.fn("Discovery.collectSourceQueries")(function* (
-  plan: SourceQueries
+  plan: SourceQueries,
 ) {
   const releases: FeedRelease[] = [];
   const errors = new Map<SourcePluginId, DiscoveryResult["errors"][number]>();
@@ -34,19 +34,19 @@ export const collectSourceQueries = Effect.fn("Discovery.collectSourceQueries")(
                   return;
                 }
                 const found = yield* plan.search(query, source);
-                releases.push(...found.releases.filter(plan.accept));
+                releases.push(...found.releases);
                 for (const error of found.errors) {
                   errors.set(error.sourceId, error);
                 }
                 plan.progress?.({ errors: [...errors.values()], releases });
                 stopped =
                   stopped || found.errors.length > 0 || (yield* plan.enough(found.releases));
-              })
+              }),
             ),
-          { concurrency: source === "c411" ? 1 : (plan.concurrency ?? 1), discard: true }
+          { concurrency: source === "c411" ? 1 : (plan.concurrency ?? 1), discard: true },
         );
       }),
-    { concurrency: 3, discard: true }
+    { concurrency: 3, discard: true },
   );
   // Query variants can reuse feed IDs. Keep every candidate until the caller applies its domain filters.
   return { errors: [...errors.values()], releases };

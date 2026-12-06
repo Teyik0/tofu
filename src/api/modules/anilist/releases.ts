@@ -1,59 +1,37 @@
-import type { Effect } from "effect";
 import { normalizeTitle } from "../../lib/title";
 import type { AutomationPreferences } from "../automation/model";
 import { interpretLocally, localMatch } from "../automation/rules";
 import type { FeedRelease } from "../discovery/model";
 import { parseDiscovery } from "../discovery/service";
-import type { AniListService } from "./service";
 import type { AniListEntry, AniListMedia } from "./types";
 
-const partNumber = /\bpart\s*(\d+)\b/i;
-const partSuffix = /\s+part\s*\d+$/i;
-const romanSeasonSuffix = /\s+([IVX]+)$/i;
-const courPartSuffix = /\s+(?:\(\s*)?(?:part|cour)\s*(\d+)\s*\)?$/i;
-const subtitleSeparator = /:\s+/;
-const romanSeasons = [
-  "I",
-  "II",
-  "III",
-  "IV",
-  "V",
-  "VI",
-  "VII",
-  "VIII",
-  "IX",
-  "X",
-  "XI",
-  "XII",
-  "XIII",
-  "XIV",
-  "XV",
-  "XVI",
-  "XVII",
-  "XVIII",
-  "XIX",
-  "XX",
-];
+const partNumber = /\bpart\s*(?<part>\d+)\b/iu;
+const partSuffix = /\s+part\s*\d+$/iu;
+const romanSeasonSuffix = /\s+(?<roman>[IVX]+)$/iu;
+const courPartSuffix = /\s+(?:\(\s*)?(?:part|cour)\s*(?<part>\d+)\s*\)?$/iu;
+const subtitleSeparator = /:\s+/u;
+const romanSeasons =
+  "I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX".split(" ");
 
-export function animeSeriesTitle(title: string, season: number | null) {
+function animeSeriesTitle(title: string, season: number | null) {
   const parsed = parseDiscovery(title);
   const series = parsed.season === season ? parsed.title : title;
   const roman = series.match(romanSeasonSuffix);
   if (
     season !== null &&
-    roman?.[1] &&
-    romanSeasons.indexOf(roman[1].toUpperCase()) + 1 === season
+    roman?.groups?.roman &&
+    romanSeasons.indexOf(roman.groups.roman.toUpperCase()) + 1 === season
   ) {
     return series.slice(0, roman.index).trim();
   }
   return series;
 }
 
-export function animeSearchPlan(
+function animeSearchPlan(
   entry: AniListMedia,
   seriesTitles: string[],
   season: number | null,
-  part: number | null
+  part: number | null,
 ) {
   const names = [...new Set(seriesTitles)];
   const requestedPart = part ?? 1;
@@ -65,7 +43,7 @@ export function animeSearchPlan(
           ...entry.aliases,
           ...names.map(
             (title) =>
-              `${title}${season ? ` Season ${season}` : ""}${requestedPart > 1 ? ` Part ${requestedPart}` : ""}`
+              `${title}${season ? ` Season ${season}` : ""}${requestedPart > 1 ? ` Part ${requestedPart}` : ""}`,
           ),
         ]),
       ],
@@ -86,21 +64,21 @@ export function animeSearchPlan(
 export function localAnimeSearch(entry: AniListMedia) {
   const aliases = [
     ...new Map(
-      [entry.title, ...entry.aliases].map((title) => [normalizeTitle(title), title])
+      [entry.title, ...entry.aliases].map((title) => [normalizeTitle(title), title]),
     ).values(),
   ];
-  const part = aliases.map((title) => title.match(courPartSuffix)?.[1]).find(Boolean);
+  const part = aliases.map((title) => title.match(courPartSuffix)?.groups?.part).find(Boolean);
   const withoutParts = aliases.map((title) => title.replace(courPartSuffix, "").trim());
   const explicitSeason = withoutParts
     .map((title) => parseDiscovery(title).season)
     .find((candidate) => candidate !== null);
   const romanVotes = withoutParts.map((title) => {
-    const roman = title.match(romanSeasonSuffix)?.[1];
+    const roman = title.match(romanSeasonSuffix)?.groups?.roman;
     return roman ? romanSeasons.indexOf(roman.toUpperCase()) + 1 : 0;
   });
   // Require agreement between distinct aliases before interpreting a Roman numeral as a season.
   const romanSeason = romanVotes.find(
-    (candidate) => candidate > 1 && romanVotes.filter((vote) => vote === candidate).length > 1
+    (candidate) => candidate > 1 && romanVotes.filter((vote) => vote === candidate).length > 1,
   );
   const season = explicitSeason ?? romanSeason ?? null;
   const titles = withoutParts.slice(0, 2).map((title) => {
@@ -112,17 +90,17 @@ export function localAnimeSearch(entry: AniListMedia) {
 }
 
 export function animeEpisodeOffset(entry: AniListMedia, library: AniListEntry[]) {
-  const part = Number(entry.title.match(partNumber)?.[1] ?? 1);
+  const part = Number(entry.title.match(partNumber)?.groups?.part ?? 1);
   let offset = 0;
   const bases = new Set(
-    entry.aliases.map((alias) => normalizeTitle(alias.replace(partSuffix, "")))
+    entry.aliases.map((alias) => normalizeTitle(alias.replace(partSuffix, ""))),
   );
   for (let previous = 1; previous < part; previous += 1) {
     const predecessor = library.find(
       (candidate) =>
         candidate.mediaId !== entry.mediaId &&
-        Number(candidate.title.match(partNumber)?.[1] ?? 1) === previous &&
-        candidate.aliases.some((alias) => bases.has(normalizeTitle(alias.replace(partSuffix, ""))))
+        Number(candidate.title.match(partNumber)?.groups?.part ?? 1) === previous &&
+        candidate.aliases.some((alias) => bases.has(normalizeTitle(alias.replace(partSuffix, "")))),
     );
     if (!predecessor?.episodes) {
       return null;
@@ -135,7 +113,7 @@ export function animeEpisodeOffset(entry: AniListMedia, library: AniListEntry[])
 export function animeReleaseCandidate(
   entry: AniListMedia,
   preferences: AutomationPreferences,
-  release: FeedRelease
+  release: FeedRelease,
 ) {
   if (release.anilistId !== undefined && release.anilistId !== entry.mediaId) {
     return false;
@@ -153,10 +131,10 @@ export function animeReleaseCandidate(
   ) {
     return false;
   }
-  const requestedPart = Number(entry.title.match(partNumber)?.[1] ?? 1);
+  const requestedPart = Number(entry.title.match(partNumber)?.groups?.part ?? 1);
   const releasePart = Number(
-    release.title.match(partNumber)?.[1] ??
-      (release.sourceEpisode === undefined ? 1 : requestedPart)
+    release.title.match(partNumber)?.groups?.part ??
+      (release.sourceEpisode === undefined ? 1 : requestedPart),
   );
   if (
     (!mapped && releasePart !== requestedPart) ||
@@ -180,7 +158,7 @@ export function animeReleaseCandidate(
 export function matchesAnimeRelease(
   entry: AniListMedia,
   preferences: AutomationPreferences,
-  release: FeedRelease
+  release: FeedRelease,
 ) {
   if (!animeReleaseCandidate(entry, preferences, release)) {
     return false;
@@ -195,7 +173,7 @@ export function matchesAnimeRelease(
         return true;
       }
       const parsed = parseDiscovery(
-        release.sourceEpisode === undefined ? alias : alias.replace(partSuffix, "")
+        release.sourceEpisode === undefined ? alias : alias.replace(partSuffix, ""),
       );
       return (
         parsed.season !== null &&
@@ -215,15 +193,10 @@ export function matchesAnimeRelease(
 export function animeQueries(
   entry: AniListMedia,
   preferences: AutomationPreferences,
-  searchTitles?: string[]
+  searchTitles?: string[],
 ) {
   const titles = searchTitles ?? [...new Set([entry.title, ...entry.aliases])].slice(0, 2);
   return preferences.languages.length
     ? titles.flatMap((title) => preferences.languages.map((language) => `${title} ${language}`))
     : titles;
 }
-
-export type AniListReleases = Extract<
-  Effect.Success<ReturnType<AniListService["releases"]>>,
-  { releases: FeedRelease[] }
->;

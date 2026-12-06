@@ -37,7 +37,7 @@ export class CanvasVideoFullscreen {
     context: AudioContext,
     output: GainNode,
     changed: (active: boolean) => void,
-    failed: (cause: unknown) => void
+    failed: (cause: unknown) => void,
   ) {
     this.active = false;
     this.ready = false;
@@ -103,6 +103,7 @@ export class CanvasVideoFullscreen {
     try {
       this.draw();
       await this.video.play();
+      // biome-ignore lint/suspicious/noUnnecessaryConditions: dispose() can run while play() is pending.
       if (!this.disposed) {
         this.ready = true;
         this.video.pause();
@@ -252,12 +253,11 @@ export class CanvasVideoFullscreen {
       0,
       0,
       this.picture.width,
-      this.picture.height
+      this.picture.height,
     );
-    const capturedTrack = this.stream.getVideoTracks()[0] as
-      | CanvasCaptureMediaStreamTrack
-      | undefined;
-    capturedTrack?.requestFrame?.();
+    (
+      this.stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined
+    )?.requestFrame?.();
     if (this.active || !this.ready) {
       this.frame = requestAnimationFrame(this.draw);
     }

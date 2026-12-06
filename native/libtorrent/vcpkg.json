@@ -1,0 +1,25 @@
+{
+  "name": "tofu-libtorrent",
+  "version-string": "2.1.2",
+  "builtin-baseline": "19c330612911442c9939e4a89f85c97603089389",
+  "dependencies": [
+    "boost-asio",
+    "boost-beast",
+    "boost-config",
+    "boost-container",
+    "boost-crc",
+    "boost-date-time",
+    "boost-functional",
+    "boost-intrusive",
+    "boost-json",
+    "boost-logic",
+    "boost-multi-index",
+    "boost-multiprecision",
+    "boost-pool",
+    "boost-predef",
+    "boost-range",
+    "boost-smart-ptr",
+    "boost-system",
+    "openssl"
+  ]
+}

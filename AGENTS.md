@@ -3,6 +3,24 @@
 These rules apply throughout the repository, to both new files and changes to existing code.
 Always use ponytail skills when starting a feature.
 
+## Forms
+
+- Every form must use Formisch (`@formisch/react`) for field state, validation, and submission. Do not manage form fields with standalone React state or use raw `<form>` submission handlers.
+- Use `useForm`, `useField`, and Formisch's `Form` component with Valibot schemas. Reuse existing schemas where applicable.
+
+## No useEffect or useLayoutEffect
+
+- Banned: never import or call `useEffect` or `useLayoutEffect` from React, in new or existing code. Migrate existing call sites away from it; do not add new ones.
+- Do not hide the banned hook behind a custom hook, wrapper, or helper that merely forwards either banned hook. The replacement must be the real pattern for the job.
+- Prefer, in order of fit:
+  - Derive state during render (computed values, `useMemo`) instead of synchronizing state after render.
+  - Handle the work in the event that causes it (a click, a submit, a callback prop) instead of reacting to a change after the fact.
+  - `useEffectEvent` for event-like reads that must see fresh props and state without re-running.
+  - Ref callbacks with their cleanup functions (React 19) for mount/unmount work, DOM setup, and teardown.
+  - `useSyncExternalStore` for subscriptions to external sources.
+  - Timers and intervals scheduled in a ref callback, with the id held in a ref and teardown in the ref cleanup.
+- Do not change runtime behavior to make a banned hook easier to remove; the migrated code must keep the same behavior.
+
 ## Learning more about Effect
 
 This repository uses the Effect Typescript library.
@@ -141,10 +159,10 @@ interface TorrentEngineOptions {
 }
 ```
 
-## Furin and Electrobun dependency patches
+## Dependency patches
 
-- Do not create, modify, or apply patches to Furin, Electrobun, or `@teyik0/furin-electrobun` without explicit user permission. This includes direct edits in `node_modules`, patch files, and patched vendored sources or package archives.
-- If a patch is absolutely necessary, explain why and describe the exact proposed changes, then request and wait for the user's explicit approval before making the patch.
+- Do not create, modify, or apply patches to any third-party library or dependency without the user's explicit prior approval. This includes direct edits in `node_modules`, patch files, patched vendored sources or package archives, and forks used to bypass this rule.
+- Consider a dependency patch only when absolutely necessary. Explain why it is required, which dependency is affected, and the exact proposed changes, then request and wait for the user's explicit approval before making or applying the patch. Authorization to fix a bug or implement a feature does not authorize patching dependencies.
 
 ## Isomorphic Eden client: mandatory and protected
 
@@ -159,6 +177,7 @@ Required implementation:
 import { treaty } from "@elysia/eden";
 import { createIsomorphicFn } from "@teyik0/furin";
 import { furinSync } from "@teyik0/furin/client";
+
 import { type Api, apiPlugin } from "@/api";
 
 export const api = createIsomorphicFn()
@@ -184,6 +203,7 @@ Required pattern:
 
 ```ts
 import { defineRootRoute } from "@teyik0/furin";
+
 import { api } from "../lib/client";
 
 export const route = defineRootRoute()

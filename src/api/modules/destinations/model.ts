@@ -1,15 +1,4 @@
-import type { InferOutput } from "valibot";
-import {
-  boolean,
-  maxLength,
-  minLength,
-  nullable,
-  object,
-  optional,
-  picklist,
-  pipe,
-  string,
-} from "valibot";
+import * as v from "valibot";
 
 export const destinationIconNames = [
   "folder",
@@ -26,42 +15,35 @@ export const destinationIconNames = [
   "flame",
 ] as const;
 
-export const createDestinationSchema = object({
-  autoAddTorrentFiles: optional(boolean()),
-  deleteTorrentFileAfterAdd: optional(nullable(boolean())),
-  downloadPath: pipe(string(), minLength(1), maxLength(4096)),
-  icon: optional(picklist(destinationIconNames)),
-  name: pipe(string(), minLength(1), maxLength(80)),
-  pinned: optional(boolean()),
+export const updateDestinationSchema = v.object({
+  autoAddTorrentFiles: v.optional(v.boolean()),
+  deleteTorrentFileAfterAdd: v.optional(v.nullable(v.boolean())),
+  downloadPath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
+  icon: v.optional(v.picklist(destinationIconNames)),
+  moveFiles: v.optional(v.boolean()),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+  pinned: v.optional(v.boolean()),
 });
 
-export const updateDestinationSchema = object({
-  autoAddTorrentFiles: optional(boolean()),
-  deleteTorrentFileAfterAdd: optional(nullable(boolean())),
-  downloadPath: pipe(string(), minLength(1), maxLength(4096)),
-  icon: optional(picklist(destinationIconNames)),
-  moveFiles: optional(boolean()),
-  name: pipe(string(), minLength(1), maxLength(80)),
-  pinned: optional(boolean()),
-});
+export const createDestinationSchema = v.omit(updateDestinationSchema, ["moveFiles"]);
 
-export const destinationPresentationSchema = object({
-  icon: optional(picklist(destinationIconNames)),
-  pinned: optional(boolean()),
+export const destinationPresentationSchema = v.object({
+  icon: v.optional(v.picklist(destinationIconNames)),
+  pinned: v.optional(v.boolean()),
 });
 
 /** A thread placed beneath an owner-created storage root, by root ID and relative folder. */
-export const destinationWithinRootSchema = object({
-  folder: pipe(string(), maxLength(1024)),
-  id: optional(string()),
-  moveFiles: optional(boolean()),
-  name: pipe(string(), minLength(1), maxLength(80)),
-  rootId: string(),
+export const destinationWithinRootSchema = v.object({
+  folder: v.pipe(v.string(), v.maxLength(1024)),
+  id: v.optional(v.string()),
+  moveFiles: v.optional(v.boolean()),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+  rootId: v.string(),
 });
 
-export const storageRootSchema = object({
-  name: pipe(string(), minLength(1), maxLength(80)),
-  path: pipe(string(), minLength(1), maxLength(4096)),
+export const storageRootSchema = v.object({
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+  path: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
 });
 
 export type DestinationIconName = (typeof destinationIconNames)[number];
@@ -78,6 +60,6 @@ export interface Destination {
   pinned: boolean;
 }
 
-export type DestinationInput = InferOutput<typeof updateDestinationSchema>;
+export type DestinationInput = v.InferOutput<typeof updateDestinationSchema>;
 
-export type DestinationPresentation = InferOutput<typeof destinationPresentationSchema>;
+export type DestinationPresentation = v.InferOutput<typeof destinationPresentationSchema>;

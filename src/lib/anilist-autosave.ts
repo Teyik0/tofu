@@ -19,30 +19,37 @@ export function createAniListAutosave({
 }) {
   let queued: AniListListUpdate = {};
   let running: Promise<void> | null = null;
-  const drain = async () => {
-    while (Object.keys(queued).length) {
-      const changes = queued;
-      queued = {};
-      report({ error: null, status: "saving" });
-      try {
-        // biome-ignore lint/performance/noAwaitInLoops: AniList writes must stay ordered.
-        await write(changes);
-      } catch (cause) {
-        queued = { ...changes, ...queued };
-        report({
-          error: errorMessage(cause, "Unable to save to AniList"),
-          status: "failed",
-        });
-        return;
-      }
-    }
-    report({ error: null, status: "saved" });
-  };
   const flush = () => {
-    running ??= drain().finally(() => {
-      running = null;
-    });
-    return running;
+    if (running) {
+      return running;
+    }
+    const completion = Promise.withResolvers<void>();
+    running = completion.promise;
+    const drain = async () => {
+      try {
+        while (Object.keys(queued).length) {
+          const changes = queued;
+          queued = {};
+          report({ error: null, status: "saving" });
+          try {
+            // biome-ignore lint/performance/noAwaitInLoops: AniList writes must stay ordered.
+            await write(changes);
+          } catch (cause) {
+            queued = { ...changes, ...queued };
+            report({ error: errorMessage(cause, "Unable to save to AniList"), status: "failed" });
+            return;
+          }
+        }
+        report({ error: null, status: "saved" });
+      } catch (cause) {
+        completion.reject(cause);
+      } finally {
+        running = null;
+        completion.resolve();
+      }
+    };
+    void drain();
+    return completion.promise;
   };
   return {
     retry: flush,

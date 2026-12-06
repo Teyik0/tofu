@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+
 import { treaty } from "@elysia/eden";
+
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
 
 test("the network companion starts explicitly and rejected changes keep sharing off", async () => {
-  await using app = await application({ entry: "tests/helpers/network-server.ts" });
+  await using app = await application({ entry: "tests/helpers/servers/network-server.ts" });
   const { client, url } = await app.start();
   const state = success(await client.connections.get());
   expect(state.listening.port).toBe(Number(new URL(url).port));
@@ -19,7 +21,7 @@ test("the network companion starts explicitly and rejected changes keep sharing 
         lanPort: state.listening.port,
         transport: "lan",
       })
-    ).status
+    ).status,
   ).toBe(400);
   expect((await client.connections.put({ enabled: true, transport: "lan" })).status).toBe(409);
 
@@ -36,7 +38,7 @@ test("the network companion starts explicitly and rejected changes keep sharing 
 });
 
 test("local HTTPS forwarding is restored during initialization and released on shutdown", async () => {
-  await using app = await application({ entry: "tests/helpers/network-server.ts" });
+  await using app = await application({ entry: "tests/helpers/servers/network-server.ts" });
   const server = await app.start();
   const certificate = success(await server.client.connections.certificate.post());
   expect(certificate.fingerprint).toBeString();

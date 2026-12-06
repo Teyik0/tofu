@@ -1,9 +1,10 @@
 import { useRouter } from "@teyik0/furin/link";
 import { createSyncClient } from "@teyik0/furin/sync/client";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useEffect, useRef } from "react";
-import type { LibraryState } from "../api/modules/dashboard/projection";
-import type { ThemePreference } from "../api/modules/settings/model";
+import { useCallback, useRef, useSyncExternalStore } from "react";
+
+import type { LibraryState } from "../api/modules/torrents/projection";
+import type { ThemePreference } from "../api/modules/torrents/settings-model";
 import { api } from "../lib/client";
 import { destinationFromPath, isPreferencesPath, selectedTorrentId } from "../lib/navigation";
 import {
@@ -19,6 +20,9 @@ import {
 } from "../state/workspace";
 
 const THEMES = new Set<string>(["system", "light", "dark"]);
+
+/** Snapshot of subscriptions whose events update atoms instead of component state. */
+const neverChanged = () => 0;
 
 /**
  * The single owner of this workspace's connection to its server: it confirms the session,
@@ -49,25 +53,66 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
       ? selectedTorrentId(
           live.torrents,
           destination,
-          typeof search.torrent === "string" ? search.torrent : undefined
+          typeof search.torrent === "string" ? search.torrent : undefined,
         )
       : null;
 
-  useEffect(() => {
-    const stored = window.localStorage.getItem(themeStorageKey(serverId));
-    setTheme(stored && THEMES.has(stored) ? (stored as ThemePreference) : serverTheme);
-  }, [serverId, serverTheme, setTheme]);
+  const attachThemeRestore = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element) {
+        const stored = window.localStorage.getItem(themeStorageKey(serverId));
+        setTheme(stored && THEMES.has(stored) ? (stored as ThemePreference) : serverTheme);
+      }
+    },
+    [serverId, serverTheme, setTheme],
+  );
 
-  useEffect(() => {
-    // Fresh loader data replaces the shared library until the live query completes.
-    setDashboard((current) => ({
-      ...dashboard,
-      detailHost: current?.detailHost ?? null,
-      host: current?.host ?? null,
-    }));
-  }, [dashboard, setDashboard]);
+  const attachDashboardSeed = useCallback(
+    (element: HTMLDivElement | null) => {
+      // Fresh loader data replaces the shared library until the live query completes.
+      if (element) {
+        setDashboard((current) => ({
+          ...dashboard,
+          detailHost: current?.detailHost ?? null,
+          host: current?.host ?? null,
+        }));
+      }
+    },
+    [dashboard, setDashboard],
+  );
 
-  useEffect(() => {
+  const attachSessionConfirm = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element) {
+        return;
+      }
+      // A pending invitation kept by /pair for reloads is never needed once the library opens.
+      try {
+        window.sessionStorage.removeItem("tofu-invitation");
+      } catch {
+        // Storage is unavailable, so the pairing page kept nothing.
+      }
+      const controller = new AbortController();
+      const confirmSession = async () => {
+        try {
+          const { data, error } = await api.session.get({
+            fetch: { signal: controller.signal },
+          });
+          if (!(controller.signal.aborted || error)) {
+            setSession((current) => current ?? data);
+          }
+        } catch {
+          // The live connection handles expiration and retries when the server is unavailable.
+        }
+      };
+      void confirmSession();
+      return () => controller.abort();
+    },
+    [setSession],
+  );
+
+  // The live connection is external state: Furin events update atoms through these subscriptions.
+  const subscribeLive = useCallback(() => {
     const client = createSyncClient({
       fetch: { cache: "no-store", credentials: "include" },
       url: window.location.origin,
@@ -102,14 +147,17 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
       setAniListNotificationRevision(0);
     }
     void checkNotifications();
+    let connected = false;
     const connection = client.subscribeConnection(({ status }) => {
+      const becameConnected = status === "connected" && !connected;
+      connected = status === "connected";
       if (status === "unauthorized") {
         setSession(null);
         setDashboard(null);
         window.location.assign("/signed-out?reason=expired");
       } else if (status !== "closed") {
         setConnection(status === "connected" ? "connected" : "reconnecting");
-        if (status === "connected") {
+        if (becameConnected) {
           void checkNotifications();
         }
       }
@@ -133,7 +181,7 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
         authorization.current = version;
         setSession(data.viewer);
         setDashboard(data);
-      }
+      },
     );
     const reconnect = (event: Event) => {
       if (event.type === "online" || document.visibilityState === "visible") {
@@ -163,39 +211,50 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
     setDashboard,
     setSession,
   ]);
+  useSyncExternalStore(subscribeLive, neverChanged, neverChanged);
 
-  useEffect(() => {
-    // A pending invitation kept by /pair for reloads is never needed once the library opens.
-    try {
-      window.sessionStorage.removeItem("tofu-invitation");
-    } catch {
-      // Storage is unavailable, so the pairing page kept nothing.
-    }
-  }, []);
+  const attachThemeDataset = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element) {
+        document.documentElement.dataset.theme = theme;
+      }
+    },
+    [theme],
+  );
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+  const attachBackPaths = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element && !isPreferencesPath(path)) {
+        setBackPath(path);
+      }
+      if (element && inAniList) {
+        setAniListBackPath(path);
+      }
+    },
+    [path, inAniList, setBackPath, setAniListBackPath],
+  );
 
-  useEffect(() => {
-    if (!isPreferencesPath(path)) {
-      setBackPath(path);
-    }
-  }, [path, setBackPath]);
+  const attachAniListBackPathExpiry = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (!element || inAniList) {
+        return;
+      }
+      const timeout = window.setTimeout(() => setAniListBackPath("/anilist"), 3 * 60_000);
+      return () => window.clearTimeout(timeout);
+    },
+    [inAniList, setAniListBackPath],
+  );
 
-  useEffect(() => {
-    if (path === "/anilist" || path === "/anilist/notifications") {
-      setAniListBackPath(path);
-    }
-  }, [path, setAniListBackPath]);
-
-  useEffect(() => {
-    if (inAniList) {
-      return;
-    }
-    const timeout = window.setTimeout(() => setAniListBackPath("/anilist"), 3 * 60_000);
-    return () => window.clearTimeout(timeout);
-  }, [inAniList, setAniListBackPath]);
-
-  return null;
+  // The anchors host the imperative concerns above: attachment runs the work at commit time,
+  // `null` detachment is a no-op, and dependency-driven identity changes replay only one concern.
+  return (
+    <div aria-hidden="true" hidden>
+      <div ref={attachThemeRestore} />
+      <div ref={attachDashboardSeed} />
+      <div ref={attachSessionConfirm} />
+      <div ref={attachThemeDataset} />
+      <div ref={attachBackPaths} />
+      <div ref={attachAniListBackPathExpiry} />
+    </div>
+  );
 }

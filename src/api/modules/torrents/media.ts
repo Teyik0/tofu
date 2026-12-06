@@ -2,13 +2,16 @@ import { createLogger } from "evlog";
 import "@teyik0/furin/server-only";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+
 import { Effect, Result } from "effect";
-import { type Context, ElysiaStatus, problem } from "elysia";
-import type { EnginePort } from "./service";
+import type { Context } from "elysia";
+import { ElysiaStatus, problem } from "elysia";
+
+import type { TorrentClient } from "./layer";
 
 const CHUNK = 256 * 1024;
 const RANGE_LIMIT = 4 * 1024 * 1024;
-const byteRange = /^bytes=(\d*)-(\d*)$/;
+const byteRange = /^bytes=(?<first>\d*)-(?<last>\d*)$/u;
 const PER_CALLER = 4;
 const GLOBAL = 16;
 
@@ -110,8 +113,8 @@ export async function openMediaStream(options: {
             Effect.tryPromise({
               catch: (error) => error,
               try: () => beforeRead(position, position + length - 1),
-            })
-          )
+            }),
+          ),
         );
         if (Result.isFailure(ready)) {
           await close();
@@ -133,8 +136,8 @@ export async function openMediaStream(options: {
           Effect.tryPromise({
             catch: (error) => error,
             try: () => handle.read(buffer, 0, length, position),
-          })
-        )
+          }),
+        ),
       );
       if (Result.isFailure(read)) {
         await close();
@@ -170,7 +173,7 @@ export async function openMediaStream(options: {
  */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep validation, state changes, and cleanup in the same lifecycle operation.
 export async function streamTorrentFile(options: {
-  engine: EnginePort;
+  engine: TorrentClient["Service"];
   /** Extra response headers, such as CORS for external player links. */
   headers: { [name: string]: string };
   id: string;
@@ -191,14 +194,12 @@ export async function streamTorrentFile(options: {
   };
   using reservation = new DisposableStack();
   reservation.defer(release);
-  const detail = await engine.call("detail", [id]);
+  const detail = await engine.detail(id);
   if (detail instanceof ElysiaStatus) {
-    release();
     return detail;
   }
   const file = detail.files[index];
   if (!file) {
-    release();
     return problem(404, { detail: "File not found" });
   }
   const size = file.length;
@@ -209,9 +210,8 @@ export async function streamTorrentFile(options: {
     "content-type": Bun.file(file.name).type,
   };
   if (!options.range && complete) {
-    const found = await engine.call("file", [id, index]);
+    const found = await engine.file(id, index);
     if (found instanceof ElysiaStatus) {
-      release();
       return found;
     }
     const { path, identity } = found;
@@ -233,7 +233,7 @@ export async function streamTorrentFile(options: {
     reservation.move();
     return response;
   }
-  const [, first = "", last = ""] = byteRange.exec(options.range ?? "bytes=0-") ?? [];
+  const { first = "", last = "" } = byteRange.exec(options.range ?? "bytes=0-")?.groups ?? {};
   // A suffix range ("bytes=-500") requests the last bytes of the file.
   const start = first === "" ? Math.max(size - Number(last), 0) : Number(first);
   const requestedEnd = first === "" || last === "" ? size - 1 : Math.min(Number(last), size - 1);
@@ -242,7 +242,6 @@ export async function streamTorrentFile(options: {
     start > requestedEnd ||
     start >= size
   ) {
-    release();
     options.set.headers["content-range"] = `bytes */${size}`;
     return problem(416, { detail: "The requested range is outside the file" });
   }
@@ -252,24 +251,23 @@ export async function streamTorrentFile(options: {
   let path: string;
   let identity: { dev: number; ino: number };
   if (complete) {
-    const found = await engine.call("file", [id, index]);
+    const found = await engine.file(id, index);
     if (found instanceof ElysiaStatus) {
-      release();
       return found;
     }
     ({ path, identity } = found);
   } else {
     const key = crypto.randomUUID();
-    // Send the wait first so cancellation cannot overtake its registration in the worker.
-    const waiting = engine.call("waitForRange", [key, id, index, start, initialEnd]);
+    // Register the wait first so cancellation cannot overtake it.
+    const waiting = engine.waitForRange(key, id, index, start, initialEnd);
     const cancel = async () => {
       const cancelled = await Effect.runPromise(
         Effect.result(
-          Effect.tryPromise({
+          Effect.try({
             catch: (error) => error,
-            try: () => engine.call("cancelRange", [key]),
-          })
-        )
+            try: () => engine.cancelRange(key),
+          }),
+        ),
       );
       if (Result.isFailure(cancelled)) {
         const log = createLogger({
@@ -289,7 +287,6 @@ export async function streamTorrentFile(options: {
     }
     const found = await waiting;
     if (found instanceof ElysiaStatus) {
-      release();
       return found;
     }
     ({ path, identity } = found);
@@ -303,9 +300,9 @@ export async function streamTorrentFile(options: {
               return true;
             }
             const key = crypto.randomUUID();
-            const waiting = engine.call("waitForRange", [key, id, index, from, to]);
-            const cancel = async () => {
-              await engine.call("cancelRange", [key]);
+            const waiting = engine.waitForRange(key, id, index, from, to);
+            const cancel = () => {
+              engine.cancelRange(key);
             };
             using listener = new DisposableStack();
             listener.defer(() => signal.removeEventListener("abort", cancel));

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+
 import { defaultAutomationPreferences } from "../../src/api/modules/automation/rules";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
@@ -13,7 +14,7 @@ test("generic automations support an optional episode starting point and non-epi
     { id: "guide", title: "Field Guide 2026 MULTI 1080p x264" },
   ];
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -37,12 +38,12 @@ test("generic automations support an optional episode starting point and non-epi
   expect(
     preview.candidates
       .filter((candidate) => !candidate.reason)
-      .map((candidate) => candidate.release.title)
+      .map((candidate) => candidate.release.title),
   ).toEqual(["Example S02E05 VOSTFR 1080p x264"]);
   const rule = success(await client.automations.post(draft));
   const checked = success(await client.automations({ id: rule.id }).run.post({}));
   const decision = checked.decisions.find(
-    (item) => item.automationId === rule.id && item.status === "review"
+    (item) => item.automationId === rule.id && item.status === "review",
   );
   expect(decision?.release.episode).toBe(5);
   expect(decision?.release.season).toBe(2);
@@ -60,7 +61,7 @@ test("generic automations support an optional episode starting point and non-epi
   expect(
     unfiltered.candidates
       .filter((candidate) => !candidate.reason)
-      .map((candidate) => candidate.release.title)
+      .map((candidate) => candidate.release.title),
   ).toEqual(["Field Guide 2026 MULTI 1080p x264"]);
   const saved = success(await client.automations({ id: rule.id }).put(generic));
   expect(saved.id).toBe(rule.id);
@@ -73,7 +74,7 @@ test("generic automations support an optional episode starting point and non-epi
     expect.objectContaining({
       release: expect.objectContaining({ title: "Field Guide 2026 MULTI 1080p x264" }),
       status: "review",
-    })
+    }),
   );
   expect(success(await client.state.get()).torrents).toHaveLength(0);
 });

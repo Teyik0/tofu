@@ -1,33 +1,34 @@
-import { type FSWatcher, watch } from "node:fs";
+import { EventEmitter } from "node:events";
+import type { FSWatcher } from "node:fs";
+import { watch } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
+
 import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Result, Scope } from "effect";
 import { ElysiaStatus } from "elysia";
 import { createLogger } from "evlog";
 import parseTorrent from "parse-torrent";
+
 import { watchedTorrentFiles } from "../../../db/schema";
-import { nativeControl } from "../../../native/control";
 import { Database } from "../../lib/db";
 import { instance } from "../../lib/instance";
 import type { Destination } from "../destinations/model";
-import type { EnginePort } from "./service";
+import { TorrentClient } from "./layer";
 
 const RESCAN_MS = 30_000;
-
-export class TorrentFolderEngine extends Context.Service<TorrentFolderEngine, EnginePort>()(
-  "tofu/torrent-folders/engine"
-) {}
 
 /** Adds the .torrent files that appear in the folder of each thread that opted in. */
 const make = Effect.gen(function* () {
   const db = yield* Database;
-  const engine = yield* TorrentFolderEngine;
+  const engine = yield* TorrentClient;
   const { dataDir } = instance;
   const watchers = new Map<string, FSWatcher | null>();
   const scheduled = new Map<string, ReturnType<typeof setTimeout>>();
   const processing = new Set<string>();
   const lifetime = new AbortController();
+  // The desktop host shows a notification for each torrent this service adds.
+  const events = new EventEmitter<{ added: [{ name: string; destination: string }] }>();
 
   const tasks = yield* Scope.fork(yield* Effect.scope, "parallel");
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
@@ -43,7 +44,7 @@ const make = Effect.gen(function* () {
         watcher?.close();
       }
       watchers.clear();
-    })
+    }),
   );
 
   /** Follows the current thread folders and checks each watched folder for new files. */
@@ -60,7 +61,7 @@ const make = Effect.gen(function* () {
     const folders = new Set(
       snapshot.success.destinations
         .filter((destination) => destination.autoAddTorrentFilesSince !== null)
-        .map((destination) => destination.downloadPath)
+        .map((destination) => destination.downloadPath),
     );
     for (const [folder, watcher] of watchers) {
       if (!folders.has(folder)) {
@@ -78,8 +79,8 @@ const make = Effect.gen(function* () {
               if (name && extname(name).toLowerCase() === ".torrent") {
                 schedule(join(folder, name), 500);
               }
-            })
-          )
+            }),
+          ),
         );
         if (Result.isFailure(opened)) {
           watchers.set(folder, null);
@@ -155,7 +156,7 @@ const make = Effect.gen(function* () {
               log.setLevel("error");
               log.emit();
             }
-          })
+          }),
         ),
         Effect.catchCause((cause) =>
           Effect.sync(() => {
@@ -168,11 +169,11 @@ const make = Effect.gen(function* () {
             });
             log.setLevel("error");
             log.emit();
-          })
+          }),
         ),
         Effect.ensuring(Effect.sync(() => processing.delete(path))),
         // Finish an import already sent to the worker before its engine is closed.
-        Effect.uninterruptible
+        Effect.uninterruptible,
       );
       runFork(Effect.forkIn(operation, tasks));
     }, delay);
@@ -183,7 +184,7 @@ const make = Effect.gen(function* () {
   const processFile = Effect.fn("TorrentFolders.processFile")(function* (path: string) {
     const snapshot = yield* Effect.try(() => engine.snapshot(null, false));
     const destination = snapshot.destinations.find(
-      (item) => item.autoAddTorrentFilesSince !== null && item.downloadPath === dirname(path)
+      (item) => item.autoAddTorrentFilesSince !== null && item.downloadPath === dirname(path),
     );
     if (!destination?.autoAddTorrentFilesSince) {
       return;
@@ -232,12 +233,11 @@ const make = Effect.gen(function* () {
    * Adds the torrent file to its thread. Returns the info hash to remember, null for an unusable
    * file, a returned API failure, or undefined when the file was deleted or will be checked again.
    */
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Validate, import and optionally remove the source file as one ordered operation.
   const importTorrentFile = Effect.fn("TorrentFolders.importTorrentFile")(function* (
     path: string,
     destination: Destination,
     size: number,
-    age: number
+    age: number,
   ) {
     if (size > 8 * 1024 * 1024) {
       const log = createLogger({
@@ -273,7 +273,7 @@ const make = Effect.gen(function* () {
     const snapshot = yield* Effect.try(() => engine.snapshot(null, false));
     if (!snapshot.torrents.some((torrent) => torrent.id === infoHash)) {
       const added = yield* Effect.tryPromise(() =>
-        engine.call("add", [bytes, { destinationId: destination.id, paused: false }])
+        engine.add(bytes, { destinationId: destination.id, paused: false }),
       );
       if (added instanceof ElysiaStatus) {
         return added;
@@ -285,12 +285,10 @@ const make = Effect.gen(function* () {
         operation: "add",
       });
       log.emit();
-      if (nativeControl.tofuNativeSdk) {
-        nativeControl.tofuNativeSdk.Utils.showNotification({
-          body: `${[parsed.success.name].flat()[0] || infoHash} was added to ${destination.name}`,
-          title: "Torrent added",
-        });
-      }
+      events.emit("added", {
+        destination: destination.name,
+        name: [parsed.success.name].flat()[0] || infoHash,
+      });
     }
     if (!(destination.deleteTorrentFileAfterAdd ?? engine.settings().deleteTorrentFileAfterAdd)) {
       return infoHash;
@@ -313,15 +311,15 @@ const make = Effect.gen(function* () {
 
   const rescan = yield* Effect.acquireRelease(
     Effect.sync(() => setInterval(() => runFork(Effect.forkIn(syncFolders(), tasks)), RESCAN_MS)),
-    (interval) => Effect.sync(() => clearInterval(interval))
+    (interval) => Effect.sync(() => clearInterval(interval)),
   );
   rescan.unref();
   yield* syncFolders();
-  return { sync: syncFolders() };
+  return { events, sync: syncFolders() };
 });
 
 export class TorrentFolders extends Context.Service<TorrentFolders, Effect.Success<typeof make>>()(
-  "tofu/torrent-folders"
+  "tofu/torrent-folders",
 ) {}
 
 export const torrentFoldersLayer = Layer.effect(TorrentFolders, make);

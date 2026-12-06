@@ -1,33 +1,50 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { treaty } from "@elysia/eden";
+
 import type { Api } from "../../src/api";
-import type { SavedServer } from "../../src/native/catalog";
 import { waitFor } from "./poll";
 
-export interface RemoteServerFixture {
-  server: SavedServer;
-  token: string;
+function availablePort() {
+  // bind(0) can hand a just-released port to the parallel test process before the child listens.
+  // Ports below the ephemeral ranges (Linux 32768, macOS and Windows 49152) are never assigned so.
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    try {
+      Bun.listen({ hostname: "127.0.0.1", port, socket: { data: () => undefined } }).stop();
+      return port;
+    } catch (error) {
+      // Windows reports ports inside its excluded ranges as EACCES.
+      if (!["EACCES", "EADDRINUSE"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+        throw error;
+      }
+    }
+  }
+  throw new Error("No free test port below the ephemeral range");
 }
 
-function availablePort() {
-  const listener = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: {
-      data: () => undefined,
-    },
+/** Every native thread stack of a Windows process, read non-invasively with cdb. */
+function nativeStacks(pid: number) {
+  const debuggerPath = join(
+    process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
+    "Windows Kits\\10\\Debuggers\\x64\\cdb.exe",
+  );
+  if (!existsSync(debuggerPath)) {
+    return `No native stacks: ${debuggerPath} is not installed.`;
+  }
+  const dump = Bun.spawnSync([debuggerPath, "-pv", "-p", String(pid), "-c", "~*kn 40; qd"], {
+    timeout: 60_000,
   });
-  const { port } = listener;
-  listener.stop();
-  return port;
+  return `Native stacks of the stalled application:\n${dump.stdout.toString()}\n${dump.stderr.toString()}`;
 }
 
 export async function application(options?: {
   entry?: string;
+  runtime?: string;
   provider?: string;
-  remoteServers?: RemoteServerFixture[];
 }) {
   const directory = await mkdtemp(join(tmpdir(), "tofu-integration-"));
   const downloadPath = join(directory, "downloads");
@@ -43,7 +60,7 @@ export async function application(options?: {
       const origin = `http://127.0.0.1:${port}`;
       const child = Bun.spawn(
         [
-          process.execPath,
+          options?.runtime ?? process.execPath,
           "--preload",
           join(import.meta.dir, "preload.ts"),
           options?.entry ?? "src/server.ts",
@@ -60,15 +77,12 @@ export async function application(options?: {
             TOFU_DISCOVERY: "0",
             TOFU_TAILSCALE_CLI: join(directory, "tailscale-not-installed"),
             TOFU_TEST_PROVIDER: options?.provider,
-            TOFU_TEST_REMOTE_SERVERS: options?.remoteServers
-              ? JSON.stringify(options.remoteServers)
-              : undefined,
             TOFU_TEST_SHUTDOWN: process.platform === "win32" ? shutdownPath : undefined,
           },
           ipc: listen?.onMessage,
           stderr: "pipe",
           stdout: "pipe",
-        }
+        },
       );
       const output = (async () => {
         const streams = await Promise.all([
@@ -98,7 +112,17 @@ export async function application(options?: {
           }
           const code = await child.exited;
           if (forced || code !== 0) {
-            throw new Error(`Application shutdown failed (${code}).\n${await output}`);
+            const failure = new Error(`Application shutdown failed (${code}).\n${await output}`);
+            // Disposal errors can be wrapped in a SuppressedError that Bun prints without its causes.
+            console.error(failure.message);
+            throw failure;
+          }
+          const diagnostics = (await output).match(
+            /^error\.Unexpected NTSTATUS=[^\r\n]*(?:\r?\n[^\r\n]+){0,40}/gmu,
+          );
+          if (diagnostics) {
+            // The Windows engine traces unmapped NTSTATUS codes that it reports only as "Unexpected".
+            console.error(diagnostics.join("\n"));
           }
         } finally {
           clearTimeout(deadline);
@@ -118,7 +142,7 @@ export async function application(options?: {
             }
           },
           (value) => value !== null,
-          20_000
+          20_000,
         );
         if (!url) {
           throw new Error("Application did not publish its address");
@@ -133,6 +157,10 @@ export async function application(options?: {
         }).api;
         return { child, client, stop, url };
       } catch (error) {
+        if (child.exitCode === null && process.platform === "win32") {
+          // A startup that never listens prints no error: report every native thread stack.
+          console.error(nativeStacks(child.pid));
+        }
         if (child.exitCode === null) {
           child.kill("SIGKILL");
         }

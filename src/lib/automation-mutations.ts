@@ -11,7 +11,7 @@ function ruleStatus(draft: AutomationDraft, state: AutomationState): AutomationR
     return "paused";
   }
   return state.plugins.some(
-    (plugin) => plugin.enabled && draft.sources.some((id) => id === plugin.id)
+    (plugin) => plugin.enabled && draft.sources.some((id) => id === plugin.id),
   )
     ? "active"
     : "source-disabled";
@@ -50,7 +50,7 @@ export function createAutomationMutations(client: typeof api) {
           cache.update(client.automation.get.live(), (state) =>
             "automations" in state
               ? { ...state, automations: state.automations.filter((rule) => rule.id !== id) }
-              : state
+              : state,
           );
         },
       }),
@@ -64,10 +64,10 @@ export function createAutomationMutations(client: typeof api) {
                   decisions: state.decisions.map((decision) =>
                     decision.id === id
                       ? { ...decision, reason: "Ignored manually", status: "ignored" as const }
-                      : decision
+                      : decision,
                   ),
                 }
-              : state
+              : state,
           );
         },
       }),
@@ -75,7 +75,7 @@ export function createAutomationMutations(client: typeof api) {
       await client.automation.preferences.put(preferences, {
         optimistic(cache) {
           cache.update(client.automation.get.live(), (state) =>
-            "preferences" in state ? { ...state, preferences } : state
+            "preferences" in state ? { ...state, preferences } : state,
           );
         },
       }),
@@ -95,10 +95,10 @@ export function createAutomationMutations(client: typeof api) {
                           error: null,
                           status: ruleStatus(draft, state),
                         }
-                      : rule
+                      : rule,
                   ),
                 }
-              : state
+              : state,
           );
         },
       }),

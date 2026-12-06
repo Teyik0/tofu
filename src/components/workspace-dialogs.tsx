@@ -1,11 +1,13 @@
 import { useRouter } from "@teyik0/furin/link";
 import { useAtom } from "jotai";
-import type { LiveState } from "../api/modules/dashboard/projection";
+
+import type { LiveState } from "../api/modules/torrents/projection";
 import { showDestination, showTorrent } from "../lib/navigation";
 import { modalAtom } from "../state/workspace";
-import { AutomationCenter } from "./automation-center";
-import type { FormModalKind } from "./modal";
-import { DeleteDestinationModal, Modal } from "./modal";
+import { AutomationCenter } from "./automation/automation-center";
+import { DeleteDestinationModal } from "./modals/delete-destination-modal";
+import type { FormModalKind } from "./modals/modal";
+import { Modal } from "./modals/modal";
 
 function operationKey(modal: FormModalKind) {
   if ("torrent" in modal) {

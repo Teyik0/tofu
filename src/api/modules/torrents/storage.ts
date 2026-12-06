@@ -1,8 +1,11 @@
-import { constants, type Stats } from "node:fs";
+import type { Stats } from "node:fs";
+import { constants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
+
 import { HTTPError } from "elysia";
 import { createLogger } from "evlog";
-import type { Torrent } from "webtorrent";
+
+import type { NativeTorrent as Torrent } from "./native";
 import type { FileStats, TorrentStorageIssue } from "./types";
 
 export interface StorageIdentity {
@@ -21,7 +24,7 @@ export interface StoredFileIdentity extends StorageIdentity {
 export function storageFileChanged(
   file: FileStats,
   stored: Stats,
-  before: StoredFileIdentity | undefined
+  before: StoredFileIdentity | undefined,
 ) {
   return (
     !stored.isFile() ||
@@ -52,7 +55,7 @@ export function verifiedFileBytes(torrent: Torrent, file: Torrent["files"][numbe
   return verified;
 }
 
-const storageErrorCode = /\b(EACCES|EPERM|ENOSPC|EDQUOT|ENOENT|ENODEV|EIO|EROFS)\b/;
+const storageErrorCode = /\b(?:EACCES|EPERM|ENOSPC|EDQUOT|ENOENT|ENODEV|EIO|EROFS)\b/u;
 
 export function storageFailure(
   cause: unknown,
@@ -62,7 +65,7 @@ export function storageFailure(
     torrentId?: string;
     savePath: string;
     expected?: StorageIdentity | null;
-  }
+  },
 ): TorrentStorageIssue {
   if (context) {
     const { dataDir, ...fields } = context;
@@ -102,9 +105,16 @@ export function storageFailure(
 
 export async function storageRoot(path: string, expected: StorageIdentity | null) {
   const root = await stat(path);
+  // An OS update can renumber the volume while the folder is untouched: the same inode at the
+  // same real path is the same storage, so only a device change alone is not a replacement.
+  const renumbered =
+    expected !== null &&
+    root.ino === expected.ino &&
+    expected.canonicalPath !== undefined &&
+    expected.canonicalPath === (await realpath(path));
   if (
     !root.isDirectory() ||
-    (expected && (root.dev !== expected.dev || root.ino !== expected.ino))
+    (expected !== null && !((root.dev === expected.dev && root.ino === expected.ino) || renumbered))
   ) {
     throw Object.assign(new Error("The original torrent destination is unavailable"), {
       code: "ENODEV",

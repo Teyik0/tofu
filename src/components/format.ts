@@ -1,7 +1,29 @@
-import type { LibraryTorrent } from "../api/modules/dashboard/projection";
+import { useSyncExternalStore } from "react";
+
+import type { LibraryTorrent } from "../api/modules/torrents/projection";
 import type { TorrentStatus, TorrentStorageIssue } from "../api/modules/torrents/types";
 
-const dateFormatter = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
+// Server (Bun) and browser ICU join date and time differently ("," vs "at"); compose the parts so hydration matches.
+const dateOptions = {
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  month: "short",
+  year: "numeric",
+} as const;
+const dateFormatters = {
+  local: new Intl.DateTimeFormat("en-US", dateOptions),
+  utc: new Intl.DateTimeFormat("en-US", { ...dateOptions, timeZone: "UTC" }),
+};
+const subscribeNever = () => () => undefined;
+/** The server cannot know the viewer's time zone: it renders UTC, and the hydrated page switches to local time. */
+export function useDateZone() {
+  return useSyncExternalStore(
+    subscribeNever,
+    () => "local" as const,
+    () => "utc" as const,
+  );
+}
 export function bytes(value: number | null) {
   if (value === null || !Number.isFinite(value)) {
     return "—";
@@ -12,7 +34,7 @@ export function bytes(value: number | null) {
   const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   const index = Math.min(
     Math.floor(Math.log(Math.max(1, value)) / Math.log(1024)),
-    units.length - 1
+    units.length - 1,
   );
   return `${(value / 1024 ** index).toLocaleString("en-US", { maximumFractionDigits: index > 1 ? 2 : 0 })} ${units[index]}`;
 }
@@ -43,8 +65,14 @@ export function duration(seconds: number | null) {
   }
   return `${Math.floor(seconds / 86_400)} d ${Math.floor((seconds % 86_400) / 3600)} h`;
 }
-export function date(value: number | null) {
-  return value ? dateFormatter.format(value) : "—";
+export function date(value: number | null, zone: keyof typeof dateFormatters) {
+  if (!value) {
+    return "—";
+  }
+  const part = Object.fromEntries(
+    dateFormatters[zone].formatToParts(value).map(({ type, value: text }) => [type, text]),
+  );
+  return `${part.month} ${part.day}, ${part.year}, ${part.hour}:${part.minute} ${part.dayPeriod}${zone === "utc" ? " UTC" : ""}`;
 }
 export function ratio(value: number | null) {
   return value === null
@@ -59,6 +87,7 @@ export const statusLabels: { [Status in TorrentStatus]: string } = {
   metadata: "Metadata",
   moving: "Moving",
   paused: "Paused",
+  queued: "Queued",
   seeding: "Seeding",
 };
 
@@ -98,3 +127,7 @@ export function relative(value: number | null, now: number) {
   }
   return seconds >= 0 ? "in less than a minute" : "just now";
 }
+
+// The first season, episode, year or resolution marker ends the title of a release name.
+export const RELEASE_MARKER =
+  /(?:^|[\s._[(-])(?:S\d{1,2}(?:E\d{1,3})?|(?:19|20)\d{2}|\d{3,4}p)(?=$|[\s._\])-])/iu;

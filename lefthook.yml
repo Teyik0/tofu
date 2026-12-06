@@ -1,11 +1,21 @@
 pre-commit:
+  parallel: true
   jobs:
-    - name: format-and-lint
-      run: bun run fix --staged
+    - name: format
+      run: bun fmt --staged
       stage_fixed: true
+
+    - name: lint
+      run: bun run ultracite check
+      glob: "*.{js,jsx,ts,tsx,json,jsonc,css}"
+
+    - name: unused code (knip)
+      run: bun run knip
+      glob: "*.{js,jsx,ts,tsx,json,jsonc}"
 
     - name: typescript
       run: bun tscheck
+      glob: "*.{ts,tsx}"
 
 pre-push:
   jobs:

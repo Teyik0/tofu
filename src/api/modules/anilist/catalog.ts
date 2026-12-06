@@ -1,19 +1,6 @@
 import { problem } from "elysia";
-import type { InferOutput } from "valibot";
-import {
-  array,
-  check,
-  integer,
-  maxLength,
-  maxValue,
-  minLength,
-  minValue,
-  object,
-  optional,
-  picklist,
-  pipe,
-  string,
-} from "valibot";
+import * as v from "valibot";
+
 import { integerInput } from "../../lib/validation";
 import type { AniListMediaFragment, CatalogQueryVariables } from "./graphql/generated";
 import type { AniListMedia } from "./types";
@@ -42,7 +29,7 @@ const mediaSources = [
 function enumValue<Value extends string>(input: string, values: readonly Value[]): Value;
 function enumValue<Value extends string>(
   input: string | undefined,
-  values: readonly Value[]
+  values: readonly Value[],
 ): Value | undefined;
 function enumValue<Value extends string>(input: string | undefined, values: readonly Value[]) {
   if (input === undefined) {
@@ -55,20 +42,20 @@ function enumValue<Value extends string>(input: string | undefined, values: read
   }
   return value;
 }
-const choices = (values: readonly string[]) => optional(picklist(values));
-const names = optional(
-  pipe(
-    array(pipe(string(), minLength(1), maxLength(100))),
-    maxLength(30),
-    check((items) => new Set(items).size === items.length, "Items must be unique")
-  )
+const choices = (values: readonly string[]) => v.optional(v.picklist(values));
+const names = v.optional(
+  v.pipe(
+    v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(100))),
+    v.maxLength(30),
+    v.check((items) => new Set(items).size === items.length, "Items must be unique"),
+  ),
 );
-const year = optional(pipe(integerInput, integer(), minValue(1900), maxValue(2200)));
-const count = optional(pipe(integerInput, integer(), minValue(0), maxValue(100_000)));
-export const catalogSchema = object({
+const year = v.optional(v.pipe(integerInput, v.integer(), v.minValue(1900), v.maxValue(2200)));
+const count = v.optional(v.pipe(integerInput, v.integer(), v.minValue(0), v.maxValue(100_000)));
+export const catalogSchema = v.object({
   airingStatus: choices(mediaStatuses),
   countryOfOrigin: choices(["JP", "KR", "CN", "TW"]),
-  doujin: optional(picklist(["any", "only", "exclude"])),
+  doujin: v.optional(v.picklist(["any", "only", "exclude"])),
   durationMax: count,
   durationMin: count,
   episodesMax: count,
@@ -76,22 +63,22 @@ export const catalogSchema = object({
   excludedGenres: names,
   excludedTags: names,
   format: choices(mediaFormats),
-  formats: optional(
-    pipe(
-      array(picklist(mediaFormats)),
-      maxLength(mediaFormats.length),
-      check((items) => new Set(items).size === items.length, "Formats must be unique")
-    )
+  formats: v.optional(
+    v.pipe(
+      v.array(v.picklist(mediaFormats)),
+      v.maxLength(mediaFormats.length),
+      v.check((items) => new Set(items).size === items.length, "Formats must be unique"),
+    ),
   ),
   genres: names,
-  page: optional(pipe(integerInput, integer(), minValue(1), maxValue(1000))),
-  search: optional(pipe(string(), maxLength(200))),
-  season: optional(picklist(["WINTER", "SPRING", "SUMMER", "FALL"])),
-  sort: optional(
-    picklist(["title", "popularity", "score", "trending", "favourites", "added", "released"])
+  page: v.optional(v.pipe(integerInput, v.integer(), v.minValue(1), v.maxValue(1000))),
+  search: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  season: v.optional(v.picklist(["WINTER", "SPRING", "SUMMER", "FALL"])),
+  sort: v.optional(
+    v.picklist(["title", "popularity", "score", "trending", "favourites", "added", "released"]),
   ),
   source: choices(mediaSources),
-  streamingOn: optional(pipe(integerInput, integer(), minValue(1))),
+  streamingOn: v.optional(v.pipe(integerInput, v.integer(), v.minValue(1))),
   tags: names,
   year,
   yearMax: year,
@@ -164,7 +151,7 @@ function catalogStatistics(media: CatalogMedia) {
     tags: (media.tags ?? []).flatMap((tag) =>
       tag && tag.rank !== null && tag.isAdult !== null
         ? [{ isAdult: tag.isAdult, name: tag.name, rank: tag.rank }]
-        : []
+        : [],
     ),
     trending: media.trending ?? null,
   };
@@ -178,7 +165,7 @@ export function catalogMedia(media: CatalogMedia): AniListMedia {
         media.title?.native,
         media.title?.userPreferred,
         ...(media.synonyms ?? []),
-      ].filter((name): name is string => typeof name === "string" && name.trim().length > 0)
+      ].filter((name): name is string => typeof name === "string" && name.trim().length > 0),
     ),
   ].slice(0, 30);
   return {
@@ -201,12 +188,12 @@ export function catalogMedia(media: CatalogMedia): AniListMedia {
         (media.startDate.day ?? 0)
       : null,
     streamingOn: (media.externalLinks ?? []).flatMap((link) =>
-      link?.type === "STREAMING" && !link.isDisabled && link.siteId !== null ? [link.siteId] : []
+      link?.type === "STREAMING" && !link.isDisabled && link.siteId !== null ? [link.siteId] : [],
     ),
     title: aliases[0] ?? `Anime ${media.id}`,
   };
 }
 
-export type AniListCatalogFilters = InferOutput<typeof catalogSchema>;
+export type AniListCatalogFilters = v.InferOutput<typeof catalogSchema>;
 
 export type AniListCatalogSort = NonNullable<AniListCatalogFilters["sort"]>;

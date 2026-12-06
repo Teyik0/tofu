@@ -1,22 +1,24 @@
 import { defineRoute } from "@teyik0/furin";
 import { useAtomValue } from "jotai";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+
 import { SettingsSkeleton } from "../../../components/access-required";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
+import { useMountedLoad } from "../../../hooks/use-mounted-load";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 import { sessionAtom } from "../../../state/workspace";
-import { AuthorizedDevices } from "./_authorized-devices";
-import { DesktopServers } from "./_desktop-servers";
-import { LinkedLibraries } from "./_linked-libraries";
-import { NetworkAccess } from "./_network-access";
-import { OwnConnection } from "./_own-connection";
-import { ServerAddresses } from "./_server-addresses";
+import { AuthorizedDevices } from "./-authorized-devices";
+import { DesktopServers } from "./-desktop-servers";
+import { LinkedLibraries } from "./-linked-libraries";
+import { NetworkAccess } from "./-network-access";
+import { OwnConnection } from "./-own-connection";
+import { muted, ServerAddresses } from "./-server-addresses";
 
 export type ConnectionsState = NonNullable<Awaited<ReturnType<typeof api.connections.get>>["data"]>;
 
-export const route = defineRoute("/options/connections")
+export const route = defineRoute("/options/connections/")
   .config({ mode: "ssr" })
   // Remote access configuration is read by administrators' browsers, never while rendering.
   .loader(() => ({ requestedAt: Date.now() }))
@@ -26,8 +28,15 @@ export const route = defineRoute("/options/connections")
     const administer = session?.capabilities.administer === true;
     const [state, setState] = useState<ConnectionsState | null>(null);
     const [error, setError] = useState<string | null>(null);
+    // Only the latest read may update the page: a slower earlier response is discarded.
+    const latestRead = useRef(0);
     const reload = useCallback(async () => {
+      latestRead.current += 1;
+      const read = latestRead.current;
       const { data, error: failure } = await api.connections.get();
+      if (read !== latestRead.current) {
+        return;
+      }
       if (failure) {
         setError(errorMessage(failure, "Unable to read connections"));
         return;
@@ -35,12 +44,19 @@ export const route = defineRoute("/options/connections")
       setError(null);
       setState(data);
     }, []);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: The loader epoch invalidates privileged browser reads after a successful route refresh.
-    useEffect(() => {
-      if (administer) {
-        void reload();
-      }
-    }, [administer, reload, requestedAt]);
+    // The loader epoch invalidates privileged browser reads after a successful route refresh.
+    const loadConnections = useMountedLoad<HTMLDivElement>(
+      [administer, requestedAt],
+      async (signal) => {
+        if (!administer) {
+          return;
+        }
+        signal.addEventListener("abort", () => {
+          latestRead.current += 1;
+        });
+        await reload();
+      },
+    );
     if (!session) {
       return <SettingsSkeleton label="Checking your session" />;
     }
@@ -48,11 +64,7 @@ export const route = defineRoute("/options/connections")
       return <OwnConnection session={session} />;
     }
     return (
-      <div className="connections">
-        <div className="connections-intro">
-          <h2>Connect your devices</h2>
-          <p>Share {session.server.name}'s library and play from another Tofu or browser.</p>
-        </div>
+      <div className="flex flex-col gap-6" ref={loadConnections}>
         {error ? (
           <Alert variant="destructive">
             <AlertDescription>{error}</AlertDescription>
@@ -74,7 +86,7 @@ export const route = defineRoute("/options/connections")
         <AuthorizedDevices session={session} state={state} />
         {session.capabilities.hostNative ? <DesktopServers /> : null}
         <LinkedLibraries />
-        <p className="connections-footnote">
+        <p className={muted}>
           Devices need both a working connection and an invitation. Turning off remote access keeps
           your local files and downloads.
         </p>

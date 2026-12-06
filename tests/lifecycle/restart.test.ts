@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
@@ -14,18 +15,18 @@ test("restart preserves preferences, destinations and partial downloads that can
     await server.client.destinations.post({
       downloadPath: join(app.directory, "anime"),
       name: "Anime",
-    })
+    }),
   );
   success(
     await server.client.torrents.post({
       destinationId: destination.id,
       paused: false,
       source: source.magnet,
-    })
+    }),
   );
   await waitFor(
     async () => success(await server.client.torrents({ id: source.id }).get()),
-    (torrent) => (torrent.downloaded ?? 0) > 0 && (torrent.progress ?? 1) < 1
+    (torrent) => (torrent.downloaded ?? 0) > 0 && (torrent.progress ?? 1) < 1,
   );
   success(await server.client.torrents({ id: source.id }).pause.post({}));
   const before = success(await server.client.torrents({ id: source.id }).get());
@@ -42,10 +43,10 @@ test("restart preserves preferences, destinations and partial downloads that can
   success(await server.client.torrents({ id: source.id }).resume.post({}));
   await waitFor(
     async () => success(await server.client.torrents({ id: source.id }).get()),
-    (torrent) => torrent.status === "seeding"
+    (torrent) => torrent.status === "seeding",
   );
   expectBytes(
     await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-    source.bytes
+    source.bytes,
   );
 });

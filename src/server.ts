@@ -1,10 +1,21 @@
+import { pathToFileURL } from "node:url";
+
 import { furin } from "@teyik0/furin";
-import { desktopApp } from "@teyik0/furin-electrobun/server";
-import { Elysia } from "elysia";
-import { initLogger, toLoggerConfig, toMiddlewareOptions } from "evlog";
+import { desktopApp, getApplicationRuntime } from "@teyik0/furin-electrobun/server";
+import { Cause, Context, Effect, Result } from "effect";
+import { Elysia, ElysiaStatus } from "elysia";
+import { createLogger, initLogger, toLoggerConfig, toMiddlewareOptions } from "evlog";
+
 import { config } from "../evlog.config";
 import { apiPlugin } from "./api";
 import { instance } from "./api/lib/instance";
+import { services, servicesRuntime } from "./api/lib/services-runtime";
+import { AniListNotifications } from "./api/modules/anilist/notification-service";
+import { AniList } from "./api/modules/anilist/service";
+import { ReleaseAutomation } from "./api/modules/automation/release-automation";
+import { StateJournals } from "./api/modules/dashboard/state-journals";
+import { Openings } from "./api/modules/desktop/opening";
+import { TorrentFolders } from "./api/modules/torrents/folders";
 import { sync } from "./sync";
 
 initLogger(toLoggerConfig(config));
@@ -12,16 +23,126 @@ initLogger(toLoggerConfig(config));
 const app = new Elysia({ name: "tofu" })
   .use(apiPlugin)
   .use(
-    desktopApp(({ access, torrents }) => ({
+    desktopApp(({ access, anilist, remoteServers, torrents }) => ({
       admission: access.admit.bind(access),
       background: () => torrents.settings().runInBackground === true,
+      // Magnet links, .torrent files and tofu:// links; Furin delivers them after startup.
+      async onOpen(event) {
+        const runtime = getApplicationRuntime(app);
+        if (runtime.kind !== "desktop") {
+          return;
+        }
+        const { desktop, identity } = runtime;
+        const url = event.type === "url" ? event.url : pathToFileURL(event.path).href;
+        const handled = await Effect.runPromise(
+          Effect.result(
+            Effect.tryPromise({
+              catch: (error) => error,
+              try: async () => {
+                const linked = await Effect.runPromise(remoteServers.open(url, desktop));
+                let failed: unknown = linked;
+                if (linked === false) {
+                  if (["tofu:", "tofu-dev:"].includes(new URL(url).protocol)) {
+                    await desktop.open();
+                    failed = await Effect.runPromise(anilist.receiveAuthorizationUrl(url));
+                  } else {
+                    failed = await Effect.runPromise(Context.get(services, Openings).stage(url));
+                    await desktop.open();
+                  }
+                }
+                if (failed instanceof ElysiaStatus) {
+                  await desktop.native.showMessageBox({
+                    detail: failed.response.detail,
+                    message: "Unable to open link",
+                    title: identity.name,
+                    type: "error",
+                  });
+                }
+              },
+            }),
+          ),
+        );
+        if (Result.isFailure(handled)) {
+          const error = handled.failure;
+          await desktop.native.showMessageBox({
+            detail: error instanceof Error ? error.message : "Unexpected error",
+            message: "Unable to open link",
+            title: instance.name,
+            type: "error",
+          });
+        }
+      },
       window: {
         frame: { height: 940, width: 1400 },
         renderer: "native",
         title: instance.name,
       },
-    }))
+    })),
   )
+  // Background services start once the application listens and stop with it.
+  .onStart(() => Effect.runPromise(Context.get(services, StateJournals).startWorkspace(sync)))
+  .onStart(() => Effect.runPromise(Context.get(services, StateJournals).startRemote(sync)))
+  .onStart(() =>
+    Effect.runPromise(Context.get(services, AniListNotifications).startNotifications(sync)),
+  )
+  // The first sync reaches the network, so schedulers start in the background.
+  .onStart(() => {
+    for (const [component, start] of [
+      ["anilist", Context.get(services, AniList).start()],
+      ["automation", Context.get(services, ReleaseAutomation).start()],
+    ] as const) {
+      Effect.runFork(
+        start.pipe(
+          Effect.catchCause((cause) =>
+            Effect.sync(() => {
+              if (Cause.hasInterruptsOnly(cause)) {
+                return;
+              }
+              const log = createLogger({
+                component,
+                dataDir: instance.dataDir,
+                error: Cause.squash(cause),
+                operation: "start",
+              });
+              log.setLevel("error");
+              log.emit();
+            }),
+          ),
+        ),
+      );
+    }
+  })
+  .onStart(() => {
+    const runtime = getApplicationRuntime(app);
+    if (runtime.kind !== "desktop") {
+      return;
+    }
+    Context.get(services, TorrentFolders).events.on("added", ({ destination, name }) => {
+      // Notifications run outside HTTP; a closed native shell must not reject unobserved.
+      Effect.runFork(
+        Effect.tryPromise(() =>
+          runtime.desktop.native.notify("Torrent added", `${name} was added to ${destination}`),
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              const log = createLogger({
+                component: "torrent-folders",
+                dataDir: instance.dataDir,
+                error,
+                operation: "notify",
+              });
+              log.setLevel("warn");
+              log.emit();
+            }),
+          ),
+        ),
+      );
+    });
+  })
+  .onStop(() => {
+    Context.get(services, TorrentFolders).events.removeAllListeners("added");
+  })
+  .onStop(() => servicesRuntime.dispose())
   .guard({ noStore: true })
   .use(
     await furin({
@@ -31,8 +152,9 @@ const app = new Elysia({ name: "tofu" })
         include: ["/**"],
       },
       pagesDir: "./src/pages",
+      style: "tanstack",
       sync,
-    })
+    }),
   );
 
 export default app;

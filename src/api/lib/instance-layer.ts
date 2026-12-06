@@ -1,11 +1,13 @@
 import { Database as SQLite } from "bun:sqlite";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+
 import { Context, Effect, Layer } from "effect";
+
 import { instance } from "./instance";
 
 export class InstanceLifetime extends Context.Service<InstanceLifetime, void>()(
-  "tofu/instance-lifetime"
+  "tofu/instance-lifetime",
 ) {}
 
 export const instanceLayer = Layer.effect(
@@ -16,7 +18,7 @@ export const instanceLayer = Layer.effect(
     // SQLite releases its OS locks on crashes as well as on a scoped shutdown.
     const lock = yield* Effect.acquireRelease(
       Effect.try(() => new SQLite(join(instance.dataDir, "instance.lock"), { create: true })),
-      (connection) => Effect.sync(() => connection.close())
+      (connection) => Effect.sync(() => connection.close()),
     );
     yield* Effect.try({
       catch: (cause) =>
@@ -25,5 +27,5 @@ export const instanceLayer = Layer.effect(
           : cause,
       try: () => lock.run("BEGIN EXCLUSIVE"),
     });
-  })
+  }),
 );

@@ -3,19 +3,19 @@ import { defineRoute } from "@teyik0/furin";
 import { useAtomValue } from "jotai";
 import { FolderIcon } from "lucide-react";
 import { startTransition } from "react";
-import { pick } from "valibot";
-import type { HostState, LibraryTorrent } from "../../../api/modules/dashboard/projection";
-import { bandwidthInputSchema, settingsSchema } from "../../../api/modules/settings/model";
+import * as v from "valibot";
+
+import { rowClass, SettingsGroup, SettingsRow } from "../-settings-row";
+import type { HostState, LibraryTorrent } from "../../../api/modules/torrents/projection";
+import { bandwidthInputSchema, settingsSchema } from "../../../api/modules/torrents/settings-model";
 import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
+import { TransferSettings } from "../../../components/transfer-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import {
   Field,
   FieldContent,
   FieldDescription,
-  FieldGroup,
   FieldLabel,
-  FieldLegend,
-  FieldSet,
   FieldTitle,
 } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -31,7 +31,7 @@ import { useAutosaveField } from "../../../hooks/use-autosave-field";
 import { useSettingsAction } from "../../../hooks/use-settings-action";
 import { dashboardAtom, sessionAtom } from "../../../state/workspace";
 
-export const route = defineRoute("/options/downloads")
+export const route = defineRoute("/options/downloads/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Download settings — Tofu" }] }))
   .page(() => {
@@ -59,7 +59,6 @@ export const route = defineRoute("/options/downloads")
     );
   });
 
-/** Applies to the server; the folder itself is chosen on the server computer. */
 function DownloadSettings({
   host,
   owner,
@@ -73,110 +72,108 @@ function DownloadSettings({
   serverName: string;
   torrents: LibraryTorrent[];
 }) {
-  const data = { settings: host.settings, torrents: library };
   const { busy, dispatchAction, error: serverError, saveSettings } = useSettingsAction();
   const optionsForm = useForm({
     initialInput: { moveFiles: false },
-    schema: pick(settingsSchema, ["moveFiles"]),
+    schema: v.pick(settingsSchema, ["moveFiles"]),
   });
   const moveFilesField = useField(optionsForm, { path: ["moveFiles"] });
   const moveFiles = moveFilesField.input === true;
   const folder = useAutosaveField(
     settingsSchema.entries.downloadPath,
-    data.settings.downloadPath,
+    host.settings.downloadPath,
     async (downloadPath) => {
       const settings = await saveSettings({ downloadPath, moveFiles });
       return settings.downloadPath;
-    }
+    },
   );
   const download = useAutosaveField(
     bandwidthInputSchema,
-    data.settings.downloadLimit === -1 ? "" : String(data.settings.downloadLimit / 1024),
+    host.settings.downloadLimit === -1 ? "" : String(host.settings.downloadLimit / 1024),
     async (downloadLimit) => {
       const settings = await saveSettings({ downloadLimit });
       return settings.downloadLimit === -1 ? "" : String(settings.downloadLimit / 1024);
-    }
+    },
   );
   const upload = useAutosaveField(
     bandwidthInputSchema,
-    data.settings.uploadLimit === -1 ? "" : String(data.settings.uploadLimit / 1024),
+    host.settings.uploadLimit === -1 ? "" : String(host.settings.uploadLimit / 1024),
     async (uploadLimit) => {
       const settings = await saveSettings({ uploadLimit });
       return settings.uploadLimit === -1 ? "" : String(settings.uploadLimit / 1024);
-    }
+    },
   );
   const error = folder.error ?? download.error ?? upload.error ?? serverError;
-  const torrents = data.torrents.filter((torrent) => torrent.destinationId === "default");
+  const torrents = library.filter((torrent) => torrent.destinationId === "default");
   const checking = torrents.find(
-    (torrent) => torrent.status === "checking" || torrent.status === "moving"
+    (torrent) => torrent.status === "checking" || torrent.status === "moving",
   );
   return (
     <div aria-busy={busy}>
-      <FieldSet>
-        <FieldLegend>Storage</FieldLegend>
-        <FieldGroup className="settings-group">
-          <Field className="settings-row settings-folder">
-            <FieldContent>
-              <FieldLabel htmlFor="destination-path">Download folder</FieldLabel>
-              <FieldDescription id="download-folder-description">
-                {owner
-                  ? "The default folder for future additions. Existing files stay in their current location unless you choose to move them. Folder and bandwidth changes apply when you leave the field or press Enter."
-                  : `Folders on ${serverName} are changed on ${serverName} itself.`}
-              </FieldDescription>
-            </FieldContent>
-            <InputGroup>
-              <InputGroupInput
-                aria-describedby="download-folder-description"
-                disabled={busy || !owner || (moveFiles && checking !== undefined)}
-                readOnly={!owner}
-                {...folder.field.props}
-                aria-invalid={Boolean(folder.field.errors)}
-                id="destination-path"
-                onBlur={folder.onBlur}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.currentTarget.blur();
+      <SettingsGroup legend="Storage">
+        <Field className="border-border items-stretch gap-6 px-5 py-[22px] not-first:border-t max-[760px]:flex-wrap max-[760px]:gap-4 max-[760px]:px-4 max-[760px]:py-[18px] [&_[data-slot=field-content]]:min-w-0 [&_[data-slot=field-content]]:gap-2 max-[760px]:[&_[data-slot=field-content]]:basis-full [&>input]:w-[150px] [&>input]:shrink-0">
+          <FieldContent>
+            <FieldLabel htmlFor="destination-path">Download folder</FieldLabel>
+            <FieldDescription id="download-folder-description">
+              {owner
+                ? "The default folder for future additions. Automatically managed uncategorized torrents and the Downloads category follow folder changes. Other existing files stay in their current location unless you choose to move them. Folder and bandwidth changes apply when you leave the field or press Enter."
+                : `Folders on ${serverName} are changed on ${serverName} itself.`}
+            </FieldDescription>
+          </FieldContent>
+          <InputGroup>
+            <InputGroupInput
+              aria-describedby="download-folder-description"
+              disabled={busy || !owner || (moveFiles && checking !== undefined)}
+              readOnly={!owner}
+              {...folder.field.props}
+              aria-invalid={Boolean(folder.field.errors)}
+              id="destination-path"
+              onBlur={folder.onBlur}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.currentTarget.blur();
+                }
+              }}
+              required
+              value={folder.field.input ?? ""}
+            />
+            {Boolean(hostNative) && (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton
+                  disabled={busy || (moveFiles && checking !== undefined)}
+                  onClick={() =>
+                    startTransition(() => dispatchAction({ moveFiles, type: "browse" }))
                   }
-                }}
-                required
-                value={folder.field.input ?? ""}
-              />
-              {Boolean(hostNative) && (
-                <InputGroupAddon align="inline-end">
-                  <InputGroupButton
-                    disabled={busy || (moveFiles && checking !== undefined)}
-                    onClick={() =>
-                      startTransition(() => dispatchAction({ moveFiles, type: "browse" }))
-                    }
-                    type="button"
-                  >
-                    <FolderIcon />
-                    Browse
-                  </InputGroupButton>
-                </InputGroupAddon>
-              )}
-            </InputGroup>
-          </Field>
-          {owner && torrents.length > 0 && (
-            <Field className="settings-row" orientation="horizontal">
-              <FieldContent>
-                <FieldLabel htmlFor="move-files">Move files when changing folders</FieldLabel>
-                <FieldDescription>
-                  {torrents.length} torrent{torrents.length === 1 ? "" : "s"} in Downloads. Enable
-                  this before choosing a new folder. Transfers stop during the move, then resume.
-                  Paused torrents remain paused.
-                </FieldDescription>
-              </FieldContent>
-              <Switch
-                checked={moveFiles}
-                disabled={busy || checking !== undefined}
-                id="move-files"
-                onCheckedChange={moveFilesField.onChange}
-              />
-            </Field>
-          )}
-        </FieldGroup>
-      </FieldSet>
+                  type="button"
+                >
+                  <FolderIcon />
+                  Browse
+                </InputGroupButton>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
+        </Field>
+        {owner && torrents.length > 0 && (
+          <SettingsRow
+            description={
+              <>
+                {torrents.length} torrent{torrents.length === 1 ? "" : "s"} in Downloads. Enable
+                this before choosing a new folder. Transfers stop during the move, then resume.
+                Paused torrents remain paused.
+              </>
+            }
+            htmlFor="move-files"
+            label="Move files when changing folders"
+          >
+            <Switch
+              checked={moveFiles}
+              disabled={busy || checking !== undefined}
+              id="move-files"
+              onCheckedChange={moveFilesField.onChange}
+            />
+          </SettingsRow>
+        )}
+      </SettingsGroup>
       {checking !== undefined && (
         <Alert variant="destructive">
           <AlertDescription>
@@ -185,24 +182,28 @@ function DownloadSettings({
           </AlertDescription>
         </Alert>
       )}
-      <FieldSet>
-        <FieldLegend>Bandwidth</FieldLegend>
-        <FieldGroup className="settings-group">
-          <Field className="settings-row" orientation="horizontal">
-            <FieldContent>
-              <FieldLabel htmlFor="limit-download">Download limit</FieldLabel>
-              <FieldDescription id="download-limit-description">
-                KiB/s · Empty means unlimited. 0 pauses download traffic.
-              </FieldDescription>
-            </FieldContent>
+      <SettingsGroup legend="Bandwidth">
+        {(
+          [
+            ["download", "Download", download],
+            ["upload", "Upload", upload],
+          ] as const
+        ).map(([kind, label, limit]) => (
+          <SettingsRow
+            description={`KiB/s · Empty means unlimited. 0 pauses ${kind} traffic.`}
+            descriptionId={`${kind}-limit-description`}
+            htmlFor={`limit-${kind}`}
+            key={kind}
+            label={`${label} limit`}
+          >
             <Input
-              aria-describedby="download-limit-description"
+              aria-describedby={`${kind}-limit-description`}
               disabled={busy}
-              {...download.field.props}
-              aria-invalid={Boolean(download.field.errors)}
-              id="limit-download"
+              {...limit.field.props}
+              aria-invalid={Boolean(limit.field.errors)}
+              id={`limit-${kind}`}
               min="0"
-              onBlur={download.onBlur}
+              onBlur={limit.onBlur}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
                   event.currentTarget.blur();
@@ -211,73 +212,53 @@ function DownloadSettings({
               placeholder="Unlimited"
               step="1"
               type="number"
-              value={download.field.input ?? ""}
+              value={limit.field.input ?? ""}
             />
-          </Field>
-          <Field className="settings-row" orientation="horizontal">
-            <FieldContent>
-              <FieldLabel htmlFor="limit-upload">Upload limit</FieldLabel>
-              <FieldDescription id="upload-limit-description">
-                KiB/s · Empty means unlimited. 0 pauses upload traffic.
-              </FieldDescription>
-            </FieldContent>
-            <Input
-              aria-describedby="upload-limit-description"
-              disabled={busy}
-              {...upload.field.props}
-              aria-invalid={Boolean(upload.field.errors)}
-              id="limit-upload"
-              min="0"
-              onBlur={upload.onBlur}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.currentTarget.blur();
-                }
-              }}
-              placeholder="Unlimited"
-              step="1"
-              type="number"
-              value={upload.field.input ?? ""}
-            />
-          </Field>
-        </FieldGroup>
-      </FieldSet>
-      <FieldSet>
-        <FieldLegend>Seeding</FieldLegend>
-        <FieldGroup className="settings-group">
-          <Field className="settings-row" data-disabled={busy} orientation="horizontal">
-            <FieldContent>
-              <FieldTitle id="seeding-connections-label">Seeding connections</FieldTitle>
-              <FieldDescription id="seeding-connections-description">
-                Balanced connects to new peers at a reduced rate once a torrent is complete.
-                Incoming only waits for peers to connect and may reduce sharing if your port is
-                unreachable. Existing connections stay open. Downloads are unaffected.
-              </FieldDescription>
-            </FieldContent>
-            <ToggleGroup
-              aria-describedby="seeding-connections-description"
-              aria-labelledby="seeding-connections-label"
-              disabled={busy}
-              id="seeding-connections"
-              onValueChange={([seedingConnectionMode]) => {
-                if (
-                  seedingConnectionMode === "balanced" ||
-                  seedingConnectionMode === "incoming-only"
-                ) {
-                  startTransition(() =>
-                    dispatchAction({ settings: { seedingConnectionMode }, type: "update" })
-                  );
-                }
-              }}
-              value={[data.settings.seedingConnectionMode]}
-              variant="outline"
-            >
-              <ToggleGroupItem value="balanced">Balanced</ToggleGroupItem>
-              <ToggleGroupItem value="incoming-only">Incoming only</ToggleGroupItem>
-            </ToggleGroup>
-          </Field>
-        </FieldGroup>
-      </FieldSet>
+          </SettingsRow>
+        ))}
+      </SettingsGroup>
+      <SettingsGroup legend="Seeding">
+        <Field className={rowClass} data-disabled={busy} orientation="horizontal">
+          <FieldContent>
+            <FieldTitle id="seeding-connections-label">Seeding connections</FieldTitle>
+            <FieldDescription id="seeding-connections-description">
+              Balanced connects to new peers at a reduced rate once a torrent is complete. Incoming
+              only waits for peers to connect and may reduce sharing if your port is unreachable.
+              Existing connections stay open. Downloads are unaffected.
+            </FieldDescription>
+          </FieldContent>
+          <ToggleGroup
+            aria-describedby="seeding-connections-description"
+            aria-labelledby="seeding-connections-label"
+            disabled={busy}
+            id="seeding-connections"
+            onValueChange={([seedingConnectionMode]) => {
+              if (
+                seedingConnectionMode === "balanced" ||
+                seedingConnectionMode === "incoming-only"
+              ) {
+                startTransition(() =>
+                  dispatchAction({ settings: { seedingConnectionMode }, type: "update" }),
+                );
+              }
+            }}
+            value={[host.settings.seedingConnectionMode]}
+            variant="outline"
+          >
+            <ToggleGroupItem value="balanced">Balanced</ToggleGroupItem>
+            <ToggleGroupItem value="incoming-only">Incoming only</ToggleGroupItem>
+          </ToggleGroup>
+        </Field>
+      </SettingsGroup>
+      <TransferSettings
+        alternateActive={host.session.alternateSpeedActive}
+        key={JSON.stringify([
+          host.settings.queue,
+          host.settings.seeding,
+          host.settings.alternateSpeed,
+        ])}
+        settings={host.settings}
+      />
       {error !== null && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

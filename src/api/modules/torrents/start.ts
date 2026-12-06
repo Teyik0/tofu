@@ -1,0 +1,464 @@
+import { lstatSync } from "node:fs";
+
+import { Effect, Result } from "effect";
+import { ElysiaStatus } from "elysia";
+import { createLogger } from "evlog";
+import parseTorrent from "parse-torrent";
+
+import type { EngineContext, Entry } from "./entries";
+import { buildDetail, canonicalPath } from "./entries";
+import type { NativeClient, NativeTorrent as Torrent } from "./native";
+import type { TorrentTransport } from "./network";
+import type { TorrentPersistence } from "./persistence";
+import { watchTrackers } from "./stats";
+import { storageFailure } from "./storage";
+import type { StoragePaths } from "./storage-paths";
+import { storagePath, storedFile } from "./storage-paths";
+import type { EngineTelemetry } from "./telemetry";
+import type { TorrentTransfers } from "./transfers";
+
+type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
+
+const exactSourceLimit = 8 * 1024 * 1024;
+
+/** Reads exact-source metadata from an external HTTP host, bounded and checked against the hash. */
+const fetchExactSource = Effect.fn("TorrentStart.fetchExactSource")(function* (
+  connection: TorrentTransport,
+  url: URL,
+  infoHash: string,
+) {
+  const response = yield* Effect.tryPromise(() =>
+    connection.fetch(url.href, { signal: AbortSignal.timeout(5000) }),
+  );
+  if (!(response.ok && response.body)) {
+    yield* Effect.tryPromise(() => response.body?.cancel() ?? Promise.resolve());
+    return yield* Effect.fail(new Error("The exact-source metadata request failed"));
+  }
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  yield* Effect.acquireUseRelease(
+    Effect.sync(() => response.body?.getReader()),
+    (reader) =>
+      Effect.gen(function* () {
+        if (!reader) {
+          return;
+        }
+        let chunk = yield* Effect.tryPromise(() => reader.read());
+        while (!chunk.done) {
+          size += chunk.value.byteLength;
+          if (size > exactSourceLimit) {
+            return yield* Effect.fail(new Error("The exact-source metadata exceeds 8 MiB"));
+          }
+          chunks.push(chunk.value);
+          chunk = yield* Effect.tryPromise(() => reader.read());
+        }
+      }),
+    (reader) =>
+      Effect.promise(async () => {
+        await reader?.cancel();
+      }),
+  );
+  const metadata = yield* Effect.tryPromise(() => parseTorrent(Buffer.concat(chunks)));
+  if (metadata.infoHash !== infoHash) {
+    return yield* Effect.fail(new Error("The exact-source metadata has a different info hash"));
+  }
+  return metadata;
+});
+
+/** Native admission of a torrent and the event handlers that keep its entry current. */
+export function torrentStart(
+  ctx: EngineContext,
+  parts: {
+    paths: StoragePaths;
+    persistence: TorrentPersistence;
+    telemetry: EngineTelemetry;
+    transfers: TorrentTransfers;
+  },
+) {
+  const { options: engineOptions, state } = ctx;
+  const { save } = parts.persistence;
+  const { storageKey, storageReservations } = parts.paths;
+  const { queueTelemetry } = parts.telemetry;
+  const { applyRuntimeOptions, blockStorage, markStorageIssue, selectFiles, serial } =
+    parts.transfers;
+
+  /** The native client when torrents may start, or null while networking or reuse blocks them. */
+  function startableClient() {
+    const { client } = state;
+    if (
+      state.reuseTransition?.phase === "verifying" ||
+      !client ||
+      state.networkError ||
+      state.networkOperation
+    ) {
+      return null;
+    }
+    return client;
+  }
+
+  /** Whether the file is absent, or is the exact file this entry already claims. */
+  function ownsExistingFile(entry: Entry, filePath: string, path: string) {
+    // A missing file has no owner; other filesystem failures propagate to the metadata handler.
+    const existing = lstatSync(path, { throwIfNoEntry: false });
+    if (!existing) {
+      return true;
+    }
+    const owned = entry.storageFiles.find((item) => item.path === canonicalPath(filePath));
+    return (
+      entry.storageClaimed &&
+      owned !== undefined &&
+      existing.dev === owned.dev &&
+      existing.ino === owned.ino &&
+      existing.size === owned.size &&
+      existing.mtimeMs === owned.mtimeMs
+    );
+  }
+
+  function storageCollision(entry: Entry, torrent: Torrent) {
+    const reserved = storageReservations(new Set([entry]));
+    if (reserved instanceof ElysiaStatus) {
+      return reserved;
+    }
+    for (const file of torrent.files) {
+      const key = storageKey(entry.detail.savePath, file.path);
+      if (key instanceof ElysiaStatus) {
+        return key;
+      }
+      if (reserved.has(key)) {
+        return file;
+      }
+      const path = storagePath(entry.detail.savePath, file.path);
+      if (path instanceof ElysiaStatus) {
+        return path;
+      }
+      if (entry.storageClaimed && !entry.validateRetained) {
+        continue;
+      }
+      if (!ownsExistingFile(entry, file.path, path)) {
+        return file;
+      }
+    }
+  }
+
+  /** Completes magnet metadata from up to three exact-source hints, in their advertised order. */
+  async function exactSourceMetadata(parsed: ParsedTorrent) {
+    const connection = state.transport;
+    if (parsed.infoBuffer || !parsed.xs || !connection) {
+      return parsed;
+    }
+    const hints = Array.isArray(parsed.xs) ? parsed.xs : [parsed.xs];
+    for (const hint of hints.slice(0, 3)) {
+      const url = typeof hint === "string" ? URL.parse(hint) : null;
+      if (!(url && ["http:", "https:"].includes(url.protocol))) {
+        continue;
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: Metadata hints are tried in their advertised order.
+      const fetched = await Effect.runPromise(
+        Effect.result(fetchExactSource(connection, url, parsed.infoHash)),
+      );
+      if (Result.isSuccess(fetched)) {
+        return {
+          ...fetched.success,
+          announce: [...new Set([...parsed.announce, ...fetched.success.announce])],
+          peerAddresses: parsed.peerAddresses,
+          urlList: [...new Set([...(parsed.urlList ?? []), ...(fetched.success.urlList ?? [])])],
+        };
+      }
+      const log = createLogger({
+        component: "torrent-network",
+        dataDir: engineOptions.dataDir,
+        error: fetched.failure,
+        operation: "exact-source",
+      });
+      log.setLevel("warn");
+      log.emit();
+    }
+    return parsed;
+  }
+
+  function detach(entry: Entry, torrent: Torrent) {
+    entry.torrent = null;
+    entry.unwatch?.();
+    torrent.destroy({ destroyStore: false });
+  }
+
+  /** Validates storage ownership and keeps file priorities before admitting metadata. */
+  function admitMetadata(entry: Entry, torrent: Torrent) {
+    const { detail } = entry;
+    entry.metadata = Buffer.from(torrent.torrentFile).toString("base64");
+    // Admission runs before the native engine verifies or writes its filesystem storage.
+    const checked = Effect.runSync(
+      Effect.result(
+        Effect.try({ catch: (cause) => cause, try: () => storageCollision(entry, torrent) }),
+      ),
+    );
+    if (Result.isFailure(checked) || checked.success instanceof ElysiaStatus) {
+      const cause = Result.isFailure(checked) ? checked.failure : checked.success;
+      detail.error = cause instanceof Error ? cause.message : "Invalid file path";
+      if (cause instanceof ElysiaStatus) {
+        detail.error = cause.response.detail;
+      }
+      detach(entry, torrent);
+      save(entry);
+      return;
+    }
+    const collision = checked.success;
+    // Reserve the metadata paths before another torrent becomes ready.
+    const savedFiles = new Map(detail.files.map((file) => [canonicalPath(file.path), file]));
+    detail.files = torrent.files.map((file, index) => ({
+      downloaded: savedFiles.get(canonicalPath(file.path))?.downloaded ?? 0,
+      index,
+      length: file.length,
+      name: file.name,
+      path: canonicalPath(file.path),
+      priority: savedFiles.get(canonicalPath(file.path))?.priority ?? "normal",
+      progress: savedFiles.get(canonicalPath(file.path))?.progress ?? 0,
+    }));
+    entry.storageClaimed = !collision;
+    entry.validateRetained = false;
+    if (collision) {
+      detail.error = `The file ${canonicalPath(collision.path)} is already used by another torrent. Choose another folder.`;
+      detach(entry, torrent);
+    } else {
+      torrent.configure({
+        priorities: detail.files.map((file) => ({ high: 7, normal: 4, skip: 0 })[file.priority]),
+      });
+    }
+    save(entry);
+  }
+
+  function failTorrent(entry: Entry, torrent: Torrent, error: Error | string) {
+    if (entry.torrent !== torrent) {
+      return;
+    }
+    const { detail } = entry;
+    detail.error = String(error);
+    const log = createLogger({
+      component: "torrent-engine",
+      context: { savePath: detail.savePath, torrentId: detail.id },
+      dataDir: engineOptions.dataDir,
+      error,
+      operation: "torrent",
+    });
+    log.setLevel("error");
+    log.emit();
+    entry.torrent = null;
+    entry.unwatch?.();
+    const issue = storageFailure(
+      error,
+      detail.files.map((file) => file.path),
+      {
+        dataDir: engineOptions.dataDir,
+        expected: entry.storageRoot,
+        savePath: detail.savePath,
+        torrentId: detail.id,
+      },
+    );
+    if (issue.kind !== "io-error" || (error instanceof Error && "code" in error)) {
+      markStorageIssue(entry, issue);
+    } else {
+      save(entry);
+    }
+  }
+
+  function readyTorrent(
+    entry: Entry,
+    torrent: Torrent,
+    checking: boolean,
+    expected: Map<string, number>,
+  ) {
+    entry.metadata = Buffer.from(torrent.torrentFile).toString("base64");
+    buildDetail(entry);
+    if (!checking) {
+      const invalid = entry.detail.files.filter(
+        (file) =>
+          file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
+      );
+      if (invalid.length) {
+        torrent.pause();
+        const block = async () => {
+          // The native event has no awaiting caller to observe this operation.
+          const blocked = await Effect.runPromise(
+            Effect.result(
+              Effect.tryPromise({
+                catch: (error) => error,
+                try: () =>
+                  serial(entry, () =>
+                    blockStorage(entry, {
+                      detectedAt: Date.now(),
+                      kind: "modified-files",
+                      message:
+                        "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
+                      paths: invalid.map((file) => file.path),
+                    }),
+                  ),
+              }),
+            ),
+          );
+          if (Result.isFailure(blocked)) {
+            const log = createLogger({
+              component: "storage",
+              error: blocked.failure,
+              operation: "block",
+            });
+            log.setLevel("error");
+            log.emit();
+          }
+        };
+        void block();
+        return;
+      }
+      selectFiles(entry);
+    }
+    applyRuntimeOptions(entry);
+    save(entry);
+  }
+
+  /** Records completed file identities within the torrent's operation queue. */
+  async function recordFileIdentities(entry: Entry) {
+    const { detail } = entry;
+    const identities = new Map(entry.storageFiles.map((file) => [file.path, file]));
+    for (const file of detail.files) {
+      if (file.progress !== 1) {
+        continue;
+      }
+      const path = storagePath(detail.savePath, file.path);
+      if (path instanceof ElysiaStatus) {
+        return path;
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+      const stored = await storedFile(path);
+      if (stored) {
+        identities.set(file.path, {
+          complete: true,
+          dev: stored.dev,
+          ino: stored.ino,
+          mtimeMs: stored.mtimeMs,
+          path: file.path,
+          size: stored.size,
+        });
+      }
+    }
+    entry.storageFiles = [...identities.values()];
+  }
+
+  function completeTorrent(entry: Entry) {
+    const { detail } = entry;
+    detail.completedAt ??= Date.now();
+    buildDetail(entry);
+    applyRuntimeOptions(entry);
+    save(entry);
+    // Record completed file identities independently of periodic storage validation.
+    const recordIdentity = async () => {
+      // Observe filesystem and persistence failures at the native event boundary.
+      const recorded = await Effect.runPromise(
+        Effect.result(
+          Effect.tryPromise({
+            catch: (error) => error,
+            try: () => serial(entry, () => recordFileIdentities(entry)),
+          }),
+        ),
+      );
+      if (Result.isFailure(recorded)) {
+        const log = createLogger({
+          component: "storage",
+          context: { savePath: detail.savePath, torrentId: detail.id },
+          dataDir: engineOptions.dataDir,
+          error: recorded.failure,
+          operation: "completed-file-identity",
+        });
+        log.setLevel("error");
+        log.emit();
+      }
+    };
+    void recordIdentity();
+  }
+
+  function watchTorrent(
+    entry: Entry,
+    torrent: Torrent,
+    checking: boolean,
+    expected: Map<string, number>,
+  ) {
+    const { detail } = entry;
+    torrent.on("close", () => {
+      if (entry.torrent === torrent) {
+        buildDetail(entry);
+        entry.unwatch?.();
+        entry.torrent = null;
+        save(entry);
+      }
+    });
+    torrent.on("metadata", () => admitMetadata(entry, torrent));
+    torrent.on("download", (bytes) => {
+      state.dirtyEntries.add(entry);
+      state.trafficDirty = true;
+      detail.received += bytes;
+      state.received += bytes;
+      detail.lastTransferAt = Date.now();
+      queueTelemetry();
+    });
+    torrent.on("upload", (bytes) => {
+      state.dirtyEntries.add(entry);
+      state.trafficDirty = true;
+      detail.uploaded += bytes;
+      detail.payloadUploaded += bytes;
+      detail.seedIdleSeconds = 0;
+      state.uploaded += bytes;
+      detail.lastTransferAt = Date.now();
+      queueTelemetry();
+    });
+    torrent.on("verified", () => {
+      state.dirtyEntries.add(entry);
+      queueTelemetry();
+    });
+    torrent.on("error", (error) => failTorrent(entry, torrent, error));
+    torrent.on("ready", () => readyTorrent(entry, torrent, checking, expected));
+    torrent.on("done", () => completeTorrent(entry));
+    entry.unwatch = watchTrackers(torrent, detail.trackers);
+  }
+
+  /** Adds the entry to the native client; storage inspection happens before this call. */
+  async function attachTorrent(entry: Entry, client: NativeClient, checking: boolean) {
+    // Hard links mark shared data, which the native store must never write.
+    const sharing = Effect.runSync(
+      Effect.result(
+        Effect.try(() =>
+          entry.detail.files.some((file) => {
+            const path = storagePath(entry.detail.savePath, file.path);
+            return !(path instanceof ElysiaStatus) && lstatSync(path).nlink > 1;
+          }),
+        ),
+      ),
+    );
+    if (Result.isSuccess(sharing) && sharing.success) {
+      entry.readOnly = true;
+    }
+    const parsed = await exactSourceMetadata(
+      await parseTorrent(entry.metadata ? Buffer.from(entry.metadata, "base64") : entry.source),
+    );
+    parsed.peerAddresses = (await parseTorrent(entry.source)).peerAddresses;
+    parsed.announce = entry.detail.trackers.map((tracker) => tracker.url);
+    // The expected bytes are read before the native client can report progress.
+    const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
+    entry.detail.error = entry.detail.storageIssue?.message ?? null;
+    const torrent = await client.add(parsed, {
+      complete:
+        entry.detail.files.length > 0 && entry.detail.files.every((file) => file.progress === 1),
+      filePaths: entry.filePaths,
+      path: entry.detail.savePath,
+      paused: checking || entry.paused,
+      priorities: entry.detail.files.map((file) => file.priority),
+      readOnly: entry.readOnly === true,
+      strategy: entry.detail.strategy,
+      verify: checking,
+    });
+    entry.torrent = torrent;
+    applyRuntimeOptions(entry);
+    watchTorrent(entry, torrent, checking, expected);
+  }
+
+  return { attachTorrent, startableClient };
+}
+
+export type TorrentStart = ReturnType<typeof torrentStart>;

@@ -1,24 +1,27 @@
 import { getDeepError, handleSubmit, reset, useField, useForm } from "@formisch/react";
-import { useEffect, useState } from "react";
-import { type GenericSchema, object } from "valibot";
+import { useState } from "react";
+import * as v from "valibot";
+
 import { errorMessage } from "../lib/errors";
 
 export function useAutosaveField<Output>(
-  schema: GenericSchema<string, Output>,
+  schema: v.GenericSchema<string, Output>,
   savedValue: string,
-  onSave: (value: Output) => Promise<string>
+  onSave: (value: Output) => Promise<string>,
 ) {
   const form = useForm({
     initialInput: { value: savedValue },
-    schema: object({ value: schema }),
+    schema: v.object({ value: schema }),
   });
   const field = useField(form, { path: ["value"] });
   const [saveError, setSaveError] = useState<string | null>(null);
-  useEffect(() => {
+  const [lastSaved, setLastSaved] = useState(savedValue);
+  if (savedValue !== lastSaved) {
+    setLastSaved(savedValue);
     if ((!form.isDirty || field.input === savedValue) && !form.isSubmitting) {
       reset(form, { initialInput: { value: savedValue } });
     }
-  }, [field, form, savedValue]);
+  }
   const save = handleSubmit(form, async ({ value }) => {
     const submitted = field.input;
     setSaveError(null);

@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
-import { ElysiaStatus, problem } from "elysia";
+import { problem } from "elysia";
+
 import { automationDecisions, automationPreferences, automationRules } from "../../../db/schema";
-import { Database, type DatabaseConnection, type DatabaseTransaction } from "../../lib/db";
+import type { DatabaseConnection, DatabaseTransaction } from "../../lib/db";
+import { Database } from "../../lib/db";
 import { refreshRecords } from "../../lib/persisted-cache";
 import type { FeedRelease } from "../discovery/model";
 import type { SourcePluginId } from "../plugins/model";
@@ -25,10 +27,6 @@ import {
   localMatch,
   preferred,
 } from "./rules";
-
-export interface AutomationOptions {
-  now: () => number;
-}
 
 export interface RuleOwnership {
   executorId?: string;
@@ -53,13 +51,10 @@ export interface IngestionInput {
 // The core persists decisions; integrations own discovery, scheduling and execution.
 const make = Effect.gen(function* () {
   const db = yield* Database;
-  const options: AutomationOptions = { now: Date.now };
-  const serviceDb = db;
-  const serviceOptions = options;
 
   const serviceRules = new Map<string, AutomationRule>();
   const serviceDecisions = new Map<string, AutomationDecision>();
-  let servicePreferences: AutomationPreferences = defaultAutomationPreferences;
+  let servicePreferences = defaultAutomationPreferences;
   function serviceSnapshot() {
     let historyCount = 0;
     return structuredClone({
@@ -81,7 +76,7 @@ const make = Effect.gen(function* () {
             : null,
         })),
       preferences: servicePreferences,
-      updatedAt: serviceOptions.now(),
+      updatedAt: Date.now(),
     });
   }
   function serviceDecisionRecords() {
@@ -89,14 +84,11 @@ const make = Effect.gen(function* () {
   }
   function serviceRuleSnapshot(id: string) {
     const rule = serviceRules.get(id);
-    if (!rule) {
-      return;
-    }
-    return structuredClone(rule);
+    return rule ? structuredClone(rule) : undefined;
   }
   function serviceWritePreferences(
     currentDb: DatabaseConnection,
-    preferences: AutomationPreferences
+    preferences: AutomationPreferences,
   ) {
     const value = JSON.stringify(preferences);
     currentDb
@@ -107,7 +99,7 @@ const make = Effect.gen(function* () {
     return preferences;
   }
   function serviceRefreshState() {
-    const preferences = serviceDb
+    const preferences = db
       .select()
       .from(automationPreferences)
       .where(eq(automationPreferences.id, "automation"))
@@ -118,26 +110,23 @@ const make = Effect.gen(function* () {
           ...decodeAutomationPreferences(preferences.value),
         }
       : defaultAutomationPreferences;
-    refreshRecords(
-      serviceRules,
-      serviceDb.select().from(automationRules).all(),
-      decodeAutomationRule
-    );
+    refreshRecords(serviceRules, db.select().from(automationRules).all(), decodeAutomationRule);
     refreshRecords(
       serviceDecisions,
-      serviceDb.select().from(automationDecisions).all(),
-      decodeAutomationDecision
+      db.select().from(automationDecisions).all(),
+      decodeAutomationDecision,
     );
   }
   const serviceEvaluate = Effect.fn("Automation.evaluate")(function* (
     draft: AutomationDraft,
-    release: FeedRelease
+    release: FeedRelease,
   ) {
     const reason = yield* Effect.sync(() => localMatch(draft, release));
     return { probability: null, reason, uncertain: false };
   });
+  type Evaluation = Effect.Success<ReturnType<typeof serviceEvaluate>>;
   function servicePersistRule(rule: AutomationRule, connection?: DatabaseConnection) {
-    const currentDb = connection ?? serviceDb;
+    const currentDb = connection ?? db;
     const value = JSON.stringify(rule);
     currentDb
       .insert(automationRules)
@@ -152,12 +141,12 @@ const make = Effect.gen(function* () {
     const rule = serviceRules.get(id);
     if (rule) {
       servicePersistRule(
-        { ...rule, enabled, nextRunAt: serviceOptions.now(), revision: rule.revision + 1 },
-        connection
+        { ...rule, enabled, nextRunAt: Date.now(), revision: rule.revision + 1 },
+        connection,
       );
     }
   }
-  function serviceReassignDestination(tx: DatabaseConnection, id: string) {
+  function serviceReassignDestination(id: string, tx: DatabaseConnection) {
     for (const rule of serviceRules.values()) {
       if (rule.destinationId === id) {
         servicePersistRule({ ...rule, destinationId: "default", revision: rule.revision + 1 }, tx);
@@ -166,7 +155,7 @@ const make = Effect.gen(function* () {
   }
   function servicePersistDecision(decision: AutomationDecision, connection?: DatabaseConnection) {
     const value = JSON.stringify(decision);
-    const currentDb = connection ?? serviceDb;
+    const currentDb = connection ?? db;
     currentDb
       .insert(automationDecisions)
       .values({ id: decision.id, value })
@@ -181,7 +170,7 @@ const make = Effect.gen(function* () {
     id: string | null,
     draft: AutomationDraft,
     baselineCandidates: AutomationCandidateInput[] = [],
-    ownership?: RuleOwnership
+    ownership?: RuleOwnership,
   ) {
     const invalid = serviceValidateDraft(draft);
     if (invalid) {
@@ -194,7 +183,7 @@ const make = Effect.gen(function* () {
     if (!previous && ownership) {
       previous =
         [...serviceRules.values()].find(
-          (item) => item.ownerId === ownership.ownerId && item.key === ownership.key
+          (item) => item.ownerId === ownership.ownerId && item.key === ownership.key,
         ) ?? null;
     }
     if (
@@ -207,7 +196,7 @@ const make = Effect.gen(function* () {
     }
     const rule: AutomationRule = {
       ...draft,
-      createdAt: previous?.createdAt ?? serviceOptions.now(),
+      createdAt: previous?.createdAt ?? Date.now(),
       deleteReplacedFiles: draft.deleteReplacedFiles === true,
       error: null,
       executorId:
@@ -215,7 +204,7 @@ const make = Effect.gen(function* () {
       id: previous?.id ?? crypto.randomUUID(),
       key: ownership?.key ?? previous?.key,
       lastRunAt: previous?.lastRunAt ?? null,
-      nextRunAt: serviceOptions.now(),
+      nextRunAt: Date.now(),
       ownerId: ownership?.ownerId ?? previous?.ownerId ?? "tofu.manual",
       revision: (previous?.revision ?? 0) + 1,
       status: "active",
@@ -224,9 +213,6 @@ const make = Effect.gen(function* () {
       previous || draft.includeExisting
         ? []
         : yield* servicePrepareBaseline(rule, baselineCandidates);
-    if (baseline instanceof ElysiaStatus) {
-      return baseline;
-    }
     return { baseline, expectedRevision: previous?.revision ?? null, rule };
   });
   function serviceValidateDraft(draft: AutomationDraft) {
@@ -246,20 +232,17 @@ const make = Effect.gen(function* () {
   }
   const servicePrepareBaseline = Effect.fn("Automation.prepareBaseline")(function* (
     rule: AutomationRule,
-    candidates: AutomationCandidateInput[]
+    candidates: AutomationCandidateInput[],
   ) {
     const baseline: AutomationDecision[] = [];
     for (const { release, contentKey } of candidates) {
       // evaluate each baseline before opening the write transaction.
       const evaluation = yield* serviceEvaluate(rule, release);
-      if (evaluation instanceof ElysiaStatus) {
-        return evaluation;
-      }
       if (!(evaluation.reason || evaluation.uncertain)) {
         baseline.push({
           automationId: rule.id,
           contentKey,
-          createdAt: serviceOptions.now(),
+          createdAt: Date.now(),
           deadline: null,
           id: `${rule.id}:${contentKey}`,
           probability: null,
@@ -318,7 +301,7 @@ const make = Effect.gen(function* () {
       ) {
         servicePersistDecision(
           { ...decision, reason: "Automation deleted", status: "ignored" },
-          tx
+          tx,
         );
       }
     }
@@ -326,7 +309,7 @@ const make = Effect.gen(function* () {
     return { ok: true };
   }
   const servicePrepareIngestion = Effect.fn("Automation.prepareIngestion")(function* (
-    input: IngestionInput
+    input: IngestionInput,
   ) {
     const rule = serviceRules.get(input.ruleId);
     if (!rule) {
@@ -335,11 +318,7 @@ const make = Effect.gen(function* () {
     if (!rule.enabled || rule.revision !== input.revision) {
       return problem(409, { detail: "Automation changed; discard collected releases" });
     }
-    const candidates = yield* serviceCandidateGroups(rule, input);
-    if (candidates instanceof ElysiaStatus) {
-      return candidates;
-    }
-    const { groups, evaluations } = candidates;
+    const { groups, evaluations } = yield* serviceCandidateGroups(rule, input);
     const decisions: AutomationDecision[] = [];
     for (const [key, releases] of groups) {
       const decision = serviceChoose(rule, key, releases, evaluations);
@@ -377,7 +356,7 @@ const make = Effect.gen(function* () {
       }
       servicePersistDecision(decision, tx);
     }
-    rule.lastRunAt = serviceOptions.now();
+    rule.lastRunAt = Date.now();
     rule.nextRunAt = rule.lastRunAt + rule.intervalMinutes * 60_000;
     rule.error = prepared.errors.length ? prepared.errors.join(" · ") : null;
     servicePersistRule(rule, tx);
@@ -386,16 +365,16 @@ const make = Effect.gen(function* () {
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Preserve the existing ordered validation and lifecycle decisions in this operation.
   const serviceCandidateGroups = Effect.fn("Automation.candidateGroups")(function* (
     rule: AutomationRule,
-    input: IngestionInput
+    input: IngestionInput,
   ) {
     const candidates = new Map(
       input.candidates
         .filter(
           ({ release }) =>
             input.activeSources.includes(release.sourceId) &&
-            rule.sources.includes(release.sourceId)
+            rule.sources.includes(release.sourceId),
         )
-        .map((candidate) => [`${candidate.release.sourceId}:${candidate.release.id}`, candidate])
+        .map((candidate) => [`${candidate.release.sourceId}:${candidate.release.id}`, candidate]),
     );
     for (const decision of serviceDecisions.values()) {
       if (
@@ -415,7 +394,7 @@ const make = Effect.gen(function* () {
     const handledHashes = new Set(
       [...serviceDecisions.values()]
         .filter((decision) => decision.status === "added")
-        .map((decision) => decision.torrentId)
+        .map((decision) => decision.torrentId),
     );
     const torrentIds = new Set(input.torrentIds);
     for (const [key, { release, contentKey }] of candidates) {
@@ -433,9 +412,6 @@ const make = Effect.gen(function* () {
         continue;
       }
       const evaluation = yield* serviceEvaluate(rule, release);
-      if (evaluation instanceof ElysiaStatus) {
-        return evaluation;
-      }
       if (evaluation.reason) {
         continue;
       }
@@ -451,7 +427,7 @@ const make = Effect.gen(function* () {
     rule: AutomationRule,
     key: string,
     releases: FeedRelease[],
-    evaluations: Map<string, Evaluation>
+    evaluations: Map<string, Evaluation>,
   ) {
     const id = `${rule.id}:${key}`;
     const previous = serviceDecisions.get(id);
@@ -464,7 +440,7 @@ const make = Effect.gen(function* () {
       return null;
     }
     const evaluation = evaluations.get(`${release.sourceId}:${release.id}`);
-    const deadline = previous?.deadline ?? serviceOptions.now() + rule.waitMinutes * 60_000;
+    const deadline = previous?.deadline ?? Date.now() + rule.waitMinutes * 60_000;
     const approved =
       previous?.approved === true &&
       previous.release.id === release.id &&
@@ -472,14 +448,14 @@ const make = Effect.gen(function* () {
     let status: AutomationDecision["status"] = "adding";
     if (!approved && (!rule.automatic || evaluation?.uncertain)) {
       status = "review";
-    } else if (!(approved || preferred(rule, release)) && serviceOptions.now() < deadline) {
+    } else if (!(approved || preferred(rule, release)) && Date.now() < deadline) {
       status = "waiting";
     }
     return {
       approved,
       automationId: rule.id,
       contentKey: key,
-      createdAt: previous?.createdAt ?? serviceOptions.now(),
+      createdAt: previous?.createdAt ?? Date.now(),
       deadline,
       id,
       probability: evaluation?.probability ?? null,
@@ -543,7 +519,7 @@ const make = Effect.gen(function* () {
       servicePersistRule({
         ...rule,
         error: "Check interrupted; retry scheduled",
-        nextRunAt: serviceOptions.now() + 60_000,
+        nextRunAt: Date.now() + 60_000,
       });
     }
   }
@@ -555,25 +531,7 @@ const make = Effect.gen(function* () {
     servicePersistDecision({ ...decision, reason: "Ignored manually", status: "ignored" }, tx);
     return { ok: true };
   }
-  const storedPreferences = serviceDb
-    .select()
-    .from(automationPreferences)
-    .where(eq(automationPreferences.id, "automation"))
-    .get();
-  if (storedPreferences) {
-    servicePreferences = {
-      ...defaultAutomationPreferences,
-      ...decodeAutomationPreferences(storedPreferences.value),
-    };
-  }
-  for (const row of serviceDb.select().from(automationRules).all()) {
-    const rule = decodeAutomationRule(row.value);
-    serviceRules.set(rule.id, rule);
-  }
-  for (const row of serviceDb.select().from(automationDecisions).all()) {
-    const decision = decodeAutomationDecision(row.value);
-    serviceDecisions.set(decision.id, decision);
-  }
+  serviceRefreshState();
 
   return {
     approve: serviceApprove,
@@ -597,170 +555,11 @@ const make = Effect.gen(function* () {
   };
 });
 
-export type AutomationService = Automation["Service"];
-export class Automation extends Context.Service<
-  Automation,
-  {
-    readonly snapshot: () => {
-      automations: AutomationRule[];
-      decisions: {
-        release: FeedRelease;
-        supersedes: { release: FeedRelease; torrentId: string } | null;
-        approved?: boolean;
-        automationId: string;
-        contentKey: string;
-        createdAt: number;
-        deadline: number | null;
-        id: string;
-        probability: number | null;
-        reason: string;
-        status: "waiting" | "review" | "adding" | "added" | "ignored" | "error";
-        torrentId: string | null;
-      }[];
-      preferences: {
-        automatic: boolean;
-        codecs: string[];
-        deleteReplacedFiles: boolean;
-        excludePacks: boolean;
-        intervalMinutes: number;
-        languages: ("VF" | "VOSTFR" | "MULTI")[];
-        paused: boolean;
-        priority: ("source" | "language" | "resolution" | "codec")[];
-        resolutions: string[];
-        sources: string[];
-        waitMinutes: number;
-      };
-      updatedAt: number;
-    };
-    readonly decisionRecords: () => AutomationDecision[];
-    readonly ruleSnapshot: (id: string) => AutomationRule | undefined;
-    readonly writePreferences: (
-      db: DatabaseConnection,
-      preferences: AutomationPreferences
-    ) => {
-      automatic: boolean;
-      codecs: string[];
-      deleteReplacedFiles: boolean;
-      excludePacks: boolean;
-      intervalMinutes: number;
-      languages: ("VF" | "VOSTFR" | "MULTI")[];
-      paused: boolean;
-      priority: ("source" | "language" | "resolution" | "codec")[];
-      resolutions: string[];
-      sources: string[];
-      waitMinutes: number;
-    };
-    readonly refreshState: () => void;
-    readonly evaluate: (
-      draft: AutomationDraft,
-      release: FeedRelease
-    ) => Effect.Effect<{ probability: null; reason: string | null; uncertain: boolean }>;
-    readonly enableRule: (id: string, enabled: boolean, connection?: DatabaseConnection) => void;
-    readonly reassignDestination: (tx: DatabaseConnection, id: string) => void;
-    readonly prepareRule: (
-      id: string | null,
-      draft: AutomationDraft,
-      baselineCandidates?: AutomationCandidateInput[],
-      ownership?: RuleOwnership
-    ) => Effect.Effect<
-      | ReturnType<typeof problem<409, { readonly detail: string }>>
-      | ReturnType<typeof problem<400, { readonly detail: "Pattern too long" }>>
-      | ReturnType<typeof problem<400, { readonly detail: "Invalid pattern" }>>
-      | ReturnType<
-          typeof problem<400, { readonly detail: "Enter a title and at least one source" }>
-        >
-      | ReturnType<typeof problem<404, { readonly detail: "Unknown automation" }>>
-      | { baseline: AutomationDecision[]; expectedRevision: number | null; rule: AutomationRule }
-    >;
-    readonly writeRule: (
-      tx: DatabaseTransaction,
-      prepared: PreparedRule
-    ) =>
-      | AutomationRule
-      | ReturnType<typeof problem<409, { readonly detail: "Automation changed; reload the rule" }>>
-      | ReturnType<
-          typeof problem<
-            409,
-            { readonly detail: "This integration already owns a rule with that key" }
-          >
-        >;
-    readonly deleteRule: (
-      tx: DatabaseConnection,
-      id: string
-    ) =>
-      | ReturnType<typeof problem<404, { readonly detail: "Unknown automation" }>>
-      | { ok: boolean };
-    readonly prepareIngestion: (
-      input: IngestionInput
-    ) => Effect.Effect<
-      | ReturnType<typeof problem<409, { readonly detail: string }>>
-      | ReturnType<typeof problem<404, { readonly detail: "Unknown automation" }>>
-      | { decisions: AutomationDecision[]; errors: string[]; revision: number; ruleId: string }
-    >;
-    readonly writeIngestion: (
-      tx: DatabaseTransaction,
-      prepared: PreparedIngestion
-    ) =>
-      | ReturnType<
-          typeof problem<409, { readonly detail: "Automation changed; discard prepared decisions" }>
-        >
-      | { ruleId: string };
-    readonly approve: (id: string) =>
-      | {
-          automations: AutomationRule[];
-          decisions: {
-            release: FeedRelease;
-            supersedes: { release: FeedRelease; torrentId: string } | null;
-            approved?: boolean;
-            automationId: string;
-            contentKey: string;
-            createdAt: number;
-            deadline: number | null;
-            id: string;
-            probability: number | null;
-            reason: string;
-            status: "waiting" | "review" | "adding" | "added" | "ignored" | "error";
-            torrentId: string | null;
-          }[];
-          preferences: {
-            automatic: boolean;
-            codecs: string[];
-            deleteReplacedFiles: boolean;
-            excludePacks: boolean;
-            intervalMinutes: number;
-            languages: ("VF" | "VOSTFR" | "MULTI")[];
-            paused: boolean;
-            priority: ("source" | "language" | "resolution" | "codec")[];
-            resolutions: string[];
-            sources: string[];
-            waitMinutes: number;
-          };
-          updatedAt: number;
-        }
-      | ReturnType<typeof problem<404, { readonly detail: "Unknown release" }>>;
-    readonly writeDecisionResult: (input: {
-      decision: AutomationDecision;
-      revision: number;
-      status: AutomationDecision["status"];
-      torrentId: string | null;
-      reason: string;
-      supersedes?: AutomationDecision["supersedes"];
-    }) => boolean;
-    readonly recordFailure: (id: string, revision: number) => void;
-    readonly ignoreDecision: (
-      tx: DatabaseConnection,
-      id: string
-    ) => ReturnType<typeof problem<404, { readonly detail: "Unknown release" }>> | { ok: boolean };
-    readonly db: Database["Service"];
-  }
->()("tofu/automation") {}
+export class Automation extends Context.Service<Automation, Effect.Success<typeof make>>()(
+  "tofu/automation",
+) {}
 export const automationLayer = Layer.effect(Automation, make);
 
-// Successful results, narrowed structurally because ElysiaStatus generics are invariant.
-type Evaluation = Extract<
-  Effect.Success<ReturnType<AutomationService["evaluate"]>>,
-  { uncertain: boolean }
->;
 export interface PreparedRule {
   baseline: AutomationDecision[];
   expectedRevision: number | null;

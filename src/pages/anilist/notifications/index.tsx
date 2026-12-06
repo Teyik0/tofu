@@ -3,7 +3,9 @@ import { Link } from "@teyik0/furin/link";
 import { useAtomValue } from "jotai";
 import { BellIcon } from "lucide-react";
 import { Fragment, useContext, useState } from "react";
-import { type NotificationFilters, notificationCategories } from "@/api/modules/anilist/model";
+
+import type { NotificationFilters } from "@/api/modules/anilist/model";
+import { notificationCategories } from "@/api/modules/anilist/model";
 import type { AniListNotification } from "@/api/modules/anilist/notifications";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -18,12 +20,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
 import { dashboardAtom } from "@/state/workspace";
-import { aniListContext } from "../_context";
-import { AniListEpisodeModal } from "../_episode-modal";
-import { NotificationRow } from "./_notification-row";
-import { useInbox } from "./_use-inbox";
 
-export const route = defineRoute("/anilist/notifications")
+import { aniListContext } from "../-context";
+import { AniListEpisodeModal } from "../-episode-modal";
+import { pageBodyClass } from "../-header";
+import { NotificationRow } from "./-notification-row";
+import { useInbox } from "./-use-inbox";
+
+export const route = defineRoute("/anilist/notifications/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Notifications · AniList — Tofu" }] }))
   .page(() => {
@@ -44,37 +48,23 @@ function NotificationsPage({
 }) {
   const dashboard = useAtomValue(dashboardAtom);
   const model = useInbox(state);
-  const {
-    category,
-    setCategory,
-    setPage,
-    setAttempt,
-    inbox,
-    setInbox,
-    setLoading,
-    loading,
-    error,
-    feedRef,
-    endRef,
-    actions,
-  } = model;
   const [selected, setSelected] = useState<AniListNotification | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const now = useNow(60_000);
 
-  const notifications = inbox?.notifications ?? [];
+  const notifications = model.inbox?.notifications ?? [];
   const selectedAnime = selected?.anime;
   return (
     <>
-      <div className="anilist-page-body anilist-notifications">
-        {error || actions.error ? (
+      <div className={pageBodyClass} ref={model.visibilityRef}>
+        {model.error || model.actions.error ? (
           <Alert>
             <AlertDescription>
-              {error ?? actions.error}{" "}
+              {model.error ?? model.actions.error}{" "}
               <Button
                 onClick={() => {
-                  setLoading(true);
-                  setAttempt((value) => value + 1);
+                  model.setLoading(true);
+                  model.setAttempt((value) => value + 1);
                 }}
                 size="sm"
                 variant="link"
@@ -104,16 +94,23 @@ function NotificationsPage({
           <Tabs
             onValueChange={(value) => {
               setEditing(null);
-              setLoading(true);
-              setCategory(value as NotificationFilters["category"]);
-              setPage(1);
-              setInbox(null);
+              model.setLoading(true);
+              model.setCategory(value as NotificationFilters["category"]);
+              model.setPage(1);
+              model.setInbox(null);
             }}
-            value={category}
+            value={model.category}
           >
-            <div className="notification-toolbar">
-              <div className="notification-tabs">
-                <TabsList aria-label="Notification categories" variant="line">
+            <div
+              className="border-border flex flex-wrap items-center gap-3 border-b pb-1.5"
+              ref={model.restoreScrollRef}
+            >
+              <div className="min-w-0 overflow-x-auto pb-1.5">
+                <TabsList
+                  aria-label="Notification categories"
+                  className="gap-[18px]"
+                  variant="line"
+                >
                   {notificationCategories.map((value) => (
                     <TabsTrigger key={value} value={value}>
                       {value.charAt(0).toUpperCase() + value.slice(1)}
@@ -122,12 +119,12 @@ function NotificationsPage({
                 </TabsList>
               </div>
             </div>
-            <TabsContent aria-busy={loading} value={category}>
-              <div className="notification-feed" ref={feedRef}>
+            <TabsContent aria-busy={model.loading} value={model.category}>
+              <div className="flex flex-col gap-3" ref={model.feedRef}>
                 {notifications.map((notification, index) => {
                   const entry =
                     state.anilist.entries.find(
-                      (item) => item.mediaId === notification.anime?.mediaId
+                      (item) => item.mediaId === notification.anime?.mediaId,
                     ) ?? notification.anime;
                   const rule =
                     entry && "automationId" in entry
@@ -141,7 +138,9 @@ function NotificationsPage({
                   return (
                     <Fragment key={notification.id}>
                       {index === 0 || day !== previousDay ? (
-                        <h3 className="notification-day">{day}</h3>
+                        <h3 className="text-muted-foreground mt-6 mb-0.5 text-[11px] font-semibold tracking-[0.6px] uppercase">
+                          {day}
+                        </h3>
                       ) : null}
                       <NotificationRow
                         automation={state.automation}
@@ -154,7 +153,7 @@ function NotificationsPage({
                         rule={rule}
                         toggleAutomation={() =>
                           setEditing((current) =>
-                            current === notification.id ? null : notification.id
+                            current === notification.id ? null : notification.id,
                           )
                         }
                         torrents={dashboard?.torrents ?? []}
@@ -162,10 +161,10 @@ function NotificationsPage({
                     </Fragment>
                   );
                 })}
-                {loading ? (
+                {model.loading ? (
                   <div
                     aria-label="Loading notifications"
-                    className="notification-skeletons"
+                    className="flex flex-col gap-3 pt-6"
                     role="status"
                   >
                     {[1, 2, 3].map((item) => (
@@ -173,7 +172,7 @@ function NotificationsPage({
                     ))}
                   </div>
                 ) : null}
-                {loading || notifications.length || error ? null : (
+                {model.loading || notifications.length || model.error ? null : (
                   <Empty>
                     <EmptyHeader>
                       <EmptyMedia variant="icon">
@@ -185,7 +184,9 @@ function NotificationsPage({
                   </Empty>
                 )}
               </div>
-              {inbox?.hasNextPage ? <div aria-hidden="true" className="h-10" ref={endRef} /> : null}
+              {model.inbox?.hasNextPage ? (
+                <div aria-hidden="true" className="h-10" ref={model.endRef} />
+              ) : null}
             </TabsContent>
           </Tabs>
         )}

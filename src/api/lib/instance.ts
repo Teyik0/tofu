@@ -7,7 +7,7 @@ const development = process.env.TOFU_PROFILE
   : process.env.NODE_ENV !== "production";
 const stateRoot = getStateRoot();
 const dataDir = resolve(
-  process.env.FURIN_APP_DATA_DIR ?? join(stateRoot, development ? "Tofu-dev" : "Tofu")
+  process.env.FURIN_APP_DATA_DIR ?? join(stateRoot, development ? "Tofu-dev" : "Tofu"),
 );
 
 function getStateRoot() {

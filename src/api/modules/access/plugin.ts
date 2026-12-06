@@ -1,10 +1,12 @@
 import "@teyik0/furin/server-only";
 import { Context } from "effect";
 import { Elysia, ElysiaStatus, problem } from "elysia";
+
 import { databasePlugin, services } from "../../lib/services-runtime";
 import { rank } from "./grants";
 import { Access } from "./layer";
-import { type Caller, callers } from "./service";
+import type { Caller } from "./service";
+import { callers } from "./service";
 
 type Member = Exclude<Caller, { kind: "anonymous" }>;
 

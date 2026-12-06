@@ -1,16 +1,17 @@
-import { array, boolean, maxLength, object, optional, pipe, string } from "valibot";
+import * as v from "valibot";
+
 import { source } from "../automation/model";
 import type { SourcePluginId } from "../plugins/model";
 
-export const discoverySchema = object({
-  query: pipe(string(), maxLength(1000)),
-  sources: optional(pipe(array(source), maxLength(32))),
+export const discoverySchema = v.object({
+  query: v.pipe(v.string(), v.maxLength(1000)),
+  sources: v.optional(v.pipe(v.array(source), v.maxLength(32))),
 });
 
-export const addReleaseSchema = object({
-  destinationId: string(),
-  id: pipe(string(), maxLength(4096)),
-  paused: boolean(),
+export const addReleaseSchema = v.object({
+  destinationId: v.string(),
+  id: v.pipe(v.string(), v.maxLength(4096)),
+  paused: v.boolean(),
   sourceId: source,
 });
 
