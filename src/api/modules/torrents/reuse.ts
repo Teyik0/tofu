@@ -63,10 +63,15 @@ export const inspectReuse = Effect.fn("Torrent.reuse.inspect")(function* (
       new Error("Choose a BitTorrent v1 .torrent file containing at most 10,000 files"),
     );
   }
+  // parse-torrent joins file paths with the platform separator; reuse plans use the torrent's "/".
+  const torrentFiles = parsed.files.map((file) => ({
+    ...file,
+    path: file.path.split(sep).join("/"),
+  }));
   const insensitive = process.platform === "darwin" || process.platform === "win32";
   const targets = new Set<string>();
   let totalLength = 0;
-  for (const file of parsed.files) {
+  for (const file of torrentFiles) {
     const { path } = file;
     if (
       isAbsolute(path) ||
@@ -149,7 +154,7 @@ export const inspectReuse = Effect.fn("Torrent.reuse.inspect")(function* (
     group.push(source.path);
     bySize.set(source.size, group);
   }
-  const files = parsed.files.map((file, index) => {
+  const files = torrentFiles.map((file, index) => {
     const candidates = bySize.get(file.length) ?? [];
     candidateCount += candidates.length;
     const exact = candidates.filter((path) => path === file.path || basename(path) === file.name);
@@ -178,7 +183,7 @@ export const inspectReuse = Effect.fn("Torrent.reuse.inspect")(function* (
     name: parsed.name ?? parsed.infoHash,
     parsed: {
       ...parsed,
-      files: parsed.files,
+      files: torrentFiles,
       length: totalLength,
       pieceLength: parsed.pieceLength,
       pieces: parsed.pieces,
