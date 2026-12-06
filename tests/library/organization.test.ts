@@ -173,7 +173,8 @@ test("categories and multiple tags persist, automatic folders preserve pause, qu
   expect(success(await server.client.torrents({ id: second.id }).host.get()).savePath).toBe(
     survivingFolder,
   );
-});
+  // Two downloads and two application lifecycles: a stalled restart must report within the budget.
+}, 60_000);
 
 test("automatic category moves refuse collisions without changing files or organization", async () => {
   await using source = await peer();
