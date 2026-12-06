@@ -16,6 +16,7 @@ import { ReleaseAutomation } from "./api/modules/automation/release-automation";
 import { StateJournals } from "./api/modules/dashboard/state-journals";
 import { Openings } from "./api/modules/desktop/opening";
 import { TorrentFolders } from "./api/modules/torrents/folders";
+import { Updates } from "./api/modules/updates/service";
 import { sync } from "./sync";
 
 initLogger(toLoggerConfig(config));
@@ -138,6 +139,38 @@ const app = new Elysia({ name: "tofu" })
         ),
       );
     });
+  })
+  // Installed builds update in place through Electrobun instead of downloading the installer.
+  .onStart(async () => {
+    const runtime = getApplicationRuntime(app);
+    if (runtime.kind !== "desktop" || instance.profile !== "release") {
+      return;
+    }
+    const updates = Context.get(services, Updates);
+    updates.attachNative(runtime.desktop, (latest) => {
+      Effect.runFork(
+        Effect.tryPromise(() =>
+          runtime.desktop.native.notify(
+            `Tofu ${latest} is available`,
+            `Open ${instance.name} to install the update.`,
+          ),
+        ).pipe(
+          Effect.catch((error) =>
+            Effect.sync(() => {
+              const log = createLogger({
+                component: "updates",
+                dataDir: instance.dataDir,
+                error,
+                operation: "notify",
+              });
+              log.setLevel("warn");
+              log.emit();
+            }),
+          ),
+        ),
+      );
+    });
+    await Effect.runPromise(updates.start());
   })
   .onStop(() => {
     Context.get(services, TorrentFolders).events.removeAllListeners("added");
