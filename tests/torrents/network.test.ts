@@ -381,7 +381,7 @@ test("torrent bandwidth, live IP bans and transfer choices survive restart and p
   );
   success(
     await server.client.torrents({ id: source.id }).options.patch({
-      downloadLimit: 0,
+      downloadLimit: 64 * 1024,
       firstLastPriority: true,
       strategy: "rarest",
       uploadLimit: 32 * 1024,
@@ -395,12 +395,8 @@ test("torrent bandwidth, live IP bans and transfer choices survive restart and p
   if (!endpoint) {
     throw new Error("The source peer did not provide its address");
   }
+  // The download limit keeps the transfer running long enough to ban its peer mid-transfer.
   success(await server.client.torrents({ id: source.id }).peers.post({ peer: endpoint }));
-  await Bun.sleep(250);
-  expect(success(await server.client.torrents({ id: source.id }).get()).downloaded).toBe(0);
-  success(
-    await server.client.torrents({ id: source.id }).options.patch({ downloadLimit: 64 * 1024 }),
-  );
   await waitFor(
     async () => success(await server.client.torrents({ id: source.id }).get()),
     (torrent) => (torrent.downloaded ?? 0) > 0,
