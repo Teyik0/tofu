@@ -783,7 +783,9 @@ static json::array collect(Context& ctx) {
       bool const required = boolean(ctx.options, "dht", true) || boolean(ctx.options, "utp");
       ctx.events.push_back(json::object{{"type", required ? "networkError" : "warning"}, {"message", failed->message()}}); continue;
     }
-    if (auto const* failed = lt::alert_cast<lt::listen_failed_alert>(alert)) { if (text(ctx.options, "bindAddress").empty() && ctx.session->is_listening()) continue; ctx.events.push_back(json::object{{"type", "networkError"}, {"message", failed->message()}}); continue; }
+    // A failed route enumeration (macOS sysctl ENOMEM while routes change) is informational:
+    // libtorrent still opens every listen socket.
+    if (auto const* failed = lt::alert_cast<lt::listen_failed_alert>(alert)) { if (failed->op == lt::operation_t::enum_route || (text(ctx.options, "bindAddress").empty() && ctx.session->is_listening())) continue; ctx.events.push_back(json::object{{"type", "networkError"}, {"message", failed->message()}}); continue; }
     if (lt::alert_cast<lt::listen_succeeded_alert>(alert)) { ctx.events.push_back(json::object{{"type", "listening"}}); continue; }
     auto const* torrentAlert = dynamic_cast<lt::torrent_alert const*>(alert); if (!torrentAlert) continue;
     auto* torrent = event_torrent(ctx, torrentAlert->handle); if (!torrent) continue;
