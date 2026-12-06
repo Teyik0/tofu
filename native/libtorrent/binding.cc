@@ -315,8 +315,11 @@ static int select_listen_port(std::string const& address) {
       }
       return port;
     } catch (boost::system::system_error const& error) {
-      // A free TCP port may already be occupied by UDP or the other address family.
-      if (error.code() != boost::asio::error::address_in_use || attempt == 15) throw;
+      // A free TCP port may already be occupied by UDP or the other address family; Windows
+      // reports a port held exclusively by another process as access denied (WSAEACCES).
+      bool const occupied = error.code() == boost::asio::error::address_in_use ||
+                            error.code() == boost::asio::error::access_denied;
+      if (!occupied || attempt == 15) throw;
     }
   }
   throw std::runtime_error("Unable to reserve a torrent listening port");
