@@ -12,7 +12,7 @@
         "@formisch/react": "1.2.0",
         "@teyik0/furin": "0.9.0-alpha.2",
         "@teyik0/furin-electrobun": "0.4.0",
-        "@zigtorrent/sdk": "file:./vendor/zigtorrent-sdk-20261206l-23d83e0-39f63c5.tgz",
+        "@zigtorrent/sdk": "file:./vendor/zigtorrent-sdk-20261206m-0fb2652-9f2bf02.tgz",
         "bun-plugin-tailwind": "0.1.2",
         "class-variance-authority": "0.7.1",
         "cn": "^0.5.2",
@@ -631,7 +631,7 @@
 
     "@yuku-toolchain/types": ["@yuku-toolchain/types@0.13.0", "", {}, "sha512-7glmpf4vQ2kiSBvSJEz6sX6uPfCrR76Ici8eZHnT+lbEje+32dy74S6/1B0z0p2/W31a+CzhK2zdkjWxVNNR9g=="],
 
-    "@zigtorrent/sdk": ["@zigtorrent/sdk@./vendor/zigtorrent-sdk-20261206l-23d83e0-39f63c5.tgz", {}, "sha512-yQd5I5otG7RPREBMMmaJIFksGNddVcJ6wMqHJcWkSIq2ko0yETFWQyuaH2Q2RpUDjhsArDn3Oc4NWkAerkjaWw=="],
+    "@zigtorrent/sdk": ["@zigtorrent/sdk@./vendor/zigtorrent-sdk-20261206m-0fb2652-9f2bf02.tgz", {}, "sha512-qB94oUcsJKYo23A0bUGTgXCWojH9Fj8mshflpwtcELINPbALc7yrDOBpecOGKFTtJuzIH91Ikh4XZMOtcPx4Dg=="],
 
     "abort-controller": ["abort-controller@3.0.0", "", { "dependencies": { "event-target-shim": "^5.0.0" } }, "sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg=="],
 
