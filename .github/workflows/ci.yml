@@ -31,7 +31,7 @@ jobs:
       matrix:
         runner: [macos-15, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -46,12 +46,19 @@ jobs:
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
+          path: ~/.bun/install/cache
+          key: tofu-bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+
+      # The native build does not depend on bun.lock; a cold Windows build takes about 26 minutes.
+      - name: Restore native build cache
+        id: native-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
           path: |
-            ~/.bun/install/cache
             .cache/hutch
             .cache/libtorrent
             .cache/vcpkg
-          key: tofu-${{ runner.os }}-${{ runner.arch }}-bun-1.4.3-${{ hashFiles('bun.lock', 'furin.config.ts', 'scripts/build-libtorrent.ts', 'native/libtorrent/CMakeLists.txt', 'native/libtorrent/vcpkg.json') }}
+          key: tofu-native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('furin.config.ts', 'scripts/build-libtorrent.ts', 'native/libtorrent/CMakeLists.txt', 'native/libtorrent/vcpkg.json') }}
 
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
@@ -75,6 +82,19 @@ jobs:
       - run: bun run build
 
       - run: bunx --bun tsc --noEmit
+
+      - run: bun scripts/build-libtorrent.ts
+
+      # Saved before the tests so that a failed or timed-out test run keeps the native build.
+      - name: Save native build cache
+        if: steps.native-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cache/hutch
+            .cache/libtorrent
+            .cache/vcpkg
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
 
       # Integration tests spawn real servers; limit contention on Windows runners, where process
       # startup and file I/O run about twice as slowly, so the default test budget doubles there.
