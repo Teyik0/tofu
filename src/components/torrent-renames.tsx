@@ -1,5 +1,6 @@
 import { Form, getDeepError, reset, useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
+import { useMemo } from "react";
 
 import { renameTorrentSchema } from "../api/modules/torrents/model";
 import type { TorrentHostDetail } from "../api/modules/torrents/projection";
@@ -26,15 +27,21 @@ export function TorrentRenames({
   busy: boolean;
   act: (id: string, task: () => Promise<unknown>) => Promise<void>;
 }) {
-  const paths = new Map<string, string>();
-  for (const file of host.files) {
-    paths.set(file.path, file.path);
-    const parts = file.path.split("/");
-    for (let end = parts.length - 1; end > 0; end -= 1) {
-      const directory = parts.slice(0, end).join("/");
-      paths.set(directory, `${directory}/`);
+  // Large torrents would otherwise sort every path again on each keystroke in the name input.
+  const items = useMemo(() => {
+    const paths = new Map<string, string>();
+    for (const file of host.files) {
+      paths.set(file.path, file.path);
+      const parts = file.path.split("/");
+      for (let end = parts.length - 1; end > 0; end -= 1) {
+        const directory = parts.slice(0, end).join("/");
+        paths.set(directory, `${directory}/`);
+      }
     }
-  }
+    return [...paths]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([value, label]) => ({ label, value }));
+  }, [host.files]);
   const form = useForm({ initialInput: { name: "", path: "" }, schema: renameTorrentSchema });
   const pathField = useField(form, { path: ["path"] });
   const nameField = useField(form, { path: ["name"] });
@@ -42,9 +49,6 @@ export function TorrentRenames({
   const name = nameField.input ?? "";
   const error = getDeepError(form);
   const rename = useMutation(api.torrents({ id: host.id }).rename.post);
-  const items = [...paths]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([value, label]) => ({ label, value }));
   return (
     <details className="mt-4">
       <summary className="hover:text-foreground cursor-pointer text-[12px] font-medium text-(--text-secondary)">

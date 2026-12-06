@@ -26,6 +26,8 @@ export function AniListListEditor({
 }: AniListListEditorProps) {
   const model = useAniListListEditor({ editor, media, saved });
   const { saveState, confirmDelete, setConfirmDelete, validationError } = model;
+  // An edit that fails validation is not saved, even when the previous save succeeded.
+  const status = validationError && saveState.status === "saved" ? "idle" : saveState.status;
   return (
     <>
       <Form
@@ -43,7 +45,7 @@ export function AniListListEditor({
         </div>
         <div
           className="flex items-center justify-between gap-4 data-[empty=true]:hidden"
-          data-empty={!editor.entry && saveState.status === "idle"}
+          data-empty={!editor.entry && status === "idle"}
         >
           {editor.entry ? (
             <Button
@@ -62,20 +64,20 @@ export function AniListListEditor({
           )}
           <p
             className="text-muted-foreground data-[status=failed]:text-destructive data-[status=saved]:text-primary flex items-center gap-2 text-[12px] [&_svg]:size-3.5"
-            data-status={saveState.status}
+            data-status={status}
             role="status"
           >
-            {saveState.status === "saving" ? (
+            {status === "saving" ? (
               <>
                 <LoaderCircleIcon aria-hidden="true" className="motion-safe:animate-spin" />
                 Saving to AniList…
               </>
-            ) : saveState.status === "saved" ? (
+            ) : status === "saved" ? (
               <>
                 <CheckIcon aria-hidden="true" />
                 Saved to AniList
               </>
-            ) : saveState.status === "failed" ? (
+            ) : status === "failed" ? (
               <>
                 {saveState.error}
                 <Button

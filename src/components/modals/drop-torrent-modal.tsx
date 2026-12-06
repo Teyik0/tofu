@@ -13,7 +13,8 @@ import { ModalForm, useModalSubmission } from "./modal-form";
 import { DestinationFields, DestinationPicker, futureFolderDescription } from "./torrent-fields";
 
 export function DropTorrentModal({ modal, data, close, done }: OperationProps<"drop">) {
-  const hostNative = useAtomValue(sessionAtom)?.capabilities.hostNative === true;
+  const session = useAtomValue(sessionAtom);
+  const hostNative = session?.capabilities.hostNative === true;
   const upload = useMutation(api.torrents.file.post);
   const createDestination = useMutation(api.destinations.post);
   const submission = useModalSubmission(done, close);
@@ -73,7 +74,8 @@ export function DropTorrentModal({ modal, data, close, done }: OperationProps<"d
         id="drop-destination"
         onChange={destination.onChange}
         options={
-          data.host
+          // Creating a tab is owner-only; administration devices pick an existing one.
+          data.host && session?.capabilities.owner
             ? [...data.destinations, { id: "new", name: "Create a new tab…" }]
             : data.destinations
         }

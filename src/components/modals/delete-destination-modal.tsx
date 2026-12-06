@@ -54,7 +54,7 @@ export function DeleteDestinationModal({
           cancel();
         }
       }}
-      description={`Torrents and automation rules will be reassigned to ${fallback?.name ?? "the default tab"}${destination.id === "default" ? ", which becomes the default tab" : ""}. Existing files stay in their current folders. The deleted category is cleared and its automatic folder management is disabled.`}
+      description={`Torrents, automation rules and AniList subscriptions will be reassigned to ${fallback?.name ?? "the default tab"}${destination.id === "default" ? ", which becomes the default tab" : ""}. Existing files stay in their current folders. The deleted category is cleared and its automatic folder management is disabled.`}
       remove
       title={`Delete tab ${destination.name}?`}
     >

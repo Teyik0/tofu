@@ -34,7 +34,7 @@ export function CompactAutomationFields({
   advanced?: ReactNode;
   sources?: { id: string; name: string }[];
 }) {
-  const qualities = [...new Set(["1080p", "720p", "2160p", "480p", ...draft.resolutions])];
+  const qualities = [...new Set(["2160p", "1080p", "900p", "720p", "480p", ...draft.resolutions])];
   return (
     <>
       <FieldGroup className="grid grid-cols-2 gap-3.5">

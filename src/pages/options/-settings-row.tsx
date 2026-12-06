@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import type { ComponentProps, ReactNode } from "react";
 
 import {
@@ -26,6 +27,7 @@ export function SettingsGroup({ children, legend }: { children: ReactNode; legen
 
 export function SettingsRow({
   children,
+  className,
   description,
   descriptionId,
   htmlFor,
@@ -38,7 +40,7 @@ export function SettingsRow({
   label: ReactNode;
 }) {
   return (
-    <Field className={rowClass} orientation="horizontal" {...props}>
+    <Field className={cn(rowClass, className)} orientation="horizontal" {...props}>
       <FieldContent>
         <FieldLabel htmlFor={htmlFor}>{label}</FieldLabel>
         <FieldDescription id={descriptionId}>{description}</FieldDescription>

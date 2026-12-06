@@ -66,7 +66,7 @@ export function LocateTorrentModal({ modal, data, close, done }: OperationProps<
           {hostNative && (
             <InputGroupAddon align="inline-end">
               <InputGroupButton
-                aria-label="Browse for torrent files"
+                aria-label="Browse for folder"
                 disabled={form.isSubmitting}
                 onClick={() => void browse()}
                 type="button"

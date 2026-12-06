@@ -1,15 +1,14 @@
 import { useCallback, useEffectEvent, useRef, useSyncExternalStore } from "react";
 
 export function useAuthorizationPolling(enabled: boolean, reload: () => Promise<void>) {
-  const snapshot = useRef({ error: null as string | null });
+  // A string snapshot compares by value, so unchanged polls do not re-render the caller.
+  const snapshot = useRef<string | null>(null);
   const check = useEffectEvent(async (onChange: () => void) => {
     try {
       await reload();
-      snapshot.current = { error: null };
+      snapshot.current = null;
     } catch {
-      snapshot.current = {
-        error: "Unable to check the connection. Return to Tofu and try again.",
-      };
+      snapshot.current = "Unable to check the connection. Return to Tofu and try again.";
     }
     onChange();
   });
@@ -35,7 +34,7 @@ export function useAuthorizationPolling(enabled: boolean, reload: () => Promise<
     },
     [enabled],
   );
-  const { error } = useSyncExternalStore(
+  const error = useSyncExternalStore(
     subscribe,
     () => snapshot.current,
     () => snapshot.current,

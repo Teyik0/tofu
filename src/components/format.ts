@@ -128,6 +128,7 @@ export function relative(value: number | null, now: number) {
   return seconds >= 0 ? "in less than a minute" : "just now";
 }
 
-// The first season, episode, year or resolution marker ends the title of a release name.
+// The first season, episode, year or resolution marker after the title ends a release name, so a
+// title that is itself a year ("1923.S01E01") is kept.
 export const RELEASE_MARKER =
-  /(?:^|[\s._[(-])(?:S\d{1,2}(?:E\d{1,3})?|(?:19|20)\d{2}|\d{3,4}p)(?=$|[\s._\])-])/iu;
+  /(?:[\s._[(-])(?:S\d{1,2}(?:E\d{1,3})?|(?:19|20)\d{2}|\d{3,4}p)(?=$|[\s._\])-])/iu;
