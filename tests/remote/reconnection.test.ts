@@ -268,4 +268,5 @@ test("browser reconnection approval expires after one minute", async () => {
     (await target.auth.reconnections.complete.post({ browserSecret, id: request.id })).status,
   ).toBe(410);
   expect((await target.session.get()).status).toBe(401);
-}, 75_000);
+  // The approval window alone takes a minute; application startup is about twice as slow on Windows.
+}, 100_000);
