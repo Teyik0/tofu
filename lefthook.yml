@@ -1,5 +1,5 @@
 pre-commit:
-  parallel: true
+  # Sequential: the format job rewrites and restages files that the later checks read.
   jobs:
     - name: format
       run: bun fmt --staged

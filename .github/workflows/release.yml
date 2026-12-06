@@ -68,7 +68,7 @@ jobs:
             .cache/hutch
             .cache/libtorrent
             .cache/vcpkg
-          key: tofu-${{ runner.os }}-${{ runner.arch }}-bun-1.4.3-${{ hashFiles('bun.lock', 'furin.config.ts', 'scripts/build-libtorrent.ts', 'native/libtorrent/CMakeLists.txt', 'native/libtorrent/vcpkg.json') }}
+          key: tofu-${{ runner.os }}-${{ runner.arch }}-bun-1.4.5-${{ hashFiles('bun.lock', 'furin.config.ts', 'scripts/build-libtorrent.ts', 'native/libtorrent/CMakeLists.txt', 'native/libtorrent/vcpkg.json') }}
 
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'

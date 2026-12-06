@@ -195,8 +195,20 @@ if (
       `-DNODE_LIBRARY=${nodeLibrary}`,
     );
   }
-  if (process.platform !== "win32" && Bun.which("ninja")) {
-    flags.push("-G", "Ninja");
+  const generator = process.platform !== "win32" && Bun.which("ninja") ? "Ninja" : null;
+  if (generator) {
+    flags.push("-G", generator);
+  }
+  // CMake refuses a build directory configured with another generator, for example after Ninja is
+  // installed; dropping its cache reconfigures it while vcpkg packages stay installed.
+  const cmakeCache = Bun.file(join(buildDirectory, "CMakeCache.txt"));
+  const configured = (await cmakeCache.exists())
+    ? (await cmakeCache.text()).match(/^CMAKE_GENERATOR:INTERNAL=(?<generator>.*)$/mu)?.groups
+        ?.generator
+    : undefined;
+  if (configured !== undefined && (generator ? configured !== generator : configured === "Ninja")) {
+    await rm(join(buildDirectory, "CMakeCache.txt"), { force: true });
+    await rm(join(buildDirectory, "CMakeFiles"), { force: true, recursive: true });
   }
   const configure = Bun.spawn(["cmake", "-S", directory, "-B", buildDirectory, ...flags], {
     stderr: "inherit",
