@@ -103,7 +103,8 @@ test("a browser transfers its existing device once, preserving grants and profil
     (await target.auth["session-transfers"].redeem.post({ secret: revoked.secret })).status,
   ).toBe(410);
   expect((await safari.session.get()).status).toBe(401);
-}, 30_000);
+  // The test starts the application twice; application startup is several times slower on Windows.
+}, 60_000);
 
 test("session transfer links expire after one minute", async () => {
   await using app = await application();
@@ -147,4 +148,5 @@ test("session transfer links expire after one minute", async () => {
     ).status,
   ).toBe(410);
   success(await phone.session.get());
-}, 75_000);
+  // The link lifetime alone takes a minute; application startup is several times slower on Windows.
+}, 100_000);
