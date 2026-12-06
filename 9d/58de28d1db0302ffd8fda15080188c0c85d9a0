@@ -1,0 +1,36 @@
+src/components/format.ts
+  s_ff0a38d0ea4798::t_55cfbee4699b7a 131-132,134
+src/components/modals/delete-destination-modal.tsx
+  s_ff0a38d0ea4798::t_55cfbee4699b7a 57
+src/components/automation/compact-automation-fields.tsx
+  s_ff0a38d0ea4798::t_55cfbee4699b7a 37
+src/hooks/use-authorization-polling.ts
+  s_ff0a38d0ea4798::t_4a3d943fdc2d9c 4-5,9,11,37
+src/components/torrent-renames.tsx
+  s_ff0a38d0ea4798::t_46139ad23ee8ed 3,30-39,41-44
+src/pages/options/-settings-row.tsx
+  s_ff0a38d0ea4798::t_2c6ce6277a6d14 1
+  s_ff0a38d0ea4798::t_d98e141517eec2 30,43
+src/components/modals/locate-torrent-modal.tsx
+  s_ff0a38d0ea4798::t_14d7b362977bb6 69
+src/components/modals/drop-torrent-modal.tsx
+  s_ff0a38d0ea4798::t_6658c73e67b7e8 16-17,77-78
+src/pages/anilist/-list-editor.tsx
+  s_ff0a38d0ea4798::t_25990ed619459d 29-30,48,67,70,75,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9d58de28d1db0302ffd8fda15080188c0c85d9a0",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
