@@ -63,11 +63,17 @@ export const inspectReuse = Effect.fn("Torrent.reuse.inspect")(function* (
       new Error("Choose a BitTorrent v1 .torrent file containing at most 10,000 files"),
     );
   }
-  // parse-torrent joins file paths with the platform separator; reuse plans use the torrent's "/".
-  const torrentFiles = parsed.files.map((file) => ({
-    ...file,
-    path: file.path.split(sep).join("/"),
-  }));
+  // parse-torrent joins file paths with the platform separator ("\" on Windows). Rebuild them with
+  // "/" from the raw components so a backslash inside a name still fails the unsafe-path check.
+  const decoder = new TextDecoder();
+  const rawFiles: { path?: Uint8Array[]; "path.utf-8"?: Uint8Array[] }[] = parsed.info?.files ?? [];
+  const torrentFiles = parsed.files.map((file, index) => {
+    const parts = rawFiles[index]?.["path.utf-8"] ?? rawFiles[index]?.path ?? [];
+    return {
+      ...file,
+      path: [parsed.name, ...parts.map((part) => decoder.decode(part))].join("/"),
+    };
+  });
   const insensitive = process.platform === "darwin" || process.platform === "win32";
   const targets = new Set<string>();
   let totalLength = 0;
