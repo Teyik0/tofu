@@ -1,0 +1,30 @@
+CHANGELOG.md
+  s_ff0a38d0ea4798::t_380008c5082199 9-10
+README.md
+  s_ff0a38d0ea4798::t_6aed709409ed42 66
+lefthook.yml
+  s_ff0a38d0ea4798::t_499348d96efa62 2
+.github/workflows/release.yml
+  s_ff0a38d0ea4798::t_499348d96efa62 71
+scripts/build-libtorrent.ts
+  s_ff0a38d0ea4798::t_2a95fbd1f81cad 198-205,208-211
+  s_ff0a38d0ea4798::t_2873f4f018bbdd 206-207
+furin.config.ts
+  s_ff0a38d0ea4798::t_2a95fbd1f81cad 1,22-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ea098d9ece6c8560935bce87534cc47512e72260",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
