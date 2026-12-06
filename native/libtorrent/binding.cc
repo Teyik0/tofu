@@ -28,6 +28,7 @@
 #include <libtorrent/write_resume_data.hpp>
 #include <algorithm>
 #include <atomic>
+#include <random>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -294,6 +295,7 @@ static void finalize(napi_env env, void* pointer, void*) { napi_remove_env_clean
 
 // Reserve one port across the requested TCP/UDP families before handing it to libtorrent.
 static int select_listen_port(std::string const& address) {
+  std::mt19937 random(std::random_device{}());
   for (int attempt = 0; attempt < 16; ++attempt) {
     try {
       boost::asio::io_context io;
@@ -301,7 +303,10 @@ static int select_listen_port(std::string const& address) {
       bool const ipv6 = address.find(':') != std::string::npos;
       lt::tcp::acceptor first(io); first.open(ipv6 ? lt::tcp::v6() : lt::tcp::v4());
       if (ipv6) first.set_option(boost::asio::ip::v6_only(true));
-      first.bind(lt::tcp::endpoint(lt::make_address(address.empty() ? "0.0.0.0" : address), 0));
+      // Windows can hand the same denied port back to bind(0); retries use random ports below the
+      // ephemeral ranges (Linux 32768, macOS and Windows 49152) instead.
+      auto const candidate = attempt == 0 ? 0 : 20000 + int(random() % 12000);
+      first.bind(lt::tcp::endpoint(lt::make_address(address.empty() ? "0.0.0.0" : address), std::uint16_t(candidate)));
       int const port = first.local_endpoint().port();
       lt::udp::socket udp(io); udp.open(ipv6 ? lt::udp::v6() : lt::udp::v4());
       if (ipv6) udp.set_option(boost::asio::ip::v6_only(true));
