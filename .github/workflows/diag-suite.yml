@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3]
+        copy: [1, 2]
     runs-on: windows-2025
     timeout-minutes: 60
     steps:

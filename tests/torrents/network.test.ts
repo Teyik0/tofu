@@ -414,6 +414,7 @@ test("torrent bandwidth, live IP bans and transfer choices survive restart and p
     opened = await idlePeer(source.torrentFile, `127.0.0.1:${port}`);
   } catch (error) {
     console.error(`tofu-diag-test ${Date.now()} idle peer failed: ${String(error)}`);
+    await Bun.sleep(1500);
     server.child.kill();
     const lines = (await server.output).split(/\r?\n/).filter((line) => line.includes("tofu-diag"));
     console.error(lines.slice(-300).join("\n"));
