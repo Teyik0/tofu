@@ -26,6 +26,21 @@ function availablePort() {
   throw new Error("No free test port below the ephemeral range");
 }
 
+/** Every native thread stack of a Windows process, read non-invasively with cdb. */
+function nativeStacks(pid: number) {
+  const debuggerPath = join(
+    process.env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)",
+    "Windows Kits\\10\\Debuggers\\x64\\cdb.exe",
+  );
+  if (!existsSync(debuggerPath)) {
+    return `No native stacks: ${debuggerPath} is not installed.`;
+  }
+  const dump = Bun.spawnSync([debuggerPath, "-pv", "-p", String(pid), "-c", "~*kn 40; qd"], {
+    timeout: 60_000,
+  });
+  return `Native stacks of the stalled application:\n${dump.stdout.toString()}\n${dump.stderr.toString()}`;
+}
+
 export async function application(options?: {
   entry?: string;
   runtime?: string;
@@ -142,14 +157,9 @@ export async function application(options?: {
         }).api;
         return { child, client, stop, url };
       } catch (error) {
-        const debuggerPath = "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe";
-        if (child.exitCode === null && process.platform === "win32" && existsSync(debuggerPath)) {
+        if (child.exitCode === null && process.platform === "win32") {
           // A startup that never listens prints no error: report every native thread stack.
-          const dump = Bun.spawnSync(
-            [debuggerPath, "-pv", "-p", String(child.pid), "-c", "~*kn 40; qd"],
-            { timeout: 60_000 },
-          );
-          console.error(`Native stacks of the stalled application:\n${dump.stdout.toString()}`);
+          console.error(nativeStacks(child.pid));
         }
         if (child.exitCode === null) {
           child.kill("SIGKILL");
