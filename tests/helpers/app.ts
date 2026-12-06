@@ -8,13 +8,22 @@ import { treaty } from "@elysia/eden";
 import type { Api } from "../../src/api";
 import { waitFor } from "./poll";
 
+// Each parallel test worker draws from its own range. Otherwise another worker's application can
+// take a port checked free here before this child listens, and answer its readiness check.
+const portRange = 20_000 + ((Number(process.env.BUN_TEST_WORKER_ID ?? "1") - 1) % 8) * 1500;
+const issuedPorts = new Set<number>();
+
 function availablePort() {
   // bind(0) can hand a just-released port to the parallel test process before the child listens.
   // Ports below the ephemeral ranges (Linux 32768, macOS and Windows 49152) are never assigned so.
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    const port = portRange + Math.floor(Math.random() * 1500);
+    if (issuedPorts.has(port)) {
+      continue;
+    }
     try {
       Bun.listen({ hostname: "127.0.0.1", port, socket: { data: () => undefined } }).stop();
+      issuedPorts.add(port);
       return port;
     } catch (error) {
       // Windows reports ports inside its excluded ranges as EACCES.
