@@ -21,7 +21,7 @@ import { sync } from "./sync";
 
 initLogger(toLoggerConfig(config));
 
-const app = new Elysia({ name: "tofu" })
+const app = new Elysia({ name: "tofu", normalize: false })
   .use(apiPlugin)
   .use(
     desktopApp(({ access, anilist, remoteServers, torrents }) => ({

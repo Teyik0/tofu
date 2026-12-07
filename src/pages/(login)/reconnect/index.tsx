@@ -6,42 +6,6 @@ import { Button } from "../../../components/ui/button";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
-type Claim = ReturnType<typeof api.auth.reconnections.claim.post>;
-
-function restoreReconnection() {
-  let restored: { browserSecret: string; expiresAt: number; secret: string } | null = null;
-  const secret = new URLSearchParams(window.location.hash.slice(1)).get("reconnect");
-  window.history.replaceState(null, "", window.location.pathname);
-  if (secret) {
-    const bytes = crypto.getRandomValues(new Uint8Array(32));
-    const browserSecret = btoa(String.fromCharCode(...bytes))
-      .replaceAll("+", "-")
-      .replaceAll("/", "_")
-      .replaceAll("=", "");
-    restored = { browserSecret, expiresAt: Date.now() + 60_000, secret };
-    try {
-      sessionStorage.setItem("tofu-reconnection", JSON.stringify(restored));
-    } catch {
-      /* This connection can still complete without browser storage. */
-    }
-  } else {
-    try {
-      const stored = JSON.parse(sessionStorage.getItem("tofu-reconnection") ?? "null");
-      if (
-        typeof stored?.browserSecret === "string" &&
-        typeof stored.secret === "string" &&
-        typeof stored.expiresAt === "number" &&
-        stored.expiresAt > Date.now()
-      ) {
-        restored = stored;
-      }
-    } catch {
-      /* A fresh QR code works even when browser storage is unavailable. */
-    }
-  }
-  return restored;
-}
-
 export const route = defineRoute("/(login)/reconnect/")
   .config({ mode: "ssr" })
   .head(() => ({
@@ -182,3 +146,39 @@ export const route = defineRoute("/(login)/reconnect/")
       </div>
     );
   });
+
+type Claim = ReturnType<typeof api.auth.reconnections.claim.post>;
+
+function restoreReconnection() {
+  let restored: { browserSecret: string; expiresAt: number; secret: string } | null = null;
+  const secret = new URLSearchParams(window.location.hash.slice(1)).get("reconnect");
+  window.history.replaceState(null, "", window.location.pathname);
+  if (secret) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const browserSecret = btoa(String.fromCharCode(...bytes))
+      .replaceAll("+", "-")
+      .replaceAll("/", "_")
+      .replaceAll("=", "");
+    restored = { browserSecret, expiresAt: Date.now() + 60_000, secret };
+    try {
+      sessionStorage.setItem("tofu-reconnection", JSON.stringify(restored));
+    } catch {
+      /* This connection can still complete without browser storage. */
+    }
+  } else {
+    try {
+      const stored = JSON.parse(sessionStorage.getItem("tofu-reconnection") ?? "null");
+      if (
+        typeof stored?.browserSecret === "string" &&
+        typeof stored.secret === "string" &&
+        typeof stored.expiresAt === "number" &&
+        stored.expiresAt > Date.now()
+      ) {
+        restored = stored;
+      }
+    } catch {
+      /* A fresh QR code works even when browser storage is unavailable. */
+    }
+  }
+  return restored;
+}

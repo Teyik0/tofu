@@ -1,0 +1,14 @@
+language js
+
+or {
+  `import { $names } from $source` where {
+    $names <: contains or { `Type`, `Static`, `Type as $_`, `Static as $_` }
+  },
+  `import type { $names } from $source` where {
+    $names <: contains or { `Type`, `Static`, `Type as $_`, `Static as $_` }
+  },
+  `import * as $namespace from $source`
+} as $import where {
+  $source <: or { `"typebox"`, `"@sinclair/typebox"` },
+  register_diagnostic(span=$import, message="Build schemas with t and type them with UnwrapSchema from elysia, not Type or Static from typebox")
+}

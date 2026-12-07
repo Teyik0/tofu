@@ -11,7 +11,7 @@ import { AniListNotifications } from "./notification-service";
 import { AniListReleases } from "./release-search";
 import { AniList } from "./service";
 
-export const anilistServicePlugin = new Elysia({ name: "tofu-anilist-service" })
+export const anilistServicePlugin = new Elysia({ name: "tofu-anilist-service", normalize: false })
   .use(databasePlugin)
   .use(automationServicePlugin)
   .use(releaseAutomationPlugin)

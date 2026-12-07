@@ -10,7 +10,7 @@ import { accessPlugin } from "../access/plugin";
 import { anilistServicePlugin } from "../anilist/plugin";
 import { pluginConfigurationSchema, pluginCredentialPages, rssSourceSchema } from "./model";
 
-export const pluginsPlugin = new Elysia({ name: "tofu-plugins-api" })
+export const pluginsPlugin = new Elysia({ name: "tofu-plugins-api", normalize: false })
   .use(desktopContext)
   .use(furinSync(sync))
   .use(anilistServicePlugin)

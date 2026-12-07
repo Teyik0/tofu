@@ -6,7 +6,11 @@ import { sync } from "../../../sync";
 import { accessPlugin } from "../access/plugin";
 import { updatesServicePlugin } from "./plugin";
 
-export const updatesPlugin = new Elysia({ name: "tofu-updates-api", prefix: "/updates" })
+export const updatesPlugin = new Elysia({
+  name: "tofu-updates-api",
+  prefix: "/updates",
+  normalize: false,
+})
   .use(updatesServicePlugin)
   .use(accessPlugin)
   .use(furinSync(sync))

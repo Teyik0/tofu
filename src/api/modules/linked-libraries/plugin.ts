@@ -6,7 +6,10 @@ import { databasePlugin, services } from "../../lib/services-runtime";
 import { accessPlugin } from "../access/plugin";
 import { Libraries } from "./service";
 
-export const linkedLibrariesServicePlugin = new Elysia({ name: "tofu-linked-libraries-service" })
+export const linkedLibrariesServicePlugin = new Elysia({
+  name: "tofu-linked-libraries-service",
+  normalize: false,
+})
   .use(databasePlugin)
   .use(accessPlugin)
   .decorate("linkedLibraries", Context.get(services, Libraries));

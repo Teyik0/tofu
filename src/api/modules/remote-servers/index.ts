@@ -9,7 +9,10 @@ import { nativeServerActionSchema } from "./model";
 import { remoteServersPlugin } from "./plugin";
 
 /** Saved servers belong to the backend; only their windows require the native shell. */
-export const remoteServersApiPlugin = new Elysia({ name: "tofu-remote-servers-api" })
+export const remoteServersApiPlugin = new Elysia({
+  name: "tofu-remote-servers-api",
+  normalize: false,
+})
   .use(desktopContext)
   .use(remoteServersPlugin)
   .use(accessPlugin)

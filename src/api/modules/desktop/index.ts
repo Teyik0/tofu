@@ -16,7 +16,7 @@ import { updatesServicePlugin } from "../updates/plugin";
 import { setDefaultTorrentFileApp } from "./associations";
 import { openingsServicePlugin } from "./plugin";
 
-export const desktopPlugin = new Elysia({ name: "tofu-desktop-api" })
+export const desktopPlugin = new Elysia({ name: "tofu-desktop-api", normalize: false })
   .use(desktopContext)
   .use(torrentServicePlugin)
   .use(openingsServicePlugin)

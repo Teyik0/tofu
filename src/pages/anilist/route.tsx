@@ -18,9 +18,6 @@ import { aniListContext } from "./-context";
 import { AniListHeader, pageBodyClass, pageHeaderClass } from "./-header";
 import { LibrarySettings } from "./-library-settings";
 
-const libraryClass =
-  "h-svh min-h-0 overflow-auto bg-background md:h-[calc(100svh-16px)] text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";
-
 export const route = defineRoute("/anilist")
   .config({ mode: "ssr" })
   // The account belongs to the server owner and is read by authorized browsers only.
@@ -128,3 +125,6 @@ export const route = defineRoute("/anilist")
       </main>
     );
   });
+
+const libraryClass =
+  "h-svh min-h-0 overflow-auto bg-background md:h-[calc(100svh-16px)] text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";

@@ -9,12 +9,16 @@ pre-commit:
       run: bun run ultracite check
       glob: "*.{js,jsx,ts,tsx,json,jsonc,css}"
 
+    - name: no new comments
+      run: bun run lint:comments --staged
+      glob: "*.{ts,tsx}"
+
     - name: unused code (knip)
       run: bun run knip
       glob: "*.{js,jsx,ts,tsx,json,jsonc}"
 
     - name: typescript
-      run: bun tscheck
+      run: bun check
       glob: "*.{ts,tsx}"
 
 pre-push:

@@ -16,6 +16,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
@@ -24,6 +26,11 @@ jobs:
       - run: bunx --bun ultracite check
       - name: Project lint rules (import cycles, undeclared deps)
         run: bunx --bun biome lint --error-on-warnings --only=suspicious/noImportCycles --only=correctness/noUndeclaredDependencies .
+      - name: No new comments
+        if: github.event_name == 'pull_request'
+        env:
+          COMMENTS_BASE: origin/${{ github.base_ref }}
+        run: bun run lint:comments
 
   check:
     strategy:

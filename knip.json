@@ -9,6 +9,7 @@
     "!src/pages/**/-*.tsx",
     "scripts/*.ts",
     ".github/scripts/*.ts",
+    "lint/*.ts",
     "tests/**/*.test.ts",
     "tests/helpers/*.ts",
     "tests/helpers/servers/*.ts"
@@ -18,6 +19,7 @@
     "src/**/*.{ts,tsx}",
     "scripts/**/*.ts",
     ".github/scripts/**/*.ts",
+    "lint/*.ts",
     "tests/**/*.ts"
   ],
   "ignoreDependencies": [

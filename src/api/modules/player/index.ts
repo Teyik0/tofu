@@ -47,7 +47,7 @@ async function engineFile(params: { version: string; "*": string }, head: boolea
     : new Response(file, { headers: { "cache-control": cacheControl } });
 }
 
-export const playerPlugin = new Elysia({ name: "tofu-player-api" })
+export const playerPlugin = new Elysia({ name: "tofu-player-api", normalize: false })
   .use(accessPlugin)
   .guard({ personal: true })
   .post(
@@ -97,7 +97,7 @@ export const playerPlugin = new Elysia({ name: "tofu-player-api" })
   .get("/player/engine/:version/*", ({ params }) => engineFile(params, false));
 
 /** Playback progress belongs to the caller's profile: the owner's, or the paired device's. */
-export const playbackPositionsPlugin = new Elysia({ name: "tofu-playback-api" })
+export const playbackPositionsPlugin = new Elysia({ name: "tofu-playback-api", normalize: false })
   .use(playbackPositionsServicePlugin)
   .use(accessPlugin)
   .use(furinSync(sync))
@@ -134,7 +134,7 @@ const crossOrigin = {
   "referrer-policy": "no-referrer",
 };
 
-export const mediaLinksApiPlugin = new Elysia({ name: "tofu-media-links-api" })
+export const mediaLinksApiPlugin = new Elysia({ name: "tofu-media-links-api", normalize: false })
   .use(torrentServicePlugin)
   .use(mediaLinksServicePlugin)
   .use(accessPlugin)
@@ -172,7 +172,7 @@ export const mediaLinksApiPlugin = new Elysia({ name: "tofu-media-links-api" })
   );
 
 /** Public capability URLs: the path token is the only credential. */
-export const mediaLinksPlugin = new Elysia({ name: "tofu-media-links" })
+export const mediaLinksPlugin = new Elysia({ name: "tofu-media-links", normalize: false })
   .use(torrentServicePlugin)
   .use(mediaLinksServicePlugin)
   .use(accessPlugin)

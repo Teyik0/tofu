@@ -18,7 +18,10 @@ import {
 import { linkedLibrariesServicePlugin } from "./plugin";
 
 /** This server answering linked servers: which of its files match their episodes. */
-export const libraryAvailabilityPlugin = new Elysia({ name: "tofu-library-availability" })
+export const libraryAvailabilityPlugin = new Elysia({
+  name: "tofu-library-availability",
+  normalize: false,
+})
   .use(torrentServicePlugin)
   .use(accessPlugin)
   .use(furinSync(sync))
@@ -35,7 +38,7 @@ export const libraryAvailabilityPlugin = new Elysia({ name: "tofu-library-availa
   );
 
 /** This server using other servers as playback sources for its own AniList. */
-export const linkedLibrariesPlugin = new Elysia({ name: "tofu-linked-libraries" })
+export const linkedLibrariesPlugin = new Elysia({ name: "tofu-linked-libraries", normalize: false })
   .use(anilistServicePlugin)
   .use(linkedLibrariesServicePlugin)
   .use(accessPlugin)

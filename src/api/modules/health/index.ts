@@ -5,7 +5,7 @@ import { sync } from "../../../sync";
 import { accessPlugin } from "../access/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
 
-export const healthPlugin = new Elysia({ name: "tofu-health-api" })
+export const healthPlugin = new Elysia({ name: "tofu-health-api", normalize: false })
   .use(torrentServicePlugin)
   .use(accessPlugin)
   .use(furinSync(sync))

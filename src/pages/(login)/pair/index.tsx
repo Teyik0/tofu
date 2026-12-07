@@ -13,59 +13,6 @@ import { Input } from "../../../components/ui/input";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
-type Preview = Extract<
-  NonNullable<Awaited<ReturnType<typeof api.auth.pair.post>>["data"]>,
-  { role: DeviceRole }
->;
-
-const browsers: [string, string][] = [
-  ["Edg/", "Edge"],
-  ["Firefox/", "Firefox"],
-  ["Chrome/", "Chrome"],
-  ["Safari/", "Safari"],
-];
-const systems: [string, string][] = [
-  ["iPhone", "iPhone"],
-  ["iPad", "iPad"],
-  ["Android", "Android"],
-  ["Mac OS X", "Mac"],
-  ["Windows", "Windows"],
-  ["Linux", "Linux"],
-];
-
-const roles = {
-  administration: {
-    allowed: ["Browse the library and play videos", "Manage downloads, settings and devices"],
-    denied: "No host folders or apps on the server computer",
-    label: "Administration access",
-  },
-  management: {
-    allowed: ["Browse the library and play videos", "Add, pause and resume downloads"],
-    denied: "No server settings or device management",
-    label: "Management access",
-  },
-  playback: {
-    allowed: ["Browse the library and play videos", "Save progress in your own profile"],
-    denied: "No downloads, deletion or server settings",
-    label: "Playback access",
-  },
-};
-
-async function sendPair(payload: Parameters<typeof api.auth.pair.post>[0]) {
-  // Keep the nonce across transport retries so a lost response cannot pair another device.
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      // biome-ignore lint/performance/noAwaitInLoops: A retry waits for the previous transport attempt to fail.
-      return await api.auth.pair.post(payload);
-    } catch (error) {
-      if (attempt === 2) {
-        throw error;
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
-    }
-  }
-}
-
 export const route = defineRoute("/(login)/pair/")
   .config({ mode: "ssr" })
   .loader(async () => {
@@ -368,3 +315,56 @@ export const route = defineRoute("/(login)/pair/")
       </div>
     );
   });
+
+type Preview = Extract<
+  NonNullable<Awaited<ReturnType<typeof api.auth.pair.post>>["data"]>,
+  { role: DeviceRole }
+>;
+
+const browsers: [string, string][] = [
+  ["Edg/", "Edge"],
+  ["Firefox/", "Firefox"],
+  ["Chrome/", "Chrome"],
+  ["Safari/", "Safari"],
+];
+const systems: [string, string][] = [
+  ["iPhone", "iPhone"],
+  ["iPad", "iPad"],
+  ["Android", "Android"],
+  ["Mac OS X", "Mac"],
+  ["Windows", "Windows"],
+  ["Linux", "Linux"],
+];
+
+const roles = {
+  administration: {
+    allowed: ["Browse the library and play videos", "Manage downloads, settings and devices"],
+    denied: "No host folders or apps on the server computer",
+    label: "Administration access",
+  },
+  management: {
+    allowed: ["Browse the library and play videos", "Add, pause and resume downloads"],
+    denied: "No server settings or device management",
+    label: "Management access",
+  },
+  playback: {
+    allowed: ["Browse the library and play videos", "Save progress in your own profile"],
+    denied: "No downloads, deletion or server settings",
+    label: "Playback access",
+  },
+};
+
+async function sendPair(payload: Parameters<typeof api.auth.pair.post>[0]) {
+  // Keep the nonce across transport retries so a lost response cannot pair another device.
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // biome-ignore lint/performance/noAwaitInLoops: A retry waits for the previous transport attempt to fail.
+      return await api.auth.pair.post(payload);
+    } catch (error) {
+      if (attempt === 2) {
+        throw error;
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+    }
+  }
+}

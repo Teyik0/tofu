@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "extends": ["ultracite/biome/core", "ultracite/biome/react"],
+  "plugins": ["./lint/no-promise-chains.grit", "./lint/elysia-type-builder.grit"],
   // Preserve the approved design artifact and GraphQL Code Generator's native output.
   "files": {
     "includes": [
@@ -69,6 +70,18 @@
     },
   },
   "overrides": [
+    {
+      "includes": ["src/**"],
+      "plugins": ["./lint/drizzle-builder.grit", "./lint/elysia-strict-input.grit"],
+    },
+    {
+      "includes": ["src/pages/**/*.tsx", "!src/pages/**/-*.tsx"],
+      "plugins": ["./lint/route-definition-first.grit"],
+    },
+    {
+      "includes": ["tests/**"],
+      "plugins": ["./lint/api-error-assertions.grit"],
+    },
     {
       // TanStack-style private route files start with "-"; the rest of the name stays kebab-case.
       "includes": ["src/pages/**/-*.{ts,tsx}"],

@@ -6,8 +6,6 @@ import { Button } from "../../../components/ui/button";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
-type Redemption = ReturnType<(typeof api.auth)["session-transfers"]["redeem"]["post"]>;
-
 export const route = defineRoute("/(login)/session-transfer/")
   .config({ mode: "ssr" })
   .head(() => ({
@@ -214,3 +212,5 @@ export const route = defineRoute("/(login)/session-transfer/")
       </div>
     );
   });
+
+type Redemption = ReturnType<(typeof api.auth)["session-transfers"]["redeem"]["post"]>;

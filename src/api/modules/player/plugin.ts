@@ -7,9 +7,10 @@ import { PlaybackPositions } from "./positions";
 
 export const playbackPositionsServicePlugin = new Elysia({
   name: "tofu-playback-positions-service",
+  normalize: false,
 }).decorate("playback", Context.get(services, PlaybackPositions));
 
-export const mediaLinksServicePlugin = new Elysia({ name: "tofu-media-links-service" }).decorate(
-  "mediaLinks",
-  Context.get(services, MediaLinks),
-);
+export const mediaLinksServicePlugin = new Elysia({
+  name: "tofu-media-links-service",
+  normalize: false,
+}).decorate("mediaLinks", Context.get(services, MediaLinks));

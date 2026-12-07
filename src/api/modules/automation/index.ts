@@ -8,7 +8,7 @@ import { draft, interpretationSchema, preferences } from "./model";
 import { automationServicePlugin, releaseAutomationPlugin } from "./plugin";
 import { interpretLocally } from "./rules";
 
-export const automationPlugin = new Elysia({ name: "tofu-automation-api" })
+export const automationPlugin = new Elysia({ name: "tofu-automation-api", normalize: false })
   .use(automationServicePlugin)
   .use(releaseAutomationPlugin)
   .use(accessPlugin)

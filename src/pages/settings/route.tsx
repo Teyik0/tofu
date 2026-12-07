@@ -19,18 +19,6 @@ import { SidebarToggle } from "../../components/sidebar-toggle";
 import { buttonVariants } from "../../components/ui/button";
 import { sessionAtom } from "../../state/workspace";
 
-const sections = [
-  { icon: SlidersHorizontalIcon, label: "General", to: "/settings" },
-  { icon: ListFilterIcon, label: "Preferences", to: "/settings/preferences" },
-  { icon: PlugIcon, label: "Plugins", to: "/settings/plugins" },
-  { icon: PaletteIcon, label: "Appearance", to: "/settings/appearance" },
-  { icon: DownloadIcon, label: "Downloads", to: "/settings/downloads" },
-  { icon: FilePlusIcon, label: "Create torrent", to: "/settings/create" },
-  { icon: WaypointsIcon, label: "BitTorrent", to: "/settings/bittorrent" },
-  { icon: GlobeIcon, label: "Connections", to: "/settings/connections" },
-  { icon: RefreshCwIcon, label: "Updates", to: "/settings/updates" },
-] as const;
-
 export const route = defineRoute("/settings")
   .config({ mode: "ssr" })
   .layout(({ children, path }) => {
@@ -146,3 +134,15 @@ export const route = defineRoute("/settings")
       </div>
     );
   });
+
+const sections = [
+  { icon: SlidersHorizontalIcon, label: "General", to: "/settings" },
+  { icon: ListFilterIcon, label: "Preferences", to: "/settings/preferences" },
+  { icon: PlugIcon, label: "Plugins", to: "/settings/plugins" },
+  { icon: PaletteIcon, label: "Appearance", to: "/settings/appearance" },
+  { icon: DownloadIcon, label: "Downloads", to: "/settings/downloads" },
+  { icon: FilePlusIcon, label: "Create torrent", to: "/settings/create" },
+  { icon: WaypointsIcon, label: "BitTorrent", to: "/settings/bittorrent" },
+  { icon: GlobeIcon, label: "Connections", to: "/settings/connections" },
+  { icon: RefreshCwIcon, label: "Updates", to: "/settings/updates" },
+] as const;

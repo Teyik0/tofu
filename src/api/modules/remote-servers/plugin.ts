@@ -4,7 +4,7 @@ import { Elysia } from "elysia";
 import { services } from "../../lib/services-runtime";
 import { RemoteServers } from "./service";
 
-export const remoteServersPlugin = new Elysia({ name: "tofu-remote-servers" }).decorate(
-  "remoteServers",
-  Context.get(services, RemoteServers),
-);
+export const remoteServersPlugin = new Elysia({
+  name: "tofu-remote-servers",
+  normalize: false,
+}).decorate("remoteServers", Context.get(services, RemoteServers));

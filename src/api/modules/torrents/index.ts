@@ -50,7 +50,7 @@ function changesOwnerSettings(current: Settings, input: SettingsInput) {
   );
 }
 
-export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
+export const torrentPlugin = new Elysia({ name: "tofu-torrent-api", normalize: false })
   .use(torrentServicePlugin)
   .use(storageRootsServicePlugin)
   .use(accessPlugin)
