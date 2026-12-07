@@ -1,0 +1,14 @@
+"src/probe space.ts"
+  h_a2cbd1b0e3ae6e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8c54aaa73440cc941a7396a1d701b8ed59fe0a40",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
