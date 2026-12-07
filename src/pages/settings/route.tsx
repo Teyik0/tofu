@@ -50,9 +50,15 @@ export const route = defineRoute("/settings")
             navigation.scrollLeft = link.offsetLeft - 16;
           }
         };
-        const observer = new ResizeObserver(reveal);
-        observer.observe(navigation);
-        return () => observer.disconnect();
+        // Reveal again when the layout resizes or a section, such as Plugins, is added.
+        const resizes = new ResizeObserver(reveal);
+        const additions = new MutationObserver(reveal);
+        resizes.observe(navigation);
+        additions.observe(navigation, { childList: true });
+        return () => {
+          resizes.disconnect();
+          additions.disconnect();
+        };
       },
       [path],
     );
@@ -85,7 +91,7 @@ export const route = defineRoute("/settings")
         <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] @2xl/settings:grid-cols-[200px_minmax(0,1fr)] @2xl/settings:grid-rows-1">
           <nav
             aria-label="Settings sections"
-            className="relative flex flex-row gap-1 overflow-x-auto overscroll-x-contain border-b border-(--line) px-3 pb-3 @2xl/settings:flex-col @2xl/settings:overflow-visible @2xl/settings:border-b-0 @2xl/settings:pt-1 @2xl/settings:pb-4"
+            className="relative flex flex-row gap-1 overflow-x-auto overscroll-x-contain border-b border-(--line) px-3 pb-3 @2xl/settings:flex-col @2xl/settings:overflow-x-hidden @2xl/settings:overflow-y-auto @2xl/settings:border-b-0 @2xl/settings:pt-1 @2xl/settings:pb-4"
             ref={revealActiveSection}
           >
             {visibleSections.map(({ to, label, icon: Icon }) => (

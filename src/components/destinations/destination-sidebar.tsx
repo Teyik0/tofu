@@ -55,6 +55,7 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "../ui/sidebar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 import { SidebarUpdateAction } from "../updates";
@@ -180,6 +181,7 @@ export const DestinationSidebar = memo(
     remoteThread: ThreadSelection | null;
   }) {
     const router = useRouter();
+    const { setOpenMobile } = useSidebar();
     const open = useSetAtom(modalAtom);
     const capabilities = useAtomValue(sessionAtom)?.capabilities;
     const aniListBackPath = useAtomValue(anilistBackPathAtom);
@@ -503,7 +505,11 @@ export const DestinationSidebar = memo(
                   aria-current={active === "settings" ? "page" : undefined}
                   aria-label="Settings"
                   disabled={!data}
-                  onClick={() => void router.navigate({ to: "/settings" })}
+                  onClick={() => {
+                    // The mobile sheet would otherwise stay open over the settings page.
+                    setOpenMobile(false);
+                    void router.navigate({ to: "/settings" });
+                  }}
                   size="icon"
                   type="button"
                   variant={active === "settings" ? "secondary" : "ghost"}
