@@ -1,0 +1,146 @@
+.github/pull_request_template.md
+  s_a2153663b7ac2e::t_cae5c68de6de1f 7
+src/pages/options/appearance/index.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 82-91
+src/api/modules/torrents/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 9-12,19
+knip.json
+  s_a2153663b7ac2e::t_276666057babac 12,22
+README.md
+  s_a2153663b7ac2e::t_cae5c68de6de1f 157,162
+src/api/modules/automation/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 11
+src/api/modules/updates/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 7-10
+src/pages/(login)/pair/index.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 318-370
+src/api/modules/health/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 8
+lint/no-promise-chains.grit
+  s_a2153663b7ac2e::t_4fc7884d7a3c2c 1-10
+src/api/modules/anilist/opening.ts
+  s_a2153663b7ac2e::t_276666057babac 14
+.github/workflows/ci.yml
+  s_a2153663b7ac2e::t_3faed10ebe6f3a 19-20,29-33
+src/api/modules/destinations/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 17,54
+src/api/modules/destinations/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 10-13,18-21
+lint/elysia-type-builder.grit
+  s_a2153663b7ac2e::t_4fc7884d7a3c2c 1-14
+src/api/modules/linked-libraries/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 41
+  s_a2153663b7ac2e::t_276666057babac 21-24
+src/api/modules/linked-libraries/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 9-12
+tsconfig.json
+  s_a2153663b7ac2e::t_276666057babac 31
+src/pages/player/remote/index.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 91-94
+src/pages/(login)/reconnect/index.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 149-184
+src/components/ui/toggle-group.tsx
+  s_a2153663b7ac2e::t_276666057babac 46
+lint/elysia-strict-input.grit
+  s_a2153663b7ac2e::t_4fc7884d7a3c2c 1-6
+biome.jsonc
+  s_a2153663b7ac2e::t_14f99808306c27 4,73-84
+src/api/lib/services-runtime.ts
+  s_a2153663b7ac2e::t_276666057babac 16-19
+src/api/modules/plugins/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 13
+src/api/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 39
+src/api/modules/access/documents.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 7
+src/api/modules/discovery/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 10
+src/server.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 24
+CONTRIBUTING.md
+  s_a2153663b7ac2e::t_cae5c68de6de1f 22
+src/pages/(login)/session-transfer/index.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 215-216
+src/api/modules/access/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 33
+src/api/modules/anilist/index.ts
+  s_a2153663b7ac2e::t_276666057babac 32-36
+src/api/modules/dashboard/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 12
+src/api/modules/automation/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 11-14,18-21
+src/api/modules/desktop/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 19
+lint/drizzle-builder.grit
+  s_a2153663b7ac2e::t_4fc7884d7a3c2c 1-8
+src/api/modules/remote-servers/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 7-10
+src/pages/options/route.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 79-89
+AGENTS.md
+  s_a2153663b7ac2e::t_cae5c68de6de1f 250
+lint/api-error-assertions.grit
+  s_a2153663b7ac2e::t_4fc7884d7a3c2c 1-8
+lint/no-new-comments.ts
+  s_a2153663b7ac2e::t_4fc7884d7a3c2c 1-51,53-87,89-117
+  s_a2153663b7ac2e::t_df507dced959b8 52
+  s_a2153663b7ac2e::t_276666057babac 88
+.agents/skills/tofu-verify/SKILL.md
+  s_a2153663b7ac2e::t_cae5c68de6de1f 18
+lint/route-definition-first.grit
+  s_a2153663b7ac2e::t_4fc7884d7a3c2c 1-7
+src/api/modules/torrents/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 53
+src/pages/anilist/route.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 128-130
+src/api/modules/anilist/plugin.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 14
+src/api/modules/player/index.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 50,100,137,175
+src/api/modules/updates/index.ts
+  s_a2153663b7ac2e::t_276666057babac 9-13
+src/pages/options/connections/index.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 94-95
+src/api/modules/desktop/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 7-10
+src/pages/plugins/route.tsx
+  s_a2153663b7ac2e::t_0f1b2d258bf4c6 144-145
+lefthook.yml
+  s_a2153663b7ac2e::t_cae5c68de6de1f 21
+  s_a2153663b7ac2e::t_3faed10ebe6f3a 12-15
+src/api/modules/remote-servers/index.ts
+  s_a2153663b7ac2e::t_276666057babac 12-15
+src/api/modules/discovery/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 9-12
+src/api/modules/player/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 10,13-16
+src/api/lib/http-policy.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 3
+src/api/modules/access/plugin.ts
+  s_a2153663b7ac2e::t_c1b4501ce97198 33
+package.json
+  s_a2153663b7ac2e::t_9e9b0d34eaf529 18
+  s_a2153663b7ac2e::t_53f309af0a05f5 30
+  s_a2153663b7ac2e::t_c698b4eb506619 26
+  s_a2153663b7ac2e::t_80e180e0e44205 35-36,38,44-48,51,53,59,61,64-66,70-71,73,77-81,83-84
+src/api/modules/plugins/plugin.ts
+  s_a2153663b7ac2e::t_276666057babac 7-10
+bun.lock
+  s_a2153663b7ac2e::t_5aebd05a6f5fc5 10-11,13,19-23,26,28,34,36,39-41,45-46,48,52-56,58-59,131,133,135,137,139,141,143,145,147,149,151,157,159,161,163,167,169,171,173,177,179,181,183,189,203,205,207,225,227,251,341-342,391,393,395,397,399,401,403,405,407,409,411,413,415,417,419,421,423,425,427,429,431,433,435,437,439,441,443,445,447,449,451,453,455,457,459,461,463,465,467,473,483,493,497,513,603-626,651,723,835,837,839,841,845,881,883,951-952,1043,1067,1069,1071,1073,1075,1077,1079,1081,1083,1085,1087,1089,1091,1111,1191,1193,1307,1395,1407,1415,1445,1493-1495,1507-1508,1535-1536,1539-1540,1591,1593,1595,1657-1658,1717
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "30783e61eb6e1b97104bf76c75f1e84facb3ca3d",
+  "prompts": {},
+  "sessions": {
+    "s_a2153663b7ac2e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8cc6c5b3-359f-4297-9653-620c21d20ac0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
