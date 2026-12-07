@@ -8,6 +8,18 @@ const toolDirective = /^\s*(?:biome-ignore|@ts-expect-error|\/ <reference)/u;
 const diffHunk = /^@@ .* \+(?<start>\d+)(?:,(?<count>\d+))? @@/u;
 const staged = Bun.argv.includes("--staged");
 const trailingTab = /\t$/u;
+const gitEscape = /\\(?<octal>[0-7]{3})|\\(?<escaped>.)|(?<plain>[^\\]+)/gsu;
+const gitEscapeBytes: Record<string, number> = {
+  '"': 34,
+  "\\": 92,
+  a: 7,
+  b: 8,
+  f: 12,
+  n: 10,
+  r: 13,
+  t: 9,
+  v: 11,
+};
 
 const baseCommit = await baseRef();
 const files = await addedLinesByFile(baseCommit);
@@ -65,7 +77,7 @@ function addedLinesInDiff(diff: string) {
       added.set(currentFile, new Set());
     }
     if (row.startsWith('+++ "b/')) {
-      currentFile = (JSON.parse(row.slice("+++ ".length)) as string).slice("b/".length);
+      currentFile = unquoteGitPath(row.slice('+++ "'.length, -1)).slice("b/".length);
       added.set(currentFile, new Set());
     }
     const hunk = diffHunk.exec(row)?.groups;
@@ -116,6 +128,21 @@ function touches(comment: Comment, source: string, lines: Set<number>) {
 
 function lineOf(source: string, offset: number) {
   return source.slice(0, offset).split("\n").length;
+}
+
+function unquoteGitPath(quoted: string) {
+  const bytes: number[] = [];
+  for (const { groups } of quoted.matchAll(gitEscape)) {
+    const { escaped, octal, plain } = groups ?? {};
+    if (octal) {
+      bytes.push(Number.parseInt(octal, 8));
+    } else if (escaped) {
+      bytes.push(gitEscapeBytes[escaped] ?? escaped.charCodeAt(0));
+    } else if (plain) {
+      bytes.push(...new TextEncoder().encode(plain));
+    }
+  }
+  return new TextDecoder().decode(Uint8Array.from(bytes));
 }
 
 function range(start: number, count: number) {
