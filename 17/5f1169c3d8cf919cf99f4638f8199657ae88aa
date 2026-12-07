@@ -1,0 +1,86 @@
+src/pages/settings/create/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-289
+src/pages/settings/appearance/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-81
+  s_a2153663b7ac2e::t_c64626d46fc8b0 82-91
+src/pages/plugins/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 5-7
+src/pages/settings/connections/-linked-libraries.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-249
+src/pages/settings/connections/-authorized-devices.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-934
+src/api/modules/plugins/index.ts
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 49
+src/pages/settings/connections/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-93
+  s_a2153663b7ac2e::t_c64626d46fc8b0 94-95
+biome.jsonc
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 116-117
+src/lib/navigation.ts
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 27-28
+src/pages/anilist/-episode-plugin-setup.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 12
+src/pages/settings/-settings-row.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-51
+src/pages/anilist/notifications/-notification-automation.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 131
+src/pages/plugins/integrations/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 6
+src/pages/settings/connections/-server-addresses.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-139
+src/pages/settings/connections/-own-connection.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-98
+AGENTS.md
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 254
+src/components/workspace-layout.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 6,47,49
+src/pages/settings/plugins/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-135
+src/pages/settings/route.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-136
+  s_a2153663b7ac2e::t_c64626d46fc8b0 137-148
+src/native/host.ts
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 214
+src/pages/plugins/sources/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 6
+src/components/destinations/destination-sidebar.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 30,58,184,505,508-512,515,536,538
+src/pages/settings/bittorrent/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-479
+src/components/tofu-state-sync.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 9,229
+src/pages/settings/downloads/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-269
+src/pages/settings/plugins/-rss-sources.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-176
+src/pages/settings/connections/-desktop-servers.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-381
+src/pages/settings/preferences/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-29
+src/pages/settings/plugins/-plugin-card.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-294
+src/pages/settings/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-217
+src/pages/settings/connections/-network-access.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-835
+src/pages/settings/updates/index.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 1-12
+src/components/global-search.tsx
+  s_a2153663b7ac2e::t_3f576bb8dbc0a5 409
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "175f1169c3d8cf919cf99f4638f8199657ae88aa",
+  "prompts": {},
+  "sessions": {
+    "s_a2153663b7ac2e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8cc6c5b3-359f-4297-9653-620c21d20ac0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
