@@ -1,5 +1,6 @@
 import { LoaderCircleIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
+
 import type {
   TransmissionSession,
   TransmissionTorrent,
@@ -163,12 +164,12 @@ export function LimitsDialog({
   const [altSpeedEnabled, setAltSpeedEnabled] = useState(session.altSpeedEnabled);
   const [peerLimitGlobal, setPeerLimitGlobal] = useState(String(session.peerLimitGlobal));
   const [peerLimitPerTorrent, setPeerLimitPerTorrent] = useState(
-    String(session.peerLimitPerTorrent)
+    String(session.peerLimitPerTorrent),
   );
   const [seedRatioLimited, setSeedRatioLimited] = useState(session.seedRatioLimited);
   const [seedRatioLimit, setSeedRatioLimit] = useState(String(session.seedRatioLimit));
   const [idleSeedingLimitEnabled, setIdleSeedingLimitEnabled] = useState(
-    session.idleSeedingLimitEnabled
+    session.idleSeedingLimitEnabled,
   );
   const [idleSeedingLimit, setIdleSeedingLimit] = useState(String(session.idleSeedingLimit));
 
@@ -190,7 +191,7 @@ export function LimitsDialog({
       (idleSeedingLimitEnabled && idle === undefined)
     ) {
       setError(
-        "Enter valid numbers: peer limits start at 1, speeds use kilobytes per second, idle uses minutes, and the share ratio may be decimal."
+        "Enter valid numbers: peer limits start at 1, speeds use kilobytes per second, idle uses minutes, and the share ratio may be decimal.",
       );
       return;
     }

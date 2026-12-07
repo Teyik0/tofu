@@ -12,7 +12,9 @@ import {
   Trash2Icon,
   UploadIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useCallback, useRef, useState } from "react";
+
 import { stateLabels } from "../../api/modules/transmission/mapping";
 import type {
   TransmissionServer,
@@ -27,11 +29,12 @@ import { Button } from "../../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../../components/ui/empty";
 import { Progress } from "../../components/ui/progress";
 import { Skeleton } from "../../components/ui/skeleton";
+import { useMountedLoad } from "../../hooks/use-mounted-load";
 import { api } from "../../lib/client";
 import { errorMessage } from "../../lib/errors";
 import { sessionAtom } from "../../state/workspace";
-import { TorrentDetailDialog } from "./_detail";
-import { AddTorrentDialog, LimitsDialog, RemoveTorrentDialog } from "./_dialogs";
+import { TorrentDetailDialog } from "./-detail";
+import { AddTorrentDialog, LimitsDialog, RemoveTorrentDialog } from "./-dialogs";
 
 const POLL_INTERVAL = 3000;
 
@@ -62,61 +65,79 @@ function useTransmissionWorkspace() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const request = useRef(0);
 
-  const loadServers = useCallback(async () => {
+  const loadServers = useCallback(async (signal?: AbortSignal) => {
     try {
-      const { data, error: failure } = await api.transmission.servers.get();
-      if (failure) {
-        setError(errorMessage(failure, "Unable to read the Transmission servers"));
+      const response = signal
+        ? await api.transmission.servers.get({ fetch: { signal } })
+        : await api.transmission.servers.get();
+      if (response.error) {
+        setError(errorMessage(response.error, "Unable to read the Transmission servers"));
         return;
       }
       setError(null);
-      setServers(data);
-      setSelected((current) => current ?? data[0]?.id ?? null);
+      setServers(response.data);
+      setSelected((current) => current ?? response.data[0]?.id ?? null);
     } catch {
       setError("The server could not be reached. Check the connection and try again.");
     }
   }, []);
 
-  useEffect(() => {
-    void loadServers();
-  }, [loadServers]);
-
-  const read = useCallback(async () => {
-    if (!selected) {
-      return;
-    }
-    const generation = request.current + 1;
-    request.current = generation;
-    try {
-      const { data, error: failure } = await api.transmission.servers({ id: selected }).state.get();
-      // A response that started before a server switch must not overwrite the new state.
-      if (generation !== request.current) {
+  const read = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!selected) {
         return;
       }
-      if (failure) {
-        setError(errorMessage(failure, "Unable to read this Transmission server"));
-        return;
+      const generation = request.current + 1;
+      request.current = generation;
+      try {
+        const response = signal
+          ? await api.transmission.servers({ id: selected }).state.get({ fetch: { signal } })
+          : await api.transmission.servers({ id: selected }).state.get();
+        // A response that started before a server switch must not overwrite the new state.
+        if (generation !== request.current) {
+          return;
+        }
+        if (response.error) {
+          setError(errorMessage(response.error, "Unable to read this Transmission server"));
+          return;
+        }
+        setError(null);
+        setState(response.data);
+      } catch {
+        if (generation === request.current) {
+          setError("The server could not be reached. Check the connection and try again.");
+        }
       }
-      setError(null);
-      setState(data);
-    } catch {
-      if (generation === request.current) {
-        setError("The server could not be reached. Check the connection and try again.");
-      }
-    }
-  }, [selected]);
+    },
+    [selected],
+  );
 
-  useEffect(() => {
+  const attachServers = useMountedLoad<HTMLElement>([], (signal) => loadServers(signal));
+
+  const attachState = useMountedLoad<HTMLElement>([read, selected], (signal) => {
     // Invalidate in-flight reads and drop the previous server snapshot immediately.
     request.current += 1;
     setState(null);
     if (!selected) {
       return;
     }
-    void read();
-    const timer = setInterval(() => void read(), POLL_INTERVAL);
-    return () => clearInterval(timer);
-  }, [read, selected]);
+    const poll = () => void read(signal);
+    poll();
+    const timer = setInterval(poll, POLL_INTERVAL);
+    signal.addEventListener("abort", () => clearInterval(timer), { once: true });
+  });
+
+  const attach = useCallback(
+    (node: HTMLElement | null) => {
+      const stopServers = attachServers(node);
+      const stopState = attachState(node);
+      return () => {
+        stopServers?.();
+        stopState?.();
+      };
+    },
+    [attachServers, attachState],
+  );
 
   const act = async (action: "start" | "stop" | "start-now" | "verify", ids: number[]) => {
     if (!selected || ids.length === 0) {
@@ -126,8 +147,8 @@ function useTransmissionWorkspace() {
     try {
       const results = await Promise.all(
         actionBatches(ids).map((batch) =>
-          api.transmission.servers({ id: selected }).action.post({ action, ids: batch })
-        )
+          api.transmission.servers({ id: selected }).action.post({ action, ids: batch }),
+        ),
       );
       const failure = results.find((result) => result.error !== null)?.error;
       if (failure) {
@@ -146,6 +167,7 @@ function useTransmissionWorkspace() {
 
   return {
     act,
+    attach,
     busy,
     capabilities: {
       administer: session?.capabilities.administer === true,
@@ -168,49 +190,57 @@ type Workspace = ReturnType<typeof useTransmissionWorkspace>;
 
 export function TransmissionWorkspace() {
   const workspace = useTransmissionWorkspace();
+  let content: ReactNode;
   if (workspace.servers === null) {
-    if (workspace.error !== null) {
-      return <WorkspaceFailure message={workspace.error} reload={workspace.reload} />;
-    }
-    return <WorkspaceLoading />;
-  }
-  if (workspace.servers.length === 0) {
-    return <WorkspaceUnconfigured />;
+    content =
+      workspace.error === null ? (
+        <WorkspaceLoading />
+      ) : (
+        <WorkspaceFailure message={workspace.error} reload={workspace.reload} />
+      );
+  } else if (workspace.servers.length === 0) {
+    content = <WorkspaceUnconfigured />;
+  } else {
+    content = (
+      <>
+        <WorkspaceHeader workspace={workspace} />
+        {workspace.error === null ? null : (
+          <Alert className="mx-6 mt-4" variant="destructive">
+            <AlertDescription>{workspace.error}</AlertDescription>
+          </Alert>
+        )}
+        {workspace.state === null ? null : (
+          <SessionBar
+            act={workspace.act}
+            busy={workspace.busy}
+            read={workspace.read}
+            session={workspace.state}
+          />
+        )}
+        <section aria-label="Transmission torrents" className="min-h-0 flex-1 overflow-auto px-6">
+          <TorrentList
+            busy={workspace.busy}
+            onDetails={(torrent) => workspace.setDialog({ kind: "detail", torrent })}
+            onRemove={(torrent) => workspace.setDialog({ kind: "remove", torrent })}
+            onStart={(torrent) => void workspace.act("start-now", [torrent.id])}
+            onStop={(torrent) => void workspace.act("stop", [torrent.id])}
+            state={workspace.state}
+          />
+        </section>
+        <WorkspaceDialogs workspace={workspace} />
+      </>
+    );
   }
   return (
-    <main className="flex h-full min-w-0 flex-col">
-      <WorkspaceHeader workspace={workspace} />
-      {workspace.error === null ? null : (
-        <Alert className="mx-6 mt-4" variant="destructive">
-          <AlertDescription>{workspace.error}</AlertDescription>
-        </Alert>
-      )}
-      {workspace.state === null ? null : (
-        <SessionBar
-          act={workspace.act}
-          busy={workspace.busy}
-          read={workspace.read}
-          session={workspace.state}
-        />
-      )}
-      <section aria-label="Transmission torrents" className="min-h-0 flex-1 overflow-auto px-6">
-        <TorrentList
-          busy={workspace.busy}
-          onDetails={(torrent) => workspace.setDialog({ kind: "detail", torrent })}
-          onRemove={(torrent) => workspace.setDialog({ kind: "remove", torrent })}
-          onStart={(torrent) => void workspace.act("start-now", [torrent.id])}
-          onStop={(torrent) => void workspace.act("stop", [torrent.id])}
-          state={workspace.state}
-        />
-      </section>
-      <WorkspaceDialogs workspace={workspace} />
+    <main className="flex h-full min-w-0 flex-col" ref={workspace.attach}>
+      {content}
     </main>
   );
 }
 
 function WorkspaceFailure({ message, reload }: { message: string; reload: () => Promise<void> }) {
   return (
-    <main className="flex h-full flex-col gap-4 p-6">
+    <div className="flex flex-col gap-4 p-6">
       <Alert variant="destructive">
         <AlertDescription>{message}</AlertDescription>
       </Alert>
@@ -219,23 +249,23 @@ function WorkspaceFailure({ message, reload }: { message: string; reload: () => 
           Try again
         </Button>
       </div>
-    </main>
+    </div>
   );
 }
 
 function WorkspaceLoading() {
   return (
-    <main className="flex h-full flex-col gap-4 p-6">
+    <div className="flex flex-col gap-4 p-6">
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-24 w-full" />
       <Skeleton className="h-24 w-full" />
-    </main>
+    </div>
   );
 }
 
 function WorkspaceUnconfigured() {
   return (
-    <main className="flex h-full items-center justify-center p-6">
+    <div className="flex flex-1 items-center justify-center p-6">
       <Empty>
         <EmptyHeader>
           <EmptyTitle>No Transmission server configured</EmptyTitle>
@@ -244,11 +274,11 @@ function WorkspaceUnconfigured() {
             here to manage its torrents.
           </EmptyDescription>
         </EmptyHeader>
-        <Button nativeButton={false} render={<Link to="/options/connections" />} variant="outline">
+        <Button nativeButton={false} render={<Link to="/settings/connections" />} variant="outline">
           Open Connections
         </Button>
       </Empty>
-    </main>
+    </div>
   );
 }
 
@@ -257,10 +287,10 @@ function WorkspaceHeader({ workspace }: { workspace: Workspace }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
       <div className="flex min-w-0 items-center gap-3">
-        <ArrowDownToLineIcon aria-hidden="true" className="size-5 text-muted-foreground" />
+        <ArrowDownToLineIcon aria-hidden="true" className="text-muted-foreground size-5" />
         <div className="min-w-0">
-          <h1 className="truncate font-semibold text-lg">Transmission</h1>
-          <p className="truncate text-muted-foreground text-xs">
+          <h1 className="truncate text-lg font-semibold">Transmission</h1>
+          <p className="text-muted-foreground truncate text-xs">
             {state
               ? `${state.server.name} · ${state.server.origin} · ${state.session.version} (RPC ${state.session.rpcVersion})`
               : "Reading the RPC session…"}
@@ -354,7 +384,7 @@ function SessionBar({
           onClick={() =>
             void act(
               "stop",
-              running.map((torrent) => torrent.id)
+              running.map((torrent) => torrent.id),
             )
           }
           size="sm"
@@ -369,7 +399,7 @@ function SessionBar({
           onClick={() =>
             void act(
               "start-now",
-              stopped.map((torrent) => torrent.id)
+              stopped.map((torrent) => torrent.id),
             )
           }
           size="sm"
@@ -480,7 +510,7 @@ function TorrentRow({
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="truncate font-medium">{torrent.name || `Torrent ${torrent.id}`}</p>
-          <p className="truncate text-muted-foreground text-xs">
+          <p className="text-muted-foreground truncate text-xs">
             {stateLabels[torrent.state]} · {percent(torrent.progress)} ·{" "}
             {bytes(torrent.sizeWhenDone)} · {speed(torrent.rateDownload)} down ·{" "}
             {speed(torrent.rateUpload)} up · {torrent.peersConnected} peers · ETA{" "}

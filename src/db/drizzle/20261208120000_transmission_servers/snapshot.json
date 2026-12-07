@@ -2,7 +2,9 @@
   "version": "7",
   "dialect": "sqlite",
   "id": "afa77729-066e-4597-b967-e519e6c6072f",
-  "prevIds": ["9a8ba497-e94f-4211-9832-8c2dcd0d055a"],
+  "prevIds": [
+    "b0afba53-5219-443a-bfe4-e59482689e4a"
+  ],
   "ddl": [
     {
       "name": "anilist",
@@ -86,10 +88,6 @@
     },
     {
       "name": "torrents",
-      "entityType": "tables"
-    },
-    {
-      "name": "transmission_servers",
       "entityType": "tables"
     },
     {
@@ -1228,6 +1226,16 @@
     },
     {
       "table": "torrents",
+      "name": "metadata",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "torrents",
       "name": "value",
       "type": "text",
       "notNull": true,
@@ -1235,6 +1243,304 @@
       "default": null,
       "generated": null,
       "entityType": "columns"
+    },
+    {
+      "table": "watched_files",
+      "name": "changedAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "watched_files",
+      "name": "infoHash",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "watched_files",
+      "name": "path",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "playback_positions",
+      "name": "playback_positions_profileId_mediaKey_pk",
+      "columns": [
+        "profileId",
+        "mediaKey"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "playback_sequences",
+      "name": "playback_sequences_profileId_mediaKey_sessionId_pk",
+      "columns": [
+        "profileId",
+        "mediaKey",
+        "sessionId"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "anilist",
+      "name": "anilist_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "devices",
+      "name": "devices_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "decisions",
+      "name": "decisions_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "plugins",
+      "name": "plugins_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "preferences",
+      "name": "preferences_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "releases",
+      "name": "releases_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "automations",
+      "name": "automations_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "connection_state",
+      "name": "connection_state_pk",
+      "columns": [
+        "key"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "device_sessions",
+      "name": "device_sessions_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "linked_servers",
+      "name": "linked_servers_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "media_links",
+      "name": "media_links_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "operation_receipts",
+      "name": "operation_receipts_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "invitations",
+      "name": "invitations_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "server_identity",
+      "name": "server_identity_pk",
+      "columns": [
+        "key"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "session_transfers",
+      "name": "session_transfers_pk",
+      "columns": [
+        "tokenHash"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "storage_roots",
+      "name": "storage_roots_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "config",
+      "name": "config_pk",
+      "columns": [
+        "key"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "destinations",
+      "name": "destinations_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "torrents",
+      "name": "torrents_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "watched_files",
+      "name": "watched_files_pk",
+      "columns": [
+        "path"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "device_sessions",
+      "name": "device_sessions_tokenHash_unique",
+      "columns": [
+        "tokenHash"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "linked_servers",
+      "name": "linked_servers_serverId_unique",
+      "columns": [
+        "serverId"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "media_links",
+      "name": "media_links_tokenHash_unique",
+      "columns": [
+        "tokenHash"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "invitations",
+      "name": "invitations_codeHash_unique",
+      "columns": [
+        "codeHash"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "invitations",
+      "name": "invitations_secretHash_unique",
+      "columns": [
+        "secretHash"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "session_transfers",
+      "name": "session_transfers_sourceSessionId_unique",
+      "columns": [
+        "sourceSessionId"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "table": "storage_roots",
+      "name": "storage_roots_path_unique",
+      "columns": [
+        "path"
+      ],
+      "nameExplicit": false,
+      "entityType": "uniques"
+    },
+    {
+      "name": "transmission_servers",
+      "entityType": "tables"
     },
     {
       "table": "transmission_servers",
@@ -1327,244 +1633,13 @@
       "entityType": "columns"
     },
     {
-      "table": "watched_files",
-      "name": "changedAt",
-      "type": "integer",
-      "notNull": true,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "watched_files",
-      "name": "infoHash",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "watched_files",
-      "name": "path",
-      "type": "text",
-      "notNull": false,
-      "autoincrement": false,
-      "default": null,
-      "generated": null,
-      "entityType": "columns"
-    },
-    {
-      "table": "playback_positions",
-      "name": "playback_positions_profileId_mediaKey_pk",
-      "columns": ["profileId", "mediaKey"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "playback_sequences",
-      "name": "playback_sequences_profileId_mediaKey_sessionId_pk",
-      "columns": ["profileId", "mediaKey", "sessionId"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "anilist",
-      "name": "anilist_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "devices",
-      "name": "devices_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "decisions",
-      "name": "decisions_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "plugins",
-      "name": "plugins_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "preferences",
-      "name": "preferences_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "releases",
-      "name": "releases_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "automations",
-      "name": "automations_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "connection_state",
-      "name": "connection_state_pk",
-      "columns": ["key"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "device_sessions",
-      "name": "device_sessions_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "linked_servers",
-      "name": "linked_servers_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "media_links",
-      "name": "media_links_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "operation_receipts",
-      "name": "operation_receipts_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "invitations",
-      "name": "invitations_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "server_identity",
-      "name": "server_identity_pk",
-      "columns": ["key"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "session_transfers",
-      "name": "session_transfers_pk",
-      "columns": ["tokenHash"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "storage_roots",
-      "name": "storage_roots_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "config",
-      "name": "config_pk",
-      "columns": ["key"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "destinations",
-      "name": "destinations_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "torrents",
-      "name": "torrents_pk",
-      "columns": ["id"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
       "table": "transmission_servers",
       "name": "transmission_servers_pk",
-      "columns": ["id"],
+      "columns": [
+        "id"
+      ],
       "nameExplicit": false,
       "entityType": "pks"
-    },
-    {
-      "table": "watched_files",
-      "name": "watched_files_pk",
-      "columns": ["path"],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "device_sessions",
-      "name": "device_sessions_tokenHash_unique",
-      "columns": ["tokenHash"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "linked_servers",
-      "name": "linked_servers_serverId_unique",
-      "columns": ["serverId"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "media_links",
-      "name": "media_links_tokenHash_unique",
-      "columns": ["tokenHash"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "invitations",
-      "name": "invitations_codeHash_unique",
-      "columns": ["codeHash"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "invitations",
-      "name": "invitations_secretHash_unique",
-      "columns": ["secretHash"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "session_transfers",
-      "name": "session_transfers_sourceSessionId_unique",
-      "columns": ["sourceSessionId"],
-      "nameExplicit": false,
-      "entityType": "uniques"
-    },
-    {
-      "table": "storage_roots",
-      "name": "storage_roots_path_unique",
-      "columns": ["path"],
-      "nameExplicit": false,
-      "entityType": "uniques"
     }
   ],
   "renames": []

@@ -1,15 +1,14 @@
 import { eq, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
+
 import { transmissionServers } from "../../../db/schema";
 import { Database } from "../../lib/db";
+import type { RawSession, RawStats, RawTorrent } from "./mapping";
 import {
   mapSession,
   mapTorrent,
   mapTorrentDetail,
-  type RawSession,
-  type RawStats,
-  type RawTorrent,
   TORRENT_DETAIL_FIELDS,
   TORRENT_FIELDS,
 } from "./mapping";
@@ -25,15 +24,11 @@ import type {
   TransmissionState,
   TransmissionTorrentDetail,
 } from "./model";
-import {
-  forgetTransmissionSession,
-  type TransmissionEndpoint,
-  TransmissionRpcError,
-  transmissionRpc,
-} from "./rpc";
+import type { TransmissionEndpoint } from "./rpc";
+import { forgetTransmissionSession, transmissionRpc, TransmissionRpcError } from "./rpc";
 
 const REQUEST_TIMEOUT = 10_000;
-const TRAILING_SLASHES = /\/+$/;
+const TRAILING_SLASHES = /\/+$/u;
 
 type Row = typeof transmissionServers.$inferSelect;
 
@@ -165,7 +160,12 @@ function addParameters(input: TransmissionAddInput) {
 const make = Effect.gen(function* () {
   const db = yield* Database;
 
-  const listed = () => db.select().from(transmissionServers).orderBy(sql`rowid`).all();
+  const listed = () =>
+    db
+      .select()
+      .from(transmissionServers)
+      .orderBy(sql`rowid`)
+      .all();
   const stored = (serverId: string) =>
     db.select().from(transmissionServers).where(eq(transmissionServers.id, serverId)).get();
 
@@ -186,7 +186,7 @@ const make = Effect.gen(function* () {
 
   const saveServer = Effect.fn("Transmission.saveServer")(function* (
     serverId: string | null,
-    input: TransmissionServerInput
+    input: TransmissionServerInput,
   ) {
     const existing = serverId === null ? undefined : stored(serverId);
     if (serverId !== null && !existing) {
@@ -249,7 +249,7 @@ const make = Effect.gen(function* () {
               endpoint(server),
               "torrent-get",
               { fields: TORRENT_FIELDS },
-              scoped
+              scoped,
             ),
           ]);
           return {
@@ -259,7 +259,7 @@ const make = Effect.gen(function* () {
             torrents: (torrents.torrents ?? []).map(mapTorrent),
           } satisfies TransmissionState;
         },
-      })
+      }),
     );
     if (Result.isFailure(result)) {
       return failure(result.failure);
@@ -280,12 +280,12 @@ const make = Effect.gen(function* () {
             endpoint(server),
             "torrent-get",
             { fields: TORRENT_DETAIL_FIELDS, ids: [torrentId] },
-            deadline(signal)
+            deadline(signal),
           );
           const [torrent] = payload.torrents ?? [];
           return torrent ? mapTorrentDetail(torrent) : null;
         },
-      })
+      }),
     );
     if (Result.isFailure(result)) {
       return failure(result.failure);
@@ -306,7 +306,7 @@ const make = Effect.gen(function* () {
 
   const control = Effect.fn("Transmission.control")(function* (
     serverId: string,
-    input: TransmissionActionInput
+    input: TransmissionActionInput,
   ) {
     const server = requireServer(serverId);
     if (server instanceof ElysiaStatus) {
@@ -320,9 +320,9 @@ const make = Effect.gen(function* () {
             endpoint(server),
             methods[input.action],
             { ids: input.ids },
-            deadline(signal)
+            deadline(signal),
           ),
-      })
+      }),
     );
     if (Result.isFailure(result)) {
       return failure(result.failure);
@@ -332,7 +332,7 @@ const make = Effect.gen(function* () {
 
   const add = Effect.fn("Transmission.add")(function* (
     serverId: string,
-    input: TransmissionAddInput
+    input: TransmissionAddInput,
   ) {
     const server = requireServer(serverId);
     if (server instanceof ElysiaStatus) {
@@ -346,7 +346,7 @@ const make = Effect.gen(function* () {
             "torrent-added"?: RpcAddedTorrent;
             "torrent-duplicate"?: RpcAddedTorrent;
           }>(endpoint(server), "torrent-add", addParameters(input), deadline(signal)),
-      })
+      }),
     );
     if (Result.isFailure(result)) {
       return failure(result.failure);
@@ -361,7 +361,7 @@ const make = Effect.gen(function* () {
 
   const remove = Effect.fn("Transmission.remove")(function* (
     serverId: string,
-    input: TransmissionRemoveInput
+    input: TransmissionRemoveInput,
   ) {
     const server = requireServer(serverId);
     if (server instanceof ElysiaStatus) {
@@ -375,9 +375,9 @@ const make = Effect.gen(function* () {
             endpoint(server),
             "torrent-remove",
             { "delete-local-data": input.deleteLocalData === true, ids: input.ids },
-            deadline(signal)
+            deadline(signal),
           ),
-      })
+      }),
     );
     if (Result.isFailure(result)) {
       return failure(result.failure);
@@ -387,7 +387,7 @@ const make = Effect.gen(function* () {
 
   const setLimits = Effect.fn("Transmission.setLimits")(function* (
     serverId: string,
-    input: TransmissionLimitsInput
+    input: TransmissionLimitsInput,
   ) {
     const server = requireServer(serverId);
     if (server instanceof ElysiaStatus) {
@@ -402,7 +402,7 @@ const make = Effect.gen(function* () {
           await transmissionRpc(endpoint(server), "session-set", parameters, scoped);
           return readSession(server, scoped);
         },
-      })
+      }),
     );
     if (Result.isFailure(result)) {
       return failure(result.failure);
@@ -413,7 +413,7 @@ const make = Effect.gen(function* () {
   const setFiles = Effect.fn("Transmission.setFiles")(function* (
     serverId: string,
     torrentId: number,
-    input: TransmissionFilesInput
+    input: TransmissionFilesInput,
   ) {
     const server = requireServer(serverId);
     if (server instanceof ElysiaStatus) {
@@ -428,7 +428,7 @@ const make = Effect.gen(function* () {
             endpoint(server),
             "torrent-get",
             { fields: ["files"], ids: [torrentId] },
-            scoped
+            scoped,
           );
           const [torrent] = payload.torrents ?? [];
           if (!torrent) {
@@ -446,10 +446,10 @@ const make = Effect.gen(function* () {
               "files-wanted": wantedIndices,
               ids: [torrentId],
             },
-            scoped
+            scoped,
           );
         },
-      })
+      }),
     );
     if (Result.isFailure(result)) {
       return failure(result.failure);
@@ -479,36 +479,36 @@ export class Transmission extends Context.Service<
   {
     readonly add: (
       serverId: string,
-      input: TransmissionAddInput
+      input: TransmissionAddInput,
     ) => Effect.Effect<TransmissionAdded | TransmissionFailure>;
     readonly control: (
       serverId: string,
-      input: TransmissionActionInput
+      input: TransmissionActionInput,
     ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
     readonly detail: (
       serverId: string,
-      torrentId: number
+      torrentId: number,
     ) => Effect.Effect<TransmissionTorrentDetail | TransmissionFailure>;
     readonly remove: (
       serverId: string,
-      input: TransmissionRemoveInput
+      input: TransmissionRemoveInput,
     ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
     readonly removeServer: (
-      serverId: string
+      serverId: string,
     ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
     readonly saveServer: (
       serverId: string | null,
-      input: TransmissionServerInput
+      input: TransmissionServerInput,
     ) => Effect.Effect<TransmissionServer | TransmissionFailure>;
     readonly servers: () => Effect.Effect<TransmissionServer[]>;
     readonly setFiles: (
       serverId: string,
       torrentId: number,
-      input: TransmissionFilesInput
+      input: TransmissionFilesInput,
     ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
     readonly setLimits: (
       serverId: string,
-      input: TransmissionLimitsInput
+      input: TransmissionLimitsInput,
     ) => Effect.Effect<TransmissionSession | TransmissionFailure>;
     readonly state: (serverId: string) => Effect.Effect<TransmissionState | TransmissionFailure>;
   }

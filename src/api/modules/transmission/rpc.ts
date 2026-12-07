@@ -47,7 +47,7 @@ function rejection(response: Response) {
   if (response.status === 403) {
     return new TransmissionRpcError(
       403,
-      "Transmission refused this request; check its RPC whitelist"
+      "Transmission refused this request; check its RPC whitelist",
     );
   }
   if (!response.ok) {
@@ -61,7 +61,7 @@ async function attempt<Arguments>(
   method: string,
   parameters: object | undefined,
   signal: AbortSignal,
-  tries: number
+  tries: number,
 ): Promise<Arguments> {
   const key = `${endpoint.origin}${endpoint.rpcPath}`;
   const headers: Record<string, string> = { "content-type": "application/json" };
@@ -103,7 +103,7 @@ export function transmissionRpc<Arguments>(
   endpoint: TransmissionEndpoint,
   method: string,
   parameters: object | undefined,
-  signal: AbortSignal
+  signal: AbortSignal,
 ): Promise<Arguments> {
   return attempt<Arguments>(endpoint, method, parameters, signal, 0);
 }

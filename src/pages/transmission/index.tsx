@@ -1,10 +1,11 @@
 import { defineRoute } from "@teyik0/furin";
 import { useAtomValue } from "jotai";
+
 import { AccessRequired, SettingsSkeleton } from "../../components/access-required";
 import { sessionAtom } from "../../state/workspace";
 import { TransmissionWorkspace } from "./-workspace";
 
-export const route = defineRoute("/transmission")
+export const route = defineRoute("/transmission/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Transmission — Tofu" }] }))
   .page(() => {

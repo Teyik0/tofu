@@ -16,8 +16,8 @@ import {
   string,
 } from "valibot";
 
-const httpOrigin = /^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/;
-const absolutePath = /^\/(?![/\\])/;
+const httpOrigin = /^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/u;
+const absolutePath = /^\/(?![/\\])/u;
 
 export const transmissionServerSchema = object({
   enabled: optional(boolean()),
@@ -35,14 +35,14 @@ export const transmissionServerSchema = object({
       }
       const url = new URL(value);
       return url.username === "" && url.password === "";
-    }, "Keep credentials out of the origin; use the username and password fields")
+    }, "Keep credentials out of the origin; use the username and password fields"),
   ),
   password: optional(nullable(pipe(string(), maxLength(512)))),
   rpcPath: pipe(
     string(),
     minLength(1),
     maxLength(1024),
-    check((value) => absolutePath.test(value), "The RPC path must start with /")
+    check((value) => absolutePath.test(value), "The RPC path must start with /"),
   ),
   username: optional(nullable(pipe(string(), maxLength(512)))),
 });

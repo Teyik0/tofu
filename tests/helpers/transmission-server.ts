@@ -134,7 +134,7 @@ function selectedIds(args: Record<string, unknown>) {
   return Array.isArray(args.ids) ? (args.ids as number[]) : [];
 }
 
-export function transmissionServer(options?: FixtureOptions): TransmissionFixture {
+export function transmissionServer(options: FixtureOptions = {}): TransmissionFixture {
   const session: Record<string, unknown> = { ...SESSION };
   const torrents: Record<string, unknown>[] = [torrent(1, 4)];
   const calls: string[] = [];
@@ -143,11 +143,11 @@ export function transmissionServer(options?: FixtureOptions): TransmissionFixtur
   const sessionId = crypto.randomUUID();
   let nextId = 2;
   const expected =
-    options?.username === undefined && options?.password === undefined
+    options.username === undefined && options.password === undefined
       ? null
       : `Basic ${Buffer.from(
-          `${options?.username ?? ""}:${options?.password ?? ""}`,
-          "utf8"
+          `${options.username ?? ""}:${options.password ?? ""}`,
+          "utf8",
         ).toString("base64")}`;
 
   function setStatus(args: Record<string, unknown>, status: number) {

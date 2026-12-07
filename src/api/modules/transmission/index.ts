@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { Elysia, problem } from "elysia";
+
 import { accessPlugin } from "../access/plugin";
 import {
   transmissionActionSchema,
@@ -11,7 +12,7 @@ import {
 } from "./model";
 import { transmissionServicePlugin } from "./plugin";
 
-const DECIMAL_ID = /^\d+$/;
+const DECIMAL_ID = /^\d+$/u;
 
 function torrentId(value: string) {
   if (!DECIMAL_ID.test(value)) {
@@ -25,27 +26,27 @@ function torrentId(value: string) {
  * Transmission RPC control. Server configuration needs administration; reading and controlling
  * torrents needs management. Nothing here touches the local WebTorrent engine.
  */
-export const transmissionPlugin = new Elysia({ name: "tofu-transmission-api" })
+export const transmissionPlugin = new Elysia({ name: "tofu-transmission-api", normalize: false })
   .use(transmissionServicePlugin)
   .use(accessPlugin)
   .get("/transmission/servers", { management: true }, ({ transmission }) =>
-    Effect.runPromise(transmission.servers())
+    Effect.runPromise(transmission.servers()),
   )
   .post(
     "/transmission/servers",
     { administration: true, body: transmissionServerSchema },
-    ({ transmission, body }) => Effect.runPromise(transmission.saveServer(null, body))
+    ({ transmission, body }) => Effect.runPromise(transmission.saveServer(null, body)),
   )
   .put(
     "/transmission/servers/:id",
     { administration: true, body: transmissionServerSchema },
-    ({ transmission, params, body }) => Effect.runPromise(transmission.saveServer(params.id, body))
+    ({ transmission, params, body }) => Effect.runPromise(transmission.saveServer(params.id, body)),
   )
   .delete("/transmission/servers/:id", { administration: true }, ({ transmission, params }) =>
-    Effect.runPromise(transmission.removeServer(params.id))
+    Effect.runPromise(transmission.removeServer(params.id)),
   )
   .get("/transmission/servers/:id/state", { management: true }, ({ transmission, params }) =>
-    Effect.runPromise(transmission.state(params.id))
+    Effect.runPromise(transmission.state(params.id)),
   )
   .get(
     "/transmission/servers/:id/torrents/:torrentId",
@@ -56,27 +57,27 @@ export const transmissionPlugin = new Elysia({ name: "tofu-transmission-api" })
         return problem(400, { detail: "Invalid Transmission torrent id" });
       }
       return Effect.runPromise(transmission.detail(params.id, id));
-    }
+    },
   )
   .post(
     "/transmission/servers/:id/action",
     { body: transmissionActionSchema, management: true },
-    ({ transmission, params, body }) => Effect.runPromise(transmission.control(params.id, body))
+    ({ transmission, params, body }) => Effect.runPromise(transmission.control(params.id, body)),
   )
   .post(
     "/transmission/servers/:id/torrents",
     { body: transmissionAddSchema, management: true },
-    ({ transmission, params, body }) => Effect.runPromise(transmission.add(params.id, body))
+    ({ transmission, params, body }) => Effect.runPromise(transmission.add(params.id, body)),
   )
   .delete(
     "/transmission/servers/:id/torrents",
     { body: transmissionRemoveSchema, management: true },
-    ({ transmission, params, body }) => Effect.runPromise(transmission.remove(params.id, body))
+    ({ transmission, params, body }) => Effect.runPromise(transmission.remove(params.id, body)),
   )
   .put(
     "/transmission/servers/:id/limits",
     { body: transmissionLimitsSchema, management: true },
-    ({ transmission, params, body }) => Effect.runPromise(transmission.setLimits(params.id, body))
+    ({ transmission, params, body }) => Effect.runPromise(transmission.setLimits(params.id, body)),
   )
   .put(
     "/transmission/servers/:id/torrents/:torrentId/files",
@@ -87,5 +88,5 @@ export const transmissionPlugin = new Elysia({ name: "tofu-transmission-api" })
         return problem(400, { detail: "Invalid Transmission torrent id" });
       }
       return Effect.runPromise(transmission.setFiles(params.id, id, body));
-    }
+    },
   );

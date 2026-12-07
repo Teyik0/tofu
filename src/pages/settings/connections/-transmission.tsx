@@ -1,5 +1,6 @@
 import { LoaderCircleIcon, PencilIcon, PlusIcon, ServerIcon, Trash2Icon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+
 import type { TransmissionServer } from "../../../api/modules/transmission/model";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import {
@@ -23,6 +24,7 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { Switch } from "../../../components/ui/switch";
+import { useMountedLoad } from "../../../hooks/use-mounted-load";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
@@ -35,19 +37,19 @@ export function TransmissionServers() {
   const [editing, setEditing] = useState<TransmissionServer | "new" | null>(null);
   const [confirm, setConfirm] = useState<TransmissionServer | null>(null);
 
-  const read = useCallback(async () => {
-    const { data, error: failure } = await api.transmission.servers.get();
-    if (failure) {
-      setError(errorMessage(failure, "Unable to read Transmission servers"));
+  const read = useCallback(async (signal?: AbortSignal) => {
+    const response = signal
+      ? await api.transmission.servers.get({ fetch: { signal } })
+      : await api.transmission.servers.get();
+    if (response.error) {
+      setError(errorMessage(response.error, "Unable to read Transmission servers"));
       return;
     }
     setError(null);
-    setServers(data);
+    setServers(response.data);
   }, []);
 
-  useEffect(() => {
-    void read();
-  }, [read]);
+  const attach = useMountedLoad<HTMLElement>([], (signal) => read(signal));
 
   const test = async (server: TransmissionServer) => {
     setBusy(true);
@@ -60,7 +62,7 @@ export function TransmissionServers() {
       return;
     }
     setNotice(
-      `${server.name}: Transmission ${data.session.version}, ${data.session.torrentCount} torrent(s)`
+      `${server.name}: Transmission ${data.session.version}, ${data.session.torrentCount} torrent(s)`,
     );
   };
 
@@ -77,7 +79,11 @@ export function TransmissionServers() {
   };
 
   return (
-    <section aria-labelledby="transmission-servers-title" className="connections-section">
+    <section
+      aria-labelledby="transmission-servers-title"
+      className="connections-section"
+      ref={attach}
+    >
       <div className="connections-section-title">
         <h3 id="transmission-servers-title">Transmission</h3>
         <Button

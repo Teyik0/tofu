@@ -5,13 +5,14 @@ import {
   RadioTowerIcon,
   ShieldCheckIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+
 import { stateLabels } from "../../api/modules/transmission/mapping";
 import type {
   TransmissionTorrent,
   TransmissionTorrentDetail,
 } from "../../api/modules/transmission/model";
-import { bytes, date, duration, percent, speed } from "../../components/format";
+import { bytes, date, duration, percent, speed, useDateZone } from "../../components/format";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
@@ -26,6 +27,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../../componen
 import { Progress } from "../../components/ui/progress";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
+import { useMountedLoad } from "../../hooks/use-mounted-load";
 import { api } from "../../lib/client";
 import { errorMessage } from "../../lib/errors";
 
@@ -45,22 +47,25 @@ export function TorrentDetailDialog({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    const { data, error: failure } = await api.transmission
-      .servers({ id: serverId })
-      .torrents({ torrentId: String(torrent.id) })
-      .get();
-    if (failure) {
-      setError(errorMessage(failure, "Unable to read this torrent"));
-      return;
-    }
-    setError(null);
-    setDetail(data);
-  }, [serverId, torrent.id]);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      const request = api.transmission
+        .servers({ id: serverId })
+        .torrents({ torrentId: String(torrent.id) });
+      const { data, error: failure } = signal
+        ? await request.get({ fetch: { signal } })
+        : await request.get();
+      if (failure) {
+        setError(errorMessage(failure, "Unable to read this torrent"));
+        return;
+      }
+      setError(null);
+      setDetail(data);
+    },
+    [serverId, torrent.id],
+  );
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const attach = useMountedLoad<HTMLDivElement>([load], (signal) => load(signal));
 
   const act = async (action: "reannounce" | "verify") => {
     setBusy(true);
@@ -83,92 +88,96 @@ export function TorrentDetailDialog({
     <Dialog onOpenChange={(open) => !open && close()} open>
       <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle className="break-all pr-8">{detail?.name ?? torrent.name}</DialogTitle>
+          <DialogTitle className="pr-8 break-all">{detail?.name ?? torrent.name}</DialogTitle>
           <DialogDescription>
             {detail
               ? `${stateLabels[detail.state]} · ${percent(detail.progress)} · ${bytes(detail.sizeWhenDone)}`
               : "Reading the torrent from Transmission…"}
           </DialogDescription>
         </DialogHeader>
-        {error === null ? null : (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {notice === null ? null : (
-          <Alert>
-            <AlertDescription>{notice}</AlertDescription>
-          </Alert>
-        )}
-        {detail === null ? (
-          <div className="flex flex-col gap-3">
-            <Skeleton className="h-8 w-full" />
-            <Skeleton className="h-32 w-full" />
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={busy}
-                onClick={() => void act("reannounce")}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {busy ? (
-                  <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />
-                ) : (
-                  <RadioTowerIcon data-icon="inline-start" />
-                )}
-                Ask for more peers
-              </Button>
-              <Button
-                disabled={busy}
-                onClick={() => void act("verify")}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                <ShieldCheckIcon data-icon="inline-start" />
-                Verify data
-              </Button>
+        <div ref={attach}>
+          {error === null ? null : (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          {notice === null ? null : (
+            <Alert>
+              <AlertDescription>{notice}</AlertDescription>
+            </Alert>
+          )}
+          {detail === null ? (
+            <div className="flex flex-col gap-3">
+              <Skeleton className="h-8 w-full" />
+              <Skeleton className="h-32 w-full" />
             </div>
-            <Tabs defaultValue="overview">
-              <TabsList>
-                <TabsTrigger value="overview">Overview</TabsTrigger>
-                <TabsTrigger value="files">Files ({detail.files.length})</TabsTrigger>
-                <TabsTrigger value="trackers">Trackers ({detail.trackers.length})</TabsTrigger>
-                <TabsTrigger value="peers">Peers ({detail.peers.length})</TabsTrigger>
-              </TabsList>
-              <TabsContent value="overview">
-                <OverviewTab detail={detail} />
-              </TabsContent>
-              <TabsContent value="files">
-                <FilesTab
-                  detail={detail}
-                  onApplied={async () => {
-                    await load();
-                    await refresh();
-                  }}
-                  serverId={serverId}
-                />
-              </TabsContent>
-              <TabsContent value="trackers">
-                <TrackersTab detail={detail} />
-              </TabsContent>
-              <TabsContent value="peers">
-                <PeersTab detail={detail} />
-              </TabsContent>
-            </Tabs>
-          </>
-        )}
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={busy}
+                  onClick={() => void act("reannounce")}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {busy ? (
+                    <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />
+                  ) : (
+                    <RadioTowerIcon data-icon="inline-start" />
+                  )}
+                  Ask for more peers
+                </Button>
+                <Button
+                  disabled={busy}
+                  onClick={() => void act("verify")}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  <ShieldCheckIcon data-icon="inline-start" />
+                  Verify data
+                </Button>
+              </div>
+              <Tabs defaultValue="overview">
+                <TabsList>
+                  <TabsTrigger value="overview">Overview</TabsTrigger>
+                  <TabsTrigger value="files">Files ({detail.files.length})</TabsTrigger>
+                  <TabsTrigger value="trackers">Trackers ({detail.trackers.length})</TabsTrigger>
+                  <TabsTrigger value="peers">Peers ({detail.peers.length})</TabsTrigger>
+                </TabsList>
+                <TabsContent value="overview">
+                  <OverviewTab detail={detail} />
+                </TabsContent>
+                <TabsContent value="files">
+                  <FilesTab
+                    detail={detail}
+                    onApplied={async () => {
+                      await load();
+                      await refresh();
+                    }}
+                    serverId={serverId}
+                  />
+                </TabsContent>
+                <TabsContent value="trackers">
+                  <TrackersTab detail={detail} />
+                </TabsContent>
+                <TabsContent value="peers">
+                  <PeersTab detail={detail} />
+                </TabsContent>
+              </Tabs>
+            </>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-function timestamp(seconds: number) {
-  return seconds > 0 ? date(seconds * 1000) : "—";
+type DateZone = ReturnType<typeof useDateZone>;
+
+function timestamp(seconds: number, zone: DateZone) {
+  return seconds > 0 ? date(seconds * 1000, zone) : "—";
 }
 
 function kilobytes(value: number) {
@@ -203,6 +212,7 @@ function modeLabel(mode: number, limit: string) {
 }
 
 function OverviewTab({ detail }: { detail: TransmissionTorrentDetail }) {
+  const zone = useDateZone();
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -219,8 +229,8 @@ function OverviewTab({ detail }: { detail: TransmissionTorrentDetail }) {
           {stateLabels[detail.state]}
           {detail.errorString ? ` · ${detail.errorString}` : ""}
         </Fact>
-        <Fact label="Added">{timestamp(detail.addedDate)}</Fact>
-        <Fact label="Completed">{timestamp(detail.doneDate ?? 0)}</Fact>
+        <Fact label="Added">{timestamp(detail.addedDate, zone)}</Fact>
+        <Fact label="Completed">{timestamp(detail.doneDate ?? 0, zone)}</Fact>
         <Fact label="Download folder">{detail.downloadDir || "—"}</Fact>
         <Fact label="Downloaded">{bytes(detail.downloadedEver)}</Fact>
         <Fact label="Uploaded">{bytes(detail.uploadedEver)}</Fact>
@@ -256,7 +266,7 @@ function OverviewTab({ detail }: { detail: TransmissionTorrentDetail }) {
       <div className="flex flex-col gap-1">
         <span className="text-muted-foreground text-xs">Magnet link</span>
         <div className="flex items-start gap-2">
-          <code className="min-w-0 flex-1 break-all rounded-md border bg-muted/40 p-2 text-xs">
+          <code className="bg-muted/40 min-w-0 flex-1 rounded-md border p-2 text-xs break-all">
             {detail.magnetLink || "—"}
           </code>
           <Button
@@ -285,7 +295,7 @@ function FilesTab({
   serverId: string;
 }) {
   const [wanted, setWanted] = useState(
-    () => new Set(detail.files.filter((file) => file.wanted).map((file) => file.index))
+    () => new Set(detail.files.filter((file) => file.wanted).map((file) => file.index)),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -409,7 +419,7 @@ function PeersTab({ detail }: { detail: TransmissionTorrentDetail }) {
     <ul className="max-h-80 divide-y overflow-y-auto text-xs">
       {detail.peers.map((peer) => (
         <li className="flex flex-col gap-1 py-2" key={`${peer.address}:${peer.clientName}`}>
-          <span className="break-all font-medium">{peer.address || "Unknown address"}</span>
+          <span className="font-medium break-all">{peer.address || "Unknown address"}</span>
           <span className="text-muted-foreground">
             {peer.clientName || "Unknown client"} · {percent(peer.progress)} ·{" "}
             {speed(peer.rateToClient)} down · {speed(peer.rateToPeer)} up
