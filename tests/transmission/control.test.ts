@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { transmissionServer } from "../helpers/transmission-server";
@@ -13,7 +14,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
       name: "Remote daemon",
       origin: transmission.url,
       rpcPath: "/transmission/rpc",
-    })
+    }),
   );
   expect(success(await client.transmission.servers.get())).toHaveLength(1);
 
@@ -30,7 +31,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
   expect(state.torrents[0]?.eta).toBe(120);
 
   success(
-    await client.transmission.servers({ id: created.id }).action.post({ action: "stop", ids: [1] })
+    await client.transmission.servers({ id: created.id }).action.post({ action: "stop", ids: [1] }),
   );
   expect(transmission.calls).toContain("torrent-stop");
   const stopped = success(await client.transmission.servers({ id: created.id }).state.get());
@@ -40,7 +41,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
     await client.transmission.servers({ id: created.id }).action.post({
       action: "start-now",
       ids: [1],
-    })
+    }),
   );
   expect(transmission.calls).toContain("torrent-start-now");
 
@@ -48,7 +49,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
     await client.transmission.servers({ id: created.id }).torrents.post({
       paused: true,
       source: "magnet:?xt=urn:btih:example",
-    })
+    }),
   );
   expect(added.infoHash).toHaveLength(40);
   expect(transmission.torrents).toHaveLength(2);
@@ -63,7 +64,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
       peerLimitPerTorrent: 25,
       seedRatioLimit: 1.5,
       seedRatioLimited: true,
-    })
+    }),
   );
   expect(limits.downloadLimit).toBe(500);
   expect(limits.downloadLimited).toBe(true);
@@ -78,12 +79,12 @@ test("a Transmission server is configured, read, and controlled through RPC", as
     await client.transmission
       .servers({ id: created.id })
       .torrents({ torrentId: "1" })
-      .files.put({ wanted: [0] })
+      .files.put({ wanted: [0] }),
   );
   expect(transmission.files.wanted).toEqual([[0]]);
   expect(transmission.files.unwanted).toEqual([[1]]);
   const afterSelection = success(
-    await client.transmission.servers({ id: created.id }).torrents({ torrentId: "1" }).get()
+    await client.transmission.servers({ id: created.id }).torrents({ torrentId: "1" }).get(),
   );
   expect(afterSelection.files.map((file) => file.wanted)).toEqual([true, false]);
 
@@ -100,7 +101,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
   expect(invalidId.error?.status).toBe(400);
 
   const detail = success(
-    await client.transmission.servers({ id: created.id }).torrents({ torrentId: "1" }).get()
+    await client.transmission.servers({ id: created.id }).torrents({ torrentId: "1" }).get(),
   );
   expect(detail.files).toHaveLength(2);
   expect(detail.files[0]?.name).toBe("example.bin");
@@ -115,7 +116,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
     await client.transmission.servers({ id: created.id }).action.post({
       action: "reannounce",
       ids: [1],
-    })
+    }),
   );
   expect(transmission.calls).toContain("torrent-reannounce");
 
@@ -123,7 +124,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
     await client.transmission.servers({ id: created.id }).torrents.delete({
       deleteLocalData: true,
       ids: [1],
-    })
+    }),
   );
   expect(transmission.deleted).toContainEqual({ deleteLocalData: true, ids: [1] });
   expect(transmission.torrents).toHaveLength(1);
@@ -166,7 +167,7 @@ test("Transmission credentials reach the daemon and rejections surface as 401", 
       password: "wrong",
       rpcPath: "/transmission/rpc",
       username: "tofu",
-    })
+    }),
   );
   expect(created.hasPassword).toBe(true);
   expect("password" in created).toBe(false);
@@ -180,7 +181,7 @@ test("Transmission credentials reach the daemon and rejections surface as 401", 
       password: "secret",
       rpcPath: "/transmission/rpc",
       username: "tofu",
-    })
+    }),
   );
   const state = success(await client.transmission.servers({ id: created.id }).state.get());
   expect(state.torrents).toHaveLength(1);

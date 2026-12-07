@@ -66,5 +66,5 @@ export const servicesLayer = Layer.mergeAll(
   mediaLinksLayer.pipe(Layer.provideMerge(torrents)),
   remoteServersLayer,
   stateJournalsLayer.pipe(Layer.provide(Layer.mergeAll(torrents, remoteServersLayer))),
-  transmissionLayer.pipe(Layer.provideMerge(databaseLayer))
+  transmissionLayer.pipe(Layer.provideMerge(databaseLayer)),
 ).pipe(Layer.provide(FetchHttpClient.layer));
