@@ -1,6 +1,6 @@
 language js
 
 JsTemplateExpression(tag = `sql`) as $template where {
-  $template <: r"(?s)sql`(?:[^'\"$]|\$\{[^}]*\}|\$[^{]|'[^']*')*\"[A-Za-z_]\w*\".*",
+  $template <: r"(?s)sql`(?:[^'\"$]|\$\{(?:[^{}]|\{[^{}]*\})*\}|\$[^{]|'[^']*')*\"[A-Za-z_]\w*\".*",
   register_diagnostic(span=$template, message="Quoted column in sql``: interpolate the drizzle column instead")
 }

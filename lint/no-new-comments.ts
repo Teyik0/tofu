@@ -71,17 +71,22 @@ async function addedLinesByFile(base: string) {
 function addedLinesInDiff(diff: string) {
   const added = new Map<string, Set<number>>();
   let currentFile = "";
+  let inHunk = false;
   for (const row of diff.split("\n")) {
-    if (row.startsWith("+++ b/")) {
+    if (row.startsWith("diff --git ")) {
+      inHunk = false;
+    }
+    if (!inHunk && row.startsWith("+++ b/")) {
       currentFile = row.slice("+++ b/".length).replace(trailingTab, "");
       added.set(currentFile, new Set());
     }
-    if (row.startsWith('+++ "b/')) {
+    if (!inHunk && row.startsWith('+++ "b/')) {
       currentFile = unquoteGitPath(row.slice('+++ "'.length, -1)).slice("b/".length);
       added.set(currentFile, new Set());
     }
     const hunk = diffHunk.exec(row)?.groups;
     if (hunk) {
+      inHunk = true;
       const lines = range(Number(hunk.start), Number(hunk.count ?? 1));
       for (const line of lines) {
         added.get(currentFile)?.add(line);
