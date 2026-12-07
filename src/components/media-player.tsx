@@ -17,8 +17,10 @@ import {
   Volume2Icon,
   VolumeXIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+
 import { version as tofuVersion } from "../../package.json";
+import { useMountedLoad } from "../hooks/use-mounted-load";
 import { CanvasVideoFullscreen } from "../lib/canvas-video-fullscreen";
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
@@ -37,8 +39,15 @@ import {
 // The engine is loaded at runtime from the server so its worker and WebAssembly files resolve
 // next to it. Tofu's version also invalidates immutable caches when its engine patch changes.
 const engineUrl = `/api/player/engine/${version}/src/index.js?tofu=${tofuVersion}`;
-const CHROMIUM_BROWSER = /(?:Chrome|Chromium|Edg)\//;
-const IOS_BROWSER = /iPhone|iPad|iPod/;
+const CHROMIUM_BROWSER = /(?:Chrome|Chromium|Edg)\//u;
+const IOS_BROWSER = /iPhone|iPad|iPod/u;
+
+interface Grant {
+  expiresAt: number;
+  id: string;
+  url: string;
+}
+type PlaybackState = "loading" | "playing" | "paused" | "ended" | "error";
 
 function clock(seconds: number) {
   const total = Number.isFinite(seconds) ? Math.max(Math.floor(seconds), 0) : 0;
@@ -62,8 +71,6 @@ function trackLabel(track: Track) {
   );
 }
 
-type PlaybackState = "loading" | "playing" | "paused" | "ended" | "error";
-
 export function MediaPlayer({
   back,
   complete,
@@ -84,22 +91,14 @@ export function MediaPlayer({
   name: string;
   mediaKey: string;
   remoteEpisode?: { mediaId: number; episode: number };
-  initialGrant?: { id: string; expiresAt: number; url: string };
-  retrySource?: () => Promise<{ id: string; expiresAt: number; url: string }>;
+  initialGrant?: Grant;
+  retrySource?: () => Promise<Grant>;
   serverName?: string;
   source: string;
   torrentId: string;
   unavailable: string | null;
 }) {
   const session = useAtomValue(sessionAtom);
-  const playbackSessionId = useRef(crypto.randomUUID());
-  const sequence = useRef(0);
-  const latest = useRef<{ duration: number; mediaKey: string; position: number }>({
-    duration: 0,
-    mediaKey,
-    position: 0,
-  });
-  const intent = useRef<"playing" | "paused">("playing");
   const preferences = useRef<{
     volume: number;
     muted: boolean;
@@ -108,42 +107,32 @@ export function MediaPlayer({
   }>({ audio: null, muted: false, text: null, volume: 1 });
   const [playbackSource, setPlaybackSource] = useState(source);
   const [completionAccount, setCompletionAccount] = useState<{ id: number; name: string } | null>(
-    null
+    null,
   );
-  useEffect(() => {
-    if (!(remoteEpisode && session?.capabilities.administer)) {
-      return;
-    }
-    let active = true;
-    const load = async () => {
+  // Hosts per-timeline imperative work on this media view's stable elements. Ref callbacks see
+  // the node, pair setup with cleanup, and re-run when their dependencies change identity.
+  const attachAniListAccount = useMountedLoad<HTMLElement>(
+    [remoteEpisode, session?.capabilities.administer],
+    async (signal) => {
+      if (!(remoteEpisode && session?.capabilities.administer)) {
+        return;
+      }
       const { data, error: failure } = await api.anilist.get();
-      if (active && !failure && data.authenticated && data.accountId !== null) {
+      if (!(signal.aborted || failure) && data.authenticated && data.accountId !== null) {
         setCompletionAccount({
           id: data.accountId,
           name: data.connectedUser ?? "your AniList account",
         });
       }
-    };
-    void load();
-    return () => {
-      active = false;
-    };
-  }, [remoteEpisode, session?.capabilities.administer]);
-  const [completedPrompt, setCompletedPrompt] = useState(false);
-  const [completionDismissed, setCompletionDismissed] = useState(false);
-  const [completionError, setCompletionError] = useState<string | null>(null);
-  const [temporaryLink, setTemporaryLink] = useState<{
-    id: string;
-    expiresAt: number;
-    url: string;
-  } | null>(initialGrant ?? null);
+    },
+  );
+  const [temporaryLink, setTemporaryLink] = useState<Grant | null>(initialGrant ?? null);
   const [linkNotice, setLinkNotice] = useState<string | null>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const shell = useRef<HTMLDivElement>(null);
   const pointerType = useRef("mouse");
   const audio = useRef<AudioContext | null>(null);
   const audioOutput = useRef<GainNode | null>(null);
-  const nativeFullscreen = useRef<CanvasVideoFullscreen | null>(null);
   const activePlayer = useRef<Player | null>(null);
   const pendingCommand = useRef<symbol | null>(null);
   const engineMessages = useRef<string[]>([]);
@@ -171,14 +160,59 @@ export function MediaPlayer({
   const [idle, setIdle] = useState(false);
   // Without a user gesture, WebKit keeps audio suspended and VLC's audio clock stops playback.
   const [audioBlocked, setAudioBlocked] = useState(false);
+  // Saves the latest position every five seconds and once more when the media changes.
+  const playbackSessionId = useRef(crypto.randomUUID());
+  const saveSequence = useRef(0);
+  const latest = useRef({ duration, mediaKey, position: time });
+  latest.current = { duration, mediaKey, position: time };
+  const attachSaveInterval = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) {
+        return;
+      }
+      const sessionId = playbackSessionId.current;
+      const save = async () => {
+        const progress = latest.current;
+        if (progress.duration <= 0 || progress.mediaKey !== mediaKey) {
+          return;
+        }
+        saveSequence.current += 1;
+        await api.playback.positions({ mediaKey }).put({
+          duration: progress.duration,
+          position: progress.position,
+          sequence: saveSequence.current,
+          sessionId,
+        });
+      };
+      const timer = setInterval(() => void save(), 5000);
+      return () => {
+        clearInterval(timer);
+        void save();
+      };
+    },
+    [mediaKey],
+  );
+  const nativeFullscreen = useRef<CanvasVideoFullscreen | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenNotice, setFullscreenNotice] = useState<string | null>(null);
+  // Remote episodes offer to mark themselves watched on AniList once 90% has played.
+  const [completion, setCompletion] = useState<"hidden" | "shown" | "dismissed">("hidden");
+  const [completionError, setCompletionError] = useState<string | null>(null);
+  if (
+    remoteEpisode &&
+    completionAccount &&
+    duration > 0 &&
+    time >= duration * 0.9 &&
+    completion === "hidden"
+  ) {
+    setCompletion("shown");
+  }
   const openExternally = useMutation(api.torrents({ id: torrentId }).files({ index }).open.post);
 
   const reportFailure = async (
     operation: "start" | "play" | "pause" | "engine" | "media",
     cause: unknown,
-    selected: Player | null
+    selected: Player | null,
   ) => {
     const message = errorMessage(cause, "The player stopped responding. Retry to reconnect.");
     playbackFailed.current = true;
@@ -203,302 +237,288 @@ export function MediaPlayer({
   };
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Cache policy is chosen when opening a source; finishing its download must not restart playback.
-  useEffect(() => {
-    const target = canvas.current;
-    if (unavailable || !target) {
-      return;
-    }
-    const resumeAt = latest.current.mediaKey === mediaKey ? latest.current.position : 0;
-    setState("loading");
-    setError(null);
-    setPlayer(null);
-    setTime(0);
-    setDuration(0);
-    setScrub(null);
-    setTracks([]);
-    setVolume(1);
-    setMuted(false);
-    setIdle(false);
-    setBuffering(1);
-    setAudioBlocked(false);
-    setSeekFeedback(null);
-    setTrackMenuOpen(false);
-    engineMessages.current = [];
-    cacheFill.current = 1;
-    playbackFailed.current = false;
-    let disposed = false;
-    let engine: VLC | null = null;
-    let current: Player | null = null;
-    const subscriptions: (() => void)[] = [];
-    // Web Audio defaults to ambient on iOS, which obeys the phone's silent switch.
-    // A movie must use the media channel, just like a native video element.
-    const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
-    const previousAudioType = audioSession?.type;
-    if (audioSession) {
-      audioSession.type = "playback";
-    }
-    // Each attempt owns its context and releases it when the player is replaced.
-    const context = new AudioContext({ latencyHint: "interactive" });
-    audio.current = context;
-    const nativeVideo = document.createElement("video") as HTMLVideoElement & {
-      webkitEnterFullscreen?: () => void;
-    };
-    const fullscreenContainer = shell.current as HTMLDivElement & {
-      webkitRequestFullscreen?: unknown;
-    };
-    const output =
-      nativeVideo.webkitEnterFullscreen &&
-      typeof target.captureStream === "function" &&
-      !document.fullscreenEnabled &&
-      !fullscreenContainer.webkitRequestFullscreen
-        ? context.createGain()
-        : undefined;
-    output?.connect(context.destination);
-    audioOutput.current = output ?? null;
-    const audioChanged = () => setAudioBlocked(context.state !== "running");
-    context.addEventListener("statechange", audioChanged);
-    const start = async () => {
-      try {
-        if (
-          !(window.isSecureContext && window.crossOriginIsolated) ||
-          typeof SharedArrayBuffer === "undefined"
-        ) {
-          throw new Error(
-            "This player requires a secure, isolated browser context. Open Tofu through HTTPS or copy a temporary playback link for an external player."
-          );
-        }
-        if (
-          remoteEpisode &&
-          !(CHROMIUM_BROWSER.test(navigator.userAgent) && !IOS_BROWSER.test(navigator.userAgent))
-        ) {
-          throw new Error(
-            "Remote playback in this browser has not passed validation. Copy the temporary playback link for an external player."
-          );
-        }
-        const { createVLC } = (await import(engineUrl)) as typeof import("libvlc-wasm");
-        if (disposed) {
-          return;
-        }
-        engine = await createVLC({ logLevel: "error" });
-        if (disposed) {
-          await engine.destroy();
-          return;
-        }
-        subscriptions.push(
-          engine.on("error", (cause) => {
-            if (!disposed) {
-              void reportFailure("engine", cause, current);
-            }
-          }),
-          engine.on("log", ({ message }) => {
-            engineMessages.current.push(message.slice(0, 1024));
-            if (engineMessages.current.length > 8) {
-              engineMessages.current.shift();
-            }
-          })
-        );
-        current = await engine.createPlayer({
-          audioContext: context,
-          audioDestination: output,
-          canvas: target,
-        });
-        if (disposed) {
-          await current.destroy();
-          await engine.destroy();
-          return;
-        }
-        const selected = current;
-        subscriptions.push(
-          selected.on("statechange", (next) => {
-            // biome-ignore lint/suspicious/noUnnecessaryConditions: failure callbacks update this ref after startup.
-            if (!playbackFailed.current && (next === "playing" || next === "paused")) {
-              setState(next);
-            }
-          })
-        );
-        subscriptions.push(
-          selected.on("buffering", (next) => {
-            cacheFill.current = next;
-            setBuffering(next);
-          })
-        );
-        subscriptions.push(
-          selected.on("ended", () => {
-            // biome-ignore lint/suspicious/noUnnecessaryConditions: failure callbacks update this ref after startup.
-            if (!playbackFailed.current) {
-              setState("ended");
-            }
-          })
-        );
-        subscriptions.push(selected.on("timeupdate", setTime));
-        subscriptions.push(selected.on("durationchange", setDuration));
-        subscriptions.push(
-          selected.on("volumechange", (next) => {
-            preferences.current.volume = next.volume;
-            preferences.current.muted = next.muted;
-            setVolume(next.volume);
-            setMuted(next.muted);
-          })
-        );
-        subscriptions.push(
-          selected.on("error", (cause) => {
-            if (!disposed) {
-              void reportFailure("media", cause, selected);
-            }
-          })
-        );
-        subscriptions.push(
-          selected.on("tracks", (list) => {
-            setTracks([...list]);
-            const wanted = preferences.current;
-            if (
-              wanted.audio &&
-              list.some((track) => track.id === wanted.audio && !track.selected)
-            ) {
-              void selected.selectTrack(wanted.audio);
-            }
-            if (
-              wanted.text === "" &&
-              list.some((track) => track.type === "text" && track.selected)
-            ) {
-              void selected.disableTrack("text");
-            } else if (
-              wanted.text &&
-              list.some((track) => track.id === wanted.text && !track.selected)
-            ) {
-              void selected.selectTrack(wanted.text);
-            }
-          })
-        );
-        // Anime releases expect their subtitles on: select the first track before playback so
-        // the opening lines are not missed.
-        await selected.open(new URL(playbackSource, window.location.href).href, {
-          autoplay: false,
-          // HTTP sources are mounted as lazy files by the engine, so file-caching applies.
-          options: complete ? [":sub-track=0", ":file-caching=100"] : [":sub-track=0"],
-        });
-        if (disposed) {
-          return;
-        }
-        activePlayer.current = selected;
-        const { data: saved, error: progressError } = await api.playback
-          .positions({ mediaKey })
-          .get();
-        const resumePosition =
-          resumeAt ||
-          (!progressError &&
-          saved.position &&
-          saved.duration &&
-          saved.position < saved.duration * 0.98
-            ? saved.position
-            : 0);
-        if (resumePosition > 0) {
-          await selected.seek(resumePosition);
-        }
-        selected.volume = preferences.current.volume;
-        selected.muted = preferences.current.muted;
-        if (disposed) {
-          return;
-        }
-        setPlayer(selected);
-        // WebKit keeps resume() pending until a user gesture when autoplay is restricted.
-        await Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, 300))]);
-        if (disposed) {
-          return;
-        }
-        if (context.state === "running" && intent.current === "playing") {
-          await selected.play();
-        } else {
-          setAudioBlocked(context.state !== "running");
-          setState("paused");
-        }
-      } catch (cause) {
-        if (!disposed) {
-          void reportFailure("start", cause, current);
-        }
-      }
-    };
-    void start();
-    return () => {
-      disposed = true;
-      nativeFullscreen.current?.destroy();
-      nativeFullscreen.current = null;
-      audioOutput.current = null;
-      activePlayer.current = null;
-      pendingCommand.current = null;
-      for (const unsubscribe of subscriptions) {
-        unsubscribe();
-      }
-      context.removeEventListener("statechange", audioChanged);
-      if (audioSession?.type === "playback" && previousAudioType) {
-        audioSession.type = previousAudioType;
-      }
-      // The engine owns its players and bounds their shutdown before terminating its worker.
-      void engine?.destroy();
-      void context.close();
-    };
-  }, [playbackSource, unavailable, attempt, mediaKey]);
-
-  latest.current = { duration, mediaKey, position: time };
-  useEffect(() => {
-    const sessionId = playbackSessionId.current;
-    const save = async () => {
-      const progress = latest.current;
-      if (progress.duration <= 0 || progress.mediaKey !== mediaKey) {
+  const attachEngine = useCallback(
+    (element: HTMLDivElement | null) => {
+      shell.current = element;
+      const target = canvas.current;
+      if (!element || unavailable || !target) {
         return;
       }
-      sequence.current += 1;
-      const currentSequence = sequence.current;
-      await api.playback.positions({ mediaKey }).put({
-        duration: progress.duration,
-        position: progress.position,
-        sequence: currentSequence,
-        sessionId,
-      });
-    };
-    const timer = setInterval(() => void save(), 5000);
-    return () => {
-      clearInterval(timer);
-      void save();
-    };
-  }, [mediaKey]);
-  useEffect(() => {
-    if (
-      remoteEpisode &&
-      completionAccount &&
-      duration > 0 &&
-      time >= duration * 0.9 &&
-      !completionDismissed
-    ) {
-      setCompletedPrompt(true);
-    }
-  }, [remoteEpisode, completionAccount, duration, time, completionDismissed]);
+      const resumeAt = latest.current.mediaKey === mediaKey ? latest.current.position : 0;
+      setState("loading");
+      setError(null);
+      setPlayer(null);
+      setTime(0);
+      setDuration(0);
+      setScrub(null);
+      setTracks([]);
+      setVolume(1);
+      setMuted(false);
+      setIdle(false);
+      setBuffering(1);
+      setAudioBlocked(false);
+      setSeekFeedback(null);
+      setTrackMenuOpen(false);
+      engineMessages.current = [];
+      cacheFill.current = 1;
+      playbackFailed.current = false;
+      let disposed = false;
+      let engine: VLC | null = null;
+      let current: Player | null = null;
+      const subscriptions: (() => void)[] = [];
+      // Web Audio defaults to ambient on iOS, which obeys the phone's silent switch.
+      // A movie must use the media channel, just like a native video element.
+      const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
+      const previousAudioType = audioSession?.type;
+      if (audioSession) {
+        audioSession.type = "playback";
+      }
+      // Each attempt owns its context and releases it when the player is replaced.
+      const context = new AudioContext({ latencyHint: "interactive" });
+      audio.current = context;
+      const nativeVideo = document.createElement("video") as HTMLVideoElement & {
+        webkitEnterFullscreen?: () => void;
+      };
+      const fullscreenContainer = shell.current as HTMLDivElement & {
+        webkitRequestFullscreen?: unknown;
+      };
+      const output =
+        nativeVideo.webkitEnterFullscreen &&
+        typeof target.captureStream === "function" &&
+        !document.fullscreenEnabled &&
+        !fullscreenContainer.webkitRequestFullscreen
+          ? context.createGain()
+          : undefined;
+      output?.connect(context.destination);
+      audioOutput.current = output ?? null;
+      const audioChanged = () => setAudioBlocked(context.state !== "running");
+      context.addEventListener("statechange", audioChanged);
+      const start = async () => {
+        try {
+          if (
+            !(window.isSecureContext && window.crossOriginIsolated) ||
+            typeof SharedArrayBuffer === "undefined"
+          ) {
+            throw new Error(
+              "This player requires a secure, isolated browser context. Open Tofu through HTTPS or copy a temporary playback link for an external player.",
+            );
+          }
+          if (
+            remoteEpisode &&
+            !(CHROMIUM_BROWSER.test(navigator.userAgent) && !IOS_BROWSER.test(navigator.userAgent))
+          ) {
+            throw new Error(
+              "Remote playback in this browser has not passed validation. Copy the temporary playback link for an external player.",
+            );
+          }
+          const { createVLC } = (await import(engineUrl)) as typeof import("libvlc-wasm");
+          if (disposed) {
+            return;
+          }
+          engine = await createVLC({ logLevel: "error" });
+          if (disposed) {
+            await engine.destroy();
+            return;
+          }
+          subscriptions.push(
+            engine.on("error", (cause) => {
+              if (!disposed) {
+                void reportFailure("engine", cause, current);
+              }
+            }),
+            engine.on("log", ({ message }) => {
+              engineMessages.current.push(message.slice(0, 1024));
+              if (engineMessages.current.length > 8) {
+                engineMessages.current.shift();
+              }
+            }),
+          );
+          current = await engine.createPlayer({
+            audioContext: context,
+            audioDestination: output,
+            canvas: target,
+          });
+          if (disposed) {
+            await current.destroy();
+            await engine.destroy();
+            return;
+          }
+          const selected = current;
+          subscriptions.push(
+            selected.on("statechange", (next) => {
+              // biome-ignore lint/suspicious/noUnnecessaryConditions: failure callbacks update this ref after startup.
+              if (!playbackFailed.current && (next === "playing" || next === "paused")) {
+                setState(next);
+              }
+            }),
+            selected.on("buffering", (next) => {
+              cacheFill.current = next;
+              setBuffering(next);
+            }),
+            selected.on("ended", () => {
+              // biome-ignore lint/suspicious/noUnnecessaryConditions: failure callbacks update this ref after startup.
+              if (!playbackFailed.current) {
+                setState("ended");
+              }
+            }),
+            selected.on("timeupdate", setTime),
+            selected.on("durationchange", setDuration),
+            selected.on("volumechange", (next) => {
+              preferences.current.volume = next.volume;
+              preferences.current.muted = next.muted;
+              setVolume(next.volume);
+              setMuted(next.muted);
+            }),
+            selected.on("error", (cause) => {
+              if (!disposed) {
+                void reportFailure("media", cause, selected);
+              }
+            }),
+            selected.on("tracks", (list) => {
+              setTracks([...list]);
+              const wanted = preferences.current;
+              if (
+                wanted.audio &&
+                list.some((track) => track.id === wanted.audio && !track.selected)
+              ) {
+                void selected.selectTrack(wanted.audio);
+              }
+              if (
+                wanted.text === "" &&
+                list.some((track) => track.type === "text" && track.selected)
+              ) {
+                void selected.disableTrack("text");
+              } else if (
+                wanted.text &&
+                list.some((track) => track.id === wanted.text && !track.selected)
+              ) {
+                void selected.selectTrack(wanted.text);
+              }
+            }),
+          );
+          // Anime releases expect their subtitles on: select the first track before playback so
+          // the opening lines are not missed.
+          await selected.open(new URL(playbackSource, window.location.href).href, {
+            autoplay: false,
+            // HTTP sources are mounted as lazy files by the engine, so file-caching applies.
+            options: complete ? [":sub-track=0", ":file-caching=100"] : [":sub-track=0"],
+          });
+          if (disposed) {
+            return;
+          }
+          activePlayer.current = selected;
+          const { data: saved, error: progressError } = await api.playback
+            .positions({ mediaKey })
+            .get();
+          const resumePosition =
+            resumeAt ||
+            (!progressError &&
+            saved.position &&
+            saved.duration &&
+            saved.position < saved.duration * 0.98
+              ? saved.position
+              : 0);
+          if (resumePosition > 0) {
+            await selected.seek(resumePosition);
+          }
+          selected.volume = preferences.current.volume;
+          selected.muted = preferences.current.muted;
+          if (disposed) {
+            return;
+          }
+          setPlayer(selected);
+          // WebKit keeps resume() pending until a user gesture when autoplay is restricted.
+          await Promise.race([
+            context.resume(),
+            new Promise((resolve) => setTimeout(resolve, 300)),
+          ]);
+          if (disposed) {
+            return;
+          }
+          if (context.state === "running") {
+            await selected.play();
+          } else {
+            setAudioBlocked(true);
+            setState("paused");
+          }
+        } catch (cause) {
+          if (!disposed) {
+            void reportFailure("start", cause, current);
+          }
+        }
+      };
+      void start();
+      return () => {
+        disposed = true;
+        nativeFullscreen.current?.destroy();
+        nativeFullscreen.current = null;
+        audioOutput.current = null;
+        activePlayer.current = null;
+        pendingCommand.current = null;
+        for (const unsubscribe of subscriptions) {
+          unsubscribe();
+        }
+        context.removeEventListener("statechange", audioChanged);
+        if (audioSession?.type === "playback" && previousAudioType) {
+          audioSession.type = previousAudioType;
+        }
+        // The engine owns its players and bounds their shutdown before terminating its worker.
+        void engine?.destroy();
+        void context.close();
+      };
+    },
+    [playbackSource, unavailable, attempt, mediaKey],
+  );
 
   const isBuffering = buffering < 1;
-  useEffect(() => {
-    if (!isBuffering) {
-      setShowBuffering(false);
+  const attachBufferingTimer = useCallback(
+    (node: HTMLElement | null) => {
+      if (!(node && isBuffering)) {
+        if (node) {
+          setShowBuffering(false);
+        }
+        return;
+      }
+      // Short cache refills after seeking should not flash a loading overlay.
+      const timer = setTimeout(() => setShowBuffering(true), 250);
+      return () => clearTimeout(timer);
+    },
+    [isBuffering],
+  );
+
+  const attachSeekFeedbackTimer = useCallback(
+    (node: HTMLElement | null) => {
+      if (!(node && seekFeedback)) {
+        return;
+      }
+      const timer = setTimeout(() => setSeekFeedback(null), 850);
+      return () => clearTimeout(timer);
+    },
+    [seekFeedback],
+  );
+
+  const attachIdleTimer = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node || state !== "playing" || idle || trackMenuOpen) {
+        return;
+      }
+      const timer = setTimeout(() => setIdle(true), 2500);
+      return () => clearTimeout(timer);
+    },
+    [idle, state, trackMenuOpen],
+  );
+
+  // Full screen uses the Fullscreen API where available, otherwise an iPhone native video bridge
+  // fed from the VLC canvas and audio graph.
+  const attachFullscreenListener = useCallback((node: HTMLElement | null) => {
+    if (!node) {
       return;
     }
-    // Short cache refills after seeking should not flash a loading overlay.
-    const timer = setTimeout(() => setShowBuffering(true), 250);
-    return () => clearTimeout(timer);
-  }, [isBuffering]);
-
-  useEffect(() => {
-    if (!seekFeedback) {
-      return;
-    }
-    const timer = setTimeout(() => setSeekFeedback(null), 850);
-    return () => clearTimeout(timer);
-  }, [seekFeedback]);
-
-  useEffect(() => {
     const fullscreenDocument = document as Document & { webkitFullscreenElement?: Element };
     const changed = () => {
       setFullscreen(
         (document.fullscreenElement ?? fullscreenDocument.webkitFullscreenElement) ===
-          shell.current || !!nativeFullscreen.current?.video.webkitDisplayingFullscreen
+          shell.current || !!nativeFullscreen.current?.video.webkitDisplayingFullscreen,
       );
       setIdle(false);
     };
@@ -510,78 +530,102 @@ export function MediaPlayer({
     };
   }, []);
 
-  useEffect(() => {
-    const target = canvas.current;
-    const context = audio.current;
-    const output = audioOutput.current;
-    const video = document.createElement("video") as HTMLVideoElement & {
-      webkitEnterFullscreen?: () => void;
-    };
-    if (
-      !(
+  const attachFullscreenBridge = useCallback(
+    (element: HTMLCanvasElement | null) => {
+      canvas.current = element;
+      const context = audio.current;
+      const output = audioOutput.current;
+      const video = document.createElement("video") as HTMLVideoElement & {
+        webkitEnterFullscreen?: () => void;
+      };
+      if (!(
+        element &&
         player &&
-        target &&
         context &&
         output &&
         video.webkitEnterFullscreen &&
-        target.captureStream
-      )
-    ) {
-      return;
-    }
-    const container = shell.current as HTMLDivElement & { webkitRequestFullscreen?: unknown };
-    if (document.fullscreenEnabled || container.webkitRequestFullscreen) {
-      return;
-    }
-    let bridge: CanvasVideoFullscreen | null = null;
-    const prepare = async () => {
-      try {
-        bridge = new CanvasVideoFullscreen(
-          target,
-          player,
-          context,
-          output,
-          (active) => {
-            setFullscreen(active);
-            setIdle(false);
-          },
-          (cause) => {
-            setFullscreenNotice(errorMessage(cause, "Unable to control full screen playback."));
-            setIdle(false);
+        element.captureStream
+      )) {
+        return;
+      }
+      const container = shell.current as HTMLDivElement & { webkitRequestFullscreen?: unknown };
+      if (document.fullscreenEnabled || container.webkitRequestFullscreen) {
+        return;
+      }
+      let bridge: CanvasVideoFullscreen | null = null;
+      const prepare = async () => {
+        try {
+          bridge = new CanvasVideoFullscreen(
+            element,
+            player,
+            context,
+            output,
+            (active) => {
+              setFullscreen(active);
+              setIdle(false);
+            },
+            (cause) => {
+              setFullscreenNotice(errorMessage(cause, "Unable to control full screen playback."));
+              setIdle(false);
+            },
+          );
+          nativeFullscreen.current = bridge;
+          await bridge.prepare();
+        } catch (cause) {
+          if (nativeFullscreen.current === bridge) {
+            setFullscreenNotice(errorMessage(cause, "Unable to prepare full screen video."));
           }
-        );
-        nativeFullscreen.current = bridge;
-        await bridge.prepare();
-      } catch (cause) {
-        if (nativeFullscreen.current !== bridge) {
-          return;
         }
-        setFullscreenNotice(errorMessage(cause, "Unable to prepare full screen video."));
-      }
-    };
-    void prepare();
-    return () => {
-      if (nativeFullscreen.current === bridge) {
-        nativeFullscreen.current = null;
-        bridge?.destroy();
-      }
-    };
-  }, [player]);
+      };
+      void prepare();
+      return () => {
+        if (nativeFullscreen.current === bridge) {
+          nativeFullscreen.current = null;
+          bridge?.destroy();
+        }
+      };
+    },
+    [player],
+  );
 
-  useEffect(() => {
+  const attachFullscreenTeardown = useCallback(() => {
     if (state === "error") {
       nativeFullscreen.current?.destroy();
       nativeFullscreen.current = null;
     }
   }, [state]);
 
-  useEffect(() => {
-    if (state !== "playing" || idle || trackMenuOpen) {
-      return;
+  const toggleFullscreen = async () => {
+    setIdle(false);
+    setFullscreenNotice(null);
+    const target = shell.current as
+      (HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void }) | null;
+    const fullscreenDocument = document as Document & {
+      webkitFullscreenElement?: Element;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (fullscreenDocument.webkitFullscreenElement) {
+        await fullscreenDocument.webkitExitFullscreen?.();
+      } else if (target?.requestFullscreen && document.fullscreenEnabled) {
+        await target.requestFullscreen();
+      } else if (target?.webkitRequestFullscreen) {
+        await target.webkitRequestFullscreen();
+      } else if (nativeFullscreen.current) {
+        if (fullscreen) {
+          nativeFullscreen.current.exit();
+        } else if (!(await nativeFullscreen.current.enter())) {
+          setFullscreenNotice("Full screen video is getting ready. Tap full screen again.");
+        }
+      } else {
+        setFullscreenNotice("Full screen is unavailable in this browser.");
+      }
+    } catch (cause) {
+      setFullscreenNotice(errorMessage(cause, "Unable to enter full screen. Try again."));
     }
-    const timer = setTimeout(() => setIdle(true), 2500);
-    return () => clearTimeout(timer);
-  }, [idle, state, trackMenuOpen]);
+  };
 
   const toggle = async () => {
     if (!player || pendingCommand.current || state === "error") {
@@ -622,7 +666,7 @@ export function MediaPlayer({
         new Promise<never>((_resolve, reject) => {
           deadline = setTimeout(
             () => reject(new Error("The player stopped responding. Retry to reconnect.")),
-            8000
+            8000,
           );
         }),
       ]);
@@ -639,42 +683,12 @@ export function MediaPlayer({
       }
     }
   };
-  const toggleFullscreen = async () => {
-    setIdle(false);
-    setFullscreenNotice(null);
-    const target = shell.current as
-      | (HTMLDivElement & {
-          webkitRequestFullscreen?: () => Promise<void> | void;
-        })
-      | null;
-    const fullscreenDocument = document as Document & {
-      webkitFullscreenElement?: Element;
-      webkitExitFullscreen?: () => Promise<void> | void;
-    };
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-      } else if (fullscreenDocument.webkitFullscreenElement) {
-        await fullscreenDocument.webkitExitFullscreen?.();
-      } else if (target?.requestFullscreen && document.fullscreenEnabled) {
-        await target.requestFullscreen();
-      } else if (target?.webkitRequestFullscreen) {
-        await target.webkitRequestFullscreen();
-      } else if (nativeFullscreen.current) {
-        if (fullscreen) {
-          nativeFullscreen.current.exit();
-        } else if (!(await nativeFullscreen.current.enter())) {
-          setFullscreenNotice("Full screen video is getting ready. Tap full screen again.");
-        }
-      } else {
-        setFullscreenNotice("Full screen is unavailable in this browser.");
-      }
-    } catch (cause) {
-      setFullscreenNotice(errorMessage(cause, "Unable to enter full screen. Try again."));
-    }
-  };
 
-  useEffect(() => {
+  // Keyboard shortcuts follow every render: attach with a fresh closure on each commit.
+  const attachKeydown = (element: HTMLDivElement | null) => {
+    if (!element) {
+      return;
+    }
     const keydown = (event: KeyboardEvent) => {
       if (
         !player ||
@@ -684,7 +698,7 @@ export function MediaPlayer({
         event.metaKey ||
         (event.target instanceof Element &&
           event.target.closest(
-            'input, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="option"], [role="menu"]'
+            'input, select, textarea, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="option"], [role="menu"]',
           )) ||
         ((event.key === " " || event.key === "Enter") &&
           event.target instanceof Element &&
@@ -701,7 +715,7 @@ export function MediaPlayer({
         const from = player.currentTime;
         const target = Math.min(
           Math.max(from + (event.key === "ArrowLeft" ? -10 : 10), 0),
-          duration || Number.POSITIVE_INFINITY
+          duration || Number.POSITIVE_INFINITY,
         );
         const seconds = Math.round(target - from);
         if (seconds === 0) {
@@ -722,7 +736,7 @@ export function MediaPlayer({
         event.preventDefault();
         player.volume = Math.min(
           Math.max(player.volume + (event.key === "ArrowUp" ? 0.1 : -0.1), 0),
-          1
+          1,
         );
       } else if (event.key === "m") {
         player.muted = !player.muted;
@@ -732,10 +746,8 @@ export function MediaPlayer({
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  });
+  };
 
-  const audioTracks = tracks.filter((track) => track.type === "audio");
-  const textTracks = tracks.filter((track) => track.type === "text");
   const position = scrub ?? time;
   const commitScrub = async () => {
     if (scrub !== null && player) {
@@ -774,10 +786,10 @@ export function MediaPlayer({
         setTemporaryLink(data);
       }
       await navigator.clipboard.writeText(
-        new URL(grant?.url ?? playbackSource, window.location.href).href
+        new URL(grant?.url ?? playbackSource, window.location.href).href,
       );
       setLinkNotice(
-        `Temporary playback link copied. Anyone with it can play this file until ${grant ? new Date(grant.expiresAt).toLocaleString() : "it expires"}.`
+        `Temporary playback link copied. Anyone with it can play this file until ${grant ? new Date(grant.expiresAt).toLocaleString() : "it expires"}.`,
       );
     } catch (cause) {
       setLinkNotice(errorMessage(cause, "Unable to copy the playback link"));
@@ -785,17 +797,22 @@ export function MediaPlayer({
   };
   const controlsVisible =
     !idle || state !== "playing" || audioBlocked || trackMenuOpen || !!fullscreenNotice;
+  const externalLabel =
+    session?.capabilities.hostNative && !remoteEpisode
+      ? "Open with system player on this computer"
+      : "Copy temporary playback link";
+  const iconButton = "text-white hover:bg-white/15 hover:text-white";
 
   return (
     <div
-      className="media-player fixed inset-0 z-50 flex select-none flex-col bg-black text-white"
+      className="fixed inset-0 z-50 flex h-dvh flex-col bg-black text-white select-none [--accent-foreground:oklch(0.98_0_0)] [--accent:oklch(1_0_0/12%)] [--input:oklch(1_0_0/15%)] [--muted-foreground:oklch(0.7_0_0)] [--popover-foreground:oklch(0.96_0_0)] [--popover:oklch(0.2_0_0/95%)] [--ring:oklch(0.85_0_0)] max-[760px]:**:data-[slot=button]:min-h-11 max-[760px]:**:data-[slot=button]:min-w-11 max-[760px]:**:data-[slot=select-trigger]:min-h-11 max-[760px]:**:data-[slot=select-trigger]:min-w-11 [&_[data-slot=select-trigger]>[data-slot=select-value]]:block"
       data-idle={!controlsVisible}
       onPointerMove={(event) => {
         if (event.pointerType === "mouse") {
           setIdle(false);
         }
       }}
-      ref={shell}
+      ref={attachEngine}
       style={{ cursor: controlsVisible ? "default" : "none" }}
     >
       <canvas
@@ -816,12 +833,17 @@ export function MediaPlayer({
         onPointerDown={(event) => {
           pointerType.current = event.pointerType;
         }}
-        ref={canvas}
+        ref={attachFullscreenBridge}
       />
-      <div aria-atomic="true" aria-live="polite" className="pointer-events-none absolute inset-0">
+      <div
+        aria-atomic="true"
+        aria-live="polite"
+        className="pointer-events-none absolute inset-0"
+        ref={attachFullscreenListener}
+      >
         {seekFeedback ? (
           <div
-            className="player-seek-feedback"
+            className="border-input bg-popover text-popover-foreground motion-safe:animate-player-seek-feedback absolute top-1/2 flex min-w-[92px] -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-1 rounded-[24px] border px-5 py-4 text-[15px] font-semibold tabular-nums backdrop-blur-[16px] data-[direction=backward]:left-1/4 data-[direction=forward]:left-3/4 [&_svg]:size-[30px]"
             data-direction={seekFeedback.seconds < 0 ? "backward" : "forward"}
             key={seekFeedback.sequence}
           >
@@ -834,20 +856,22 @@ export function MediaPlayer({
         ) : null}
       </div>
       <div
-        className="player-header pointer-events-none absolute inset-x-0 top-0 flex items-center gap-3 bg-linear-to-b from-black/70 to-transparent p-4 transition-opacity"
+        className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-3 bg-linear-to-b from-black/70 to-transparent pt-[max(16px,env(safe-area-inset-top))] pr-[max(16px,env(safe-area-inset-right))] pb-4 pl-[max(16px,env(safe-area-inset-left))] transition-opacity"
         inert={!controlsVisible}
+        ref={attachKeydown}
         style={{ opacity: controlsVisible ? 1 : 0 }}
       >
         <Button
           aria-label="Back to the library"
-          className="pointer-events-auto text-white hover:bg-white/15 hover:text-white"
+          className={`pointer-events-auto ${iconButton}`}
           onClick={() => window.location.assign(back)}
+          ref={attachAniListAccount}
           size="icon"
           variant="ghost"
         >
           <ArrowLeftIcon />
         </Button>
-        <h1 className="truncate font-medium text-sm">
+        <h1 className="truncate text-sm font-medium" ref={attachFullscreenTeardown}>
           {name}
           {serverName ? ` · ${serverName}` : ""}
         </h1>
@@ -892,16 +916,14 @@ export function MediaPlayer({
                 </Button>
                 <Button onClick={() => void externalPlayback()}>
                   <ExternalLinkIcon data-icon="inline-start" />
-                  {session?.capabilities.hostNative && !remoteEpisode
-                    ? "Open with system player on this computer"
-                    : "Copy temporary playback link"}
+                  {externalLabel}
                 </Button>
               </div>
             </div>
           ) : null}
         </div>
       ) : null}
-      {completedPrompt && remoteEpisode && completionAccount ? (
+      {completion === "shown" && remoteEpisode && completionAccount ? (
         <div
           aria-label="Update your AniList progress"
           className="absolute inset-x-4 top-20 mx-auto flex max-w-lg flex-col gap-3 rounded-lg bg-black/90 p-5"
@@ -922,19 +944,12 @@ export function MediaPlayer({
                 setCompletionError(errorMessage(failure, "Unable to update your AniList progress"));
                 return;
               }
-              setCompletionDismissed(true);
-              setCompletedPrompt(false);
+              setCompletion("dismissed");
             }}
           >
             Mark as watched
           </Button>
-          <Button
-            onClick={() => {
-              setCompletionDismissed(true);
-              setCompletedPrompt(false);
-            }}
-            variant="secondary"
-          >
+          <Button onClick={() => setCompletion("dismissed")} variant="secondary">
             Keep my progress unchanged
           </Button>
         </div>
@@ -951,13 +966,14 @@ export function MediaPlayer({
         </div>
       ) : null}
       <div
-        className="player-controls absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-linear-to-t from-black/80 to-transparent px-4 pt-10 pb-3 transition-opacity"
+        className="absolute inset-x-0 bottom-0 flex flex-col gap-2 bg-linear-to-t from-black/80 to-transparent pt-10 pr-[max(16px,env(safe-area-inset-right))] pb-[max(12px,env(safe-area-inset-bottom))] pl-[max(16px,env(safe-area-inset-left))] transition-opacity"
         inert={!(controlsVisible && player)}
+        ref={attachSaveInterval}
         style={{ opacity: controlsVisible && player ? 1 : 0 }}
       >
         <input
           aria-label="Seek"
-          className="w-full accent-white"
+          className="min-h-8 w-full min-w-0 touch-pan-y accent-white"
           disabled={!player || duration === 0}
           max={duration || 0}
           min={0}
@@ -965,14 +981,15 @@ export function MediaPlayer({
           onChange={(event) => setScrub(Number(event.target.value))}
           onKeyUp={() => void commitScrub()}
           onPointerUp={() => void commitScrub()}
+          ref={attachSeekFeedbackTimer}
           step={0.1}
           type="range"
           value={Math.min(position, duration || 0)}
         />
-        <div className="player-toolbar flex items-center gap-2 text-sm">
+        <div className="flex items-center gap-2 text-sm max-[760px]:flex-wrap">
           <Button
             aria-label={state === "playing" ? "Pause" : "Play"}
-            className="text-white hover:bg-white/15 hover:text-white"
+            className={iconButton}
             disabled={!player}
             onClick={() => void toggle()}
             size="icon"
@@ -982,7 +999,7 @@ export function MediaPlayer({
           </Button>
           <Button
             aria-label={muted ? "Unmute" : "Mute"}
-            className="text-white hover:bg-white/15 hover:text-white"
+            className={iconButton}
             disabled={!player}
             onClick={() => {
               if (player) {
@@ -996,7 +1013,7 @@ export function MediaPlayer({
           </Button>
           <input
             aria-label="Volume"
-            className="player-volume w-24 accent-white"
+            className="min-h-8 w-24 min-w-0 touch-pan-y accent-white max-[760px]:hidden"
             disabled={!player}
             max={1}
             min={0}
@@ -1005,95 +1022,71 @@ export function MediaPlayer({
                 player.volume = Number(event.target.value);
               }
             }}
+            ref={attachBufferingTimer}
             step={0.05}
             type="range"
             value={muted ? 0 : Math.min(volume, 1)}
           />
-          <span className="player-time shrink-0 whitespace-nowrap font-mono text-white/80 text-xs tabular-nums">
+          <span className="shrink-0 font-mono text-xs whitespace-nowrap text-white/80 tabular-nums max-[760px]:ml-auto">
             {clock(position)} / {clock(duration)}
           </span>
-          <div className="player-track-controls ml-auto flex min-w-0 items-center gap-2">
-            {audioTracks.length > 1 ? (
-              <Select
-                items={audioTracks.map((track) => ({ label: trackLabel(track), value: track.id }))}
-                onOpenChange={setTrackMenuOpen}
-                onValueChange={(value) => {
-                  if (value !== null) {
-                    preferences.current.audio = value;
-                    void player?.selectTrack(value);
-                  }
-                }}
-                value={audioTracks.find((track) => track.selected)?.id ?? null}
-              >
-                <SelectTrigger aria-label="Audio track" className="min-w-0 max-w-56" size="sm">
-                  <HeadphonesIcon />
-                  <SelectValue className="truncate" placeholder="Audio track" />
-                </SelectTrigger>
-                <SelectContent
-                  align="end"
-                  alignItemWithTrigger={false}
-                  className="player-track-menu"
-                  container={shell}
-                  side="top"
-                  sideOffset={12}
+          <div className="ml-auto flex min-w-0 items-center gap-2 max-[760px]:ml-0 max-[760px]:w-full max-[760px]:*:data-[slot=button]:first-of-type:ml-auto">
+            {(["audio", "text"] as const).map((type) => {
+              const list = tracks.filter((track) => track.type === type);
+              const label = type === "audio" ? "Audio track" : "Subtitles";
+              const items = [
+                ...(type === "text" ? [{ label: "Subtitles off", value: "" }] : []),
+                ...list.map((track) => ({ label: trackLabel(track), value: track.id })),
+              ];
+              return list.length > (type === "audio" ? 1 : 0) ? (
+                <Select
+                  items={items}
+                  key={type}
+                  onOpenChange={setTrackMenuOpen}
+                  onValueChange={(value) => {
+                    if (value !== null) {
+                      preferences.current[type] = value;
+                      void (type === "audio" || value
+                        ? player?.selectTrack(value)
+                        : player?.disableTrack("text"));
+                    }
+                  }}
+                  value={list.find((track) => track.selected)?.id ?? (type === "text" ? "" : null)}
                 >
-                  <SelectGroup>
-                    <SelectLabel>Audio track</SelectLabel>
-                    {audioTracks.map((track) => (
-                      <SelectItem key={track.id} value={track.id}>
-                        {trackLabel(track)}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            ) : null}
-            {textTracks.length > 0 ? (
-              <Select
-                items={[
-                  { label: "Subtitles off", value: "" },
-                  ...textTracks.map((track) => ({ label: trackLabel(track), value: track.id })),
-                ]}
-                onOpenChange={setTrackMenuOpen}
-                onValueChange={(value) => {
-                  if (value !== null) {
-                    preferences.current.text = value;
-                    void (value ? player?.selectTrack(value) : player?.disableTrack("text"));
-                  }
-                }}
-                value={textTracks.find((track) => track.selected)?.id ?? ""}
-              >
-                <SelectTrigger aria-label="Subtitles" className="min-w-0 max-w-56" size="sm">
-                  <CaptionsIcon />
-                  <SelectValue className="truncate" />
-                </SelectTrigger>
-                <SelectContent
-                  align="end"
-                  alignItemWithTrigger={false}
-                  className="player-track-menu"
-                  container={shell}
-                  side="top"
-                  sideOffset={12}
-                >
-                  <SelectGroup>
-                    <SelectLabel>Subtitles</SelectLabel>
-                    <SelectItem value="">Subtitles off</SelectItem>
-                    {textTracks.map((track) => (
-                      <SelectItem key={track.id} value={track.id}>
-                        {trackLabel(track)}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            ) : null}
+                  <SelectTrigger
+                    aria-label={label}
+                    className="bg-accent dark:bg-accent dark:hover:bg-accent max-w-56 min-w-0 backdrop-blur-[16px] max-[760px]:max-w-[14rem] max-[760px]:flex-1"
+                    size="sm"
+                  >
+                    {type === "audio" ? <HeadphonesIcon /> : <CaptionsIcon />}
+                    <SelectValue
+                      className="truncate"
+                      placeholder={type === "audio" ? label : undefined}
+                    />
+                  </SelectTrigger>
+                  <SelectContent
+                    align="end"
+                    alignItemWithTrigger={false}
+                    className="w-max max-w-[min(32rem,calc(100vw-2rem))] min-w-(--anchor-width) backdrop-blur-[20px] [&_[data-slot=select-item]>span:first-child]:wrap-anywhere [&_[data-slot=select-item]>span:first-child]:whitespace-normal"
+                    container={shell}
+                    side="top"
+                    sideOffset={12}
+                  >
+                    <SelectGroup>
+                      <SelectLabel>{label}</SelectLabel>
+                      {items.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              ) : null;
+            })}
             <Button
-              aria-label={
-                session?.capabilities.hostNative && !remoteEpisode
-                  ? "Open with system player on this computer"
-                  : "Copy temporary playback link"
-              }
-              className="text-white hover:bg-white/15 hover:text-white"
+              aria-label={externalLabel}
+              className={iconButton}
               onClick={() => void externalPlayback()}
               size="icon"
               variant="ghost"
@@ -1103,8 +1096,9 @@ export function MediaPlayer({
             <Button
               aria-label={fullscreen ? "Exit full screen" : "Full screen"}
               aria-pressed={fullscreen}
-              className="text-white hover:bg-white/15 hover:text-white"
+              className={iconButton}
               onClick={() => void toggleFullscreen()}
+              ref={attachIdleTimer}
               size="icon"
               variant="ghost"
             >

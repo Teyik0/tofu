@@ -1,8 +1,11 @@
+import { existsSync } from "node:fs";
 import { cp } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { defineConfig } from "@teyik0/furin/config";
+
 import { defineDesktopConfig } from "@teyik0/furin-electrobun";
+import { defineConfig } from "@teyik0/furin/config";
 import tailwind from "bun-plugin-tailwind";
+
 import { version } from "./package.json";
 
 const release = process.env.TOFU_PROFILE
@@ -14,7 +17,13 @@ if (release && process.platform === "darwin" && !process.env.ELECTROBUN_DEVELOPE
   process.env.ELECTROBUN_DEVELOPER_ID = "-";
 }
 
-const nativeDependencies = /^(webtorrent|parse-torrent|electrobun\/main)$/;
+// The SDK loads its addon from native/<platform> next to the server bundle's directory.
+const torrentEngine = `native/${process.platform}-${process.arch}/zigtorrent.node`;
+if (!existsSync(join(import.meta.dir, "node_modules/@zigtorrent/sdk", torrentEngine))) {
+  // Windows on ARM64, for example, has no addon in the vendored SDK and cannot be packaged.
+  throw new Error(`The zigtorrent SDK has no native addon for ${process.platform}-${process.arch}`);
+}
+const nativeDependencies = /^(?:parse-torrent|electrobun\/main)$/u;
 
 export default defineConfig({
   desktop: defineDesktopConfig({
@@ -29,10 +38,11 @@ export default defineConfig({
     },
     build: {
       // Native integrations use the same SDK as the managed host.
-      bun: { entrypoint: "src/desktop.ts", external: ["webtorrent"] },
+      bun: { entrypoint: "src/desktop.ts" },
       copy: {
         [process.platform === "win32" ? "runtime/tofu-tsnet.exe" : "runtime/tofu-tsnet"]:
           process.platform === "win32" ? "bun/tofu-tsnet.exe" : "bun/tofu-tsnet",
+        [`node_modules/@zigtorrent/sdk/${torrentEngine}`]: torrentEngine,
         "LICENSE.md": "bun/LICENSE.md",
         "public/icon.png": "bun/tray-icon.png",
         "public/tray-template.png": "bun/tray-template.png",
@@ -48,8 +58,8 @@ export default defineConfig({
         icons: "public/tofu.iconset",
         notarize: Boolean(
           process.env.ELECTROBUN_DEVELOPER_ID &&
-            process.env.ELECTROBUN_DEVELOPER_ID !== "-" &&
-            process.env.ELECTROBUN_APPLEAPIKEYPATH
+          process.env.ELECTROBUN_DEVELOPER_ID !== "-" &&
+          process.env.ELECTROBUN_APPLEAPIKEYPATH,
         ),
       },
       win: { icon: "public/tofu.iconset/icon_256x256.png" },
@@ -58,7 +68,7 @@ export default defineConfig({
       developmentName: "Tofu-dev",
       name: "Tofu",
     },
-    external: ["webtorrent", "parse-torrent"],
+    external: ["parse-torrent"],
     protocols: [release ? "tofu" : "tofu-dev"],
     release: { baseUrl: "https://github.com/Teyik0/Tofu/releases/latest/download" },
   }),
@@ -91,6 +101,28 @@ export default defineConfig({
       },
     },
     {
+      name: "tofu-torrent-engine",
+      setup(builder) {
+        if (
+          !("onEnd" in builder) ||
+          builder.config.target !== "bun" ||
+          !builder.config.outdir ||
+          builder.config.conditions?.includes("react-server")
+        ) {
+          return;
+        }
+        const destination = join(builder.config.outdir, "..", torrentEngine);
+        builder.onEnd(async (result) => {
+          if (result.success) {
+            await cp(
+              join(import.meta.dir, "node_modules/@zigtorrent/sdk", torrentEngine),
+              destination,
+            );
+          }
+        });
+      },
+    },
+    {
       name: "tofu-player-engine",
       setup(builder) {
         // Furin also probes plugins with a resolver-only runtime builder. Only the server bundle
@@ -109,15 +141,15 @@ export default defineConfig({
           if (result.success) {
             await Promise.all(
               ["COPYING", "LICENSE", "fonts", "package.json", "src", "wasm"].map((entry) =>
-                cp(join(engine, entry), join(destination, entry), { recursive: true })
-              )
+                cp(join(engine, entry), join(destination, entry), { recursive: true }),
+              ),
             );
           }
         });
       },
     },
     {
-      name: "tofu-tailscale-resources",
+      name: "tofu-network-resources",
       setup(builder) {
         if (
           !("onEnd" in builder) ||
@@ -135,7 +167,7 @@ export default defineConfig({
                 process.platform === "win32" ? "tofu-tsnet.exe" : "tofu-tsnet",
                 "tofu-tsnet.licenses.txt",
                 "tofu-tsnet.manifest.json",
-              ].map((name) => cp(join(import.meta.dir, "runtime", name), join(destination, name)))
+              ].map((name) => cp(join(import.meta.dir, "runtime", name), join(destination, name))),
             );
           }
         });
@@ -156,4 +188,5 @@ export default defineConfig({
       },
     },
   ],
+  style: "tanstack",
 });

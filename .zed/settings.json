@@ -1,0 +1,96 @@
+{
+  "formatter": "language_server",
+  "format_on_save": "on",
+  "languages": {
+    "JSON": {
+      "language_servers": ["biome"],
+      "prettier": {
+        "allowed": false
+      },
+      "formatter": {
+        "external": {
+          "command": "bun",
+          "arguments": ["fmt", "--stdin-filepath={buffer_path}"]
+        }
+      },
+      "code_actions_on_format": {
+        "source.action.useSortedPackageJson.biome": false,
+        "source.fixAll.biome": false
+      }
+    },
+    "JSONC": {
+      "language_servers": ["biome"],
+      "prettier": {
+        "allowed": false
+      },
+      "formatter": {
+        "external": {
+          "command": "bun",
+          "arguments": ["fmt", "--stdin-filepath={buffer_path}"]
+        }
+      }
+    },
+    "JavaScript": {
+      "language_servers": ["typescript-ls", "biome", "!vtsls", "!typescript-language-server"],
+      "prettier": {
+        "allowed": false
+      },
+      "formatter": {
+        "external": {
+          "command": "bun",
+          "arguments": ["fmt", "--stdin-filepath={buffer_path}"]
+        }
+      },
+      "code_actions_on_format": {
+        "source.fixAll.biome": true
+      }
+    },
+    "TypeScript": {
+      "language_servers": ["typescript-ls", "biome", "!vtsls", "!typescript-language-server"],
+      "prettier": {
+        "allowed": false
+      },
+      "formatter": {
+        "external": {
+          "command": "bun",
+          "arguments": ["fmt", "--stdin-filepath={buffer_path}"]
+        }
+      },
+      "code_actions_on_format": {
+        "source.fixAll.biome": true
+      }
+    },
+    "TSX": {
+      "language_servers": ["typescript-ls", "biome", "!vtsls", "!typescript-language-server"],
+      "prettier": {
+        "allowed": false
+      },
+      "formatter": {
+        "external": {
+          "command": "bun",
+          "arguments": ["fmt", "--stdin-filepath={buffer_path}"]
+        }
+      },
+      "code_actions_on_format": {
+        "source.fixAll.biome": true
+      }
+    }
+  },
+  "lsp": {
+    "typescript-ls": {
+      "settings": {
+        "package_version": "7.0.2",
+        "typescript": {
+          "inlayHints": {
+            "parameterNames": { "enabled": "all" },
+            "parameterTypes": { "enabled": true },
+            "variableTypes": { "enabled": true },
+            "propertyDeclarationTypes": { "enabled": true },
+            "functionLikeReturnTypes": { "enabled": true },
+            "enumMemberValues": { "enabled": true }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,7 +1,7 @@
-import type { LibraryTorrent } from "../api/modules/dashboard/projection";
 import type { FeedRelease } from "../api/modules/discovery/model";
+import type { LibraryTorrent } from "../api/modules/torrents/projection";
 
-const queryWords = /\s+/;
+const queryWords = /\s+/u;
 
 export function searchTorrents(torrents: LibraryTorrent[], query: string) {
   const words = query.trim().toLocaleLowerCase("en-US").split(queryWords);

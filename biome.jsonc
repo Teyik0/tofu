@@ -1,79 +1,148 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "extends": ["ultracite/biome/core", "ultracite/biome/react"],
+  "plugins": ["./lint/no-promise-chains.grit", "./lint/elysia-type-builder.grit"],
   // Preserve the approved design artifact and GraphQL Code Generator's native output.
   "files": {
     "includes": [
       "!docs/remote-servers/design/ui-prototype.html",
-      "!src/api/modules/anilist/graphql/generated.ts"
-    ]
+      "!src/api/modules/anilist/graphql/generated.ts",
+    ],
   },
   "javascript": {
-    "globals": ["Bun"]
+    "globals": ["Bun"],
+  },
+  "json": {
+    "formatter": {
+      "enabled": false,
+    },
   },
   "css": {
+    "formatter": {
+      "enabled": false,
+    },
     "parser": {
-      "tailwindDirectives": true
-    }
+      "tailwindDirectives": true,
+    },
   },
+  // bun fmt is the only formatter (see [fmt] in bunfig.toml); Biome only lints.
   "formatter": {
-    "lineWidth": 100
+    "enabled": false,
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "off",
+      },
+    },
   },
   "linter": {
     "rules": {
+      "style": {
+        // Effect modules keep their tagged errors beside the service or adapter that raises them.
+        "noExcessiveClassesPerFile": "off",
+        "noRestrictedImports": {
+          "level": "error",
+          "options": {
+            "paths": {
+              "react": {
+                "importNames": ["useEffect", "useLayoutEffect"],
+                "message": "useEffect and useLayoutEffect are banned in this repository. See the No useEffect or useLayoutEffect rule in AGENTS.md.",
+              },
+            },
+          },
+        },
+      },
       "performance": {
-        "noJsxPropsBind": "off"
+        "noJsxPropsBind": "off",
       },
       "complexity": {
-        "noVoid": "off"
-      }
-    }
+        "noVoid": "off",
+      },
+      // Project-domain rules force Biome to index the whole repo + node_modules
+      // (huge RAM in the editor). Disabled here, re-enabled via `--only` in CI only.
+      "suspicious": {
+        "noImportCycles": "off",
+      },
+      "correctness": {
+        "noUndeclaredDependencies": "off",
+      },
+    },
   },
   "overrides": [
     {
+      "includes": ["src/**"],
+      "plugins": ["./lint/drizzle-builder.grit", "./lint/elysia-strict-input.grit"],
+    },
+    {
+      "includes": ["src/pages/**/*.tsx", "!src/pages/**/-*.tsx"],
+      "plugins": ["./lint/route-definition-first.grit"],
+    },
+    {
+      "includes": ["tests/**"],
+      "plugins": ["./lint/api-error-assertions.grit"],
+    },
+    {
+      // TanStack-style private route files start with "-"; the rest of the name stays kebab-case.
+      "includes": ["src/pages/**/-*.{ts,tsx}"],
+      "linter": {
+        "rules": {
+          "style": {
+            "useFilenamingConvention": {
+              "level": "error",
+              "options": {
+                "filenameCases": ["kebab-case"],
+                "match": "-(.+?)[.](.+)",
+                "requireAscii": true,
+              },
+            },
+          },
+        },
+      },
+    },
+    {
       "includes": ["src/api/modules/anilist/graphql/schema.graphql"],
-      "formatter": {
-        "enabled": false
+      "assist": {
+        "enabled": false,
       },
       "linter": {
-        "enabled": false
-      }
+        "enabled": false,
+      },
     },
     {
       "includes": [
         "src/components/**",
-        "src/pages/anilist/_*.{ts,tsx}",
-        "src/pages/options/connections/_*.tsx",
-        "src/pages/plugins/_plugin-*.tsx",
-        "src/pages/plugins/_use-plugin-card.ts"
+        "src/pages/anilist/-*.{ts,tsx}",
+        "src/pages/settings/connections/-*.tsx",
+        "src/pages/settings/plugins/-plugin-*.tsx",
       ],
       "linter": {
         "rules": {
           "complexity": {
-            "noExcessiveCognitiveComplexity": "off"
+            "noExcessiveCognitiveComplexity": "off",
           },
           "style": {
-            "noNestedTernary": "off"
-          }
-        }
-      }
+            "noNestedTernary": "off",
+          },
+        },
+      },
     },
     {
       "includes": ["src/styles.css"],
       "assist": {
         "actions": {
           "source": {
-            "useSortedProperties": "off"
-          }
-        }
+            "useSortedProperties": "off",
+          },
+        },
       },
       "linter": {
         "rules": {
           "style": {
-            "noDescendingSpecificity": "off"
-          }
-        }
-      }
-    }
-  ]
+            "noDescendingSpecificity": "off",
+          },
+        },
+      },
+    },
+  ],
 }

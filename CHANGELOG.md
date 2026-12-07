@@ -10,11 +10,18 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Changed
 
+- Replace the libtorrent engine with the vendored zigtorrent SDK (`20261206n`): DHT discovery, per-piece progress while verifying data, and µTP, WebRTC tracker and web seed transfers on Windows.
+- Replace the vendored Furin archives with the published `@teyik0/furin@0.9.0-alpha.2` and `@teyik0/furin-electrobun@0.4.0` packages, and move to Elysia `2.0.0-rc.4`, `@elysia/eden@2.0.0-rc.1`, TypeBox `1.4.7` and Exact Mirror `1.2.7`. Electrobun is aligned on 2.0.6, the SDK the desktop integration pins. Desktop API routes await the asynchronous `desktop` context.
+- Use local libtorrent sessions for transfer test peers and remove the legacy JavaScript torrent engine and its types from development dependencies.
 - Remove the Jev/TypeSafe plugin and its settings, remote evaluations, and cache; migrate existing rules to local exact matching.
-
 - Rebuild the integration suite around 15 essential API scenarios with real server processes, local peers, HTTP provider fixtures, and shared resource cleanup; cover missing-file recovery across restarts and remote permissions.
-- Update the vendored Furin core and Electrobun packages to PR #163 revision `f272df9`, isolating route discovery imports before AOT while retaining the local AOT process-isolation patch.
 - Move stable release builds, signing, artifact preparation, and publication into GitHub Actions; use `bun run build` for local desktop builds.
+- Update to Elysia `2.0.0-rc.7`, Drizzle `1.0.0-rc.6`, `@teyik0/furin@0.9.0-alpha.8`, Effect `4.2.1` and Electrobun 2.0.8. Elysia instances set `normalize: false`, so routes validated with TypeBox reject unknown input keys; Valibot-validated routes still strip them.
+- Enforce project rules with Biome GritQL plugins and a check against new comments; `bun check` replaces `bun tscheck`.
+
+### Fixed
+
+- Keep the torrent worker available when an HTTPS source closes TCP without completing TLS shutdown in the embedded desktop runtime.
 
 ## [0.2.7] - 2026-10-19
 

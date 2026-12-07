@@ -1,5 +1,6 @@
 import { FileCheckIcon, UploadIcon } from "lucide-react";
 import { useRef, useState } from "react";
+
 import { bytes } from "./format";
 import { Button } from "./ui/button";
 import { Field, FieldLabel } from "./ui/field";
@@ -30,7 +31,7 @@ export function TorrentFileInput({
     onChange(selected);
   };
   return (
-    <Field className="torrent-file-field">
+    <Field>
       <FieldLabel className="sr-only" htmlFor="torrent-file">
         .torrent file
       </FieldLabel>
@@ -46,7 +47,7 @@ export function TorrentFileInput({
       />
       <Button
         aria-label="Choose a .torrent file"
-        className="torrent-file-dropzone"
+        className="border-input! bg-background! data-[dragging=true]:border-primary! data-[selected=true]:border-primary! data-[dragging=true]:bg-accent! data-[selected=true]:bg-accent! h-auto min-h-[120px] w-full justify-center gap-4 border-dashed p-5 whitespace-normal [box-shadow:none]! data-[selected=true]:border-solid"
         data-dragging={dragging}
         data-selected={file !== null}
         disabled={disabled}
@@ -76,21 +77,29 @@ export function TorrentFileInput({
         type="button"
         variant="outline"
       >
-        <span className="torrent-file-symbol">{file ? <FileCheckIcon /> : <UploadIcon />}</span>
-        <span className="torrent-file-copy">
+        <span className="bg-accent text-primary grid size-11 shrink-0 place-items-center rounded-[12px]">
           {file ? (
-            <>
-              <strong data-file-name>{file.name}</strong>
-              <span>{bytes(file.size)} · Click to change file</span>
-            </>
+            <FileCheckIcon className="size-[22px]" />
           ) : (
-            <>
-              <strong>Drop your .torrent file here</strong>
-              <span>
-                or <span className="torrent-file-browse">browse files</span>
-              </span>
-            </>
+            <UploadIcon className="size-[22px]" />
           )}
+        </span>
+        <span className="flex min-w-0 flex-col gap-1.5 text-left">
+          <strong
+            className="text-[12px] [overflow-wrap:anywhere]"
+            data-file-name={file ? true : undefined}
+          >
+            {file ? file.name : "Drop your .torrent file here"}
+          </strong>
+          <span className="text-muted-foreground text-[11px]">
+            {file ? (
+              `${bytes(file.size)} · Click to change file`
+            ) : (
+              <>
+                or <span className="text-primary underline underline-offset-3">browse files</span>
+              </>
+            )}
+          </span>
         </span>
       </Button>
       {file !== null && (

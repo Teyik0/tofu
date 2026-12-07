@@ -4,7 +4,7 @@
 
 ## Validation
 
-- [ ] `bun run tscheck`
+- [ ] `bun check`
 - [ ] `bun run fix`
 - [ ] `bun run test`
 - [ ] `bun run build`

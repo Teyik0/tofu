@@ -1,4 +1,5 @@
 import { cn } from "cn";
+
 import {
   Select,
   SelectContent,
@@ -30,7 +31,7 @@ export function OptionSelect<Value extends string>({
   ariaLabel?: string;
   className?: string;
   contentClassName?: string;
-  disabled: boolean;
+  disabled?: boolean;
   id?: string;
   onValueChange: (value: Value) => void;
   options: readonly SelectOption<Value>[];

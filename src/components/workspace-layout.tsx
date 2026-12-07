@@ -1,10 +1,12 @@
 import { Provider, useAtomValue } from "jotai";
-import type { ReactNode } from "react";
-import { type CSSProperties, useState } from "react";
-import type { LibraryState } from "../api/modules/dashboard/projection";
-import { destinationFromPath, isPreferencesPath, threadFromPath } from "../lib/navigation";
+import type { CSSProperties, ReactNode } from "react";
+import { useState } from "react";
+
+import type { LibraryState } from "../api/modules/torrents/projection";
+import { destinationFromPath, isSettingsPath, threadFromPath } from "../lib/navigation";
+import type { DevicePreferences } from "../state/workspace";
 import { createTofuStore, dashboardAtom, sessionAtom } from "../state/workspace";
-import { DestinationSidebar } from "./destination-sidebar";
+import { DestinationSidebar } from "./destinations/destination-sidebar";
 import { GlobalSearch } from "./global-search";
 import { OpenedTorrents } from "./opened-torrents";
 import { TofuStateSync } from "./tofu-state-sync";
@@ -17,12 +19,14 @@ export function WorkspaceLayout({
   children,
   loaded,
   path,
+  preferences,
 }: {
   children: ReactNode;
   loaded: LibraryState;
   path: string;
+  preferences: DevicePreferences;
 }) {
-  const [store] = useState(() => createTofuStore(loaded));
+  const [store] = useState(() => createTofuStore(loaded, preferences));
   const dashboard = useAtomValue(dashboardAtom, { store }) ?? {
     ...loaded,
     detailHost: null,
@@ -37,18 +41,20 @@ export function WorkspaceLayout({
       <TofuStateSync dashboard={loaded} path={path} />
       <TooltipProvider>
         <SidebarProvider
-          className="app-shell"
-          style={{ "--sidebar-width": "190px", "--sidebar-width-icon": "52px" } as CSSProperties}
+          style={{ "--sidebar-width": "232px", "--sidebar-width-icon": "56px" } as CSSProperties}
         >
-          {dashboard && !isPreferencesPath(path) && (
+          {/* The full-screen player stays inside the inset's stacking context, under a fixed sidebar. */}
+          {!path.startsWith("/player/") && (
             <DestinationSidebar
-              active={activeDestination}
+              active={isSettingsPath(path) ? "settings" : activeDestination}
               data={dashboard}
               remoteThread={remoteThread}
             />
           )}
-          <SidebarInset className="min-w-0 overflow-hidden">{children}</SidebarInset>
-          {!!dashboard && remoteThread === null && (
+          <SidebarInset className="isolate min-w-0 overflow-hidden before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-1 before:h-[220px] before:bg-[radial-gradient(60%_100%_at_20%_0%,var(--glow),transparent_70%)] md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-(--line) md:peer-data-[variant=inset]:shadow-(--raised-shadow) md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0.5">
+            {children}
+          </SidebarInset>
+          {remoteThread === null && (
             <>
               <TorrentDrop activeDestination={activeDestination} serverId={dashboard.server.id} />
               <WorkspaceDialogs activeDestination={activeDestination} dashboard={dashboard} />

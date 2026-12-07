@@ -76,7 +76,7 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
       id: 498 - index,
       media: { ...media, type: "ANIME" },
       type: "AIRING",
-    }))
+    })),
   );
   const server = Bun.serve({
     // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep the fixture's HTTP provider contracts together.
@@ -116,7 +116,7 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
       if (state.anilistStatus !== 200) {
         return Response.json(
           { errors: [{ message: "Private provider diagnostics" }] },
-          { status: state.anilistStatus }
+          { status: state.anilistStatus },
         );
       }
       const { query, variables } = (await request.json()) as {
@@ -188,7 +188,7 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
         }
         const types = variables.types as string[] | undefined;
         const notifications = state.notifications.filter(
-          (item) => !types || types.includes(item.type)
+          (item) => !types || types.includes(item.type),
         );
         const page = Number(variables.page);
         return Response.json({
@@ -253,7 +253,7 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
       }
       return Response.json(
         { errors: [{ message: "Unexpected GraphQL operation" }] },
-        { status: 400 }
+        { status: 400 },
       );
     },
     hostname: "127.0.0.1",

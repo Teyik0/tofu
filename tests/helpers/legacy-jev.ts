@@ -1,9 +1,11 @@
 import { Database } from "bun:sqlite";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
+
 import { defaultAutomationPreferences } from "../../src/api/modules/automation/rules";
 
 export async function seedLegacyJev(directory: string) {

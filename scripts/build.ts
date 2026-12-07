@@ -20,6 +20,6 @@ const build = Bun.spawn(
     stderr: "inherit",
     stdin: "inherit",
     stdout: "inherit",
-  }
+  },
 );
 process.exitCode = await build.exited;

@@ -1,20 +1,21 @@
 import { useRouter } from "@teyik0/furin/link";
 import { useCallback } from "react";
-import type { LibraryTorrent } from "../api/modules/dashboard/projection";
+
+import type { LibraryTorrent } from "../api/modules/torrents/projection";
 
 type Router = ReturnType<typeof useRouter>;
-const THREAD_PATH = /^\/thread\/([^/]+)\/([^/]+)\/?$/;
+const THREAD_PATH = /^\/thread\/(?<serverId>[^/]+)\/(?<threadId>[^/]+)\/?$/u;
 
 export function threadFromPath(path: string) {
-  const match = THREAD_PATH.exec(path);
-  if (!(match?.[1] && match[2])) {
+  const groups = THREAD_PATH.exec(path)?.groups;
+  if (!(groups?.serverId && groups.threadId)) {
     return null;
   }
   // The incoming URL can contain malformed percent escapes.
   try {
     return {
-      serverId: decodeURIComponent(match[1]),
-      threadId: decodeURIComponent(match[2]),
+      serverId: decodeURIComponent(groups.serverId),
+      threadId: decodeURIComponent(groups.threadId),
     };
   } catch {
     return null;
@@ -23,13 +24,8 @@ export function threadFromPath(path: string) {
 
 export type ThreadSelection = NonNullable<ReturnType<typeof threadFromPath>>;
 
-export function isPreferencesPath(path: string) {
-  return (
-    path === "/options" ||
-    path.startsWith("/options/") ||
-    path === "/plugins" ||
-    path.startsWith("/plugins/")
-  );
+export function isSettingsPath(path: string) {
+  return path === "/settings" || path.startsWith("/settings/");
 }
 
 export function destinationFromPath(path: string, serverId: string) {
@@ -40,16 +36,13 @@ export function destinationFromPath(path: string, serverId: string) {
   return thread?.serverId === serverId ? thread.threadId : null;
 }
 
-/**
- * The torrent shown in the detail pane of a library page: the requested torrent when it belongs
- * to the page, otherwise the most recently added one, matching the library's default sort.
- */
+/** The torrent shown in the detail pane of a library page: the requested one, else the newest; null only when the page has none. */
 export function selectedTorrentId(
   torrents: LibraryTorrent[],
   destinationId: string | null,
-  requested: string | undefined
+  requested: string | undefined,
 ) {
-  let latest: LibraryTorrent | undefined;
+  let selected: LibraryTorrent | null = null;
   for (const torrent of torrents) {
     if (destinationId !== null && torrent.destinationId !== destinationId) {
       continue;
@@ -57,16 +50,16 @@ export function selectedTorrentId(
     if (torrent.id === requested) {
       return torrent.id;
     }
-    if (!latest || torrent.addedAt > latest.addedAt) {
-      latest = torrent;
+    if (!selected || torrent.addedAt > selected.addedAt) {
+      selected = torrent;
     }
   }
-  return latest?.id ?? null;
+  return selected?.id ?? null;
 }
 
 export function isSupersededNavigation(cause: unknown) {
   return Boolean(
-    cause && typeof cause === "object" && "name" in cause && cause.name === "AbortError"
+    cause && typeof cause === "object" && "name" in cause && cause.name === "AbortError",
   );
 }
 
@@ -85,12 +78,12 @@ export function useRefresh() {
   return useCallback(() => ignoreSuperseded(router.refresh()), [router.refresh]);
 }
 
-/** Opens a library page with `torrent` selected, or with its default selection when undefined. */
+/** Opens a library page with `torrent` selected, or on its newest torrent when undefined. */
 export function showTorrent(
   router: Router,
   serverId: string,
   destinationId: string | null,
-  torrent: string | undefined
+  torrent: string | undefined,
 ) {
   return ignoreSuperseded(
     destinationId === null
@@ -100,7 +93,7 @@ export function showTorrent(
           resetScroll: false,
           search: { torrent },
           to: "/thread/:serverId/:threadId",
-        })
+        }),
   );
 }
 
@@ -108,24 +101,11 @@ export async function showDestination(
   router: Router,
   serverId: string,
   destinationId: string | null,
-  activeDestination: string | null
+  activeDestination: string | null,
 ) {
   if (destinationId && destinationId !== activeDestination) {
     await showTorrent(router, serverId, destinationId, undefined);
   } else {
     await ignoreSuperseded(router.refresh());
   }
-}
-
-export function backToWorkspace(router: Router, path: string) {
-  const thread = threadFromPath(path);
-  return ignoreSuperseded(
-    thread
-      ? router.navigate({
-          params: thread,
-          resetScroll: false,
-          to: "/thread/:serverId/:threadId",
-        })
-      : router.navigate({ resetScroll: false, to: path === "/anilist" ? "/anilist" : "/" })
-  );
 }

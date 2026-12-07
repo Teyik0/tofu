@@ -1,5 +1,6 @@
 import { defineRoute, notFound } from "@teyik0/furin";
 import { t } from "elysia";
+
 import { App } from "../components/app";
 import { api } from "../lib/client";
 import { selectedTorrentId } from "../lib/navigation";
@@ -33,5 +34,5 @@ export const route = defineRoute("/")
         detail={detail}
         requested={query.torrent}
       />
-    ) : null
+    ) : null,
   );

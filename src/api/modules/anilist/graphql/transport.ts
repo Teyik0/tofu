@@ -1,6 +1,9 @@
+import type { Effect } from "effect";
 import { Schema } from "effect";
 import type { DocumentNode } from "graphql";
-import { ClientError, GraphQLClient, type Variables } from "graphql-request";
+import type { Variables } from "graphql-request";
+import { ClientError, GraphQLClient } from "graphql-request";
+
 import { getSdk } from "./generated";
 
 /**
@@ -11,12 +14,12 @@ export class AniListUnavailable extends Schema.TaggedError<AniListUnavailable>()
   {
     message: Schema.String,
     retryAfter: Schema.optional(Schema.Number),
-  }
+  },
 ) {}
 
 export class AniListCancelled extends Schema.TaggedError<AniListCancelled>()(
   "AniListCancelled",
-  {}
+  {},
 ) {}
 
 export function anilistRequestError(cause: unknown, signal: AbortSignal) {
@@ -37,6 +40,11 @@ export function anilistRequestError(cause: unknown, signal: AbortSignal) {
   return new AniListUnavailable({ message: "AniList unavailable" });
 }
 
+/** Runs one SDK call with the provider request signal and classified failures. */
+export type AniListRequest = <Result>(
+  call: (signal: AbortSignal) => Promise<Result>,
+) => Effect.Effect<Result, AniListUnavailable | AniListCancelled>;
+
 interface RequestOptions {
   accessToken?: string;
   signal: AbortSignal;
@@ -48,7 +56,7 @@ export function createAniListSdk(endpoint: string, token: () => string) {
     async <Result, Input>(
       document: DocumentNode,
       variables?: Input,
-      options?: RequestOptions
+      options?: RequestOptions,
     ): Promise<Result> => {
       const accessToken = options?.accessToken ?? token();
       return await client.request<Result>({
@@ -58,6 +66,6 @@ export function createAniListSdk(endpoint: string, token: () => string) {
         // Adapt generated operation variables to the transport's generic constraint.
         variables: variables as Variables | undefined,
       });
-    }
+    },
   );
 }

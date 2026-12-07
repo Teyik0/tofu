@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
+
 import { treaty } from "@elysia/eden";
+
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
 
-const verificationCode = /^[A-F0-9]{4}-[A-F0-9]{4}$/;
+const verificationCode = /^[A-F0-9]{4}-[A-F0-9]{4}$/u;
 const browserSecret = "a".repeat(43);
 const otherSecret = "b".repeat(43);
 
@@ -17,7 +19,7 @@ test("a scanned QR needs matching approval and creates an independently revocabl
       expiresInMinutes: 10,
       label: "Safari",
       role: "playback",
-    })
+    }),
   );
   const sharing = await client.connections.put({
     enabled: true,
@@ -35,7 +37,7 @@ test("a scanned QR needs matching approval and creates an independently revocabl
       nonce: crypto.randomUUID().replaceAll("-", ""),
       secret: invitation.secret,
     },
-    { headers: { origin: url } }
+    { headers: { origin: url } },
   );
   success(paired);
   const safari = treaty<Api>(url, {
@@ -48,16 +50,16 @@ test("a scanned QR needs matching approval and creates an independently revocabl
   const devices = owner.access.devices({ id: before.caller.id });
   expect(
     (await safari.access.devices({ id: before.caller.id }).reconnections.post({ origin: url }))
-      .status
+      .status,
   ).toBe(403);
   expect((await devices.reconnections.post({ origin: "https://attacker.example" })).status).toBe(
-    400
+    400,
   );
   const request = success(await devices.reconnections.post({ origin: url }));
   const transfer = success(await owner.auth["session-transfers"].post());
   const otherSession = await client.auth["session-transfers"].redeem.post(
     { secret: transfer.secret },
-    { headers: { origin: url } }
+    { headers: { origin: url } },
   );
   success(otherSession);
   const otherAdministrator = treaty<Api>(url, {
@@ -69,7 +71,7 @@ test("a scanned QR needs matching approval and creates an independently revocabl
         .devices({ id: before.caller.id })
         .reconnections({ requestId: request.id })
         .get()
-    ).status
+    ).status,
   ).toBe(403);
   expect(
     (
@@ -77,12 +79,12 @@ test("a scanned QR needs matching approval and creates an independently revocabl
         .devices({ id: before.caller.id })
         .reconnections({ requestId: request.id })
         .post({ approve: true, code: "" })
-    ).status
+    ).status,
   ).toBe(403);
 
   expect(
     (await devices.reconnections({ requestId: request.id }).post({ approve: true, code: "" }))
-      .status
+      .status,
   ).toBe(409);
   const target = treaty<Api>(url, { headers: { origin: url } }).api;
   const claim = success(
@@ -90,12 +92,12 @@ test("a scanned QR needs matching approval and creates an independently revocabl
       browserSecret,
       label: "Scanner browser",
       secret: request.secret,
-    })
+    }),
   );
   expect(claim.code).toMatch(verificationCode);
   expect((await target.session.get()).status).toBe(401);
   expect(
-    success(await target.auth.reconnections.complete.post({ browserSecret, id: request.id }))
+    success(await target.auth.reconnections.complete.post({ browserSecret, id: request.id })),
   ).toEqual({ pending: true });
   expect(
     (
@@ -104,11 +106,11 @@ test("a scanned QR needs matching approval and creates an independently revocabl
         label: "Another phone",
         secret: request.secret,
       })
-    ).status
+    ).status,
   ).toBe(409);
   expect(
     (await target.auth.reconnections.complete.post({ browserSecret: otherSecret, id: request.id }))
-      .status
+      .status,
   ).toBe(403);
   expect(
     (
@@ -116,21 +118,21 @@ test("a scanned QR needs matching approval and creates an independently revocabl
         { browserSecret, label: "Wrong origin", secret: request.secret },
         {
           headers: { origin: "https://tofu.example.test", "x-forwarded-host": "tofu.example.test" },
-        }
+        },
       )
-    ).status
+    ).status,
   ).toBe(403);
   const status = success(await devices.reconnections({ requestId: request.id }).get());
   expect(status.code).toBe(claim.code);
   expect(status.label).toBe("Scanner browser");
   expect(
     (await devices.reconnections({ requestId: request.id }).post({ approve: true, code: "WRONG" }))
-      .status
+      .status,
   ).toBe(409);
   success(
     await devices
       .reconnections({ requestId: request.id })
-      .post({ approve: true, code: String(claim.code) })
+      .post({ approve: true, code: String(claim.code) }),
   );
   const results = await Promise.all([
     target.auth.reconnections.complete.post({ browserSecret, id: request.id }),
@@ -152,7 +154,7 @@ test("a scanned QR needs matching approval and creates an independently revocabl
   });
   expect(after.caller.id).not.toBe(before.caller.id);
   expect(success(await devices.reconnections({ requestId: request.id }).get()).completed).toBe(
-    true
+    true,
   );
   success(await scanner.state.get());
   success(await scanner.auth.logout.post());
@@ -161,7 +163,7 @@ test("a scanned QR needs matching approval and creates an independently revocabl
 
   const rejected = success(await devices.reconnections.post({ origin: url }));
   success(
-    await devices.reconnections({ requestId: rejected.id }).post({ approve: false, code: "" })
+    await devices.reconnections({ requestId: rejected.id }).post({ approve: false, code: "" }),
   );
   expect(
     (
@@ -170,7 +172,7 @@ test("a scanned QR needs matching approval and creates an independently revocabl
         label: "Denied",
         secret: rejected.secret,
       })
-    ).status
+    ).status,
   ).toBe(410);
   const replaced = success(await devices.reconnections.post({ origin: url }));
   const changed = success(await devices.reconnections.post({ origin: url }));
@@ -181,23 +183,23 @@ test("a scanned QR needs matching approval and creates an independently revocabl
         label: "Old QR",
         secret: replaced.secret,
       })
-    ).status
+    ).status,
   ).toBe(410);
   const pending = success(
     await target.auth.reconnections.claim.post({
       browserSecret,
       label: "Changed",
       secret: changed.secret,
-    })
+    }),
   );
   success(
     await devices
       .reconnections({ requestId: changed.id })
-      .post({ approve: true, code: String(pending.code) })
+      .post({ approve: true, code: String(pending.code) }),
   );
   success(await devices.patch({ role: "management" }));
   expect(
-    (await target.auth.reconnections.complete.post({ browserSecret, id: changed.id })).status
+    (await target.auth.reconnections.complete.post({ browserSecret, id: changed.id })).status,
   ).toBe(410);
   const revoked = success(await devices.reconnections.post({ origin: url }));
   success(await devices.delete());
@@ -208,7 +210,7 @@ test("a scanned QR needs matching approval and creates an independently revocabl
         label: "Revoked",
         secret: revoked.secret,
       })
-    ).status
+    ).status,
   ).toBe(410);
 }, 30_000);
 
@@ -221,7 +223,7 @@ test("browser reconnection approval expires after one minute", async () => {
       expiresInMinutes: 10,
       label: "Safari",
       role: "playback",
-    })
+    }),
   );
   const sharing = await client.connections.put({
     enabled: true,
@@ -240,8 +242,8 @@ test("browser reconnection approval expires after one minute", async () => {
         nonce: crypto.randomUUID().replaceAll("-", ""),
         secret: invitation.secret,
       },
-      { headers: { origin: url } }
-    )
+      { headers: { origin: url } },
+    ),
   );
   if (!("device" in pair)) {
     throw new Error("No paired device");
@@ -254,16 +256,17 @@ test("browser reconnection approval expires after one minute", async () => {
       browserSecret,
       label: "Scanner",
       secret: request.secret,
-    })
+    }),
   );
   success(
     await device
       .reconnections({ requestId: request.id })
-      .post({ approve: true, code: String(claim.code) })
+      .post({ approve: true, code: String(claim.code) }),
   );
   await Bun.sleep(Math.max(0, request.expiresAt - Date.now() + 20));
   expect(
-    (await target.auth.reconnections.complete.post({ browserSecret, id: request.id })).status
+    (await target.auth.reconnections.complete.post({ browserSecret, id: request.id })).status,
   ).toBe(410);
   expect((await target.session.get()).status).toBe(401);
-}, 75_000);
+  // The approval window alone takes a minute; application startup is about twice as slow on Windows.
+}, 100_000);

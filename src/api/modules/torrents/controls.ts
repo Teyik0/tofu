@@ -1,0 +1,447 @@
+import { existsSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
+
+import { eq } from "drizzle-orm";
+import { Effect, Result } from "effect";
+import { ElysiaStatus, problem } from "elysia";
+import parseTorrent, { toMagnetURI } from "parse-torrent";
+import type * as v from "valibot";
+
+import { operationReceipts, torrentRecords } from "../../../db/schema";
+import type { EngineContext, Entry } from "./entries";
+import { buildDetail, databaseFullMessage, trackerStats, trackerUrls } from "./entries";
+import type { torrentOptionsSchema } from "./model";
+import type { TorrentPersistence } from "./persistence";
+import type { TorrentQueue } from "./queue";
+import { watchTrackers } from "./stats";
+import { storageRoot } from "./storage";
+import type { StorageInspection } from "./storage-inspection";
+import type { StoragePaths } from "./storage-paths";
+import { storagePath } from "./storage-paths";
+import type { EngineTelemetry } from "./telemetry";
+import type { TorrentTransfers } from "./transfers";
+import type { FilePriority } from "./types";
+
+const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
+
+/**
+ * Deletes the engine's parts file for a removed torrent and the folders its data leaves empty. The engine keeps
+ * boundary pieces beside the data (".zigtorrent.parts" in a multi-file root, ".zigtorrent-<hash>.parts" in the
+ * save folder); its header holds the info hash, so another torrent's parts file is never touched.
+ */
+async function removeEngineLeftovers(savePath: string, id: string, paths: { path: string }[]) {
+  const folders = new Set<string>();
+  for (const { path } of paths) {
+    for (let folder = dirname(path); relative(savePath, folder); folder = dirname(folder)) {
+      folders.add(folder);
+    }
+  }
+  const infoHash = Buffer.from(id, "hex");
+  const listed = await Promise.all(
+    [savePath, ...folders]
+      .filter((folder) => existsSync(folder))
+      .map(async (folder) => ({ folder, names: await readdir(folder) })),
+  );
+  await Promise.all(
+    listed.flatMap(({ folder, names }) =>
+      names
+        .filter((name) => enginePartsFile.test(name))
+        .map(async (name) => {
+          const header = await Bun.file(join(folder, name)).slice(4, 24).bytes();
+          if (Buffer.compare(header, infoHash) === 0) {
+            await rm(join(folder, name), { force: true });
+          }
+        }),
+    ),
+  );
+  for (const folder of [...folders].sort((a, b) => b.length - a.length)) {
+    // biome-ignore lint/performance/noAwaitInLoops: Deepest folders go first so a parent left empty by its children is removed too.
+    if (existsSync(folder) && (await readdir(folder)).length === 0) {
+      await rm(folder, { force: true, recursive: true });
+    }
+  }
+}
+
+/** Per-torrent commands: pause, resume, options, priorities, trackers, peers and removal. */
+export function torrentControls(
+  ctx: EngineContext,
+  parts: {
+    paths: StoragePaths;
+    persistence: TorrentPersistence;
+    queue: TorrentQueue;
+    storage: StorageInspection;
+    telemetry: EngineTelemetry;
+    transfers: TorrentTransfers;
+  },
+) {
+  const { db, settings: engineSettings, state } = ctx;
+  const { get, save } = parts.persistence;
+  const { storageKey, storageReservations } = parts.paths;
+  const { reconcileQueue, startTorrent } = parts.queue;
+  const { inspectStorage } = parts.storage;
+  const { changed } = parts.telemetry;
+  const { applyRuntimeOptions, selectFiles, serial, stop } = parts.transfers;
+
+  async function pause(id: string) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const paused = await serial(entry, async () => {
+      entry.paused = true;
+      entry.detail.forceStart = false;
+      entry.detail.seedLimitReached = null;
+      await stop(entry);
+    });
+    if (paused instanceof ElysiaStatus) {
+      return paused;
+    }
+    const reconciled = await reconcileQueue();
+    if (reconciled instanceof ElysiaStatus) {
+      return reconciled;
+    }
+    return { ok: true };
+  }
+
+  async function resume(id: string) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const resumed = await serial(entry, async () => {
+      await inspectStorage(entry);
+      if (entry.detail.storageIssue) {
+        return problem(409, {
+          detail: "Resolve the storage problem or repair the download before resuming",
+        });
+      }
+      entry.paused = false;
+      if (entry.detail.error === databaseFullMessage) {
+        entry.detail.error = null;
+      }
+      entry.detail.seedLimitReached = null;
+    });
+    if (resumed instanceof ElysiaStatus) {
+      return resumed;
+    }
+    const reconciled = await reconcileQueue();
+    if (reconciled instanceof ElysiaStatus) {
+      return reconciled;
+    }
+    return { ok: true };
+  }
+
+  async function applyOptions(entry: Entry, input: v.InferOutput<typeof torrentOptionsSchema>) {
+    if (input.superSeeding === true) {
+      await inspectStorage(entry);
+      const current = buildDetail(entry);
+      if (
+        current.storageIssue ||
+        current.pieces === 0 ||
+        current.verifiedPieces !== current.pieces
+      ) {
+        return problem(409, {
+          detail: "Verify and complete every piece before enabling super seeding",
+        });
+      }
+    }
+    if (input.forceStart === true && entry.detail.storageIssue) {
+      return problem(409, {
+        detail: "Resolve the storage problem before forcing this torrent to start",
+      });
+    }
+    if (input.forceStart === true) {
+      entry.paused = false;
+      entry.detail.seedLimitReached = null;
+    }
+    Object.assign(entry.detail, input);
+    applyRuntimeOptions(entry);
+    if (input.firstLastPriority !== undefined) {
+      selectFiles(entry);
+    }
+    return { ok: true };
+  }
+
+  async function updateOptions(id: string, input: v.InferOutput<typeof torrentOptionsSchema>) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const updated = await serial(entry, () => applyOptions(entry, input));
+    if (updated instanceof ElysiaStatus) {
+      return updated;
+    }
+    const reconciled = await reconcileQueue();
+    if (reconciled instanceof ElysiaStatus) {
+      return reconciled;
+    }
+    return { ok: true };
+  }
+
+  async function setFilePriority(id: string, index: number, priority: FilePriority) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const prioritized = await serial(entry, () => {
+      const file = buildDetail(entry).files[index];
+      if (!file) {
+        return problem(404, { detail: "File not found" });
+      }
+      file.priority = priority;
+      selectFiles(entry);
+    });
+    if (prioritized instanceof ElysiaStatus) {
+      return prioritized;
+    }
+    return { ok: true };
+  }
+
+  async function replaceTrackers(id: string, urls: string[]) {
+    const valid = trackerUrls(urls);
+    if (valid instanceof ElysiaStatus) {
+      return valid;
+    }
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const replaced = await serial(entry, async () => {
+      const parsed = await parseTorrent(entry.source);
+      parsed.announce = valid;
+      entry.source = toMagnetURI(parsed);
+      entry.detail.magnet = entry.source;
+      const { torrent } = entry;
+      if (torrent && !torrent.destroyed) {
+        // Swap trackers on the live handle so the transfer keeps running.
+        torrent.replaceTrackers(valid);
+        entry.unwatch?.();
+        entry.detail.trackers = valid.map(trackerStats);
+        entry.unwatch = watchTrackers(torrent, entry.detail.trackers);
+        return;
+      }
+      await stop(entry);
+      entry.detail.trackers = valid.map(trackerStats);
+      if (!entry.paused) {
+        await startTorrent(entry);
+      }
+    });
+    if (replaced instanceof ElysiaStatus) {
+      return replaced;
+    }
+    return { ok: true };
+  }
+
+  async function addPeer(id: string, peer: string) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    if (!(entry.torrent || entry.paused)) {
+      // The engine attaches a starting torrent when its queued start completes.
+      await serial(entry, () => undefined);
+    }
+    if (!entry.torrent || entry.paused) {
+      return problem(409, { detail: "Resume the torrent before adding a peer" });
+    }
+    if (
+      // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
+      entry.torrent.ready &&
+      entry.torrent.done &&
+      engineSettings.seedingConnectionMode === "incoming-only"
+    ) {
+      return problem(409, {
+        detail:
+          "Switch seeding connections to Balanced before adding an outgoing peer to a completed torrent",
+      });
+    }
+    const address = URL.parse(`tcp://${peer}`);
+    if (!(address?.hostname && address.port) || Number(address.port) < 1) {
+      return problem(400, { detail: "Invalid address, use IP:port" });
+    }
+    if (!entry.torrent.addPeer(peer, "manual")) {
+      return problem(400, { detail: "This peer is invalid or already connected" });
+    }
+    const parsed = await parseTorrent(entry.source);
+    parsed.peerAddresses = [...new Set([...(parsed.peerAddresses ?? []), peer])];
+    entry.source = toMagnetURI(parsed);
+    entry.detail.magnet = entry.source;
+    save(entry);
+    return { ok: true };
+  }
+
+  async function reannounce(id: string) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    if (!entry.torrent || entry.paused) {
+      return problem(409, { detail: "Resume the torrent before refreshing its trackers" });
+    }
+    if (!(await entry.torrent.reannounce())) {
+      return problem(409, { detail: "The tracker connection is not ready yet" });
+    }
+    for (const row of entry.detail.trackers) {
+      row.status = "announcing";
+    }
+    return { ok: true };
+  }
+
+  /** A conflicting or completed receipt for a keyed removal, checked before any change. */
+  function removalReceipt(id: string, deleteFiles: boolean, operationKey: string) {
+    const receipt = db
+      .select()
+      .from(operationReceipts)
+      .where(eq(operationReceipts.id, operationKey))
+      .get();
+    if (
+      receipt &&
+      (receipt.target !== id || JSON.parse(receipt.result ?? "{}").deleteFiles !== deleteFiles)
+    ) {
+      return problem(409, {
+        detail: "This operation key was used for different removal options",
+      });
+    }
+    if (receipt?.status === "done") {
+      return { ok: true };
+    }
+  }
+
+  /** Deletes the torrent's files that no other torrent claims. */
+  async function deleteOwnedFiles(entry: Entry) {
+    const root = await Effect.runPromise(
+      Effect.result(Effect.tryPromise(() => storageRoot(entry.detail.savePath, entry.storageRoot))),
+    );
+    if (Result.isFailure(root)) {
+      return problem(409, {
+        detail:
+          "The original storage is unavailable. Reconnect it before deleting files, or remove the torrent while keeping its data.",
+      });
+    }
+    const shared = storageReservations(new Set([entry]));
+    if (shared instanceof ElysiaStatus) {
+      return shared;
+    }
+    const paths: { key: string; path: string }[] = [];
+    for (const file of entry.detail.files) {
+      const key = storageKey(entry.detail.savePath, file.path);
+      if (key instanceof ElysiaStatus) {
+        return key;
+      }
+      const path = storagePath(entry.detail.savePath, file.path);
+      if (path instanceof ElysiaStatus) {
+        return path;
+      }
+      paths.push({ key, path });
+    }
+    await Promise.all(
+      paths.map(async ({ key, path }) => {
+        if (!shared.has(key)) {
+          await rm(path, { force: true });
+        }
+      }),
+    );
+    await removeEngineLeftovers(entry.detail.savePath, entry.detail.id, paths);
+  }
+
+  /** Removes the entry and its record, retaining its file identities when data is kept. */
+  function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
+    const { id } = entry.detail;
+    state.entries.delete(id);
+    state.dirtyEntries.delete(entry);
+    state.clockedEntries.delete(entry);
+    state.persistedEntries.delete(entry);
+    state.persistedMetadata.delete(entry);
+    state.entryStructures.delete(entry);
+    db.transaction((tx) => {
+      const retainedKey = `retained:${id}:${new Bun.CryptoHasher("sha256").update(entry.detail.savePath).digest("hex")}`;
+      if (!deleteFiles && entry.storageClaimed) {
+        const result = JSON.stringify({ files: entry.storageFiles, root: entry.storageRoot });
+        tx.insert(operationReceipts)
+          .values({
+            completedAt: Date.now(),
+            createdAt: Date.now(),
+            id: retainedKey,
+            kind: "retained-storage",
+            result,
+            status: "done",
+            target: id,
+          })
+          .onConflictDoUpdate({
+            set: { completedAt: Date.now(), result },
+            target: operationReceipts.id,
+          })
+          .run();
+      } else {
+        tx.delete(operationReceipts).where(eq(operationReceipts.id, retainedKey)).run();
+      }
+      tx.delete(torrentRecords).where(eq(torrentRecords.id, id)).run();
+      if (operationKey) {
+        tx.update(operationReceipts)
+          .set({
+            completedAt: Date.now(),
+            result: JSON.stringify({ deleteFiles, ok: true }),
+            status: "done",
+          })
+          .where(eq(operationReceipts.id, operationKey))
+          .run();
+      }
+    });
+    changed("state");
+  }
+
+  async function remove(id: string, deleteFiles: boolean, operationKey?: string) {
+    if (state.reuseTransition) {
+      return problem(409, { detail: "Wait for shared data verification to finish" });
+    }
+    if (operationKey) {
+      const receipt = removalReceipt(id, deleteFiles, operationKey);
+      if (receipt) {
+        return receipt;
+      }
+    }
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    if (operationKey) {
+      db.insert(operationReceipts)
+        .values({
+          createdAt: Date.now(),
+          id: operationKey,
+          kind: "remove",
+          result: JSON.stringify({ deleteFiles }),
+          status: "pending",
+          target: id,
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+    const removed = await serial(entry, async () => {
+      await stop(entry);
+      if (deleteFiles && entry.storageClaimed) {
+        const deleted = await deleteOwnedFiles(entry);
+        if (deleted instanceof ElysiaStatus) {
+          return deleted;
+        }
+      }
+      forget(entry, deleteFiles, operationKey);
+    });
+    if (removed instanceof ElysiaStatus) {
+      return removed;
+    }
+    return { ok: true };
+  }
+
+  return {
+    addPeer,
+    pause,
+    reannounce,
+    remove,
+    replaceTrackers,
+    resume,
+    setFilePriority,
+    updateOptions,
+  };
+}

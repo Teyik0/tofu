@@ -1,20 +1,52 @@
+// biome-ignore-all lint/suspicious/useAwait: Native commands are asynchronous because they cross the development channel.
 import { dirname, join } from "node:path";
-import { getDesktopDevelopment, getDesktopHost } from "@teyik0/furin-electrobun/host";
-import { Effect } from "effect";
-// biome-ignore lint/performance/noNamespaceImport: Share the canonical SDK with native integrations and the backend.
-import * as sdk from "electrobun/main";
-import { ElysiaStatus } from "elysia";
-import { setDefaultTorrentApp } from "./api/modules/desktop/associations";
-import { nativeControl } from "./native/control";
-import "./native/host";
 
-nativeControl.tofuNativeSdk = sdk;
-if (!nativeControl.tofuNativeOpen) {
-  throw new Error("The native link handler was not initialized");
-}
-sdk.default.events.on("open-url", nativeControl.tofuNativeOpen);
+import { defineNative, getDesktopDevelopment, getDesktopHost } from "@teyik0/furin-electrobun/host";
+import { ApplicationMenu, Tray, Updater, Utils } from "electrobun/main";
+import { ElysiaStatus } from "elysia";
+
+import { setDefaultTorrentApp } from "./api/modules/desktop/associations";
+import { discoverLocalServers } from "./native/discovery";
+import {
+  closeServerWindow,
+  forgetServerWindow,
+  openConnections,
+  openServerWindow,
+  openServerWindows,
+  showServerWindow,
+  takeAniListAuthorization,
+} from "./native/host";
+
+// Commands Elysia calls through `desktop.native`; arguments and results are plain data.
+export default defineNative({
+  // Elysia must not bundle a second SDK: the host installs through this Updater's state.
+  checkForUpdate: Updater.checkForUpdate,
+  closeServerWindow,
+  discoverLocalServers,
+  downloadUpdate: Updater.downloadUpdate,
+  forgetServerWindow,
+  notify: async (title: string, body: string) => {
+    Utils.showNotification({ body, title });
+  },
+  openConnections,
+  openExternal: async (url: string) => Utils.openExternal(url),
+  openFileDialog: (options: Parameters<typeof Utils.openFileDialog>[0]) =>
+    Utils.openFileDialog(options),
+  openPath: async (path: string) => Utils.openPath(path),
+  openServerWindow,
+  openServerWindows,
+  showItemInFolder: async (path: string) => {
+    Utils.showItemInFolder(path);
+  },
+  showMessageBox: (options: Parameters<typeof Utils.showMessageBox>[0]) =>
+    Utils.showMessageBox(options),
+  showServerWindow,
+  takeAniListAuthorization,
+  updateInfo: async () => Updater.updateInfo(),
+});
+
 const development = await getDesktopDevelopment();
-const identity = await sdk.Updater.getLocalInfo();
+const identity = await Updater.getLocalInfo();
 const items = [
   { action: "open", label: "Open Tofu", type: "normal" as const },
   { action: "servers", label: "Servers…", type: "normal" as const },
@@ -25,7 +57,7 @@ const items = [
   { action: "quit", label: "Quit Tofu", type: "normal" as const },
 ];
 
-sdk.ApplicationMenu.setApplicationMenu([
+ApplicationMenu.setApplicationMenu([
   {
     label: identity.name,
     submenu: [
@@ -70,19 +102,14 @@ async function dispatch(event: unknown) {
     }
     switch (event.data.action) {
       case "open":
+      case "updates":
         desktop.open();
         break;
       case "servers":
-        nativeControl.tofuNativeHost?.openConnections();
+        await openConnections();
         break;
       case "browser":
         desktop.browser.open("/");
-        break;
-      case "updates":
-        if (nativeControl.tofuNativeUpdates) {
-          await Effect.runPromise(nativeControl.tofuNativeUpdates.check());
-        }
-        desktop.open();
         break;
       case "quit":
         await desktop.quit();
@@ -90,9 +117,9 @@ async function dispatch(event: unknown) {
       case "associations": {
         const result = await setDefaultTorrentApp(
           identity.channel === "stable" ? "release" : "dev",
-          desktop
+          desktop,
         );
-        await sdk.Utils.showMessageBox({
+        await Utils.showMessageBox({
           detail:
             result instanceof ElysiaStatus
               ? result.response.detail
@@ -110,7 +137,7 @@ async function dispatch(event: unknown) {
         break;
     }
   } catch (error) {
-    await sdk.Utils.showMessageBox({
+    await Utils.showMessageBox({
       detail: error instanceof Error ? error.message : "Unexpected error",
       message: "Unable to complete this action",
       title: identity.name,
@@ -119,11 +146,11 @@ async function dispatch(event: unknown) {
   }
 }
 
-sdk.ApplicationMenu.on("application-menu-clicked", dispatch);
+ApplicationMenu.on("application-menu-clicked", dispatch);
 const mac = process.platform === "darwin";
 const image = development
   ? join(development.root, "public", mac ? "tray-template.png" : "icon.png")
   : join(dirname(Bun.main), mac ? "tray-template.png" : "tray-icon.png");
-const tray = new sdk.Tray({ height: 18, image, template: mac, width: 18 });
+const tray = new Tray({ height: 18, image, template: mac, width: 18 });
 tray.setMenu(items);
 tray.on("tray-clicked", dispatch);

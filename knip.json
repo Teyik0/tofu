@@ -1,0 +1,35 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "entry": [
+    "furin.config.ts",
+    "src/desktop.ts",
+    "src/server.ts",
+    "src/pages/**/*.tsx",
+    "!src/pages/**/-*.tsx",
+    "scripts/*.ts",
+    ".github/scripts/*.ts",
+    "lint/*.ts",
+    "tests/**/*.test.ts",
+    "tests/helpers/*.ts",
+    "tests/helpers/servers/*.ts"
+  ],
+  "project": [
+    "*.ts",
+    "src/**/*.{ts,tsx}",
+    "scripts/**/*.ts",
+    ".github/scripts/**/*.ts",
+    "lint/*.ts",
+    "tests/**/*.ts"
+  ],
+  "ignoreDependencies": [
+    "tailwindcss",
+    "tw-animate-css",
+    "shadcn",
+    "bencode",
+    "bittorrent-tracker"
+  ],
+  "ignoreIssues": {
+    "src/components/ui/**": ["exports"]
+  }
+}

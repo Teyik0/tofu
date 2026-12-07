@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { provider } from "../helpers/provider";
@@ -23,17 +24,17 @@ test("AniList notifications retain unread state, filter and paginate, and mark t
       id: 601,
       reason: "Duplicate entry.",
       type: "MEDIA_DELETION",
-    }
+    },
   );
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
   expect((await client.anilist.notifications.get()).status).toBe(409);
   expect(upstream.state.notificationRequests).toEqual([]);
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   success(await client.anilist.list.post({}));
 
@@ -71,8 +72,8 @@ test("AniList notifications retain unread state, filter and paginate, and mark t
   ]);
   expect(
     [...inbox.notifications, ...older.notifications].some(
-      (item) => String(item.type) === "FOLLOWING"
-    )
+      (item) => String(item.type) === "FOLLOWING",
+    ),
   ).toBe(false);
   const airing = success(await client.anilist.notifications.get({ query: { category: "airing" } }));
   expect(airing.notifications).toHaveLength(30);
@@ -101,7 +102,7 @@ test("AniList notifications retain unread state, filter and paginate, and mark t
     },
   });
   const empty = success(
-    await client.anilist.notifications.get({ query: { category: "media", page: 2 } })
+    await client.anilist.notifications.get({ query: { category: "media", page: 2 } }),
   );
   expect(empty.notifications).toEqual([]);
 
@@ -109,7 +110,7 @@ test("AniList notifications retain unread state, filter and paginate, and mark t
   expect(upstream.state.unreadCount).toBe(0);
   expect(success(await client.anilist.notifications.get()).unreadCount).toBe(0);
   expect(upstream.state.notificationRequests.filter((item) => item.variables.reset)).toHaveLength(
-    1
+    1,
   );
 
   expect((await client.anilist.notifications.get({ query: { page: 0 } })).status).toBe(422);

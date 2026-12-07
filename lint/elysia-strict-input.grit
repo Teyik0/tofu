@@ -1,0 +1,10 @@
+language js
+
+or {
+  `new Elysia()`,
+  `new Elysia($config)` where {
+    or { $config <: not contains `normalize: false`, $config <: contains JsSpread() }
+  }
+} as $instance where {
+  register_diagnostic(span=$instance, message="Pass an inline config with normalize: false so TypeBox-validated routes reject unknown input keys")
+}

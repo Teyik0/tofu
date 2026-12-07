@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { provider } from "../helpers/provider";
@@ -9,7 +10,7 @@ test("AniList provider failures are sanitized and a request can recover after it
   cleanup.defer(() => gate.resolve());
   await using upstream = provider();
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();

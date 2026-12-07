@@ -2,10 +2,13 @@ import { EventEmitter } from "node:events";
 import { unlink } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { Context, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent from "parse-torrent";
-import type { EnginePort, TorrentAddOptions } from "../torrents/service";
+
+import type { TorrentAddOptions } from "../torrents/entries";
+import { TorrentClient } from "../torrents/layer";
 
 interface StagedTorrent {
   opened: OpenedTorrent;
@@ -18,19 +21,17 @@ interface StagedTorrent {
  * dismisses them. Furin delivers native events in order after application startup.
  */
 const make = Effect.gen(function* () {
+  const engine = yield* TorrentClient;
   const events = yield* Effect.acquireRelease(
     Effect.sync(() => new EventEmitter<{ change: [] }>()),
-    (emitter) =>
-      Effect.sync(() => {
-        emitter.removeAllListeners();
-      })
+    (emitter) => Effect.sync(() => emitter.removeAllListeners()),
   );
 
   const serviceStaged = new Map<string, StagedTorrent>();
   function serviceList() {
     return [...serviceStaged.values()].map((item) => item.opened);
   }
-  const serviceStage = Effect.fn("Openings.stage")(function* (input: string, engine: EnginePort) {
+  const serviceStage = Effect.fn("Openings.stage")(function* (input: string) {
     const url = new URL(input);
     let source: string | Uint8Array;
     let sourcePath: string | null = null;
@@ -50,15 +51,15 @@ const make = Effect.gen(function* () {
     } else {
       return problem(400, { detail: "Only magnet links and .torrent files can be opened" });
     }
-    const parsedResult = yield* Effect.result(Effect.tryPromise(() => parseTorrent(source)));
-    if (Result.isFailure(parsedResult)) {
+    const parsing = yield* Effect.result(Effect.tryPromise(() => parseTorrent(source)));
+    if (Result.isFailure(parsing)) {
       return problem(400, {
         detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
       });
     }
-    const parsed = parsedResult.success;
+    const parsed = parsing.success;
     const waiting = [...serviceStaged.values()].find(
-      (item) => item.opened.infoHash === parsed.infoHash
+      (item) => item.opened.infoHash === parsed.infoHash,
     );
     if (waiting) {
       return waiting.opened;
@@ -83,13 +84,12 @@ const make = Effect.gen(function* () {
   const serviceAccept = Effect.fn("Openings.accept")(function* (
     id: string,
     options: TorrentAddOptions,
-    engine: EnginePort
   ) {
     const staged = serviceStaged.get(id);
     if (!staged) {
       return problem(404, { detail: "This torrent is no longer waiting to be added" });
     }
-    const result = yield* Effect.promise(() => engine.call("add", [staged.source, options]));
+    const result = yield* Effect.promise(() => engine.add(staged.source, options));
     if (result instanceof ElysiaStatus) {
       return result;
     }
@@ -131,94 +131,9 @@ const make = Effect.gen(function* () {
   };
 });
 
-export type TorrentOpenings = Openings["Service"];
-export class Openings extends Context.Service<
-  Openings,
-  {
-    readonly list: () => OpenedTorrent[];
-    readonly stage: (
-      input: string,
-      engine: EnginePort
-    ) => Effect.Effect<
-      | OpenedTorrent
-      | ReturnType<typeof problem<400, { readonly detail: "Only .torrent files can be opened" }>>
-      | ReturnType<typeof problem<400, { readonly detail: "The torrent file is too large" }>>
-      | ReturnType<
-          typeof problem<
-            400,
-            { readonly detail: "Only magnet links and .torrent files can be opened" }
-          >
-        >
-      | ReturnType<
-          typeof problem<
-            400,
-            { readonly detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)" }
-          >
-        >
-    >;
-    readonly accept: (
-      id: string,
-      options: TorrentAddOptions,
-      engine: EnginePort
-    ) => Effect.Effect<
-      | ReturnType<
-          typeof problem<
-            400,
-            { readonly detail: `The torrent file is inaccessible (HTTP ${number})` }
-          >
-        >
-      | ReturnType<typeof problem<400, { readonly detail: "The torrent file is too large" }>>
-      | ReturnType<
-          typeof problem<
-            400,
-            { readonly detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)" }
-          >
-        >
-      | ReturnType<
-          typeof problem<
-            400,
-            { readonly detail: "Trackers must use valid HTTP, HTTPS, UDP, or WebSocket URLs" }
-          >
-        >
-      | ReturnType<typeof problem<404, { readonly detail: "Tab not found" }>>
-      | ReturnType<
-          typeof problem<400, { readonly detail: "The download folder must be an absolute path" }>
-        >
-      | ReturnType<typeof problem<409, { readonly detail: string }>>
-      | ReturnType<
-          typeof problem<
-            400,
-            { readonly detail: "The torrent contains an unsafe or inaccessible file path" }
-          >
-        >
-      | ReturnType<
-          typeof problem<400, { readonly detail: "File path outside the download folder" }>
-        >
-      | { id: string }
-      | ReturnType<typeof problem<503, { readonly detail: "The worker is unavailable" }>>
-      | ReturnType<typeof problem<503, { detail: string }>>
-      | ReturnType<
-          typeof problem<404, { readonly detail: "This torrent is no longer waiting to be added" }>
-        >
-      | ReturnType<
-          typeof problem<
-            500,
-            {
-              readonly detail: "Torrent added, but the original .torrent file could not be deleted";
-            }
-          >
-        >
-    >;
-    readonly dismiss: (
-      id: string
-    ) =>
-      | ReturnType<
-          typeof problem<404, { readonly detail: "This torrent is no longer waiting to be added" }>
-        >
-      | { ok: boolean };
-    readonly events: EventEmitter<{ change: [] }>;
-  }
->()("tofu/desktop-openings") {}
+export class Openings extends Context.Service<Openings, Effect.Success<typeof make>>()(
+  "tofu/desktop-openings",
+) {}
 export const openingsLayer = Layer.effect(Openings, make);
 
 /** A magnet link or .torrent file opened from the system, waiting for the user to add it. */

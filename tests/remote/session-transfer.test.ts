@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+
 import { treaty } from "@elysia/eden";
+
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
@@ -14,7 +16,7 @@ test("a browser transfers its existing device once, preserving grants and profil
       expiresInMinutes: 10,
       label: "Phone",
       role: "playback",
-    })
+    }),
   );
   const origin = "https://tofu.example.test";
   const forwarded = { origin, "x-forwarded-host": "tofu.example.test" };
@@ -32,7 +34,7 @@ test("a browser transfers its existing device once, preserving grants and profil
       nonce: crypto.randomUUID().replaceAll("-", ""),
       secret: invitation.secret,
     },
-    { headers: forwarded }
+    { headers: forwarded },
   );
   success(paired);
   const source = treaty<Api>(url, {
@@ -50,9 +52,9 @@ test("a browser transfers its existing device once, preserving grants and profil
     (
       await client.auth["session-transfers"].redeem.post(
         { secret: transfer.secret },
-        { headers: { origin: url } }
+        { headers: { origin: url } },
       )
-    ).status
+    ).status,
   ).toBe(403);
 
   // A browser handoff remains usable when the server restarts within its short lifetime.
@@ -86,22 +88,23 @@ test("a browser transfers its existing device once, preserving grants and profil
   const previous = success(await phone.auth["session-transfers"].post());
   const pending = success(await phone.auth["session-transfers"].post());
   expect(
-    (await target.auth["session-transfers"].redeem.post({ secret: previous.secret })).status
+    (await target.auth["session-transfers"].redeem.post({ secret: previous.secret })).status,
   ).toBe(410);
   const administrator = treaty<Api>(restarted.url, {
     headers: { cookie: sessionCookie(sharing.response), origin: restarted.url },
   }).api;
   success(await administrator.access.devices({ id: deviceId }).patch({ role: "management" }));
   expect(
-    (await target.auth["session-transfers"].redeem.post({ secret: pending.secret })).status
+    (await target.auth["session-transfers"].redeem.post({ secret: pending.secret })).status,
   ).toBe(410);
   const revoked = success(await phone.auth["session-transfers"].post());
   success(await administrator.access.devices({ id: deviceId }).delete());
   expect(
-    (await target.auth["session-transfers"].redeem.post({ secret: revoked.secret })).status
+    (await target.auth["session-transfers"].redeem.post({ secret: revoked.secret })).status,
   ).toBe(410);
   expect((await safari.session.get()).status).toBe(401);
-}, 30_000);
+  // The test starts the application twice; application startup is several times slower on Windows.
+}, 60_000);
 
 test("session transfer links expire after one minute", async () => {
   await using app = await application();
@@ -112,14 +115,14 @@ test("session transfer links expire after one minute", async () => {
       expiresInMinutes: 10,
       label: "Phone",
       role: "playback",
-    })
+    }),
   );
   success(
     await client.connections.put({
       enabled: true,
       proxyOrigin: "https://tofu.example.test",
       transport: "proxy",
-    })
+    }),
   );
   const paired = await client.auth.pair.post(
     {
@@ -128,7 +131,7 @@ test("session transfer links expire after one minute", async () => {
       nonce: crypto.randomUUID().replaceAll("-", ""),
       secret: invitation.secret,
     },
-    { headers: { origin: url } }
+    { headers: { origin: url } },
   );
   success(paired);
   const phone = treaty<Api>(url, {
@@ -140,9 +143,10 @@ test("session transfer links expire after one minute", async () => {
     (
       await client.auth["session-transfers"].redeem.post(
         { secret: transfer.secret },
-        { headers: { origin: url } }
+        { headers: { origin: url } },
       )
-    ).status
+    ).status,
   ).toBe(410);
   success(await phone.session.get());
-}, 75_000);
+  // The link lifetime alone takes a minute; application startup is several times slower on Windows.
+}, 100_000);

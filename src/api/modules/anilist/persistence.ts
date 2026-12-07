@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { automationDraftSchema, listStatusSchema } from "../automation/persistence";
 
 const strings = Schema.Array(Schema.String).pipe(Schema.mutable);
@@ -34,7 +35,7 @@ const entry = Schema.Struct({
   isLicensed: Schema.optional(Schema.NullOr(Schema.Boolean)),
   mediaId: Schema.Number,
   nextAiringEpisode: Schema.optional(
-    Schema.NullOr(Schema.Struct({ airingAt: Schema.Number, episode: Schema.Number }))
+    Schema.NullOr(Schema.Struct({ airingAt: Schema.Number, episode: Schema.Number })),
   ),
   popularity: Schema.optional(Schema.NullOr(Schema.Number)),
   progress: Schema.Number,
@@ -49,8 +50,8 @@ const entry = Schema.Struct({
   studios: Schema.optional(strings),
   tags: Schema.optional(
     Schema.Array(
-      Schema.Struct({ isAdult: Schema.Boolean, name: Schema.String, rank: Schema.Number })
-    ).pipe(Schema.mutable)
+      Schema.Struct({ isAdult: Schema.Boolean, name: Schema.String, rank: Schema.Number }),
+    ).pipe(Schema.mutable),
   ),
   title: Schema.String,
   trending: Schema.optional(Schema.NullOr(Schema.Number)),
@@ -63,15 +64,15 @@ export const decodeAniListConfig = Schema.decodeUnknownSync(
       clientSecret: Schema.optional(Schema.String),
       redirectUri: Schema.optional(Schema.String),
       userName: Schema.optional(Schema.String),
-    })
-  )
+    }),
+  ),
 );
 export const decodeAniListAccount = Schema.decodeUnknownSync(Schema.fromJsonString(account));
 export const decodeAniListStatuses = Schema.decodeUnknownSync(Schema.fromJsonString(statuses));
 export const decodeAniListRule = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.String));
 export const decodeAniListWatched = Schema.decodeUnknownSync(Schema.fromJsonString(numbers));
 export const decodeAniListSelection = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Boolean)
+  Schema.fromJsonString(Schema.Boolean),
 );
 export const decodeAniListCache = Schema.decodeUnknownResult(
   Schema.fromJsonString(
@@ -80,14 +81,14 @@ export const decodeAniListCache = Schema.decodeUnknownResult(
       entries: Schema.Array(entry).pipe(Schema.mutable),
       key: Schema.String,
       updatedAt: Schema.Number,
-    })
-  )
+    }),
+  ),
 );
 export const decodeAniListSubscription = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       bindings: Schema.Array(
-        Schema.Struct({ active: Schema.Boolean, mediaId: Schema.Number, ruleId: Schema.String })
+        Schema.Struct({ active: Schema.Boolean, mediaId: Schema.Number, ruleId: Schema.String }),
       ).pipe(Schema.mutable),
       enabled: Schema.Boolean,
       error: Schema.NullOr(Schema.String),
@@ -107,14 +108,14 @@ export const decodeAniListSubscription = Schema.decodeUnknownSync(
                 downloadPath: Schema.String,
                 mediaId: Schema.Number,
                 name: Schema.String,
-              })
+              }),
             ).pipe(Schema.mutable),
           }),
-        ])
+        ]),
       ),
       statuses,
       template: automationDraftSchema,
       userId: Schema.optional(Schema.Number),
-    })
-  )
+    }),
+  ),
 );

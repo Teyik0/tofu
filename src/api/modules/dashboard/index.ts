@@ -1,42 +1,36 @@
-import { furinSync } from "@teyik0/furin/sync";
 import { desktopContext } from "@teyik0/furin-electrobun/server";
-import { Context, Effect } from "effect";
+import { furinSync } from "@teyik0/furin/sync";
 import { Elysia, ElysiaStatus } from "elysia";
+import * as v from "valibot";
+
 import { sync } from "../../../sync";
-import { services, servicesRuntime } from "../../lib/services-runtime";
-import { StateJournals } from "../../lib/state-journals";
+import { httpPolicyPlugin } from "../../lib/http-policy";
 import { accessPlugin } from "../access/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
-import { dashboardQuerySchema } from "./model";
-import { hostDetail, hostState, libraryState } from "./projection";
+import { hostDetail, hostState, libraryState } from "../torrents/projection";
 
-export const dashboardPlugin = new Elysia({ name: "tofu-dashboard-api" })
+export const dashboardPlugin = new Elysia({ name: "tofu-dashboard-api", normalize: false })
   .use(desktopContext)
   .use(torrentServicePlugin)
   .use(accessPlugin)
+  .use(httpPolicyPlugin)
   .use(furinSync(sync))
-  .onStart(() =>
-    servicesRuntime.runPromise(Context.get(services, StateJournals).startWorkspace(sync))
-  )
   .guard({ idempotent: false })
   .get(
     "/state",
     {
+      noStore: true,
       playback: true,
-      query: dashboardQuerySchema,
+      query: v.object({ detail: v.optional(v.string()), selected: v.optional(v.string()) }),
     },
-    async ({ access, caller, desktop, torrents, query, set }) => {
-      set.headers["cache-control"] = "private, no-store";
-      const state = await Effect.runPromise(torrents.refreshSnapshot(1000));
-      if (state instanceof ElysiaStatus) {
-        return state;
-      }
+    async ({ access, caller, desktop, torrents, query }) => {
+      const state = await torrents.refreshSnapshot(1000);
       const selected = query.selected ?? state.torrents[0]?.id;
       const detail =
         query.detail !== "false" &&
         selected &&
         state.torrents.some((torrent) => torrent.id === selected)
-          ? await torrents.call("detail", [selected])
+          ? torrents.detail(selected)
           : null;
       const identity = access.identity();
       if (detail instanceof ElysiaStatus) {
@@ -57,12 +51,8 @@ export const dashboardPlugin = new Elysia({ name: "tofu-dashboard-api" })
                 remoteAccess: access.policy().enabled,
               }),
       };
-    }
+    },
   )
-  .get("/host", { administration: true }, async ({ torrents }) => {
-    const state = await Effect.runPromise(torrents.refreshSnapshot(1000));
-    if (state instanceof ElysiaStatus) {
-      return state;
-    }
-    return hostState(state);
-  });
+  .get("/host", { administration: true }, async ({ torrents }) =>
+    hostState(await torrents.refreshSnapshot(1000)),
+  );

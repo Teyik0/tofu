@@ -1,16 +1,17 @@
 import { Schema } from "effect";
+
 import { normalizeTitle } from "../../lib/title";
 import type { FeedRelease } from "./model";
 
-const regularEpisode = /^[1-9]\d*$/;
+const regularEpisode = /^[1-9]\d*$/u;
 const seasonSuffix =
-  /\s+(?:(?:season|saison)\s*\d+|\d+(?:st|nd|rd|th)\s+season)(?:\s+part\s*\d+)?$/i;
-const querySeason = /\s+S\d+$/i;
+  /\s+(?:(?:season|saison)\s*\d+|\d+(?:st|nd|rd|th)\s+season)(?:\s+part\s*\d+)?$/iu;
+const querySeason = /\s+S\d+$/iu;
 const seasonRange =
-  /\b(?:S|Season\s*|Saison\s*)(\d{1,3})\s*[-–+&]\s*(?:S|Season\s*|Saison\s*)?(\d{1,3})\b/i;
+  /\b(?:S|Season\s*|Saison\s*)(?<first>\d{1,3})\s*[-–+&]\s*(?:S|Season\s*|Saison\s*)?(?<last>\d{1,3})\b/iu;
 
 const mappedNumber = Schema.optional(
-  Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)))
+  Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 );
 export const animeMappingSchema = Schema.Struct({
   episodes: Schema.Record(
@@ -19,7 +20,7 @@ export const animeMappingSchema = Schema.Struct({
       absoluteEpisodeNumber: mappedNumber,
       episodeNumber: mappedNumber,
       seasonNumber: mappedNumber,
-    })
+    }),
   ),
   mappings: Schema.Struct({ anilist_id: Schema.Int.check(Schema.isGreaterThan(0)) }),
   titles: Schema.Record(Schema.String, Schema.String),
@@ -38,7 +39,7 @@ interface AnimeIdentity {
 export function mappedAnimeRelease(
   entry: AnimeIdentity,
   mapping: AnimeMapping,
-  release: FeedRelease
+  release: FeedRelease,
 ): FeedRelease | null {
   if (
     mapping.mappings.anilist_id !== entry.mediaId ||
@@ -73,8 +74,8 @@ export function mappedAnimeRelease(
     .filter((episode) => entry.episodes === null || episode.episode <= entry.episodes);
   const seasons = new Set(
     episodes.flatMap((episode) =>
-      episode.seasonNumber && episode.seasonNumber > 0 ? [episode.seasonNumber] : []
-    )
+      episode.seasonNumber && episode.seasonNumber > 0 ? [episode.seasonNumber] : [],
+    ),
   );
   if (release.season !== null && seasons.size === 1 && !seasons.has(release.season)) {
     return null;
@@ -82,12 +83,12 @@ export function mappedAnimeRelease(
   if (release.pack || release.episode === null) {
     const range = release.title.match(seasonRange);
     if (range) {
-      const first = Number(range[1]);
-      const last = Number(range[2]);
+      const first = Number(range.groups?.first);
+      const last = Number(range.groups?.last);
       if (
         last < first ||
         Array.from({ length: last - first + 1 }, (_, index) => first + index).some(
-          (season) => !seasons.has(season)
+          (season) => !seasons.has(season),
         )
       ) {
         return null;
@@ -100,19 +101,19 @@ export function mappedAnimeRelease(
     (episode) =>
       release.season !== null &&
       episode.seasonNumber === release.season &&
-      episode.episodeNumber === number
+      episode.episodeNumber === number,
   );
   if (!candidates.length && release.season !== null) {
     candidates = episodes.filter(
       (episode) =>
-        episode.seasonNumber === release.season && episode.absoluteEpisodeNumber === number
+        episode.seasonNumber === release.season && episode.absoluteEpisodeNumber === number,
     );
   }
   if (!candidates.length && (identity || exactTitle)) {
     // Some release groups use S01 plus absolute numbering for a whole continuous series.
     const largestSeasonEpisode = Math.max(
       0,
-      ...episodes.map((episode) => episode.episodeNumber ?? 0)
+      ...episodes.map((episode) => episode.episodeNumber ?? 0),
     );
     if (release.season === null || (seasons.size > 1 && number > largestSeasonEpisode)) {
       candidates = episodes.filter((episode) => episode.episode === number);
@@ -138,15 +139,15 @@ export function mappedAnimeQueries(mapping: AnimeMapping, titles: string[]) {
       regularEpisode.test(key) &&
       episode.episodeNumber !== undefined &&
       episode.episodeNumber !== null &&
-      Number(key) !== episode.episodeNumber
+      Number(key) !== episode.episodeNumber,
   );
   const seasons = [
     ...new Set(
       Object.entries(mapping.episodes)
         .filter(([key]) => regularEpisode.test(key))
         .flatMap(([, episode]) =>
-          episode.seasonNumber && episode.seasonNumber > 0 ? [episode.seasonNumber] : []
-        )
+          episode.seasonNumber && episode.seasonNumber > 0 ? [episode.seasonNumber] : [],
+        ),
     ),
   ];
   if (seasons.length !== 1) {
@@ -166,7 +167,7 @@ export function mappedAnimeQueries(mapping: AnimeMapping, titles: string[]) {
       [...titles, ...(shifted ? bases.slice(0, 2) : scoped)].map((title) => [
         normalizeTitle(title),
         title,
-      ])
+      ]),
     ).values(),
   ];
 }

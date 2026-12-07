@@ -97,6 +97,9 @@ export function releaseProvider() {
       rss: boolean;
       quality: string | null;
       codec: string | null;
+      episode: string | null;
+      mode: string | null;
+      season: string | null;
     }[];
     tsundereStatus: number;
     tsundereGate: Promise<void> | null;
@@ -159,10 +162,13 @@ export function releaseProvider() {
       const rss = url.searchParams.get("page") === "rss";
       state.requests.push({
         codec: url.searchParams.get("codec"),
+        episode: url.searchParams.get("ep"),
+        mode: url.searchParams.get("t"),
         path: url.pathname,
         quality: url.searchParams.get("quality"),
         query: url.searchParams.get("q"),
         rss,
+        season: url.searchParams.get("season"),
       });
       if (url.pathname === "/tsundere") {
         if (state.tsundereGate) {
@@ -176,7 +182,7 @@ export function releaseProvider() {
             state.tsundereIgnoreFilters ||
             ((!url.searchParams.has("quality") ||
               entry.quality === url.searchParams.get("quality")) &&
-              (!url.searchParams.has("codec") || entry.codec === url.searchParams.get("codec")))
+              (!url.searchParams.has("codec") || entry.codec === url.searchParams.get("codec"))),
         );
         return Response.json({
           entries: entries.slice(0, Number(url.searchParams.get("limit") ?? 250)).map((entry) => ({
@@ -217,14 +223,14 @@ export function releaseProvider() {
       }));
       if (url.pathname === "/nyaa" && !rss) {
         return new Response(
-          `<table>${escaped.map((entry, index) => `<tr><td><a href="/view/${index + 1}" title="${entry.title}">${entry.title}</a><a href="/download/${index + 1}.torrent">Download</a></td></tr>`).join("")}</table>`
+          `<table>${escaped.map((entry, index) => `<tr><td><a href="/view/${index + 1}" title="${entry.title}">${entry.title}</a><a href="/download/${index + 1}.torrent">Download</a></td></tr>`).join("")}</table>`,
         );
       }
       return new Response(
         `<rss><channel>${escaped.map((entry) => `<item><guid>https://releases.example.test/${entry.id}</guid><title>${entry.title}</title><link>https://releases.example.test/${entry.id}.torrent</link><torznab:attr name="seeders" value="12"/></item>`).join("")}</channel></rss>`,
         {
           headers: { "content-type": "application/rss+xml" },
-        }
+        },
       );
     },
     hostname: "127.0.0.1",

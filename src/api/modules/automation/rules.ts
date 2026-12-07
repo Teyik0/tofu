@@ -3,22 +3,22 @@ import type { FeedRelease } from "../discovery/model";
 import type { SourcePluginId } from "../plugins/model";
 import type { AutomationDraft, AutomationPreferences } from "./model";
 
-const feedExpression3 = /[«"“]([^»"”]+)[»"”]/;
+const feedExpression3 = /[«"“](?<title>[^»"”]+)[»"”]/u;
 const feedExpression4 =
-  /^(?:(?:t[eé]l[eé]charge(?:r)?|suivre|r[eé]cup[eè]re|download|follow)\s+(?:les\s+|the\s+)?(?:nouveaux?\s+|new\s+)?(?:episodes?\s+(?:of\s+|de\s+)?|[eé]pisodes?\s+(?:de\s+)?)?|(?:les\s+|the\s+)?(?:nouveaux?\s+|new\s+)?(?:episodes?\s+(?:of\s+|de\s+)?|[eé]pisodes?\s+(?:de\s+)?))/i;
+  /^(?:(?:t[eé]l[eé]charge(?:r)?|suivre|r[eé]cup[eè]re|download|follow)\s+(?:les\s+|the\s+)?(?:nouveaux?\s+|new\s+)?(?:episodes?\s+(?:of\s+|de\s+)?|[eé]pisodes?\s+(?:de\s+)?)?|(?:les\s+|the\s+)?(?:nouveaux?\s+|new\s+)?(?:episodes?\s+(?:of\s+|de\s+)?|[eé]pisodes?\s+(?:de\s+)?))/iu;
 const feedExpression5 =
-  /\s+(?:(?:saison|season)\s+\d+|s\d+\b|(?:en|with|in)\s+(?:VF|VOSTFR|MULTI)|(?:en|with|in)\s+\d{3,4}p|(?:(?:en|with|in)\s+)?(?:x26[45]|h[ .]?26[45]|HEVC|AVC|AV1)\b|pr[eé]f[eè]re|prefer|avec\s|with\s|sur\s|on\s)|[,;]/i;
-const feedExpression6 = /\b(?:2160|1080|900|720|480)p\b/gi;
-const feedExpression7 = /\b(?:VOSTFR|VF|MULTI)\b/gi;
-const feedExpression8 = /tsundere(?:-raws)?/i;
-const feedExpression9 = /nyaa(?:\.si)?/i;
-const feedExpression10 = /c411/i;
-const feedExpression11 = /\b(?:(?:saison|season)\s+|s)(\d+)\b/i;
-const codecExpression = /\b(?:x26[45]|h[ .]?26[45]|HEVC|AVC|AV1)\b/gi;
+  /\s+(?:(?:saison|season)\s+\d+|s\d+\b|(?:en|with|in)\s+(?:VF|VOSTFR|MULTI)|(?:en|with|in)\s+\d{3,4}p|(?:(?:en|with|in)\s+)?(?:x26[45]|h[ .]?26[45]|HEVC|AVC|AV1)\b|pr[eé]f[eè]re|prefer|avec\s|with\s|sur\s|on\s)|[,;]/iu;
+const feedExpression6 = /\b(?:2160|1080|900|720|480)p\b/giu;
+const feedExpression7 = /\b(?:VOSTFR|VF|MULTI)\b/giu;
+const feedExpression8 = /tsundere(?:-raws)?/iu;
+const feedExpression9 = /nyaa(?:\.si)?/iu;
+const feedExpression10 = /c411/iu;
+const feedExpression11 = /\b(?:(?:saison|season)\s+|s)(?<season>\d+)\b/iu;
+const codecExpression = /\b(?:x26[45]|h[ .]?26[45]|HEVC|AVC|AV1)\b/giu;
 const unrestrictedLanguages =
-  /\b(?:(?:any|all|every)\s+languages?|no\s+language\s+restrictions?|(?:toutes?\s+(?:les\s+)?)langues?|sans\s+restriction\s+de\s+langue)\b/i;
+  /\b(?:(?:any|all|every)\s+languages?|no\s+language\s+restrictions?|(?:toutes?\s+(?:les\s+)?)langues?|sans\s+restriction\s+de\s+langue)\b/iu;
 const unrestrictedResolutions =
-  /\b(?:(?:any|all|every)\s+resolutions?|no\s+resolution\s+restrictions?|(?:toutes?\s+(?:les\s+)?)r[eé]solutions?|sans\s+restriction\s+de\s+r[eé]solution)\b/i;
+  /\b(?:(?:any|all|every)\s+resolutions?|no\s+resolution\s+restrictions?|(?:toutes?\s+(?:les\s+)?)r[eé]solutions?|sans\s+restriction\s+de\s+r[eé]solution)\b/iu;
 
 export const defaultAutomationPreferences: AutomationPreferences = {
   automatic: true,
@@ -37,19 +37,19 @@ export const defaultAutomationPreferences: AutomationPreferences = {
 export function interpretLocally(
   query: string,
   destinationId: string,
-  preferences: AutomationPreferences
+  preferences: AutomationPreferences,
 ): AutomationDraft {
-  const explicit = query.match(feedExpression3)?.[1];
+  const explicit = query.match(feedExpression3)?.groups?.title;
   const title =
     explicit ?? query.replace(feedExpression4, "").split(feedExpression5)[0]?.trim() ?? query;
   const resolutions = [...new Set(query.match(feedExpression6) ?? [])].map((value) =>
-    value.toLowerCase()
+    value.toLowerCase(),
   );
   const languages = [...new Set(query.match(feedExpression7) ?? [])]
     .map((value) => value.toUpperCase())
     .filter(
       (value): value is NonNullable<FeedRelease["language"]> =>
-        value === "VF" || value === "VOSTFR" || value === "MULTI"
+        value === "VF" || value === "VOSTFR" || value === "MULTI",
     );
   const codecs = [
     ...new Set(
@@ -59,7 +59,7 @@ export function interpretLocally(
           return "AV1";
         }
         return token === "HEVC" || token.endsWith("265") ? "H.265" : "H.264";
-      })
+      }),
     ),
   ];
   const known: { id: SourcePluginId; expression: RegExp }[] = [
@@ -72,7 +72,7 @@ export function interpretLocally(
     .filter((source) => source.index >= 0)
     .sort((a, b) => a.index - b.index)
     .map((source) => source.id);
-  const season = query.match(feedExpression11)?.[1];
+  const season = query.match(feedExpression11)?.groups?.season;
   const acceptedLanguages = languages.length ? languages : preferences.languages;
   const acceptedResolutions = resolutions.length ? resolutions : preferences.resolutions;
   return {
@@ -106,7 +106,7 @@ export function localMatch(rule: AutomationDraft, release: FeedRelease) {
           release.anilistId === rule.anilistId &&
           release.sourceEpisode !== undefined) ||
         [rule.title, ...(rule.aliases ?? [])].some(
-          (title) => normalizeTitle(release.workTitle) === normalizeTitle(title)
+          (title) => normalizeTitle(release.workTitle) === normalizeTitle(title),
         );
   if (!matches) {
     return "The title does not match";

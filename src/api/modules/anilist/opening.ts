@@ -1,27 +1,30 @@
-import { furinSync } from "@teyik0/furin/sync";
 import { desktopContext } from "@teyik0/furin-electrobun/server";
+import { furinSync } from "@teyik0/furin/sync";
 import { Elysia, problem } from "elysia";
-import { maxLength, object, pipe, string } from "valibot";
-import { nativeControl } from "../../../native/control";
-import { sync } from "../../../sync";
+import * as v from "valibot";
 
+import { sync } from "../../../sync";
 import { openExternalUrl } from "../../lib/native-opening";
 import { accessPlugin } from "../access/plugin";
 
-const animePath = /^\/anime\/[1-9]\d*(?:\/[^/]+)?\/?$/;
+const animePath = /^\/anime\/[1-9]\d*(?:\/[^/]+)?\/?$/u;
 export const anilistOpeningPlugin = new Elysia({
   name: "tofu-anilist-opening",
   prefix: "/anilist",
+  normalize: false,
 })
   .use(desktopContext)
   .use(accessPlugin)
   .use(furinSync(sync))
   .post(
     "/open",
-    { body: object({ url: pipe(string(), maxLength(2000)) }), idempotent: false, personal: true },
-    ({ body, caller, desktop }) => {
+    {
+      body: v.object({ url: v.pipe(v.string(), v.maxLength(2000)) }),
+      idempotent: false,
+      personal: true,
+    },
+    async ({ body, caller, desktop }) => {
       const url = URL.canParse(body.url) ? new URL(body.url) : null;
-      const sdk = nativeControl.tofuNativeSdk;
       if (
         url?.origin !== "https://anilist.co" ||
         url.username ||
@@ -31,14 +34,17 @@ export const anilistOpeningPlugin = new Elysia({
         return problem(400, { detail: "Invalid AniList URL" });
       }
       // Only the host's own window opens the host browser; remote callers open it themselves.
-      if (caller.kind !== "owner" || !desktop || !sdk) {
+      if (caller.kind !== "owner" || !desktop) {
         return { opened: false, url: url.href };
       }
-      const { Utils } = sdk;
-      const failed = openExternalUrl(Utils, url.href, "Unable to open AniList in your browser");
+      const failed = await openExternalUrl(
+        desktop,
+        url.href,
+        "Unable to open AniList in your browser",
+      );
       if (failed) {
         return failed;
       }
       return { opened: true, url: url.href };
-    }
+    },
   );

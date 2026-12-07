@@ -1,46 +1,156 @@
+import { networkInterfaces } from "node:os";
+
 import { furinSync } from "@teyik0/furin/sync";
-import { Elysia, ElysiaStatus, problem } from "elysia";
+import { Effect } from "effect";
+import { Elysia, ElysiaStatus, form, problem } from "elysia";
+
 import { sync } from "../../../sync";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
-import { hostDetail, libraryDetail } from "../dashboard/projection";
+import { hash } from "../access/tokens";
+import { storageRootsServicePlugin } from "../destinations/plugin";
+import { seedGeneratedTorrent } from "./creation";
 import { mediaReaders, streamTorrentFile } from "./media";
 import {
   addPeerSchema,
+  banPeerSchema,
   bulkActionSchema,
   createTorrentSchema,
   filePrioritySchema,
   locateTorrentSchema,
+  queueActionSchema,
   removeTorrentSchema,
+  renameTorrentSchema,
+  reuseSourceSchema,
+  reuseTorrentSchema,
+  torrentCreationSchema,
+  torrentOptionsSchema,
+  torrentOrganizationSchema,
   trackersSchema,
   uploadTorrentSchema,
 } from "./model";
-import { torrentServicePlugin } from "./plugin";
+import { torrentCreationServicePlugin, torrentServicePlugin } from "./plugin";
+import { hostDetail, libraryDetail } from "./projection";
+import type { Settings, SettingsInput } from "./settings-model";
+import { settingsPatchSchema } from "./settings-model";
 
 function mediaKey(caller: Caller) {
   return caller.kind === "device" ? caller.device.id : "owner";
 }
 
-export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
+/** Host paths, native background mode and deleting source files are changed by the owner only. */
+function changesOwnerSettings(current: Settings, input: SettingsInput) {
+  return (
+    input.network !== undefined ||
+    input.clearProxyPassword === true ||
+    (input.downloadPath !== undefined && input.downloadPath !== current.downloadPath) ||
+    (input.runInBackground !== undefined && input.runInBackground !== current.runInBackground) ||
+    (input.deleteTorrentFileAfterAdd !== undefined &&
+      input.deleteTorrentFileAfterAdd !== current.deleteTorrentFileAfterAdd)
+  );
+}
+
+export const torrentPlugin = new Elysia({ name: "tofu-torrent-api", normalize: false })
   .use(torrentServicePlugin)
+  .use(storageRootsServicePlugin)
   .use(accessPlugin)
   .use(furinSync(sync))
+  .use(torrentCreationServicePlugin)
+  .get("/torrent-network/interfaces", { owner: true }, () =>
+    Object.entries(networkInterfaces()).flatMap(([name, addresses]) =>
+      (addresses ?? []).map(({ address, family }) => ({ address, family, name })),
+    ),
+  )
+  .post(
+    "/torrent-creation",
+    { body: torrentCreationSchema, idempotent: false, owner: true },
+    async ({ body, torrentCreation, torrents, server, request }) => {
+      server?.timeout(request, 0);
+      const created = await Effect.runPromise(torrentCreation.create(body));
+      if (created instanceof ElysiaStatus) {
+        return created;
+      }
+      if (body.startSeeding) {
+        const seeded = await Effect.runPromise(
+          seedGeneratedTorrent(torrents, created.bytes, created.directory),
+        );
+        if (seeded instanceof ElysiaStatus) {
+          return seeded;
+        }
+      }
+      return form({
+        torrent: new File([created.bytes], created.filename, { type: "application/x-bittorrent" }),
+      });
+    },
+  )
   .guard({ idempotent: false })
+  .get("/settings", { administration: true }, ({ torrents }) => torrents.settings())
+  .patch(
+    "/settings",
+    { administration: true, body: settingsPatchSchema },
+    async ({ caller, torrents, torrentFolders, body, server, request }) => {
+      if (caller.kind !== "owner" && changesOwnerSettings(torrents.settings(), body)) {
+        return problem(403, { detail: "Change this on the server itself" });
+      }
+      if (body.network || body.clearProxyPassword || body.downloadPath !== undefined) {
+        server?.timeout(request, 0);
+      }
+      const settings = await torrents.updateSettings(body);
+      if (settings instanceof ElysiaStatus) {
+        return settings;
+      }
+      // The default thread follows the download folder.
+      Effect.runSync(torrentFolders.sync);
+      return settings;
+    },
+  )
+  .post(
+    "/torrents/reuse/preview",
+    { body: reuseSourceSchema, management: true },
+    ({ torrents, body, caller, server, request }) => {
+      server?.timeout(request, 0);
+      if (body.sourceDirectory !== undefined && caller.kind !== "owner") {
+        return problem(403, {
+          detail: "Only the owner can select an arbitrary source folder on the host",
+        });
+      }
+      return torrents.previewReuse(body);
+    },
+  )
+  .post(
+    "/torrents/reuse",
+    { body: reuseTorrentSchema, management: true },
+    ({ torrents, body, caller, server, request }) => {
+      server?.timeout(request, 0);
+      if (body.sourceDirectory !== undefined && caller.kind !== "owner") {
+        return problem(403, {
+          detail: "Only the owner can select an arbitrary source folder on the host",
+        });
+      }
+      return torrents.startReuse(body);
+    },
+  )
+  .get("/torrents/reuse/:operationId", { management: true }, ({ torrents, params }) =>
+    torrents.reuseProgress(params.operationId),
+  )
+  .post("/torrents/reuse/:operationId/cancel", { management: true }, ({ torrents, params }) =>
+    torrents.cancelReuse(params.operationId),
+  )
   .get(
     "/torrents/:id",
     {
       playback: true,
     },
     async ({ torrents, params }) => {
-      const detail = await torrents.call("detail", [params.id]);
+      const detail = await torrents.detail(params.id);
       if (detail instanceof ElysiaStatus) {
         return detail;
       }
       return libraryDetail(detail);
-    }
+    },
   )
   .get("/torrents/:id/host", { administration: true }, async ({ torrents, params }) => {
-    const detail = await torrents.call("detail", [params.id]);
+    const detail = await torrents.detail(params.id);
     if (detail instanceof ElysiaStatus) {
       return detail;
     }
@@ -54,11 +164,12 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
         return problem(403, { detail: "Choose one of the server's threads" });
       }
       const key = request.headers.get("idempotency-key");
-      const operationKey = key
-        ? new Bun.CryptoHasher("sha256").update(`${caller.principal}:add:${key}`).digest("hex")
-        : undefined;
-      return torrents.call("add", [body.source, { ...body, operationKey }]);
-    }
+      return torrents.add(body.source, {
+        ...body,
+        operationKey: key ? hash(`${caller.principal}:add:${key}`) : undefined,
+        publicOnly: caller.kind !== "owner",
+      });
+    },
   )
   .post(
     "/torrents/file",
@@ -67,46 +178,88 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
       if (body.downloadPath !== undefined && caller.kind !== "owner") {
         return problem(403, { detail: "Choose one of the server's threads" });
       }
-      return torrents.call("add", [
-        new Uint8Array(await body.file.arrayBuffer()),
-        {
-          destinationId: body.destinationId,
-          downloadPath: body.downloadPath,
-          operationKey: request.headers.has("idempotency-key")
-            ? new Bun.CryptoHasher("sha256")
-                .update(`${caller.principal}:add:${request.headers.get("idempotency-key")}`)
-                .digest("hex")
-            : undefined,
-          paused: body.paused === "true",
-          trackers: body.trackers?.split("\n"),
-        },
-      ]);
-    }
+      return torrents.add(new Uint8Array(await body.file.arrayBuffer()), {
+        destinationId: body.destinationId,
+        downloadPath: body.downloadPath,
+        operationKey: request.headers.has("idempotency-key")
+          ? hash(`${caller.principal}:add:${request.headers.get("idempotency-key")}`)
+          : undefined,
+        paused: body.paused === "true",
+        trackers: body.trackers?.split("\n"),
+      });
+    },
   )
   .post("/torrents/:id/pause", { management: true }, ({ torrents, params }) =>
-    torrents.call("pause", [params.id])
+    torrents.pause(params.id),
+  )
+  .put(
+    "/torrents/:id/organization",
+    { body: torrentOrganizationSchema, management: true },
+    async ({ torrents, storageRoots, caller, params, body, server, request }) => {
+      if (body.autoManaged) {
+        server?.timeout(request, 0);
+      }
+      if (body.autoManaged && caller.kind !== "owner") {
+        const destination = torrents
+          .snapshot(null, false)
+          .destinations.find((item) => item.id === (body.categoryId ?? "default"));
+        if (!destination) {
+          return problem(404, { detail: "Category not found" });
+        }
+        if (!(await Effect.runPromise(storageRoots.contains(destination.downloadPath)))) {
+          return problem(403, {
+            detail: "Choose a category inside one of the server's storage locations",
+          });
+        }
+      }
+      return torrents.updateOrganization(params.id, body);
+    },
   )
   .post("/torrents/:id/resume", { management: true }, ({ torrents, params }) =>
-    torrents.call("resume", [params.id])
+    torrents.resume(params.id),
+  )
+  .patch(
+    "/torrents/:id/options",
+    { body: torrentOptionsSchema, management: true },
+    ({ torrents, params, body }) => torrents.updateOptions(params.id, body),
+  )
+  .post(
+    "/torrents/:id/queue",
+    { body: queueActionSchema, management: true },
+    ({ torrents, params, body }) => torrents.moveQueue(params.id, body.position),
+  )
+  .post(
+    "/torrents/:id/ban",
+    { administration: true, body: banPeerSchema },
+    ({ torrents, params, body }) => torrents.banPeer(params.id, body.address),
   )
   .post("/torrents/:id/announce", { management: true }, ({ torrents, params }) =>
-    torrents.call("reannounce", [params.id])
+    torrents.reannounce(params.id),
   )
   .post("/torrents/:id/verify", { management: true }, ({ torrents, params }) =>
-    torrents.call("verify", [params.id])
+    torrents.verify(params.id),
   )
-  .post("/torrents/:id/repair", { management: true }, ({ torrents, params }) =>
-    torrents.call("repair", [params.id])
+  .post("/torrents/:id/repair", { management: true }, ({ torrents, params, server, request }) => {
+    server?.timeout(request, 0);
+    return torrents.repair(params.id);
+  })
+  .post(
+    "/torrents/:id/rename",
+    { body: renameTorrentSchema, owner: true },
+    ({ torrents, params, body, server, request }) => {
+      server?.timeout(request, 0);
+      return torrents.rename(params.id, body);
+    },
   )
   .post(
     "/torrents/:id/locate",
     { body: locateTorrentSchema, owner: true },
-    ({ torrents, params, body }) => torrents.call("locate", [params.id, body.downloadPath])
+    ({ torrents, params, body }) => torrents.locate(params.id, body.downloadPath),
   )
   .put(
     "/torrents/:id/trackers",
     { administration: true, body: trackersSchema },
-    ({ torrents, params, body }) => torrents.call("replaceTrackers", [params.id, body.urls])
+    ({ torrents, params, body }) => torrents.replaceTrackers(params.id, body.urls),
   )
   .delete(
     "/torrents/:id",
@@ -115,34 +268,30 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
       if (body.deleteFiles && !(caller.kind === "owner" || caller.device.canDeleteFiles)) {
         return problem(403, { detail: "Deleting downloaded files is not allowed for this device" });
       }
-      return torrents.call("remove", [
+      return torrents.remove(
         params.id,
         body.deleteFiles,
         request.headers.has("idempotency-key")
-          ? new Bun.CryptoHasher("sha256")
-              .update(`${caller.principal}:remove:${request.headers.get("idempotency-key")}`)
-              .digest("hex")
+          ? hash(`${caller.principal}:remove:${request.headers.get("idempotency-key")}`)
           : undefined,
-      ]);
-    }
+      );
+    },
   )
   .put(
     "/torrents/:id/files/:index",
     { body: filePrioritySchema, management: true },
     ({ torrents, params, body }) =>
-      torrents.call("priority", [params.id, Number(params.index), body.priority])
+      torrents.priority(params.id, Number(params.index), body.priority),
   )
   .post(
     "/torrents/:id/peers",
     { administration: true, body: addPeerSchema },
-    ({ torrents, params, body }) => torrents.call("addPeer", [params.id, body.peer])
+    ({ torrents, params, body }) => torrents.addPeer(params.id, body.peer),
   )
   .post("/bulk", { body: bulkActionSchema, management: true }, async ({ torrents, body }) => {
     const ids = body.ids ?? torrents.snapshot(null, false).torrents.map((torrent) => torrent.id);
     const results = await Promise.all(
-      ids.map((id) =>
-        body.action === "pause" ? torrents.call("pause", [id]) : torrents.call("resume", [id])
-      )
+      ids.map((id) => (body.action === "pause" ? torrents.pause(id) : torrents.resume(id))),
     );
     const failed = results.find((result) => result instanceof ElysiaStatus);
     if (failed) {
@@ -154,12 +303,12 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
     "/torrents/:id/files/:index/availability",
     { personal: true },
     async ({ torrents, params }) => {
-      const result = await torrents.call("file", [params.id, Number(params.index)]);
+      const result = await torrents.file(params.id, Number(params.index));
       if (result instanceof ElysiaStatus) {
         return result;
       }
       return { ok: true };
-    }
+    },
   )
   // The player reads media through ranged requests; the trailing name gives VLC the extension.
   .head(
@@ -167,7 +316,7 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
     { personal: true },
     async ({ torrents, params }) => {
       // The size comes from torrent metadata, so this answers before any piece arrives.
-      const detail = await torrents.call("detail", [params.id]);
+      const detail = await torrents.detail(params.id);
       if (detail instanceof ElysiaStatus) {
         return detail;
       }
@@ -182,7 +331,7 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
           "content-type": Bun.file(file.name).type,
         },
       });
-    }
+    },
   )
   .get(
     "/torrents/:id/files/:index/stream/:name",
@@ -209,7 +358,7 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
         set,
         signal: reading.signal,
       });
-    }
+    },
   )
   .get(
     "/torrents/:id/files/:index/content",
@@ -226,7 +375,7 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
         reserved();
       };
       // Saving requires the complete file; the read itself is the same bounded stream as playback.
-      const file = await torrents.call("file", [params.id, Number(params.index)]);
+      const file = await torrents.file(params.id, Number(params.index));
       if (file instanceof ElysiaStatus) {
         release();
         return file;
@@ -243,5 +392,5 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api" })
         set,
         signal: reading.signal,
       });
-    }
+    },
   );

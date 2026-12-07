@@ -1,6 +1,6 @@
 # Contributing to Tofu
 
-Tofu uses Bun, React/Furin, Elysia, WebTorrent and Electrobun. Use Bun for development and package management. Do not introduce Node, npm, Vite, or another torrent engine. Read [AGENTS.md](AGENTS.md) for the project constraints.
+Tofu uses Bun, React/Furin, Elysia, zigtorrent and Electrobun. Use Bun for development and package management. Do not introduce Node, npm, Vite, or another torrent engine. Read [AGENTS.md](AGENTS.md) for the project constraints.
 
 ## Setup
 
@@ -37,7 +37,7 @@ For changes to development/release isolation, build locally with `bun run build`
 - Use Conventional Commits, enforced by commitlint, and update [CHANGELOG.md](CHANGELOG.md) under Unreleased.
 - Keep shared types in `src/types.ts`, avoid default function parameters, and retain unknown statistics as `null` in the API and `—` in the interface.
 - Pause, resume, tracker changes, and folder changes must preserve downloaded data. File deletion requires an explicit user choice.
-- Changes to WebTorrent 3.0.21 require rerunning the torrent, library, and lifecycle scenarios.
+- Changes to the zigtorrent SDK or the libtorrent test peer binding require rerunning the torrent, library, and lifecycle scenarios.
 - Do not commit tokens, certificates, user databases, or downloaded files. Keep logs and reproductions free of personal data.
 - AI-assisted contributions require human review and supervision. Do not copy unattributed code. Be respectful.
 

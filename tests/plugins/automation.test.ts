@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+
 import { defaultAutomationPreferences } from "../../src/api/modules/automation/rules";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
@@ -13,7 +14,7 @@ test("an automation downloads a new matching release into its destination exactl
   await using upstream = provider(source);
   upstream.state.published = false;
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const server = await app.start();
@@ -23,7 +24,7 @@ test("an automation downloads a new matching release into its destination exactl
     await client.destinations.post({
       downloadPath: join(app.directory, "automated"),
       name: "Anime",
-    })
+    }),
   );
   const draft = {
     ...defaultAutomationPreferences,
@@ -47,23 +48,23 @@ test("an automation downloads a new matching release into its destination exactl
       sources: ["nyaa"],
       title: "Example",
       waitMinutes: 0,
-    })
+    }),
   );
   success(await client.automations({ id: rule.id }).run.post({}));
   expect(success(await client.state.get()).torrents).toHaveLength(0);
   upstream.state.published = true;
   const detected = success(await client.automations({ id: rule.id }).run.post({}));
   expect(detected.decisions).toContainEqual(
-    expect.objectContaining({ status: "added", torrentId: source.id })
+    expect.objectContaining({ status: "added", torrentId: source.id }),
   );
   const completed = await waitFor(
     async () => success(await client.torrents({ id: source.id }).get()),
-    (torrent) => torrent.status === "seeding"
+    (torrent) => torrent.status === "seeding",
   );
   expect(completed.destinationId).toBe(destination.id);
   expectBytes(
     await client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-    source.bytes
+    source.bytes,
   );
   const repeated = success(await client.automations({ id: rule.id }).run.post({}));
   expect(repeated.decisions.filter((decision) => decision.status === "added")).toHaveLength(1);
@@ -78,9 +79,9 @@ test("an automation downloads a new matching release into its destination exactl
   const restarted = await app.start();
   const restored = success(await restarted.client.automation.get());
   expect(restored.automations).toContainEqual(
-    expect.objectContaining({ id: rule.id, revision: 0 })
+    expect.objectContaining({ id: rule.id, revision: 0 }),
   );
   expect(restored.decisions).toContainEqual(
-    expect.objectContaining({ status: "added", torrentId: source.id })
+    expect.objectContaining({ status: "added", torrentId: source.id }),
   );
 });

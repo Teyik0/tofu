@@ -1,4 +1,5 @@
 import { Effect, Schema, Struct } from "effect";
+
 import { releaseSchema } from "../discovery/persistence";
 
 export const listStatusSchema = Schema.Literals([
@@ -19,7 +20,7 @@ const preferencesFields = {
   languages: Schema.Array(Schema.Literals(["VF", "VOSTFR", "MULTI"])).pipe(Schema.mutable),
   paused: Schema.Boolean,
   priority: Schema.Array(Schema.Literals(["language", "resolution", "source", "codec"])).pipe(
-    Schema.mutable
+    Schema.mutable,
   ),
   resolutions: strings,
   sources: strings,
@@ -65,21 +66,21 @@ const decisionSchema = Schema.Struct({
   release: releaseSchema,
   status: Schema.Literals(["waiting", "review", "adding", "added", "ignored", "error"]),
   supersedes: Schema.optional(
-    Schema.NullOr(Schema.Struct({ release: releaseSchema, torrentId: Schema.String }))
+    Schema.NullOr(Schema.Struct({ release: releaseSchema, torrentId: Schema.String })),
   ),
   torrentId: Schema.NullOr(Schema.String),
 });
 
 export const decodeAutomationPreferences = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Struct(preferencesFields).mapFields(Struct.map(Schema.optional)))
+  Schema.fromJsonString(Schema.Struct(preferencesFields).mapFields(Struct.map(Schema.optional))),
 );
 const decodeRule = Schema.decodeUnknownSync(Schema.fromJsonString(ruleSchema));
-const aniListRuleKey = /^anime-rule:\d+:([1-9]\d*)$/;
+const aniListRuleKey = /^anime-rule:\d+:(?<mediaId>[1-9]\d*)$/u;
 
 export function decodeAutomationRule(value: string) {
   const rule = decodeRule(value);
   if (rule.ownerId === "tofu.anilist" && rule.anilistId === undefined) {
-    const mediaId = Number(rule.key?.match(aniListRuleKey)?.[1]);
+    const mediaId = Number(rule.key?.match(aniListRuleKey)?.groups?.mediaId);
     if (Number.isSafeInteger(mediaId) && mediaId > 0) {
       return { ...rule, anilistId: mediaId };
     }
@@ -87,5 +88,5 @@ export function decodeAutomationRule(value: string) {
   return rule;
 }
 export const decodeAutomationDecision = Schema.decodeUnknownSync(
-  Schema.fromJsonString(decisionSchema)
+  Schema.fromJsonString(decisionSchema),
 );

@@ -10,8 +10,11 @@ export function remoteRelay(origin: string) {
       release: ReturnType<typeof Promise.withResolvers<void>>;
     } | null,
     identityHold: null as ReturnType<typeof Promise.withResolvers<void>> | null,
+    // Credentials the server issued through this relay, so tests can assert they never leak.
+    tokens: [] as string[],
   };
   const server = Bun.serve<{ cookie: string; upstream: WebSocket | null }>({
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: One relay request path keeps its test controls in order.
     async fetch(request, listener) {
       const url = new URL(request.url);
       if (url.pathname === "/_furin/events" && request.headers.get("upgrade") === "websocket") {
@@ -35,6 +38,12 @@ export function remoteRelay(origin: string) {
         forwarded.headers.set("origin", origin);
       }
       const response = await fetch(forwarded, { redirect: "error" });
+      if (url.pathname === "/api/auth/pair" && response.ok) {
+        const paired = (await response.clone().json()) as { token?: string };
+        if (paired.token) {
+          control.tokens.push(paired.token);
+        }
+      }
       if (gate) {
         gate.entered.resolve();
         await gate.release.promise;

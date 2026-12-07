@@ -6,8 +6,10 @@ const decodeDeclined = Schema.decodeUnknownResult(Schema.Struct({ error: Schema.
 const decodeCallbackToken = Schema.decodeUnknownResult(
   Schema.Struct({
     access_token: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
-  })
+  }),
 );
+
+const DECLINED = "AniList authorization was declined. Connect again when you are ready.";
 
 interface AuthorizationAttempt {
   deviceId?: string;
@@ -73,7 +75,7 @@ function callbackPage() {
         "referrer-policy": "no-referrer",
         "x-content-type-options": "nosniff",
       },
-    }
+    },
   );
 }
 
@@ -112,8 +114,8 @@ export class AniListAuthorization {
                 maxRequestBodySize: 16_384,
                 port: Number(redirect.port),
               }),
-          })
-        )
+          }),
+        ),
       );
       if (Result.isFailure(server)) {
         this.attempt = null;
@@ -157,20 +159,15 @@ export class AniListAuthorization {
       });
     }
     const fragment = new URLSearchParams(url.hash.slice(1));
-    const response = await this.accept(
+    const result = await this.accept(
       {
         access_token: fragment.get("access_token"),
         error: fragment.get("error"),
         state: fragment.get("state"),
       },
-      attempt
+      attempt,
     );
-    if (!response.ok) {
-      const result = (await response.json()) as { detail: string };
-      return response.status === 400
-        ? problem(400, { detail: result.detail })
-        : problem(502, { detail: result.detail });
-    }
+    return result instanceof ElysiaStatus ? result : undefined;
   }
 
   private async callback(request: Request, redirect: URL, attempt: AuthorizationAttempt) {
@@ -190,22 +187,24 @@ export class AniListAuthorization {
     ) {
       return callbackProblem("Invalid callback origin", 403);
     }
-    const body = await Effect.runPromise(
-      Effect.result(
-        Effect.tryPromise({
-          catch: (cause) => cause,
-          try: () => request.json(),
-        })
-      )
-    );
+    const body = await Effect.runPromise(Effect.result(Effect.tryPromise(() => request.json())));
     if (Result.isFailure(body)) {
       return callbackProblem("Invalid OAuth callback body", 400);
     }
-    return this.accept(body.success, attempt);
+    const result = await this.accept(body.success, attempt);
+    if (result instanceof ElysiaStatus) {
+      return callbackProblem(result.response.detail, result.status);
+    }
+    if (result.declined) {
+      return callbackProblem(DECLINED, 400);
+    }
+    return Response.json(
+      { connected: true },
+      { headers: { "cache-control": "no-store", "referrer-policy": "no-referrer" } },
+    );
   }
 
   private async accept(body: unknown, attempt: AuthorizationAttempt) {
-    const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer" };
     const state = decodeCallbackState(body);
     if (
       Result.isFailure(state) ||
@@ -213,31 +212,21 @@ export class AniListAuthorization {
       this.attempt !== attempt ||
       attempt.processing
     ) {
-      return callbackProblem(
-        "Invalid or expired OAuth callback. Restart the connection from Tofu.",
-        400
-      );
+      return problem(400, {
+        detail: "Invalid or expired OAuth callback. Restart the connection from Tofu.",
+      });
     }
+    // A decline is the user's choice, not a failure to report.
     if (Result.isSuccess(decodeDeclined(body))) {
       this.attempt = null;
-      this.error = "AniList authorization was declined. Connect again when you are ready.";
-      return callbackProblem(this.error, 400);
+      this.error = DECLINED;
+      return { declined: true };
     }
     const token = decodeCallbackToken(body);
     if (Result.isFailure(token)) {
-      return callbackProblem("Missing AniList access token", 400);
+      return problem(400, { detail: "Missing AniList access token" });
     }
     attempt.processing = true;
-    const failed = () => {
-      if (this.attempt === attempt) {
-        this.error =
-          "Unable to connect or load your AniList account. Return to Tofu and try again.";
-      }
-      return callbackProblem(
-        "Unable to connect or load your AniList account. Return to Tofu and try again.",
-        502
-      );
-    };
     using cleanup = new DisposableStack();
     cleanup.defer(() => {
       if (this.attempt === attempt) {
@@ -246,16 +235,21 @@ export class AniListAuthorization {
     });
     const completed = await Effect.runPromise(
       Effect.result(
-        Effect.tryPromise({
-          catch: (cause) => cause,
-          try: () => this.complete(token.success.access_token, () => this.attempt === attempt),
-        })
-      )
+        Effect.tryPromise(() =>
+          this.complete(token.success.access_token, () => this.attempt === attempt),
+        ),
+      ),
     );
     if (Result.isFailure(completed) || completed.success instanceof ElysiaStatus) {
-      return failed();
+      if (this.attempt === attempt) {
+        this.error =
+          "Unable to connect or load your AniList account. Return to Tofu and try again.";
+      }
+      return problem(502, {
+        detail: "Unable to connect or load your AniList account. Return to Tofu and try again.",
+      });
     }
-    return Response.json({ connected: true }, { headers });
+    return { declined: false };
   }
 
   close() {

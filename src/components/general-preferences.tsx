@@ -2,12 +2,13 @@ import { Form, getDeepError, reset } from "@formisch/react";
 import { useMutation, useQuery } from "@teyik0/furin/client";
 import { CheckIcon, LoaderCircleIcon } from "lucide-react";
 import { useState } from "react";
+
 import type { AutomationPreferences } from "../api/modules/automation/model";
 import { usePreferencesForm } from "../hooks/use-preferences-form";
 import { createAutomationMutations } from "../lib/automation-mutations";
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
-import { PreferenceFields } from "./automation-fields";
+import { PreferenceFields } from "./automation/automation-fields";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { FieldSet } from "./ui/field";
@@ -45,37 +46,38 @@ export function GeneralPreferences({
 
   return (
     <Form
-      className="automation-section general-preferences"
+      className="[&_[data-slot=field-legend]]:text-foreground! flex min-w-0 flex-col gap-4 [&_[data-slot=field-legend]]:mb-2! [&_[data-slot=field-legend]]:pl-0!"
       id="preferences-form"
       of={form}
       onSubmit={save}
     >
-      <header className="automation-section-title">
-        <div>
-          <h2>General preferences</h2>
-          <p>
-            New rules and AniList tracking start from these settings. Existing rules keep their own;
-            edit a rule to change it.
-          </p>
-        </div>
-      </header>
       {error && !busy ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <FieldSet aria-label="General preferences" className="rule-fields" disabled={busy}>
+      <FieldSet
+        aria-label="General preferences"
+        className="flex flex-col gap-3.5 [&>section:first-child]:border-t-0 [&>section:first-child]:pt-0"
+        disabled={busy}
+      >
         <PreferenceFields
           idPrefix="preferences"
           onChange={(next) => {
             setValue(next);
             setSaved(false);
           }}
+          sources={live?.plugins.filter((plugin) => plugin.id !== "anilist")}
           value={value}
         />
       </FieldSet>
-      <footer className="preferences-actions">
-        <p aria-live="polite" className="settings-feedback" id="preferences-feedback" role="status">
+      <footer className="sticky bottom-0 -mb-3.5 flex flex-wrap items-center justify-end gap-2 bg-[linear-gradient(transparent,var(--background)_30%)] py-3.5">
+        <p
+          aria-live="polite"
+          className="text-muted-foreground mr-auto min-h-5 flex-1 text-[12px]"
+          id="preferences-feedback"
+          role="status"
+        >
           {saved
             ? "Preferences saved. New rules will start from them."
             : dirty
