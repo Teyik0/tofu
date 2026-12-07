@@ -6,7 +6,6 @@ import {
   HardDriveIcon,
   LayersIcon,
   PencilIcon,
-  PlugIcon,
   PlusIcon,
   SettingsIcon,
   Trash2Icon,
@@ -28,7 +27,7 @@ import { useAsyncAction } from "../../hooks/use-async-action";
 import { api } from "../../lib/client";
 import { errorMessage } from "../../lib/errors";
 import type { ThreadSelection } from "../../lib/navigation";
-import { isSupersededNavigation, showDestination } from "../../lib/navigation";
+import { showDestination } from "../../lib/navigation";
 import type { ModalKind } from "../../state/workspace";
 import {
   anilistBackPathAtom,
@@ -228,17 +227,6 @@ export const DestinationSidebar = memo(
     // Editing threads needs their host folders, which only administrators receive.
     const editable = (id: string) =>
       remoteThread === null ? data?.host?.destinations.find((item) => item.id === id) : undefined;
-    const [navigationError, openPlugins] = useActionState<string | null, void>(async () => {
-      try {
-        await router.navigate({ to: "/plugins" });
-        return null;
-      } catch (cause) {
-        if (isSupersededNavigation(cause)) {
-          return null;
-        }
-        return errorMessage(cause, "Unable to open plugins");
-      }
-    }, null);
     const shiftHeld = useSyncExternalStore(
       subscribeToShift,
       getShiftHeldSnapshot,
@@ -512,29 +500,17 @@ export const DestinationSidebar = memo(
             <span className="flex items-center gap-0.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1">
               <ActionTooltip>
                 <Button
+                  aria-current={active === "settings" ? "page" : undefined}
                   aria-label="Settings"
                   disabled={!data}
-                  onClick={() => void router.navigate({ to: "/options" })}
+                  onClick={() => void router.navigate({ to: "/settings" })}
                   size="icon"
                   type="button"
-                  variant="ghost"
+                  variant={active === "settings" ? "secondary" : "ghost"}
                 >
                   <SettingsIcon />
                 </Button>
               </ActionTooltip>
-              {capabilities?.administer ? (
-                <ActionTooltip>
-                  <Button
-                    aria-label="Plugins"
-                    onClick={() => startTransition(() => openPlugins())}
-                    size="icon"
-                    type="button"
-                    variant="ghost"
-                  >
-                    <PlugIcon />
-                  </Button>
-                </ActionTooltip>
-              ) : null}
               {capabilities?.hostNative ? (
                 <ActionTooltip>
                   <Button
@@ -551,9 +527,9 @@ export const DestinationSidebar = memo(
               <SidebarUpdateAction />
             </span>
           </fieldset>
-          {(navigationError ?? browserError) !== null && (
+          {browserError !== null && (
             <p className="text-destructive text-xs" role="alert">
-              {navigationError ?? browserError}
+              {browserError}
             </p>
           )}
         </SidebarFooter>

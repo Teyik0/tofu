@@ -251,6 +251,7 @@ return { torrent: data };
 - Behavior changes require focused integration verification.
 - Run the full build for changes affecting packaging, native integration, startup, or the build pipeline.
 - Report the commands actually run, their results, and unverified behavior.
+- To launch and test the app, run `bun run dev --web` (web only, `http://localhost:3000`) unless the change needs the desktop app. It starts much faster than the full desktop dev session.
 
 ## Integration tests
 

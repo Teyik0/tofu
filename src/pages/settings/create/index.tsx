@@ -32,7 +32,7 @@ import { useAsyncAction } from "../../../hooks/use-async-action";
 import { api } from "../../../lib/client";
 import { sessionAtom } from "../../../state/workspace";
 
-export const route = defineRoute("/options/create/")
+export const route = defineRoute("/settings/create/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Create a torrent — Tofu" }] }))
   .page(() => {

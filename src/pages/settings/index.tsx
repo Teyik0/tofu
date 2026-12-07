@@ -15,7 +15,7 @@ import { errorMessage } from "../../lib/errors";
 import { dashboardAtom, sessionAtom } from "../../state/workspace";
 import { SettingsGroup, SettingsRow } from "./-settings-row";
 
-export const route = defineRoute("/options/")
+export const route = defineRoute("/settings/")
   .config({ mode: "ssr" })
   // Host instance details are read by the owner's browser, never during server rendering.
   .loader(() => ({ requestedAt: Date.now() }))

@@ -23,11 +23,11 @@ const detailPositionOptions = [
   { label: "Bottom", value: "bottom" },
 ] satisfies { label: string; value: DetailPosition }[];
 
-export const route = defineRoute("/options/appearance/")
+export const route = defineRoute("/settings/appearance/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Appearance settings — Tofu" }] }))
   .page(() => {
-    const { dashboard } = getRouteApi("/options/appearance").useLoaderData();
+    const { dashboard } = getRouteApi("/settings/appearance").useLoaderData();
     const [theme, setTheme] = useAtom(themeAtom);
     const [detailPosition, setDetailPosition] = useAtom(detailPositionAtom);
     if (!dashboard) {

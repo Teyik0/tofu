@@ -46,7 +46,7 @@ export const pluginsPlugin = new Elysia({ name: "tofu-plugins-api" })
     invalidate("/api/automation");
     invalidate("/api/plugins/rss");
     invalidate({ path: "/", type: "layout" });
-    invalidate({ path: "/plugins", type: "layout" });
+    invalidate({ path: "/settings/plugins", type: "page" });
     invalidate({ path: "/anilist", type: "page" });
   })
   .post("/plugins/rss", { body: rssSourceSchema }, ({ plugins, body }) =>

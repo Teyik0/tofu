@@ -20,7 +20,6 @@ export const sessionAtom = atom<ServerSession | null>(null);
 /** Connection to the displayed server, owned by the single live state driver. */
 export const connectionAtom = atom<"connecting" | "connected" | "reconnecting">("connecting");
 export const modalAtom = atom<ModalKind | null>(null);
-export const settingsBackPathAtom = atom("/");
 export const anilistBackPathAtom = atom<"/anilist" | "/anilist/notifications">("/anilist");
 export const anilistHasUpdatesAtom = atom(false);
 export const anilistNotificationRevisionAtom = atom(0);

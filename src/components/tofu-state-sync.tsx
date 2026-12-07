@@ -6,7 +6,7 @@ import { useCallback, useRef, useSyncExternalStore } from "react";
 import type { LibraryState } from "../api/modules/torrents/projection";
 import type { ThemePreference } from "../api/modules/torrents/settings-model";
 import { api } from "../lib/client";
-import { destinationFromPath, isPreferencesPath, selectedTorrentId } from "../lib/navigation";
+import { destinationFromPath, selectedTorrentId } from "../lib/navigation";
 import {
   anilistBackPathAtom,
   anilistHasUpdatesAtom,
@@ -14,7 +14,6 @@ import {
   connectionAtom,
   dashboardAtom,
   sessionAtom,
-  settingsBackPathAtom,
   themeAtom,
   themeStorageKey,
 } from "../state/workspace";
@@ -32,7 +31,6 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
   const authorization = useRef<string | null>(null);
   const theme = useAtomValue(themeAtom);
   const setTheme = useSetAtom(themeAtom);
-  const setBackPath = useSetAtom(settingsBackPathAtom);
   const setAniListBackPath = useSetAtom(anilistBackPathAtom);
   const setAniListHasUpdates = useSetAtom(anilistHasUpdatesAtom);
   const setAniListNotificationRevision = useSetAtom(anilistNotificationRevisionAtom);
@@ -224,14 +222,11 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
 
   const attachBackPaths = useCallback(
     (element: HTMLDivElement | null) => {
-      if (element && !isPreferencesPath(path)) {
-        setBackPath(path);
-      }
       if (element && inAniList) {
         setAniListBackPath(path);
       }
     },
-    [path, inAniList, setBackPath, setAniListBackPath],
+    [path, inAniList, setAniListBackPath],
   );
 
   const attachAniListBackPathExpiry = useCallback(

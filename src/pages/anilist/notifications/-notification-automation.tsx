@@ -128,7 +128,7 @@ export function NotificationAutomation({
         <Alert>
           <AlertDescription>
             No selected source is enabled. Choose a source below or enable one in{" "}
-            <Link to="/plugins">Plugins</Link>.
+            <Link to="/settings/plugins">Plugins</Link>.
           </AlertDescription>
         </Alert>
       )}

@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
 
 import type { LibraryState } from "../api/modules/torrents/projection";
-import { destinationFromPath, isPreferencesPath, threadFromPath } from "../lib/navigation";
+import { destinationFromPath, isSettingsPath, threadFromPath } from "../lib/navigation";
 import type { DevicePreferences } from "../state/workspace";
 import { createTofuStore, dashboardAtom, sessionAtom } from "../state/workspace";
 import { DestinationSidebar } from "./destinations/destination-sidebar";
@@ -44,9 +44,9 @@ export function WorkspaceLayout({
           style={{ "--sidebar-width": "232px", "--sidebar-width-icon": "56px" } as CSSProperties}
         >
           {/* The full-screen player stays inside the inset's stacking context, under a fixed sidebar. */}
-          {!(isPreferencesPath(path) || path.startsWith("/player/")) && (
+          {!path.startsWith("/player/") && (
             <DestinationSidebar
-              active={activeDestination}
+              active={isSettingsPath(path) ? "settings" : activeDestination}
               data={dashboard}
               remoteThread={remoteThread}
             />

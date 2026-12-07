@@ -9,7 +9,7 @@ import { useAsyncAction } from "../../hooks/use-async-action";
 import { usePluginForms } from "../../hooks/use-plugin-forms";
 import { api } from "../../lib/client";
 import { sessionAtom } from "../../state/workspace";
-import { PluginCard } from "../plugins/-plugin-card";
+import { PluginCard } from "../settings/plugins/-plugin-card";
 import { ErrorAlert } from "./-list-editor";
 
 export function EpisodePluginSetup({
