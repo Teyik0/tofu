@@ -64,6 +64,10 @@ function addedLinesInDiff(diff: string) {
       currentFile = row.slice("+++ b/".length).replace(trailingTab, "");
       added.set(currentFile, new Set());
     }
+    if (row.startsWith('+++ "b/')) {
+      currentFile = (JSON.parse(row.slice("+++ ".length)) as string).slice("b/".length);
+      added.set(currentFile, new Set());
+    }
     const hunk = diffHunk.exec(row)?.groups;
     if (hunk) {
       const lines = range(Number(hunk.start), Number(hunk.count ?? 1));
@@ -79,9 +83,11 @@ async function baseRef() {
   if (Bun.env.COMMENTS_BASE) {
     return Bun.env.COMMENTS_BASE;
   }
+  const merging = await $`git rev-parse -q --verify MERGE_HEAD`.cwd(root).nothrow().quiet();
+  const heads = merging.exitCode === 0 ? ["HEAD", "MERGE_HEAD"] : ["HEAD"];
   const mergeBases = await Promise.all(
     ["origin/main", "main"].map((branch) =>
-      $`git merge-base HEAD ${branch}`.cwd(root).nothrow().quiet(),
+      $`git merge-base ${branch} ${heads}`.cwd(root).nothrow().quiet(),
     ),
   );
   const found = mergeBases.find(({ exitCode }) => exitCode === 0);
