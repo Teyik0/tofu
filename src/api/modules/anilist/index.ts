@@ -29,7 +29,11 @@ import { anilistServicePlugin } from "./plugin";
 import type { AniListReleaseSearch } from "./release-search";
 
 const invalidateLibrary = { path: "/anilist", type: "page" } as const;
-export const anilistPlugin = new Elysia({ name: "tofu-anilist-api", prefix: "/anilist" })
+export const anilistPlugin = new Elysia({
+  name: "tofu-anilist-api",
+  prefix: "/anilist",
+  normalize: false,
+})
   .use(anilistServicePlugin)
   .use(automationServicePlugin)
   .use(releaseAutomationPlugin)
@@ -147,7 +151,6 @@ export const anilistPlugin = new Elysia({ name: "tofu-anilist-api", prefix: "/an
       cleanup.defer(async () => {
         await iterator.return?.();
       });
-      // biome-ignore lint/suspicious/noUnnecessaryConditions: The stream loop ends by returning when the iterator is done.
       while (true) {
         // biome-ignore lint/performance/noAwaitInLoops: Consume and forward each incremental search update in order.
         const next = await Effect.runPromise(

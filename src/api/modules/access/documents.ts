@@ -4,7 +4,7 @@ import { version } from "../../../../package.json";
 import { accessPlugin } from "./plugin";
 
 /** Public discovery stays outside the API prefix for other Tofu installations. */
-export const publicDocumentsPlugin = new Elysia({ name: "tofu-public-documents" })
+export const publicDocumentsPlugin = new Elysia({ name: "tofu-public-documents", normalize: false })
   .use(accessPlugin)
   .get("/.well-known/tofu", { public: true }, ({ access, set }) => {
     set.headers["cache-control"] = "no-store";

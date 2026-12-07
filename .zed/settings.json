@@ -78,11 +78,6 @@
   },
   "lsp": {
     "typescript-ls": {
-      // tsrs (Rust port of TS 7) instead of tsgo. Remove this block to go back to tsgo.
-      "binary": {
-        "path": "/Users/teyik0/.local/tsrs/node_modules/@tsrs/darwin-arm64/tsrs",
-        "arguments": ["--lsp", "--stdio"]
-      },
       "settings": {
         "package_version": "7.0.2",
         "typescript": {

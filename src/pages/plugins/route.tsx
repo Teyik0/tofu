@@ -21,8 +21,6 @@ import { sessionAtom } from "../../state/workspace";
 import { PluginCard } from "./-plugin-card";
 import { RssSources } from "./-rss-sources";
 
-const sections = [{ icon: PlugIcon, label: "Plugins", to: "/plugins" }] as const;
-
 export const route = defineRoute("/plugins")
   .config({ mode: "ssr" })
   .loader(() => ({ requestedAt: Date.now() }))
@@ -143,3 +141,5 @@ function PluginSections({ desktop, state }: { desktop: boolean; state: Automatio
     </>
   );
 }
+
+const sections = [{ icon: PlugIcon, label: "Plugins", to: "/plugins" }] as const;

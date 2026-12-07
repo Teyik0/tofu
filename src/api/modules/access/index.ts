@@ -30,7 +30,7 @@ import { checkTailscale } from "./tailscale/system";
 
 const SESSION_COOKIE_MAX_AGE = 365 * 86_400;
 
-export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api" })
+export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normalize: false })
   .use(desktopContext)
   .use(accessPlugin)
   .use(httpPolicyPlugin)

@@ -247,7 +247,7 @@ return { torrent: data };
 ## Development verification
 
 - Use `.agents/skills/tofu-verify/SKILL.md` to verify code changes.
-- Run `bun fix && bun tscheck` before handing off code changes.
+- Run `bun fix && bun check` before handing off code changes.
 - Behavior changes require focused integration verification.
 - Run the full build for changes affecting packaging, native integration, startup, or the build pipeline.
 - Report the commands actually run, their results, and unverified behavior.

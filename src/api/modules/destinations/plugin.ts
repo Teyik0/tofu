@@ -7,11 +7,17 @@ import { torrentServicePlugin } from "../torrents/plugin";
 import { Destinations } from "./service";
 import { StorageRoots } from "./storage-roots";
 
-export const storageRootsServicePlugin = new Elysia({ name: "tofu-storage-roots-service" })
+export const storageRootsServicePlugin = new Elysia({
+  name: "tofu-storage-roots-service",
+  normalize: false,
+})
   .use(databasePlugin)
   .use(torrentServicePlugin)
   .decorate("storageRoots", Context.get(services, StorageRoots));
 
-export const destinationsServicePlugin = new Elysia({ name: "tofu-destinations-service" })
+export const destinationsServicePlugin = new Elysia({
+  name: "tofu-destinations-service",
+  normalize: false,
+})
   .use(storageRootsServicePlugin)
   .decorate("destinations", Context.get(services, Destinations));

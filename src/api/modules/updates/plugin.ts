@@ -4,7 +4,7 @@ import { Elysia } from "elysia";
 import { services } from "../../lib/services-runtime";
 import { Updates } from "./service";
 
-export const updatesServicePlugin = new Elysia({ name: "tofu-updates-service" }).decorate(
-  "updates",
-  Context.get(services, Updates),
-);
+export const updatesServicePlugin = new Elysia({
+  name: "tofu-updates-service",
+  normalize: false,
+}).decorate("updates", Context.get(services, Updates));

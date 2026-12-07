@@ -9,7 +9,7 @@ import { accessPlugin } from "../access/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
 import { hostDetail, hostState, libraryState } from "../torrents/projection";
 
-export const dashboardPlugin = new Elysia({ name: "tofu-dashboard-api" })
+export const dashboardPlugin = new Elysia({ name: "tofu-dashboard-api", normalize: false })
   .use(desktopContext)
   .use(torrentServicePlugin)
   .use(accessPlugin)

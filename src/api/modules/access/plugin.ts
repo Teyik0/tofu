@@ -30,7 +30,7 @@ function atLeast(caller: Member, role: "management" | "administration") {
  * admission and fails with a literal 401 or 403 that Eden types preserve. Only `playback`
  * admits in-process dispatch, so server rendering can read Playback-safe data and nothing else.
  */
-export const accessPlugin = new Elysia({ name: "tofu-access" })
+export const accessPlugin = new Elysia({ name: "tofu-access", normalize: false })
   .use(databasePlugin)
   .decorate(Context.get(services, Access))
   .macro({

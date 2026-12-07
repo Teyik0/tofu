@@ -7,10 +7,6 @@ import { Button } from "../../../components/ui/button";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
-type Source = NonNullable<
-  Awaited<ReturnType<ReturnType<(typeof api)["linked-libraries"]>["play"]["post"]>>["data"]
->;
-
 export const route = defineRoute("/player/remote/")
   .config({
     mode: "ssr",
@@ -92,3 +88,7 @@ export const route = defineRoute("/player/remote/")
       />
     );
   });
+
+type Source = NonNullable<
+  Awaited<ReturnType<ReturnType<(typeof api)["linked-libraries"]>["play"]["post"]>>["data"]
+>;

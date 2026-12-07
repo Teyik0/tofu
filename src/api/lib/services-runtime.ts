@@ -13,4 +13,7 @@ export const services = await Effect.runPromise(
 );
 
 export const db = Context.get(services, Database);
-export const databasePlugin = new Elysia({ name: "tofu-database-service" }).decorate("db", db);
+export const databasePlugin = new Elysia({
+  name: "tofu-database-service",
+  normalize: false,
+}).decorate("db", db);

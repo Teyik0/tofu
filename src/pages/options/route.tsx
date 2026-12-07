@@ -16,17 +16,6 @@ import { useCallback } from "react";
 import { SettingsLayout } from "../../components/settings-layout";
 import { sessionAtom } from "../../state/workspace";
 
-const sections = [
-  { icon: SlidersHorizontalIcon, label: "General", to: "/options" },
-  { icon: ListFilterIcon, label: "Preferences", to: "/options/preferences" },
-  { icon: PaletteIcon, label: "Appearance", to: "/options/appearance" },
-  { icon: DownloadIcon, label: "Downloads", to: "/options/downloads" },
-  { icon: FilePlusIcon, label: "Create torrent", to: "/options/create" },
-  { icon: WaypointsIcon, label: "BitTorrent", to: "/options/bittorrent" },
-  { icon: GlobeIcon, label: "Connections", to: "/options/connections" },
-  { icon: RefreshCwIcon, label: "Updates", to: "/options/updates" },
-] as const;
-
 export const route = defineRoute("/options")
   .config({ mode: "ssr" })
   .layout(({ children, path }) => {
@@ -87,3 +76,14 @@ export const route = defineRoute("/options")
       </SettingsLayout>
     );
   });
+
+const sections = [
+  { icon: SlidersHorizontalIcon, label: "General", to: "/options" },
+  { icon: ListFilterIcon, label: "Preferences", to: "/options/preferences" },
+  { icon: PaletteIcon, label: "Appearance", to: "/options/appearance" },
+  { icon: DownloadIcon, label: "Downloads", to: "/options/downloads" },
+  { icon: FilePlusIcon, label: "Create torrent", to: "/options/create" },
+  { icon: WaypointsIcon, label: "BitTorrent", to: "/options/bittorrent" },
+  { icon: GlobeIcon, label: "Connections", to: "/options/connections" },
+  { icon: RefreshCwIcon, label: "Updates", to: "/options/updates" },
+] as const;

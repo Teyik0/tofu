@@ -1,0 +1,8 @@
+language js
+
+`expect($subject).$matcher($expected)` as $assertion where {
+  $subject <: or { `error`, `$_.error` },
+  $matcher <: or { `toEqual`, `toStrictEqual`, `toBe` },
+  $expected <: not or { `null`, `undefined` },
+  register_diagnostic(span=$assertion, message="Assert an Eden error with toMatchObject, not an exact match")
+}

@@ -13,16 +13,6 @@ import {
   themeStorageKey,
 } from "../../../state/workspace";
 
-const themeOptions = [
-  { label: "System (default)", value: "system" },
-  { label: "Light", value: "light" },
-  { label: "Dark", value: "dark" },
-] satisfies { label: string; value: ThemePreference }[];
-const detailPositionOptions = [
-  { label: "Right (default)", value: "right" },
-  { label: "Bottom", value: "bottom" },
-] satisfies { label: string; value: DetailPosition }[];
-
 export const route = defineRoute("/options/appearance/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Appearance settings — Tofu" }] }))
@@ -89,3 +79,13 @@ export const route = defineRoute("/options/appearance/")
       </div>
     );
   });
+
+const themeOptions = [
+  { label: "System (default)", value: "system" },
+  { label: "Light", value: "light" },
+  { label: "Dark", value: "dark" },
+] satisfies { label: string; value: ThemePreference }[];
+const detailPositionOptions = [
+  { label: "Right (default)", value: "right" },
+  { label: "Bottom", value: "bottom" },
+] satisfies { label: string; value: DetailPosition }[];

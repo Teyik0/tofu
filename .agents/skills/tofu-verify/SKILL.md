@@ -15,7 +15,7 @@ API, browser, desktop, remote connections, and workers where applicable.
 Run:
 
 ```sh
-bun fix && bun tscheck
+bun fix && bun check
 ```
 
 Keep failures outside the requested scope separate from regressions

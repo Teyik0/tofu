@@ -1,0 +1,6 @@
+language js
+
+`new Elysia($config)` as $instance where {
+  $config <: not contains `normalize: false`,
+  register_diagnostic(span=$instance, message="Pass normalize: false so Elysia rejects unknown input keys instead of silently dropping them")
+}

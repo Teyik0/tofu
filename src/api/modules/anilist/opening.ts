@@ -11,6 +11,7 @@ const animePath = /^\/anime\/[1-9]\d*(?:\/[^/]+)?\/?$/u;
 export const anilistOpeningPlugin = new Elysia({
   name: "tofu-anilist-opening",
   prefix: "/anilist",
+  normalize: false,
 })
   .use(desktopContext)
   .use(accessPlugin)

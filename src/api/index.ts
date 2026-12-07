@@ -36,7 +36,7 @@ import { torrentPlugin } from "./modules/torrents";
 import { torrentServicePlugin } from "./modules/torrents/plugin";
 import { updatesPlugin } from "./modules/updates";
 
-export const apiPlugin = new Elysia({ name: "tofu-api" })
+export const apiPlugin = new Elysia({ name: "tofu-api", normalize: false })
   .use(evlog(toMiddlewareOptions(config)))
   .use(anilistServicePlugin)
   .use(releaseAutomationPlugin)

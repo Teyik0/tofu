@@ -6,7 +6,10 @@ import { pluginRegistryPlugin } from "../plugins/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
 import { Discovery } from "./service";
 
-export const discoveryServicePlugin = new Elysia({ name: "tofu-discovery-service" })
+export const discoveryServicePlugin = new Elysia({
+  name: "tofu-discovery-service",
+  normalize: false,
+})
   .use(databasePlugin)
   .use(pluginRegistryPlugin)
   .use(torrentServicePlugin)

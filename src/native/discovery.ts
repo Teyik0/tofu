@@ -18,7 +18,6 @@ async function discoveryOutput(executable: string, args: string[]) {
     }
     reader.releaseLock();
   });
-  // biome-ignore lint/suspicious/noUnnecessaryConditions: The read loop ends by breaking at end of output or at the size bound.
   while (true) {
     // biome-ignore lint/performance/noAwaitInLoops: Bound output from one supervised DNS-SD process.
     const { done, value } = await reader.read();
