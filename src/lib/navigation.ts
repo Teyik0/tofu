@@ -24,13 +24,8 @@ export function threadFromPath(path: string) {
 
 export type ThreadSelection = NonNullable<ReturnType<typeof threadFromPath>>;
 
-export function isPreferencesPath(path: string) {
-  return (
-    path === "/options" ||
-    path.startsWith("/options/") ||
-    path === "/plugins" ||
-    path.startsWith("/plugins/")
-  );
+export function isSettingsPath(path: string) {
+  return path === "/settings" || path.startsWith("/settings/");
 }
 
 export function destinationFromPath(path: string, serverId: string) {
@@ -113,17 +108,4 @@ export async function showDestination(
   } else {
     await ignoreSuperseded(router.refresh());
   }
-}
-
-export function backToWorkspace(router: Router, path: string) {
-  const thread = threadFromPath(path);
-  return ignoreSuperseded(
-    thread
-      ? router.navigate({
-          params: thread,
-          resetScroll: false,
-          to: "/thread/:serverId/:threadId",
-        })
-      : router.navigate({ resetScroll: false, to: path === "/anilist" ? "/anilist" : "/" }),
-  );
 }

@@ -16,7 +16,7 @@ import { NetworkAccess } from "./-network-access";
 import { OwnConnection } from "./-own-connection";
 import { muted, ServerAddresses } from "./-server-addresses";
 
-export const route = defineRoute("/options/connections/")
+export const route = defineRoute("/settings/connections/")
   .config({ mode: "ssr" })
   // Remote access configuration is read by administrators' browsers, never while rendering.
   .loader(() => ({ requestedAt: Date.now() }))

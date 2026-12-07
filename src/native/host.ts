@@ -211,5 +211,5 @@ export async function openConnections(invitation?: string) {
     return;
   }
   const fragment = invitation ? `#${new URLSearchParams({ invitation })}` : "";
-  webview.loadURL(new URL(`/options/connections${fragment}`, webview.url).href);
+  webview.loadURL(new URL(`/settings/connections${fragment}`, webview.url).href);
 }

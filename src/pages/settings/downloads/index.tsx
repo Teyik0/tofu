@@ -31,7 +31,7 @@ import { useAutosaveField } from "../../../hooks/use-autosave-field";
 import { useSettingsAction } from "../../../hooks/use-settings-action";
 import { dashboardAtom, sessionAtom } from "../../../state/workspace";
 
-export const route = defineRoute("/options/downloads/")
+export const route = defineRoute("/settings/downloads/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "Download settings — Tofu" }] }))
   .page(() => {

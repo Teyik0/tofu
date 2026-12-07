@@ -406,7 +406,7 @@ function SearchContent({
                         <Button
                           onClick={() => {
                             close();
-                            void router.navigate({ to: "/plugins" });
+                            void router.navigate({ to: "/settings/plugins" });
                           }}
                           size="sm"
                           variant="link"

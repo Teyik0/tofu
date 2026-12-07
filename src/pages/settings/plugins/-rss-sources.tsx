@@ -1,10 +1,10 @@
 import { Form, getDeepError, reset, useField, useForm } from "@formisch/react";
 import { useMutation, useQuery } from "@teyik0/furin/client";
 
-import { rssSourceSchema } from "../../api/modules/plugins/model";
-import type { Plugins } from "../../api/modules/plugins/service";
-import { Alert, AlertDescription } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
+import { rssSourceSchema } from "../../../api/modules/plugins/model";
+import type { Plugins } from "../../../api/modules/plugins/service";
+import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { Button } from "../../../components/ui/button";
 import {
   Field,
   FieldContent,
@@ -14,12 +14,12 @@ import {
   FieldLegend,
   FieldSet,
   FieldTitle,
-} from "../../components/ui/field";
-import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
-import { useAsyncAction } from "../../hooks/use-async-action";
-import { api } from "../../lib/client";
-import { errorMessage } from "../../lib/errors";
+} from "../../../components/ui/field";
+import { Input } from "../../../components/ui/input";
+import { Switch } from "../../../components/ui/switch";
+import { useAsyncAction } from "../../../hooks/use-async-action";
+import { api } from "../../../lib/client";
+import { errorMessage } from "../../../lib/errors";
 
 type RssSource = ReturnType<Plugins["Service"]["rssSources"]>[number];
 

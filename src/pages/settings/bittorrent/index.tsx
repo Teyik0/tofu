@@ -33,7 +33,7 @@ import { useSettingsAction } from "../../../hooks/use-settings-action";
 import { api } from "../../../lib/client";
 import { dashboardAtom, sessionAtom } from "../../../state/workspace";
 
-export const route = defineRoute("/options/bittorrent/")
+export const route = defineRoute("/settings/bittorrent/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "BitTorrent settings — Tofu" }] }))
   .page(() => {
