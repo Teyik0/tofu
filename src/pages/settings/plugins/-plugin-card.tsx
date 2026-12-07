@@ -4,24 +4,24 @@ import { useRouter } from "@teyik0/furin/link";
 import { ExternalLinkIcon, LoaderCircleIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
-import type { PluginConfiguration, PluginState } from "../../api/modules/plugins/model";
-import { pluginCredentialPages } from "../../api/modules/plugins/model";
-import { Alert, AlertDescription } from "../../components/ui/alert";
-import { Badge } from "../../components/ui/badge";
-import { Button, buttonVariants } from "../../components/ui/button";
+import type { PluginConfiguration, PluginState } from "../../../api/modules/plugins/model";
+import { pluginCredentialPages } from "../../../api/modules/plugins/model";
+import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { Badge } from "../../../components/ui/badge";
+import { Button, buttonVariants } from "../../../components/ui/button";
 import {
   Field,
   FieldContent,
   FieldDescription,
   FieldGroup,
   FieldLabel,
-} from "../../components/ui/field";
-import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
-import { api } from "../../lib/client";
-import { errorMessage } from "../../lib/errors";
-import type { PluginForm } from "../../lib/plugin-forms";
-import { confirmPluginConfiguration } from "../../lib/plugin-forms";
+} from "../../../components/ui/field";
+import { Input } from "../../../components/ui/input";
+import { Switch } from "../../../components/ui/switch";
+import { api } from "../../../lib/client";
+import { errorMessage } from "../../../lib/errors";
+import type { PluginForm } from "../../../lib/plugin-forms";
+import { confirmPluginConfiguration } from "../../../lib/plugin-forms";
 
 type PluginCommand = { type: "configure"; configuration: PluginConfiguration } | { type: "test" };
 

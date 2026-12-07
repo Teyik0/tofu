@@ -100,9 +100,8 @@
       "includes": [
         "src/components/**",
         "src/pages/anilist/-*.{ts,tsx}",
-        "src/pages/options/connections/-*.tsx",
-        "src/pages/plugins/-plugin-*.tsx",
-        "src/pages/plugins/-use-plugin-card.ts",
+        "src/pages/settings/connections/-*.tsx",
+        "src/pages/settings/plugins/-plugin-*.tsx",
       ],
       "linter": {
         "rules": {

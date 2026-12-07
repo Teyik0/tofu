@@ -18,7 +18,7 @@ import { muted, ServerAddresses } from "./-server-addresses";
 
 export type ConnectionsState = NonNullable<Awaited<ReturnType<typeof api.connections.get>>["data"]>;
 
-export const route = defineRoute("/options/connections/")
+export const route = defineRoute("/settings/connections/")
   .config({ mode: "ssr" })
   // Remote access configuration is read by administrators' browsers, never while rendering.
   .loader(() => ({ requestedAt: Date.now() }))

@@ -7,7 +7,7 @@ import { GeneralPreferences } from "../../../components/general-preferences";
 import { api } from "../../../lib/client";
 import { sessionAtom } from "../../../state/workspace";
 
-export const route = defineRoute("/options/preferences/")
+export const route = defineRoute("/settings/preferences/")
   .config({ mode: "ssr" })
   .head(() => ({ meta: [{ title: "General preferences — Tofu" }] }))
   .page(() => {

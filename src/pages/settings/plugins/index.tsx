@@ -1,32 +1,30 @@
 import { defineRoute } from "@teyik0/furin";
 import { useRouter } from "@teyik0/furin/link";
 import { useAtomValue } from "jotai";
-import { PlugIcon, RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { startTransition, useActionState, useState } from "react";
 
-import type { AutomationState } from "../../api/modules/automation/model";
-import type { PluginId } from "../../api/modules/plugins/model";
-import { AccessRequired, SettingsSkeleton } from "../../components/access-required";
-import { SettingsLayout } from "../../components/settings-layout";
-import { Alert, AlertDescription } from "../../components/ui/alert";
-import { Button } from "../../components/ui/button";
-import { FieldGroup, FieldLegend, FieldSet } from "../../components/ui/field";
-import { useMountedLoad } from "../../hooks/use-mounted-load";
-import { usePluginForms } from "../../hooks/use-plugin-forms";
-import { api } from "../../lib/client";
-import { errorMessage } from "../../lib/errors";
-import { isSupersededNavigation } from "../../lib/navigation";
-import type { PluginForms } from "../../lib/plugin-forms";
-import { sessionAtom } from "../../state/workspace";
+import type { AutomationState } from "../../../api/modules/automation/model";
+import type { PluginId } from "../../../api/modules/plugins/model";
+import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
+import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { Button } from "../../../components/ui/button";
+import { FieldGroup, FieldLegend, FieldSet } from "../../../components/ui/field";
+import { useMountedLoad } from "../../../hooks/use-mounted-load";
+import { usePluginForms } from "../../../hooks/use-plugin-forms";
+import { api } from "../../../lib/client";
+import { errorMessage } from "../../../lib/errors";
+import { isSupersededNavigation } from "../../../lib/navigation";
+import type { PluginForms } from "../../../lib/plugin-forms";
+import { sessionAtom } from "../../../state/workspace";
 import { PluginCard } from "./-plugin-card";
 import { RssSources } from "./-rss-sources";
 
-const sections = [{ icon: PlugIcon, label: "Plugins", to: "/plugins" }] as const;
-
-export const route = defineRoute("/plugins")
+export const route = defineRoute("/settings/plugins/")
   .config({ mode: "ssr" })
   .loader(() => ({ requestedAt: Date.now() }))
-  .layout(({ children, path, requestedAt }) => {
+  .head(() => ({ meta: [{ title: "Plugins — Tofu" }] }))
+  .page(({ requestedAt }) => {
     const router = useRouter();
     const session = useAtomValue(sessionAtom);
     const administer = session?.capabilities.administer === true;
@@ -35,7 +33,7 @@ export const route = defineRoute("/plugins")
       null,
     );
     // The loader epoch invalidates privileged browser reads after a successful route refresh.
-    const loadPlugins = useMountedLoad<HTMLParagraphElement>(
+    const loadPlugins = useMountedLoad<HTMLDivElement>(
       [administer, requestedAt],
       async (signal) => {
         if (!administer) {
@@ -82,12 +80,15 @@ export const route = defineRoute("/plugins")
     } else if (loaded) {
       content = <PluginSections desktop={desktop} state={loaded.state} />;
     }
+    // The ref callback only runs while an element renders, so this anchor always renders.
     return (
-      <SettingsLayout
-        actions={
+      <div ref={loadPlugins} style={{ display: "contents" }}>
+        {administer ? (
           <Button
+            className="-mt-4 self-end"
             disabled={isRefreshing}
             onClick={() => startTransition(() => refreshAction())}
+            size="sm"
             variant="ghost"
           >
             <RefreshCwIcon
@@ -96,25 +97,14 @@ export const route = defineRoute("/plugins")
             />
             Refresh
           </Button>
-        }
-        contentClassName="[&>[hidden]]:hidden"
-        navigationLabel="Plugin sections"
-        path={path}
-        sections={sections}
-        title="Plugins"
-      >
-        <p className="text-muted-foreground mb-3 text-[13px]" ref={loadPlugins}>
-          Plugins on {session?.server.name ?? "this server"}. Enable the sources and integrations it
-          uses.
-        </p>
+        ) : null}
         {refreshError ? (
           <Alert>
             <AlertDescription>{refreshError}</AlertDescription>
           </Alert>
         ) : null}
         {content}
-        {children}
-      </SettingsLayout>
+      </div>
     );
   });
 
