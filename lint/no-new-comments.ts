@@ -6,6 +6,8 @@ const root = `${import.meta.dir}/..`;
 const sourceFiles = ["*.ts", "*.tsx"];
 const toolDirective = /^\s*(?:biome-ignore|@ts-expect-error|\/ <reference)/u;
 const diffHunk = /^@@ .* \+(?<start>\d+)(?:,(?<count>\d+))? @@/u;
+const staged = Bun.argv.includes("--staged");
+const trailingTab = /\t$/u;
 
 const baseCommit = await baseRef();
 const files = await addedLinesByFile(baseCommit);
@@ -33,12 +35,14 @@ process.exit(newComments.length > 0 ? 1 : 0);
 
 async function addedLinesByFile(base: string) {
   const [diff, untracked] = await Promise.all([
-    $`git -c core.quotePath=false diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --diff-filter=d ${base} -- ${sourceFiles}`
+    $`git -c core.quotePath=false diff ${staged ? ["--cached"] : []} --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ --diff-filter=d ${base} -- ${sourceFiles}`
       .cwd(root)
       .text(),
-    $`git -c core.quotePath=false ls-files --others --exclude-standard -- ${sourceFiles}`
-      .cwd(root)
-      .text(),
+    staged
+      ? ""
+      : $`git -c core.quotePath=false ls-files --others --exclude-standard -- ${sourceFiles}`
+          .cwd(root)
+          .text(),
   ]);
   const created = await Promise.all(
     untracked
@@ -57,7 +61,7 @@ function addedLinesInDiff(diff: string) {
   let currentFile = "";
   for (const row of diff.split("\n")) {
     if (row.startsWith("+++ b/")) {
-      currentFile = row.slice("+++ b/".length);
+      currentFile = row.slice("+++ b/".length).replace(trailingTab, "");
       added.set(currentFile, new Set());
     }
     const hunk = diffHunk.exec(row)?.groups;
@@ -113,5 +117,5 @@ function range(start: number, count: number) {
 }
 
 function read(path: string) {
-  return Bun.file(`${root}/${path}`).text();
+  return staged ? $`git show ${`:${path}`}`.cwd(root).text() : Bun.file(`${root}/${path}`).text();
 }

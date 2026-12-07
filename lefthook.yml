@@ -10,7 +10,7 @@ pre-commit:
       glob: "*.{js,jsx,ts,tsx,json,jsonc,css}"
 
     - name: no new comments
-      run: bun run lint:comments
+      run: bun run lint:comments --staged
       glob: "*.{ts,tsx}"
 
     - name: unused code (knip)
