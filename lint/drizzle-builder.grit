@@ -1,8 +1,6 @@
 language js
 
-JsTemplateExpression(tag = `sql`, elements = $parts) as $template where {
-  $parts <: some JsTemplateChunkElement() as $chunk where {
-    $chunk <: r"(?s)(?:[^']*'[^']*')*[^']*\"[A-Za-z_]\w*\".*"
-  },
+JsTemplateExpression(tag = `sql`) as $template where {
+  $template <: r"(?s)sql`(?:[^'\"$]|\$\{[^}]*\}|\$[^{]|'[^']*')*\"[A-Za-z_]\w*\".*",
   register_diagnostic(span=$template, message="Quoted column in sql``: interpolate the drizzle column instead")
 }
