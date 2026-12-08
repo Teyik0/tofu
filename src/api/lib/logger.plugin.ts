@@ -42,7 +42,11 @@ export function logOperation(level: LogLevel, fields: Record<string, unknown>) {
   log.emit();
 }
 
-export const loggerPlugin = new Elysia({ name: "tofu-logger", normalize: false })
+export const loggerPlugin = new Elysia({
+  name: "tofu-logger",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .wrap((fetch) => (request, ...rest) => {
     const handle = integration.start(request, options);
     if (handle.skipped) {

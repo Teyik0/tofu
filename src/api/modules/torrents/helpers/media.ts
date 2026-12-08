@@ -6,8 +6,8 @@ import { Effect, Result } from "effect";
 import type { Context } from "elysia";
 import { ElysiaStatus, problem } from "elysia";
 
-import type { TorrentClient } from "../service";
 import { logOperation } from "../../../lib/logger.plugin";
+import type { TorrentClient } from "../service";
 
 const CHUNK = 256 * 1024;
 const RANGE_LIMIT = 4 * 1024 * 1024;

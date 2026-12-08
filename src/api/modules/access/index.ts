@@ -11,8 +11,8 @@ import { Elysia, ElysiaStatus, problem } from "elysia";
 import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
 import { instance } from "../../lib/instance";
-import { cookieName } from "./helpers/admission";
 import { loggerPlugin } from "../../lib/logger.plugin";
+import { cookieName } from "./helpers/admission";
 import {
   connectionsUpdateSchema,
   deviceChangeSchema,

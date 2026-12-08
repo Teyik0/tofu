@@ -4,12 +4,12 @@ import { Cause, Context, Effect, Fiber, Layer } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
 
+import { logOperation } from "../../../lib/logger.plugin";
 import type { EpisodeSource } from "../../linked-libraries/helpers/availability";
 import { findEpisodeSources } from "../../linked-libraries/helpers/availability";
 import { Plugins } from "../../plugins/service";
 import { TorrentClient } from "../../torrents/service";
 import type { AniListRequest } from "../graphql/transport";
-import { logOperation } from "../../../lib/logger.plugin";
 import {
   notificationAvailabilityQueries,
   notificationTypes,
