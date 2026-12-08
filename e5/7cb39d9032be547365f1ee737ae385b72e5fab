@@ -1,0 +1,555 @@
+src/api/modules/remote-servers/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 10
+src/components/global-search.tsx
+  s_61857a374cf81f::t_01a537334bfe92 13
+src/api/modules/automation/service.ts
+  s_61857a374cf81f::t_4987378361f065 24-29
+  s_61857a374cf81f::t_01a537334bfe92 10,16,23
+  s_61857a374cf81f::t_20ae6a27f1c19e 31-33
+  s_61857a374cf81f::t_8d1233ed8b492c 30
+src/hooks/use-torrent-library.ts
+  s_61857a374cf81f::t_01a537334bfe92 6
+src/pages/anilist/-library-results.tsx
+  s_61857a374cf81f::t_4987378361f065 1-5
+src/api/modules/player/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 3,8,11,19
+lint/formisch-forms.grit
+  s_61857a374cf81f::t_59129242fd6406 1-5
+lint/integration-tests.grit
+  s_61857a374cf81f::t_59129242fd6406 1-7
+src/components/anilist/panel.tsx
+  s_61857a374cf81f::t_4987378361f065 16
+src/lib/global-search.ts
+  s_61857a374cf81f::t_01a537334bfe92 2
+tests/torrents/udp-trackers.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 3
+lint/isomorphic-client.grit
+  s_61857a374cf81f::t_59129242fd6406 1-11
+src/api/modules/torrents/helpers/engine.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-518
+src/api/index.ts
+  s_61857a374cf81f::t_4987378361f065 8,11
+  s_61857a374cf81f::t_fe51bdc0f75d66 35-39
+tests/helpers/servers/torrent-lifecycle-server.ts
+  s_61857a374cf81f::t_cecfdf035b1147 28
+  s_61857a374cf81f::t_fe51bdc0f75d66 35,38-45
+src/components/torrent-renames.tsx
+  s_61857a374cf81f::t_01a537334bfe92 5
+lint/module-layout.grit
+  s_61857a374cf81f::t_759ea5c44a4538 3-18
+  s_61857a374cf81f::t_e6e516862e52c2 21
+  s_61857a374cf81f::t_47cf2c5982b9c7 19-20
+  s_61857a374cf81f::t_fed3539d675ade 1-2,22
+src/api/modules/remote-servers/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 15
+src/api/modules/automation/index.ts
+  s_61857a374cf81f::t_4987378361f065 7
+  s_61857a374cf81f::t_fe51bdc0f75d66 11-15
+src/api/modules/desktop/helpers/associations.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-62
+src/api/modules/discovery/helpers/sources.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-59
+src/api/modules/anilist/services/catalog.ts
+  s_61857a374cf81f::t_4987378361f065 7
+  s_61857a374cf81f::t_20ae6a27f1c19e 9-12
+  s_61857a374cf81f::t_01a537334bfe92 1-6,8,13-86
+src/api/modules/anilist/services/release-search.ts
+  s_61857a374cf81f::t_4987378361f065 7
+  s_61857a374cf81f::t_20ae6a27f1c19e 21-25
+  s_61857a374cf81f::t_01a537334bfe92 1-6,8-20,26-118
+src/api/modules/torrents/helpers/controls.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-11,13-447
+  s_61857a374cf81f::t_4987378361f065 12
+src/components/modals/modal.tsx
+  s_61857a374cf81f::t_01a537334bfe92 1
+  s_61857a374cf81f::t_4987378361f065 3-6
+src/api/modules/access/services/access.ts
+  s_61857a374cf81f::t_4987378361f065 7,12-13
+  s_61857a374cf81f::t_01a537334bfe92 1-6,8-11,14,17-321
+  s_61857a374cf81f::t_20ae6a27f1c19e 15-16
+src/components/opened-torrents.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6
+src/pages/anilist/-use-list-editor.ts
+  s_61857a374cf81f::t_01a537334bfe92 7
+  s_61857a374cf81f::t_4987378361f065 8
+src/components/automation/compact-automation-fields.tsx
+  s_61857a374cf81f::t_01a537334bfe92 5
+src/pages/settings/index.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6
+tests/plugins/automation.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 5
+tests/plugins/generic-automation.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 3
+src/hooks/use-global-search.ts
+  s_61857a374cf81f::t_01a537334bfe92 7,10
+tests/torrents/network-discovery.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 7
+src/api/modules/updates/service.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 29-32
+src/api/modules/player/services/positions.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-8,14-111
+  s_61857a374cf81f::t_20ae6a27f1c19e 9-13
+src/api/lib/services-layer.ts
+  s_61857a374cf81f::t_01a537334bfe92 4,8-10,13-14,16,19-20,24-26
+  s_61857a374cf81f::t_4987378361f065 12,23
+src/components/automation/automation-section.tsx
+  s_61857a374cf81f::t_61627adfb84f43 13
+  s_61857a374cf81f::t_01a537334bfe92 14
+src/pages/anilist/-library-cards.tsx
+  s_61857a374cf81f::t_4987378361f065 6-10
+src/pages/anilist/-library-settings.tsx
+  s_61857a374cf81f::t_01a537334bfe92 3,5
+src/pages/(login)/signed-out/index.tsx
+  s_61857a374cf81f::t_fe51bdc0f75d66 18-21
+src/api/modules/torrents/services/creation.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-9,11-12,18-155
+  s_61857a374cf81f::t_4987378361f065 10
+  s_61857a374cf81f::t_20ae6a27f1c19e 13-17
+src/api/modules/player/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 11,17
+  s_61857a374cf81f::t_01a537334bfe92 5-6
+tests/helpers/servers/updates-server.ts
+  s_61857a374cf81f::t_4987378361f065 7
+  s_61857a374cf81f::t_fe51bdc0f75d66 10-14
+src/api/modules/plugins/helpers/credentials.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-5,7-82
+  s_61857a374cf81f::t_4987378361f065 6
+src/api/modules/remote-servers/service.ts
+  s_61857a374cf81f::t_01a537334bfe92 10-12
+  s_61857a374cf81f::t_20ae6a27f1c19e 15-17
+  s_61857a374cf81f::t_e6fc6080d139f6 14
+src/api/modules/torrents/helpers/types.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-166
+tests/torrents/network.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 9
+src/api/modules/automation/helpers/rules.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-3,5-192,220
+  s_61857a374cf81f::t_aa50c9dc54ef79 4,193-219
+src/api/modules/torrents/helpers/persistence.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-251
+src/api/modules/dashboard/service.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-9,14-142
+  s_61857a374cf81f::t_20ae6a27f1c19e 10-13
+src/api/modules/linked-libraries/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 3,14,19,24,31,36
+src/pages/settings/downloads/index.tsx
+  s_61857a374cf81f::t_01a537334bfe92 9
+  s_61857a374cf81f::t_4987378361f065 10-13
+lint/service-first.grit
+  s_61857a374cf81f::t_fed3539d675ade 1-7
+tests/plugins/removal.test.ts
+  s_61857a374cf81f::t_9508a5cfea6d8d 5,54-56,59-63
+src/state/workspace.ts
+  s_61857a374cf81f::t_01a537334bfe92 4-5
+src/lib/anilist-score.ts
+  s_61857a374cf81f::t_01a537334bfe92 1
+src/pages/anilist/-episode-modal.tsx
+  s_61857a374cf81f::t_01a537334bfe92 7,9-10
+lint/no-test-hooks.grit
+  s_61857a374cf81f::t_59129242fd6406 1-6
+src/components/status-glyph.tsx
+  s_61857a374cf81f::t_01a537334bfe92 1
+lint/no-throw-in-routes.grit
+  s_61857a374cf81f::t_59129242fd6406 1-5
+src/api/modules/access/helpers/grants.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-36
+src/components/torrent-reuse.tsx
+  s_61857a374cf81f::t_4987378361f065 7
+lint/typebox-strict.grit
+  s_61857a374cf81f::t_cbcc8cae99ade3 1-3,6-7,10-12
+  s_61857a374cf81f::t_2e819e6195a131 4-5,8-9
+src/components/detail/detail-panels.tsx
+  s_61857a374cf81f::t_01a537334bfe92 7-8
+src/api/modules/remote-servers/helpers/remote-threads.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-10,12-143,145-150,151-590
+.github/workflows/release.yml
+  s_61857a374cf81f::t_05fb32da6dd4b0 69,73
+src/desktop.ts
+  s_61857a374cf81f::t_01a537334bfe92 8
+src/api/modules/anilist/helpers/releases.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-2,4-202
+  s_61857a374cf81f::t_4987378361f065 3
+src/pages/anilist/notifications/index.tsx
+  s_61857a374cf81f::t_4987378361f065 7
+src/api/modules/torrents/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 12,21
+  s_61857a374cf81f::t_4987378361f065 5
+  s_61857a374cf81f::t_01a537334bfe92 6-7
+lint/elysia-strict-input.grit
+  s_61857a374cf81f::t_cecfdf035b1147 6-10,13
+src/pages/player/$id/index.tsx
+  s_61857a374cf81f::t_fe51bdc0f75d66 10-11
+src/pages/anilist/notifications/-notification-row.tsx
+  s_61857a374cf81f::t_01a537334bfe92 4-5,7
+tests/anilist/automation.test.ts
+  s_61857a374cf81f::t_a1c2f4e019ef6e 69-71,78-80
+  s_61857a374cf81f::t_9508a5cfea6d8d 3
+  s_61857a374cf81f::t_0b3286f165fe4d 63
+tests/helpers/reuse-torrent.ts
+  s_61857a374cf81f::t_44f7fbfebbe26b 24-32
+  s_61857a374cf81f::t_c07caa760ce278 6,22-23
+src/pages/settings/bittorrent/index.tsx
+  s_61857a374cf81f::t_01a537334bfe92 12-14
+src/api/modules/torrents/helpers/verification.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-7,8-9,12-321,323-327,328-334,336-340,341-484
+  s_61857a374cf81f::t_4987378361f065 11
+src/pages/thread/$serverId/$threadId/index.tsx
+  s_61857a374cf81f::t_fe51bdc0f75d66 12-19
+src/api/modules/torrents/services/zigtorrent.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 8-9
+  s_61857a374cf81f::t_01a537334bfe92 1-7,10-53
+src/pages/anilist/hooks/-use-anilist-releases.tsx
+  s_61857a374cf81f::t_01a537334bfe92 3
+  s_61857a374cf81f::t_4987378361f065 4
+src/api/modules/discovery/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 10-14
+src/api/modules/automation/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 22-23,28,53,84,166
+src/api/modules/access/plugin.ts
+  s_61857a374cf81f::t_01a537334bfe92 6
+  s_61857a374cf81f::t_4987378361f065 9
+  s_61857a374cf81f::t_fe51bdc0f75d66 33-37
+src/api/modules/anilist/helpers/editor.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-102
+src/api/modules/destinations/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 13,22
+  s_61857a374cf81f::t_01a537334bfe92 8
+src/api/modules/anilist/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 36
+  s_61857a374cf81f::t_01a537334bfe92 13-14,29
+tests/helpers/reuse-recovery.ts
+  s_61857a374cf81f::t_01a537334bfe92 5
+src/components/automation/automation-center.tsx
+  s_61857a374cf81f::t_01a537334bfe92 12
+src/api/modules/anilist/helpers/persistence.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-121
+src/api/modules/anilist/helpers/types.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-88
+src/api/modules/anilist/service.ts
+  s_61857a374cf81f::t_01a537334bfe92 19,26,36,43
+  s_61857a374cf81f::t_20ae6a27f1c19e 46-49
+  s_61857a374cf81f::t_4987378361f065 17,23-25,44
+  s_61857a374cf81f::t_88364f3c2ac77a 45
+src/components/anilist/status.ts
+  s_61857a374cf81f::t_01a537334bfe92 1
+src/pages/anilist/-browse-filters.tsx
+  s_61857a374cf81f::t_01a537334bfe92 9
+  s_61857a374cf81f::t_4987378361f065 5-8
+.github/workflows/ci.yml
+  s_61857a374cf81f::t_05fb32da6dd4b0 59,61
+biome.jsonc
+  s_61857a374cf81f::t_d0e739df3bf615 75-90,96-104
+  s_61857a374cf81f::t_cecfdf035b1147 105-108
+  s_61857a374cf81f::t_fed3539d675ade 115-118,123-127
+  s_61857a374cf81f::t_886df36dade1d9 91-95
+  s_61857a374cf81f::t_fe81a06d8ea5a4 112
+  s_61857a374cf81f::t_f9475baa35c4b5 113-114,119-122
+src/api/modules/plugins/helpers/releases.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-12
+src/api/modules/updates/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 10
+src/api/modules/remote-servers/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 3
+tests/helpers/peer.ts
+  s_61857a374cf81f::t_0f23d0cdc7beaa 16,26-27
+  s_61857a374cf81f::t_0fd55a274ce40c 55-63,65-74,79-85,87,96
+  s_61857a374cf81f::t_b4b8bc14f2277d 6-7
+  s_61857a374cf81f::t_c07caa760ce278 12-15,17-18,20-25,28-40,53-54,75-77
+  s_61857a374cf81f::t_1d578dbdf6b801 89
+  s_61857a374cf81f::t_733e03fde8c3e6 19
+src/api/modules/anilist/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 14-18
+  s_61857a374cf81f::t_01a537334bfe92 10-12
+src/components/automation/automation-rules.tsx
+  s_61857a374cf81f::t_9508a5cfea6d8d 5
+src/hooks/use-detail-actions.ts
+  s_61857a374cf81f::t_01a537334bfe92 4-5
+src/api/modules/destinations/service.ts
+  s_61857a374cf81f::t_755042907509c3 13-15
+  s_61857a374cf81f::t_bf320565108121 8-9,11
+  s_61857a374cf81f::t_944d15473a5673 12
+src/api/modules/plugins/helpers/feeds.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-360
+src/api/modules/desktop/plugin.ts
+  s_61857a374cf81f::t_01a537334bfe92 5
+  s_61857a374cf81f::t_fe51bdc0f75d66 10
+src/api/modules/torrents/helpers/entries.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-278
+src/components/tofu-state-sync.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6-7
+lint/valibot-strict-model.grit
+  s_61857a374cf81f::t_f9475baa35c4b5 1-14
+src/api/modules/discovery/service.ts
+  s_61857a374cf81f::t_01a537334bfe92 11,14-17
+  s_61857a374cf81f::t_20ae6a27f1c19e 20-22
+  s_61857a374cf81f::t_61fbea35afa6ff 19
+tests/torrents/webrtc.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 7
+src/api/modules/plugins/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 7,13,18
+src/api/modules/plugins/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 10
+lint/no-try-in-api.grit
+  s_61857a374cf81f::t_59129242fd6406 1-5
+src/pages/anilist/index.tsx
+  s_61857a374cf81f::t_01a537334bfe92 10-11
+src/api/modules/linked-libraries/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 24,42-46
+  s_61857a374cf81f::t_01a537334bfe92 10
+src/components/app.tsx
+  s_61857a374cf81f::t_4987378361f065 7-10
+src/api/modules/discovery/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 6,11
+README.md
+  s_61857a374cf81f::t_97a9bf77ed18b3 66,68
+src/components/destinations/destination-sidebar.tsx
+  s_61857a374cf81f::t_01a537334bfe92 25
+src/pages/index.tsx
+  s_61857a374cf81f::t_fe51bdc0f75d66 9-12
+CONTRIBUTING.md
+  s_61857a374cf81f::t_25e145e3bc34db 7,28,38
+  s_61857a374cf81f::t_05fb32da6dd4b0 40
+src/api/modules/torrents/service.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-9,14-46
+  s_61857a374cf81f::t_20ae6a27f1c19e 10-13
+src/pages/anilist/-media-info.tsx
+  s_61857a374cf81f::t_01a537334bfe92 4
+src/api/modules/access/tailscale/index.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 12-16
+tests/helpers/rename-recovery.ts
+  s_61857a374cf81f::t_01a537334bfe92 5
+lint/route-definition-first.grit
+  s_61857a374cf81f::t_fed3539d675ade 4
+src/components/workspace-dialogs.tsx
+  s_61857a374cf81f::t_01a537334bfe92 4
+src/components/transfer-settings.tsx
+  s_61857a374cf81f::t_01a537334bfe92 7,12
+src/api/modules/access/index.ts
+  s_61857a374cf81f::t_01a537334bfe92 14
+  s_61857a374cf81f::t_fe51bdc0f75d66 33-37
+src/api/modules/torrents/helpers/media.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-9,11-272,274-277,278-340
+tests/helpers/servers/network-server.ts
+  s_61857a374cf81f::t_4987378361f065 7
+  s_61857a374cf81f::t_fe51bdc0f75d66 9-13
+src/api/modules/torrents/helpers/moves.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-10,17-1082
+  s_61857a374cf81f::t_4987378361f065 11-16
+src/api/modules/automation/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 14,22
+  s_61857a374cf81f::t_4987378361f065 9
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_61857a374cf81f::t_4987378361f065 11
+  s_61857a374cf81f::t_01a537334bfe92 1-7,8-9,12-548,550-554,555-608,610-614,615-666
+src/lib/navigation.ts
+  s_61857a374cf81f::t_01a537334bfe92 4
+src/api/modules/linked-libraries/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 12
+src/api/modules/destinations/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 18,30,36,44
+lint/loader-eden-errors.grit
+  s_61857a374cf81f::t_77c0e79e67515f 1-8
+scripts/setup.ts
+  s_61857a374cf81f::t_01a537334bfe92 4
+src/pages/settings/appearance/index.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6
+src/api/modules/updates/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 13
+src/components/workspace-layout.tsx
+  s_61857a374cf81f::t_01a537334bfe92 5
+src/pages/anilist/notifications/-notification-automation.tsx
+  s_61857a374cf81f::t_01a537334bfe92 7,14
+  s_61857a374cf81f::t_0b3286f165fe4d 8
+  s_61857a374cf81f::t_78b1d65c4cd927 185
+src/pages/anilist/notifications/-use-inbox.ts
+  s_61857a374cf81f::t_01a537334bfe92 7
+src/api/modules/desktop/service.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 13-16
+  s_61857a374cf81f::t_01a537334bfe92 1-12,17-151
+tests/helpers/servers/interrupted-torrent-startup.ts
+  s_61857a374cf81f::t_01a537334bfe92 16,18
+src/api/modules/anilist/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 7,11,16,21,29,39,41,58,71,79,98,114,148
+  s_61857a374cf81f::t_fe51bdc0f75d66 54-56
+lint/no-elysia-factory.grit
+  s_61857a374cf81f::t_59129242fd6406 1-6
+src/pages/player/remote/index.tsx
+  s_61857a374cf81f::t_fe51bdc0f75d66 13-22
+src/api/modules/automation/helpers/persistence.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-92
+src/components/detail/detail-visuals.tsx
+  s_61857a374cf81f::t_01a537334bfe92 5
+src/api/modules/torrents/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 53-57
+  s_61857a374cf81f::t_01a537334bfe92 12
+  s_61857a374cf81f::t_4987378361f065 8,13-15,35
+package.json
+  s_61857a374cf81f::t_05fb32da6dd4b0 30
+src/components/automation/automation-editor.tsx
+  s_61857a374cf81f::t_01a537334bfe92 11
+src/components/format.ts
+  s_61857a374cf81f::t_01a537334bfe92 3-4
+src/pages/anilist/-context.ts
+  s_61857a374cf81f::t_01a537334bfe92 4-5
+tests/torrents/utp.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 7
+src/api/modules/access/tailscale/lan.ts
+  s_61857a374cf81f::t_01a537334bfe92 12
+  s_61857a374cf81f::t_20ae6a27f1c19e 15-17
+src/api/modules/player/index.ts
+  s_61857a374cf81f::t_01a537334bfe92 13
+  s_61857a374cf81f::t_fe51bdc0f75d66 49-53,60-79,105-109,146-150,188-192
+src/api/modules/dashboard/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 12-16
+  s_61857a374cf81f::t_01a537334bfe92 9
+src/components/modals/delete-destination-modal.tsx
+  s_61857a374cf81f::t_01a537334bfe92 5
+src/pages/anilist/-episode-header.tsx
+  s_61857a374cf81f::t_01a537334bfe92 8
+src/api/lib/http-policy.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 3-7
+src/api/modules/destinations/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 17-21,58-62
+src/api/modules/linked-libraries/service.ts
+  s_61857a374cf81f::t_01a537334bfe92 1,12-14
+  s_61857a374cf81f::t_20ae6a27f1c19e 16-18
+  s_61857a374cf81f::t_4987378361f065 2
+  s_61857a374cf81f::t_f46173127ed4db 15
+src/api/modules/player/services/links.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 11-14
+  s_61857a374cf81f::t_01a537334bfe92 1-10,15-150
+src/api/modules/anilist/helpers/catalog.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-199
+src/pages/anilist/-episode-panels.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6,12-13
+src/components/modals/torrent-fields.tsx
+  s_61857a374cf81f::t_4987378361f065 6
+tests/helpers/legacy-jev.ts
+  s_61857a374cf81f::t_01a537334bfe92 9
+src/pages/anilist/hooks/-use-anilist-catalog.tsx
+  s_61857a374cf81f::t_4987378361f065 5
+  s_61857a374cf81f::t_01a537334bfe92 3-4
+src/pages/anilist/-header.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6
+AGENTS.md
+  s_61857a374cf81f::t_087ddb331da166 43-48,275-276
+src/api/modules/access/services/devices.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 15-19
+  s_61857a374cf81f::t_01a537334bfe92 1-10,12-14,20-363
+  s_61857a374cf81f::t_4987378361f065 11
+src/api/modules/discovery/helpers/anime-mapping.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-173
+src/api/modules/access/routes/documents.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 7-11
+  s_61857a374cf81f::t_01a537334bfe92 1-6,12-16
+src/pages/settings/connections/-authorized-devices.tsx
+  s_61857a374cf81f::t_01a537334bfe92 15
+tests/torrents/controls.test.ts
+  s_61857a374cf81f::t_610a0ef0937ffc 163,174-176
+src/api/modules/plugins/service.ts
+  s_61857a374cf81f::t_01a537334bfe92 11-13
+  s_61857a374cf81f::t_20ae6a27f1c19e 16-19
+src/api/modules/discovery/plugin.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 12
+src/api/modules/torrents/services/folders.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-15,17-19,24-93,95-100,101-324
+  s_61857a374cf81f::t_20ae6a27f1c19e 20-23
+tests/anilist/release-matching.test.ts
+  s_61857a374cf81f::t_eed2cd73b7db4d 5,254,367
+  s_61857a374cf81f::t_504b3babde8a57 281
+src/api/modules/torrents/helpers/add.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-452
+src/components/modals/modal-form.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6
+CHANGELOG.md
+  s_61857a374cf81f::t_886df36dade1d9 19
+  s_61857a374cf81f::t_05fb32da6dd4b0 11,18
+src/api/modules/access/service.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 36-38
+  s_61857a374cf81f::t_01a537334bfe92 29-33
+  s_61857a374cf81f::t_32505d5b15204b 35
+src/api/modules/anilist/services/notifications.ts
+  s_61857a374cf81f::t_4987378361f065 18
+  s_61857a374cf81f::t_01a537334bfe92 1-11,13-17,19-20,26-181,187-315
+  s_61857a374cf81f::t_20ae6a27f1c19e 21-25
+src/api/modules/desktop/index.ts
+  s_61857a374cf81f::t_01a537334bfe92 16
+  s_61857a374cf81f::t_fe51bdc0f75d66 19-23
+  s_61857a374cf81f::t_d31b27e92955f6 58
+src/api/modules/linked-libraries/helpers/availability.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-130
+src/api/modules/anilist/routes/opening.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-13,16-51
+  s_61857a374cf81f::t_fe51bdc0f75d66 14-15
+src/api/modules/automation/services/release-automation.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-7,9-14,21-23,29-597
+  s_61857a374cf81f::t_4987378361f065 8,15-20
+  s_61857a374cf81f::t_20ae6a27f1c19e 24-28
+src/api/modules/access/services/invitations.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 16-20
+  s_61857a374cf81f::t_4987378361f065 12
+  s_61857a374cf81f::t_01a537334bfe92 1-11,13-15,21-387
+src/pages/anilist/-library-filters.ts
+  s_61857a374cf81f::t_01a537334bfe92 11
+  s_61857a374cf81f::t_4987378361f065 2-4,12
+  s_61857a374cf81f::t_a940d996bf0ce5 1
+tests/plugins/rss.test.ts
+  s_61857a374cf81f::t_01a537334bfe92 6
+src/api/modules/torrents/helpers/queue.ts
+  s_61857a374cf81f::t_4987378361f065 5
+  s_61857a374cf81f::t_01a537334bfe92 1-4,6-235
+src/api/modules/torrents/helpers/renames.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-5,6-7,9-121,123-128,129-132
+src/api/lib/services-runtime.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 19
+src/api/modules/access/model.ts
+  s_61857a374cf81f::t_56aed0d9d48c93 6,16,24,42,46,49,54,58,67
+lint/effect-fn-named.grit
+  s_61857a374cf81f::t_59129242fd6406 1-6
+tests/helpers/servers/providers-server.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 26-30
+  s_61857a374cf81f::t_4987378361f065 9
+  s_61857a374cf81f::t_01a537334bfe92 11
+src/api/modules/torrents/helpers/settings-model.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-98
+src/api/modules/anilist/helpers/notifications.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-105
+src/server.ts
+  s_61857a374cf81f::t_01a537334bfe92 15-18
+  s_61857a374cf81f::t_4987378361f065 14
+  s_61857a374cf81f::t_c5a0caf97a48d1 24
+src/api/modules/destinations/services/storage-roots.ts
+  s_61857a374cf81f::t_20ae6a27f1c19e 13-16
+  s_61857a374cf81f::t_01a537334bfe92 1-12,17-173
+src/pages/anilist/hooks/-use-anilist-editor.tsx
+  s_61857a374cf81f::t_01a537334bfe92 3
+src/api/modules/torrents/model.ts
+  s_61857a374cf81f::t_01a537334bfe92 4
+  s_61857a374cf81f::t_56aed0d9d48c93 6,10,18,34,40,42,47,51,55,62,73,77,81,99,105,122,132,153,155,165,170,172,187,220,226,231,253
+src/api/modules/health/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 8-12
+src/api/modules/anilist/helpers/client.ts
+  s_61857a374cf81f::t_01a537334bfe92 1-36
+src/pages/anilist/-episode-row.tsx
+  s_61857a374cf81f::t_01a537334bfe92 6,8-9
+src/api/modules/plugins/index.ts
+  s_61857a374cf81f::t_fe51bdc0f75d66 13-17
+tests/torrents/creation.test.ts
+  s_61857a374cf81f::t_eed2cd73b7db4d 183,185-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e57cb39d9032be547365f1ee737ae385b72e5fab",
+  "prompts": {},
+  "sessions": {
+    "s_61857a374cf81f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94e5876f-366c-4849-ac74-763a4184be95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
