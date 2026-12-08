@@ -7,6 +7,7 @@ import { Transmission } from "./service";
 export const transmissionServicePlugin = new Elysia({
   name: "tofu-transmission-service",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(databasePlugin)
   .decorate("transmission", Context.get(services, Transmission));

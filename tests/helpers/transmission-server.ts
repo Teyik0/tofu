@@ -1,13 +1,7 @@
-/**
- * Minimal transmission-daemon RPC fixture. It implements the subset Tofu uses, including the
- * 409 session-id challenge and optional HTTP Basic authentication, so tests never reach a real
- * daemon.
- */
 export interface TransmissionFixture {
   calls: string[];
   deleted: { deleteLocalData: boolean; ids: number[] }[];
   files: { unwanted: number[][]; wanted: number[][] };
-  /** Protocols actually served, in order; the 409 challenge is not counted. */
   served: ("jsonrpc" | "legacy")[];
   torrents: Record<string, unknown>[];
   url: string;
@@ -15,7 +9,6 @@ export interface TransmissionFixture {
 }
 
 interface FixtureOptions {
-  /** `jsonrpc-reject` advertises JSON-RPC 2.0 but rejects every method with -32601. */
   mode?: "jsonrpc" | "jsonrpc-reject" | "legacy";
   password?: string;
   username?: string;

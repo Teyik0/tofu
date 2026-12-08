@@ -22,11 +22,11 @@ function torrentId(value: string) {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-/**
- * Transmission RPC control. Server configuration needs administration; reading and controlling
- * torrents needs management. Nothing here touches the local WebTorrent engine.
- */
-export const transmissionPlugin = new Elysia({ name: "tofu-transmission-api", normalize: false })
+export const transmissionPlugin = new Elysia({
+  name: "tofu-transmission-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(transmissionServicePlugin)
   .use(accessPlugin)
   .get("/transmission/servers", { management: true }, ({ transmission }) =>

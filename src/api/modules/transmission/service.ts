@@ -4,14 +4,16 @@ import { ElysiaStatus, problem } from "elysia";
 
 import { transmissionServers } from "../../../db/schema";
 import { Database } from "../../lib/db";
-import type { RawSession, RawStats, RawTorrent } from "./mapping";
+import type { RawSession, RawStats, RawTorrent } from "./helpers/mapping";
 import {
   mapSession,
   mapTorrent,
   mapTorrentDetail,
   TORRENT_DETAIL_FIELDS,
   TORRENT_FIELDS,
-} from "./mapping";
+} from "./helpers/mapping";
+import type { TransmissionSessions } from "./helpers/rpc";
+import { transmissionRequest } from "./helpers/rpc";
 import type {
   TransmissionActionInput,
   TransmissionAddInput,
@@ -24,8 +26,46 @@ import type {
   TransmissionState,
   TransmissionTorrentDetail,
 } from "./model";
-import type { TransmissionSessions } from "./rpc";
-import { transmissionRequest } from "./rpc";
+
+export class Transmission extends Context.Service<
+  Transmission,
+  {
+    readonly add: (
+      serverId: string,
+      input: TransmissionAddInput,
+    ) => Effect.Effect<TransmissionAdded | TransmissionFailure>;
+    readonly control: (
+      serverId: string,
+      input: TransmissionActionInput,
+    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
+    readonly detail: (
+      serverId: string,
+      torrentId: number,
+    ) => Effect.Effect<TransmissionTorrentDetail | TransmissionFailure>;
+    readonly remove: (
+      serverId: string,
+      input: TransmissionRemoveInput,
+    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
+    readonly removeServer: (
+      serverId: string,
+    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
+    readonly saveServer: (
+      serverId: string | null,
+      input: TransmissionServerInput,
+    ) => Effect.Effect<TransmissionServer | TransmissionFailure>;
+    readonly servers: () => Effect.Effect<TransmissionServer[]>;
+    readonly setFiles: (
+      serverId: string,
+      torrentId: number,
+      input: TransmissionFilesInput,
+    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
+    readonly setLimits: (
+      serverId: string,
+      input: TransmissionLimitsInput,
+    ) => Effect.Effect<TransmissionSession | TransmissionFailure>;
+    readonly state: (serverId: string) => Effect.Effect<TransmissionState | TransmissionFailure>;
+  }
+>()("tofu/transmission") {}
 
 const REQUEST_TIMEOUT = 10_000;
 const TRAILING_SLASHES = /\/+$/u;
@@ -69,7 +109,6 @@ function isTransmissionFailure(value: unknown): value is TransmissionFailure {
   return value instanceof ElysiaStatus;
 }
 
-/** Network failures reach the API boundary as typed responses, not exceptions. */
 function transportFailure(cause: unknown): TransmissionFailure {
   if (cause instanceof Error && (cause.name === "TimeoutError" || cause.name === "AbortError")) {
     return problem(504, { detail: "Transmission did not answer in time" });
@@ -115,7 +154,6 @@ function limitParameters(input: TransmissionLimitsInput) {
   return parameters;
 }
 
-/** Torrent-add arguments for magnets, URLs and base64 metainfo alike. */
 function addParameters(input: TransmissionAddInput) {
   const parameters: Record<string, unknown> = { filename: input.source };
   if (input.paused === true) {
@@ -175,7 +213,6 @@ const make = Effect.gen(function* () {
       id: existing?.id ?? crypto.randomUUID(),
       name: input.name,
       origin: input.origin.replace(TRAILING_SLASHES, ""),
-      // An omitted password keeps the stored credential; an empty one clears it.
       password:
         input.password === undefined ? (existing?.password ?? null) : input.password || null,
       rpcPath: input.rpcPath,
@@ -553,45 +590,5 @@ const make = Effect.gen(function* () {
     state,
   };
 });
-
-export class Transmission extends Context.Service<
-  Transmission,
-  {
-    readonly add: (
-      serverId: string,
-      input: TransmissionAddInput,
-    ) => Effect.Effect<TransmissionAdded | TransmissionFailure>;
-    readonly control: (
-      serverId: string,
-      input: TransmissionActionInput,
-    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
-    readonly detail: (
-      serverId: string,
-      torrentId: number,
-    ) => Effect.Effect<TransmissionTorrentDetail | TransmissionFailure>;
-    readonly remove: (
-      serverId: string,
-      input: TransmissionRemoveInput,
-    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
-    readonly removeServer: (
-      serverId: string,
-    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
-    readonly saveServer: (
-      serverId: string | null,
-      input: TransmissionServerInput,
-    ) => Effect.Effect<TransmissionServer | TransmissionFailure>;
-    readonly servers: () => Effect.Effect<TransmissionServer[]>;
-    readonly setFiles: (
-      serverId: string,
-      torrentId: number,
-      input: TransmissionFilesInput,
-    ) => Effect.Effect<{ readonly ok: true } | TransmissionFailure>;
-    readonly setLimits: (
-      serverId: string,
-      input: TransmissionLimitsInput,
-    ) => Effect.Effect<TransmissionSession | TransmissionFailure>;
-    readonly state: (serverId: string) => Effect.Effect<TransmissionState | TransmissionFailure>;
-  }
->()("tofu/transmission") {}
 
 export const transmissionLayer = Layer.effect(Transmission, make);

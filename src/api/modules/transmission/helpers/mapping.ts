@@ -6,9 +6,8 @@ import type {
   TransmissionTorrentDetail,
   TransmissionTorrentState,
   TransmissionTracker,
-} from "./model";
+} from "../model";
 
-/** Fields requested for every list read; every one is supported by Transmission 2.83 (RPC 15). */
 export const TORRENT_FIELDS = [
   "id",
   "hashString",
@@ -38,7 +37,6 @@ export const TORRENT_FIELDS = [
   "bandwidthPriority",
 ] as const;
 
-/** List fields plus the metadata only the detail panel needs. */
 export const TORRENT_DETAIL_FIELDS = [
   ...TORRENT_FIELDS,
   "comment",
@@ -283,12 +281,10 @@ function blank(value: string | undefined) {
   return value ?? "";
 }
 
-/** Transmission uses negative sentinels for "not available"; the API reports null instead. */
 function positive(value: number | undefined) {
   return value === undefined || value < 0 ? null : value;
 }
 
-/** -2 means "no downloads, so the ratio is infinite"; -1 means "not available yet". */
 function ratioValue(value: number | undefined) {
   if (value === -2) {
     return "infinite" as const;

@@ -1,6 +1,5 @@
 import { problem } from "elysia";
 
-/** Credentials and address of one Transmission RPC daemon. */
 export interface TransmissionEndpoint {
   origin: string;
   password: string | null;
@@ -8,7 +7,6 @@ export interface TransmissionEndpoint {
   username: string | null;
 }
 
-/** Per-endpoint RPC session: the CSRF id and the protocol the daemon negotiated. */
 export interface TransmissionSession {
   id: string;
   protocol: "legacy" | "jsonrpc";
@@ -22,7 +20,6 @@ type RpcFailure =
   | ReturnType<typeof problem<409, { readonly detail: string }>>
   | ReturnType<typeof problem<502, { readonly detail: string }>>;
 
-/** Transmission 4.1 (RPC semver 6.0.0) added JSON-RPC 2.0 and snake_case strings. */
 const JSON_RPC_MAJOR = 6;
 
 function snake(name: string) {
@@ -113,10 +110,6 @@ function authorization(endpoint: TransmissionEndpoint) {
   return `Basic ${Buffer.from(credentials, "utf8").toString("base64")}`;
 }
 
-/**
- * Sends one RPC call, negotiating JSON-RPC 2.0 through the 409 challenge header and falling back
- * to the legacy protocol when the daemon (or a specific method) does not support it.
- */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Protocol negotiation keeps the challenge, status and payload branches together.
 export async function transmissionRequest<Result>(
   sessions: TransmissionSessions,
@@ -184,7 +177,6 @@ export async function transmissionRequest<Result>(
       };
       if (payload.error !== undefined) {
         if (payload.error.code === -32_601 && session !== undefined) {
-          // The daemon advertises JSON-RPC but rejects this method; retry in legacy format.
           session = { id: session.id, protocol: "legacy" };
           sessions.set(key, session);
           continue;

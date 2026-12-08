@@ -42,7 +42,6 @@ import {
   TextField,
 } from "./-server-addresses";
 
-/** Transmission RPC daemons controlled from this server, configured by its administrators. */
 export function TransmissionServers() {
   const [servers, setServers] = useState<TransmissionServer[] | null>(null);
   const [error, setError] = useState<string | null>(null);

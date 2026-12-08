@@ -15,7 +15,7 @@ import {
 import type { ReactNode } from "react";
 import { useCallback, useRef, useState } from "react";
 
-import { stateLabels } from "../../api/modules/transmission/mapping";
+import { stateLabels } from "../../api/modules/transmission/helpers/mapping";
 import type {
   TransmissionServer,
   TransmissionState,
@@ -94,7 +94,6 @@ function useTransmissionWorkspace() {
         const response = signal
           ? await api.transmission.servers({ id: selected }).state.get({ fetch: { signal } })
           : await api.transmission.servers({ id: selected }).state.get();
-        // A response that started before a server switch must not overwrite the new state.
         if (generation !== request.current) {
           return;
         }
@@ -116,7 +115,6 @@ function useTransmissionWorkspace() {
   const attachServers = useMountedLoad<HTMLElement>([], (signal) => loadServers(signal));
 
   const attachState = useMountedLoad<HTMLElement>([read, selected], (signal) => {
-    // Invalidate in-flight reads and drop the previous server snapshot immediately.
     request.current += 1;
     setState(null);
     if (!selected) {
@@ -153,7 +151,6 @@ function useTransmissionWorkspace() {
       );
       const failure = results.find((result) => result.error !== null)?.error;
       if (failure) {
-        // Successful batches already applied; refresh before reporting the partial failure.
         await read();
         setError(errorMessage(failure, "Unable to control these torrents"));
         return;

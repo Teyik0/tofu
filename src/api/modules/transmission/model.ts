@@ -1,35 +1,18 @@
-import type { InferOutput } from "valibot";
-import {
-  array,
-  boolean,
-  check,
-  integer,
-  maxLength,
-  minLength,
-  minValue,
-  nullable,
-  number,
-  object,
-  optional,
-  picklist,
-  pipe,
-  string,
-} from "valibot";
+import * as v from "valibot";
 
 const httpOrigin = /^https?:\/\/[^\s/]+(?:\/[^\s]*)?$/u;
 const absolutePath = /^\/(?![/\\])/u;
 
-export const transmissionServerSchema = object({
-  enabled: optional(boolean()),
-  name: pipe(string(), minLength(1), maxLength(80)),
-  origin: pipe(
-    string(),
-    minLength(1),
-    maxLength(2048),
-    check((value) => httpOrigin.test(value), "Use an http or https origin"),
-    check((value) => URL.canParse(value), "Use a valid origin"),
-    check((value) => {
-      // valibot runs every check in the pipe, so malformed values must not be parsed here.
+export const transmissionServerSchema = v.strictObject({
+  enabled: v.optional(v.boolean()),
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+  origin: v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(2048),
+    v.check((value) => httpOrigin.test(value), "Use an http or https origin"),
+    v.check((value) => URL.canParse(value), "Use a valid origin"),
+    v.check((value) => {
       if (!URL.canParse(value)) {
         return true;
       }
@@ -37,57 +20,64 @@ export const transmissionServerSchema = object({
       return url.username === "" && url.password === "";
     }, "Keep credentials out of the origin; use the username and password fields"),
   ),
-  password: optional(nullable(pipe(string(), maxLength(512)))),
-  rpcPath: pipe(
-    string(),
-    minLength(1),
-    maxLength(1024),
-    check((value) => absolutePath.test(value), "The RPC path must start with /"),
+  password: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(512)))),
+  rpcPath: v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(1024),
+    v.check((value) => absolutePath.test(value), "The RPC path must start with /"),
   ),
-  username: optional(nullable(pipe(string(), maxLength(512)))),
+  username: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(512)))),
 });
 
-export const transmissionActionSchema = object({
-  action: picklist(["start", "stop", "start-now", "verify", "reannounce"]),
-  ids: pipe(array(pipe(number(), integer(), minValue(0))), minLength(1), maxLength(500)),
+export const transmissionActionSchema = v.strictObject({
+  action: v.picklist(["start", "stop", "start-now", "verify", "reannounce"]),
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    v.minLength(1),
+    v.maxLength(500),
+  ),
 });
 
-export const transmissionRemoveSchema = object({
-  deleteLocalData: optional(boolean()),
-  ids: pipe(array(pipe(number(), integer(), minValue(0))), minLength(1), maxLength(500)),
+export const transmissionRemoveSchema = v.strictObject({
+  deleteLocalData: v.optional(v.boolean()),
+  ids: v.pipe(
+    v.array(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    v.minLength(1),
+    v.maxLength(500),
+  ),
 });
 
-export const transmissionAddSchema = object({
-  downloadDir: optional(pipe(string(), maxLength(4096))),
-  paused: optional(boolean()),
-  source: pipe(string(), minLength(1), maxLength(16_384)),
+export const transmissionAddSchema = v.strictObject({
+  downloadDir: v.optional(v.pipe(v.string(), v.maxLength(4096))),
+  paused: v.optional(v.boolean()),
+  source: v.pipe(v.string(), v.minLength(1), v.maxLength(16_384)),
 });
 
-export const transmissionLimitsSchema = object({
-  altSpeedEnabled: optional(boolean()),
-  downloadLimit: optional(pipe(number(), integer(), minValue(0))),
-  downloadLimited: optional(boolean()),
-  idleSeedingLimit: optional(pipe(number(), integer(), minValue(0))),
-  idleSeedingLimitEnabled: optional(boolean()),
-  peerLimitGlobal: optional(pipe(number(), integer(), minValue(1))),
-  peerLimitPerTorrent: optional(pipe(number(), integer(), minValue(1))),
-  seedRatioLimit: optional(pipe(number(), minValue(0))),
-  seedRatioLimited: optional(boolean()),
-  uploadLimit: optional(pipe(number(), integer(), minValue(0))),
-  uploadLimited: optional(boolean()),
+export const transmissionLimitsSchema = v.strictObject({
+  altSpeedEnabled: v.optional(v.boolean()),
+  downloadLimit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+  downloadLimited: v.optional(v.boolean()),
+  idleSeedingLimit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+  idleSeedingLimitEnabled: v.optional(v.boolean()),
+  peerLimitGlobal: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+  peerLimitPerTorrent: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+  seedRatioLimit: v.optional(v.pipe(v.number(), v.minValue(0))),
+  seedRatioLimited: v.optional(v.boolean()),
+  uploadLimit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+  uploadLimited: v.optional(v.boolean()),
 });
 
-/** Indices that must be downloaded; every other file of the torrent becomes unwanted. */
-export const transmissionFilesSchema = object({
-  wanted: pipe(array(pipe(number(), integer(), minValue(0))), maxLength(100_000)),
+export const transmissionFilesSchema = v.strictObject({
+  wanted: v.pipe(v.array(v.pipe(v.number(), v.integer(), v.minValue(0))), v.maxLength(100_000)),
 });
 
-export type TransmissionServerInput = InferOutput<typeof transmissionServerSchema>;
-export type TransmissionLimitsInput = InferOutput<typeof transmissionLimitsSchema>;
-export type TransmissionFilesInput = InferOutput<typeof transmissionFilesSchema>;
-export type TransmissionActionInput = InferOutput<typeof transmissionActionSchema>;
-export type TransmissionAddInput = InferOutput<typeof transmissionAddSchema>;
-export type TransmissionRemoveInput = InferOutput<typeof transmissionRemoveSchema>;
+export type TransmissionServerInput = v.InferOutput<typeof transmissionServerSchema>;
+export type TransmissionLimitsInput = v.InferOutput<typeof transmissionLimitsSchema>;
+export type TransmissionFilesInput = v.InferOutput<typeof transmissionFilesSchema>;
+export type TransmissionActionInput = v.InferOutput<typeof transmissionActionSchema>;
+export type TransmissionAddInput = v.InferOutput<typeof transmissionAddSchema>;
+export type TransmissionRemoveInput = v.InferOutput<typeof transmissionRemoveSchema>;
 
 export type TransmissionTorrentState =
   | "stopped"

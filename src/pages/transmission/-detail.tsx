@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { useCallback, useState } from "react";
 
-import { stateLabels } from "../../api/modules/transmission/mapping";
+import { stateLabels } from "../../api/modules/transmission/helpers/mapping";
 import type {
   TransmissionTorrent,
   TransmissionTorrentDetail,
@@ -201,7 +201,6 @@ function bandwidthLabel(priority: number) {
 }
 
 function modeLabel(mode: number, limit: string) {
-  // Transmission enum: 0 = session setting, 1 = custom single limit, 2 = unlimited.
   if (mode === 1) {
     return limit;
   }
