@@ -5,6 +5,9 @@ pre-commit:
       run: bun fmt --staged
       stage_fixed: true
 
+    - name: protected files
+      run: test -z "$(git diff --cached --name-only -- src/lib/client.ts patches)" || { echo "src/lib/client.ts and patches/ change only with the owner's approval; the owner commits with LEFTHOOK_EXCLUDE='protected files'."; exit 1; }
+
     - name: lint
       run: bun run ultracite check
       glob: "*.{js,jsx,ts,tsx,json,jsonc,css}"

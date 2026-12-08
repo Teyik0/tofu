@@ -1,6 +1,6 @@
 # Contributing to Tofu
 
-Tofu uses Bun, React/Furin, Elysia, zigtorrent and Electrobun. Use Bun for development and package management. Do not introduce Node, npm, Vite, or another torrent engine. Read [AGENTS.md](AGENTS.md) for the project constraints.
+Tofu uses Bun, React/Furin, Elysia, zigtorrent and Electrobun. Use Bun for development and package management. Do not introduce Node, npm, Vite, or another torrent engine. The GritQL rules in `lint/` enforce the project conventions; `bun run fix` and the pre-commit hook run them.
 
 ## Setup
 

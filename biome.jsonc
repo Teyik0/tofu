@@ -47,7 +47,7 @@
             "paths": {
               "react": {
                 "importNames": ["useEffect", "useLayoutEffect"],
-                "message": "useEffect and useLayoutEffect are banned in this repository. See the No useEffect or useLayoutEffect rule in AGENTS.md.",
+                "message": "useEffect and useLayoutEffect are banned. Derive state during render, handle the triggering event, or use useEffectEvent, a ref callback with cleanup, or useSyncExternalStore, keeping the same behavior.",
               },
             },
           },
@@ -98,6 +98,10 @@
     {
       "includes": ["src/**", "!src/lib/client.ts", "!src/api/modules/remote-servers/**"],
       "plugins": ["./lint/isomorphic-client.grit"],
+    },
+    {
+      "includes": ["src/**", "!src/api/lib/logger.plugin.ts"],
+      "plugins": ["./lint/evlog-usage.grit"],
     },
     {
       "includes": ["tests/**/*.test.ts"],

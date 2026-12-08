@@ -15,7 +15,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run setup && bun run codegen && bun scripts/build.ts",
-    "check": "bun --bun furin-electrobun prepare && bun --bun furin typegen && tsc --noEmit",
+    "check": "bun run codegen && bun --bun furin-electrobun prepare && bun --bun furin typegen && tsc --noEmit",
     "codegen": "graphql-codegen --config scripts/anilist-codegen.ts",
     "db:generate": "DATABASE_URL=./tofu-dev.sqlite bunx --bun --no-install drizzle-kit generate",
     "db:push": "DATABASE_URL=./tofu-dev.sqlite bunx --bun --no-install drizzle-kit push",
