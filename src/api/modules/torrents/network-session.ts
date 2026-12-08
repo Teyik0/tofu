@@ -5,7 +5,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
 
-import { operationLog } from "../../lib/logger.plugin";
+import { logOperation } from "../../lib/logger.plugin";
 import type { EngineContext } from "./entries";
 import type { OpenOptions as TorrentNetworkOptions } from "./native";
 import { NativeClient } from "./native";
@@ -162,15 +162,12 @@ export function networkSession(
     const bootstrap = await connection.resolveBootstrap(options.dhtBootstrapNodes);
     options.dhtBootstrapNodes = bootstrap.nodes;
     if (bootstrap.failures.length) {
-      const { emit, log } = operationLog();
-      log.set({
+      logOperation("warn", {
         component: "torrent-network",
         dataDir: engineOptions.dataDir,
         error: bootstrap.failures,
         operation: "bootstrap-dns",
       });
-      log.setLevel("warn");
-      emit();
     }
     // A native client that cannot listen is a configuration conflict, reported to the caller.
     const opened = await Effect.runPromise(

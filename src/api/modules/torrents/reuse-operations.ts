@@ -5,9 +5,9 @@ import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import type { RequestLogger } from "evlog";
 
 import { operationReceipts } from "../../../db/schema";
+import { logOperation } from "../../lib/logger.plugin";
 import type { TorrentAdd } from "./add";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
@@ -64,7 +64,7 @@ export function reuseOperations(
     transfers: TorrentTransfers;
   },
 ) {
-  const { db, state } = ctx;
+  const { db, options: engineOptions, state } = ctx;
   const { add } = parts.add;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
@@ -545,14 +545,10 @@ export function reuseOperations(
   }
 
   /** Reports a link or hashing failure and records its message in the journal. */
-  function reuseFailure(
-    id: string,
-    journal: ReuseJournal | null,
-    cause: unknown,
-    log: RequestLogger,
-  ) {
-    log.set({
+  function reuseFailure(id: string, journal: ReuseJournal | null, cause: unknown) {
+    logOperation("error", {
       component: "storage",
+      dataDir: engineOptions.dataDir,
       error: cause,
       operation: "reuse",
     });
@@ -570,7 +566,7 @@ export function reuseOperations(
     return problem(409, { detail: message });
   }
 
-  async function startReuse(input: ReuseTorrentInput, log: RequestLogger) {
+  async function startReuse(input: ReuseTorrentInput) {
     const id = `reuse:${input.operationId}`;
     const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify(input)).digest("hex");
     const previous = previousReuse(id, fingerprint);
@@ -610,12 +606,12 @@ export function reuseOperations(
       }
       const recovered = await finishReuseJournal(id);
       if (recovered instanceof ElysiaStatus) {
-        log.set({
+        logOperation("error", {
           component: "storage",
+          dataDir: engineOptions.dataDir,
           error: recovered.response.detail,
           operation: "reuse-cleanup",
         });
-        log.setLevel("error");
       }
     });
     await Promise.allSettled([
@@ -654,7 +650,7 @@ export function reuseOperations(
     );
     const { journal } = progress;
     if (Result.isFailure(result)) {
-      return reuseFailure(id, journal, result.failure, log);
+      return reuseFailure(id, journal, result.failure);
     }
     if (result.success instanceof ElysiaStatus && journal) {
       journal.progress.message = result.success.response.detail;

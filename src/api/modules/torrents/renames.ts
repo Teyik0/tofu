@@ -5,7 +5,7 @@ import { Effect, Result } from "effect";
 import { problem } from "elysia";
 
 import { instance } from "../../lib/instance";
-import { operationLog } from "../../lib/logger.plugin";
+import { logOperation } from "../../lib/logger.plugin";
 import type { TorrentRenameInput } from "./model";
 import type { FileStats } from "./types";
 
@@ -119,16 +119,13 @@ export const pruneRenameDirectories = Effect.fn("Torrent.rename.cleanupDirectori
       )) {
         // The files have already moved: a folder that cannot be removed must not leave the
         // operation pending, so the failure is logged and the remaining folders are pruned.
-        const { emit, log } = operationLog();
-        log.set({
+        logOperation("warn", {
           component: "torrent-rename",
           context: { directory },
           dataDir: instance.dataDir,
           error: cause,
           operation: "cleanup-directories",
         });
-        log.setLevel("warn");
-        emit();
       }
     }
   }

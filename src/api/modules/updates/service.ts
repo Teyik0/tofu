@@ -18,11 +18,12 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { problem } from "elysia";
+import { createLogger } from "evlog";
 
 import { version } from "../../../../package.json";
 import { desktopTarget, installerName } from "../../../lib/platform";
 import { instance } from "../../lib/instance";
-import { operationLog } from "../../lib/logger.plugin";
+import { logOperation } from "../../lib/logger.plugin";
 import { providers } from "../../lib/providers";
 
 const repository = "Teyik0/Tofu";
@@ -78,10 +79,9 @@ function report(operation: string) {
       if (Cause.hasInterruptsOnly(cause)) {
         return;
       }
-      const { emit, log } = operationLog();
-      log.set({ component: "updates", error: Cause.squash(cause), operation });
+      const log = createLogger({ component: "updates", error: Cause.squash(cause), operation });
       log.setLevel("error");
-      emit();
+      log.emit();
     });
 }
 
@@ -430,7 +430,19 @@ const make = Effect.gen(function* () {
             Result.isSuccess(info) && info.success.updateReady ? "ready" : "available";
           current.error = installed.failure.message;
         }
-      }).pipe(Effect.tapCause(report("install")));
+      }).pipe(
+        Effect.tapCause((cause) =>
+          Effect.sync(() => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              logOperation("error", {
+                component: "updates",
+                error: Cause.squash(cause),
+                operation: "install",
+              });
+            }
+          }),
+        ),
+      );
       // Let the HTTP response and its synchronized state reach the WebView first.
       restart = yield* Effect.forkIn(
         Effect.gen(function* () {

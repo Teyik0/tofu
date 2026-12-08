@@ -1,4 +1,5 @@
 import { Elysia, ElysiaStatus } from "elysia";
+import type { LogLevel } from "evlog";
 import { createLogger, toMiddlewareOptions } from "evlog";
 import type { FrameworkRequestHandle } from "evlog/toolkit";
 import {
@@ -30,13 +31,15 @@ const options = toMiddlewareOptions(config);
 const requests = new WeakMap<Request, FrameworkRequestHandle>();
 const inflight = new WeakSet<object>();
 
-export function operationLog() {
+export function logOperation(level: LogLevel, fields: Record<string, unknown>) {
   const request = storage.getStore();
   if (request && inflight.has(request)) {
-    return { emit: () => undefined, log: request };
+    request.set({ operations: [{ level, ...fields }] });
+    return;
   }
-  const log = createLogger();
-  return { emit: () => log.emit(), log };
+  const log = createLogger(fields);
+  log.setLevel(level);
+  log.emit();
 }
 
 export const loggerPlugin = new Elysia({ name: "tofu-logger", normalize: false })

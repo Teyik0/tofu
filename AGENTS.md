@@ -119,10 +119,10 @@ export type Plugin = typeof plugin;
 
 ## Logging with evlog wide events
 
-- Every API request produces one wide event, owned by `loggerPlugin` in `src/api/lib/logger.plugin.ts`. It sets the level from the response status (4xx `warn`, 5xx `error`, 499 for closed clients) and records returned `problem(...)` bodies; do not log them again.
+- Every API request produces one wide event, owned by `loggerPlugin` in `src/api/lib/logger.plugin.ts`. It sets the level from the response status (4xx `warn`, 5xx `error`, 499 for clients that close an event stream) and records returned `problem(...)` bodies; do not log them again.
 - Route plugins that log `.use(loggerPlugin)` and write to the typed `log` from the handler context. Do not mount `loggerPlugin` on `apiPlugin`; Elysia deduplicates it across route plugins. The first route plugin in the `/api` group must use it so its global hooks precede every API route.
-- Service code that can run during an API request logs through `operationLog()`. It enriches the in-flight request's wide event and otherwise creates a separate one. Set the fields and level on `log`, then always call the returned `emit()`; it does nothing inside a request.
-- Work that never runs inside a request creates its own wide event with `createLogger(...)`, sets its level, and calls `emit()`: startup and shutdown hooks, scheduled polls, timers and file watchers created at startup, native engine listeners, and work deferred after the response.
+- Service code that can run during an API request logs with `logOperation(level, fields)`. Inside an in-flight request it appends `{ level, ...fields }` to the request event's `operations` list without changing the request level; otherwise it emits a separate wide event. Never write service fields directly onto the request event.
+- Work that never runs inside a request creates its own wide event with `createLogger(...)`, sets its level, and calls `emit()`: startup and shutdown hooks, scheduled polls, timers and file watchers created at startup, native engine listeners, fibers forked from a request, and work deferred after the response.
 - Never use evlog's `log.info`, `log.warn` or `log.error` for application events, and never call `useLogger()` outside the logger plugin.
 
 ## No interfaces that mirror implementations

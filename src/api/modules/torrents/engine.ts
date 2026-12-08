@@ -5,6 +5,7 @@ import type { Engine } from "@zigtorrent/sdk";
 import { eq, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
+import { createLogger } from "evlog";
 
 import {
   operationReceipts,
@@ -13,7 +14,6 @@ import {
   torrentRecords,
 } from "../../../db/schema";
 import type { DatabaseInstance as Database } from "../../lib/db";
-import { operationLog } from "../../lib/logger.plugin";
 import { torrentAdd } from "./add";
 import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
@@ -291,14 +291,13 @@ export async function openTorrentEngine(
         ),
       );
       if (Result.isFailure(result) || result.success instanceof ElysiaStatus) {
-        const { emit, log } = operationLog();
-        log.set({
+        const log = createLogger({
           component: "torrent-queue",
           error: Result.isFailure(result) ? result.failure : result.success,
           operation: "reconcile",
         });
         log.setLevel("error");
-        emit();
+        log.emit();
       }
     };
     void managed();

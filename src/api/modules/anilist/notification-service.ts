@@ -4,7 +4,7 @@ import { Cause, Context, Effect, Fiber, Layer } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
 
-import { operationLog } from "../../lib/logger.plugin";
+import { logOperation } from "../../lib/logger.plugin";
 import type { EpisodeSource } from "../linked-libraries/availability";
 import { findEpisodeSources } from "../linked-libraries/availability";
 import { Plugins } from "../plugins/service";
@@ -174,11 +174,11 @@ const make = Effect.gen(function* () {
     if (result instanceof ElysiaStatus) {
       backoff = Math.min(Math.max(120_000, backoff * 2), 15 * 60_000);
       nextCheckAt = Math.max(nextCheckAt, Date.now() + backoff);
-      const { emit, log } = operationLog();
-      log.set({ component: "anilist", operation: "poll-notifications" });
-      log.set({ upstreamError: result.response.detail });
-      log.setLevel("warn");
-      emit();
+      logOperation("warn", {
+        component: "anilist",
+        operation: "poll-notifications",
+        upstreamError: result.response.detail,
+      });
       return result;
     }
     checkedAt = Date.now();

@@ -13,7 +13,7 @@ import parseTorrent from "parse-torrent";
 import { watchedTorrentFiles } from "../../../db/schema";
 import { Database } from "../../lib/db";
 import { instance } from "../../lib/instance";
-import { operationLog } from "../../lib/logger.plugin";
+import { logOperation } from "../../lib/logger.plugin";
 import type { Destination } from "../destinations/model";
 import { TorrentClient } from "./layer";
 
@@ -87,16 +87,13 @@ const make = Effect.gen(function* () {
           watchers.set(folder, null);
           // The rescan retries every interval; report the failure once.
           if (!retrying) {
-            const { emit, log } = operationLog();
-            log.set({
+            logOperation("warn", {
               component: "torrent-folders",
               context: { folder },
               dataDir,
               error: opened.failure,
               operation: "watch",
             });
-            log.setLevel("warn");
-            emit();
           }
           continue;
         }

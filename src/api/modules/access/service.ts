@@ -2,7 +2,7 @@ import { Context, Effect, Layer } from "effect";
 
 import { PROTOCOL_MAJOR } from "../../../lib/protocol";
 import { instance } from "../../lib/instance";
-import { operationLog } from "../../lib/logger.plugin";
+import { logOperation } from "../../lib/logger.plugin";
 import "@teyik0/furin/server-only";
 import { hostname } from "node:os";
 
@@ -374,8 +374,7 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      const { emit, log } = operationLog();
-      log.set({
+      logOperation("warn", {
         component: "access",
         context: {
           browser: request.headers.get("user-agent"),
@@ -388,8 +387,6 @@ const make = Effect.gen(function* () {
         },
         operation: "session-rejected",
       });
-      log.setLevel("warn");
-      emit();
     }
     const navigation =
       request.method === "GET" &&
