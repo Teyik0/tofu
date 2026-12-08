@@ -12,30 +12,42 @@ import { waitFor } from "./poll";
 let shared: { engine: Promise<Engine>; users: number } | undefined;
 let closing: Promise<unknown> = Promise.resolve();
 
+async function openEngine() {
+  await Promise.allSettled([closing]);
+  const opened = await create_engine({ network_autostart: false, transfers_limit: 5 });
+  if (opened.error) {
+    throw opened.error;
+  }
+  return opened.data;
+}
+
 export async function fixtureEngine() {
-  shared ??= {
-    engine: (async () => {
-      await closing;
-      const opened = await create_engine({ network_autostart: false, transfers_limit: 5 });
-      if (opened.error) {
-        throw opened.error;
-      }
-      return opened.data;
-    })(),
-    users: 0,
-  };
+  shared ??= { engine: openEngine(), users: 0 };
   const current = shared;
   current.users += 1;
   const lease = new AsyncDisposableStack();
   lease.defer(async () => {
     current.users -= 1;
-    if (current.users === 0) {
-      shared = undefined;
-      closing = (await current.engine).close();
-      await closing;
+    if (current.users > 0) {
+      return;
     }
+    if (shared === current) {
+      shared = undefined;
+    }
+    closing = (async () => {
+      const [settled] = await Promise.allSettled([current.engine]);
+      if (settled.status === "fulfilled") {
+        await settled.value.close();
+      }
+    })();
+    await closing;
   });
-  return { engine: await current.engine, lease };
+  const [opened] = await Promise.allSettled([current.engine]);
+  if (opened.status === "rejected") {
+    await lease.disposeAsync();
+    throw opened.reason;
+  }
+  return { engine: opened.value, lease };
 }
 
 export async function peer(
