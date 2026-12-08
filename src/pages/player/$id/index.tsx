@@ -7,8 +7,8 @@ import { api } from "../../../lib/client";
 export const route = defineRoute("/player/$id/")
   .config({
     mode: "ssr",
-    params: t.Object({ id: t.String() }),
-    query: t.Object({ file: t.String() }),
+    params: t.Object({ id: t.String() }, { additionalProperties: false }),
+    query: t.Object({ file: t.String() }, { additionalProperties: false }),
   })
   .loader(async ({ params, query, set }) => {
     set.headers["cross-origin-embedder-policy"] = "require-corp";

@@ -3,7 +3,7 @@ import * as v from "valibot";
 const role = v.union([v.literal("playback"), v.literal("management"), v.literal("administration")]);
 const label = v.pipe(v.string(), v.minLength(1), v.maxLength(64));
 
-export const pairSchema = v.object({
+export const pairSchema = v.strictObject({
   code: v.optional(v.pipe(v.string(), v.maxLength(32))),
   kind: v.union([v.literal("browser"), v.literal("desktop"), v.literal("server")]),
   label,
@@ -13,7 +13,7 @@ export const pairSchema = v.object({
   secret: v.optional(v.pipe(v.string(), v.maxLength(64))),
 });
 
-export const invitationSchema = v.object({
+export const invitationSchema = v.strictObject({
   canDeleteFiles: v.boolean(),
   expiresInMinutes: v.pipe(v.number(), v.integer(), v.minValue(5), v.maxValue(1440)),
   label,
@@ -21,7 +21,7 @@ export const invitationSchema = v.object({
   role,
 });
 
-export const deviceChangeSchema = v.object({
+export const deviceChangeSchema = v.strictObject({
   canDeleteFiles: v.optional(v.boolean()),
   label: v.optional(label),
   profileId: v.optional(v.pipe(v.string(), v.maxLength(64))),
@@ -39,23 +39,23 @@ export type DeviceKind = v.InferOutput<typeof pairSchema>["kind"];
  */
 export type SessionKind = "browser" | "native" | "window" | "link";
 
-export const sessionTransferSchema = v.object({
+export const sessionTransferSchema = v.strictObject({
   secret: v.pipe(v.string(), v.minLength(43), v.maxLength(43)),
 });
 
-export const reconnectionSchema = v.object({
+export const reconnectionSchema = v.strictObject({
   origin: v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
 });
-export const reconnectionClaimSchema = v.object({
+export const reconnectionClaimSchema = v.strictObject({
   browserSecret: v.pipe(v.string(), v.minLength(43), v.maxLength(43)),
   label,
   secret: v.pipe(v.string(), v.minLength(43), v.maxLength(43)),
 });
-export const reconnectionCompleteSchema = v.object({
+export const reconnectionCompleteSchema = v.strictObject({
   browserSecret: v.pipe(v.string(), v.minLength(43), v.maxLength(43)),
   id: v.pipe(v.string(), v.minLength(36), v.maxLength(36)),
 });
-export const reconnectionDecisionSchema = v.object({
+export const reconnectionDecisionSchema = v.strictObject({
   approve: v.boolean(),
   code: v.pipe(v.string(), v.maxLength(9)),
 });
@@ -64,7 +64,7 @@ export const reconnectionDecisionSchema = v.object({
  * A change to one exposure, named by `transport`. Exposures are independent: turning one off
  * keeps the others. Local network fields change only with the local network exposure.
  */
-export const connectionsUpdateSchema = v.object({
+export const connectionsUpdateSchema = v.strictObject({
   enabled: v.boolean(),
   lanHostnames: v.optional(v.pipe(v.array(v.pipe(v.string(), v.maxLength(253))), v.maxLength(8))),
   /** Public local network HTTPS port; distinct from Tofu's own loopback port. */

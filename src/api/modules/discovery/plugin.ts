@@ -9,6 +9,7 @@ import { Discovery } from "./service";
 export const discoveryServicePlugin = new Elysia({
   name: "tofu-discovery-service",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(databasePlugin)
   .use(pluginRegistryPlugin)

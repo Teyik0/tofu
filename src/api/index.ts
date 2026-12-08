@@ -4,11 +4,11 @@ import { Elysia } from "elysia";
 
 import { httpPolicyPlugin } from "./lib/http-policy";
 import { accessRoutesPlugin } from "./modules/access";
-import { publicDocumentsPlugin } from "./modules/access/documents";
 import { accessPlugin } from "./modules/access/plugin";
+import { publicDocumentsPlugin } from "./modules/access/routes/documents";
 import { anilistPlugin } from "./modules/anilist";
-import { anilistOpeningPlugin } from "./modules/anilist/opening";
 import { anilistServicePlugin } from "./modules/anilist/plugin";
+import { anilistOpeningPlugin } from "./modules/anilist/routes/opening";
 import { automationPlugin } from "./modules/automation";
 import { releaseAutomationPlugin } from "./modules/automation/plugin";
 import { dashboardPlugin } from "./modules/dashboard";
@@ -32,7 +32,11 @@ import { torrentPlugin } from "./modules/torrents";
 import { torrentServicePlugin } from "./modules/torrents/plugin";
 import { updatesPlugin } from "./modules/updates";
 
-export const apiPlugin = new Elysia({ name: "tofu-api", normalize: false })
+export const apiPlugin = new Elysia({
+  name: "tofu-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(anilistServicePlugin)
   .use(releaseAutomationPlugin)
   .use(discoveryServicePlugin)

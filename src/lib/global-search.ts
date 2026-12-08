@@ -1,5 +1,5 @@
 import type { FeedRelease } from "../api/modules/discovery/model";
-import type { LibraryTorrent } from "../api/modules/torrents/projection";
+import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
 
 const queryWords = /\s+/u;
 

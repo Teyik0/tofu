@@ -5,10 +5,10 @@ import { Elysia } from "elysia";
 import { instance } from "../../../src/api/lib/instance";
 import { servicesRuntime } from "../../../src/api/lib/services-runtime";
 import { accessRoutesPlugin } from "../../../src/api/modules/access";
-import { publicDocumentsPlugin } from "../../../src/api/modules/access/documents";
 import { accessPlugin } from "../../../src/api/modules/access/plugin";
+import { publicDocumentsPlugin } from "../../../src/api/modules/access/routes/documents";
 import { anilistPlugin } from "../../../src/api/modules/anilist";
-import { anilistOpeningPlugin } from "../../../src/api/modules/anilist/opening";
+import { anilistOpeningPlugin } from "../../../src/api/modules/anilist/routes/opening";
 import { automationPlugin } from "../../../src/api/modules/automation";
 import { dashboardPlugin } from "../../../src/api/modules/dashboard";
 import { desktopPlugin } from "../../../src/api/modules/desktop";
@@ -23,7 +23,11 @@ import { pluginsPlugin } from "../../../src/api/modules/plugins";
 import { torrentPlugin } from "../../../src/api/modules/torrents";
 import { sync } from "../../../src/sync";
 
-const app = new Elysia({ name: "tofu-providers-integration" })
+const app = new Elysia({
+  name: "tofu-providers-integration",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(accessPlugin)
   .use(desktopApp(({ access }) => ({ admission: access.admit.bind(access) })))
   .use(publicDocumentsPlugin)

@@ -12,7 +12,7 @@ import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
 import { instance } from "../../lib/instance";
 import { loggerPlugin } from "../../lib/logger.plugin";
-import { cookieName } from "./admission";
+import { cookieName } from "./helpers/admission";
 import {
   connectionsUpdateSchema,
   deviceChangeSchema,
@@ -30,7 +30,11 @@ import { checkTailscale } from "./tailscale/system";
 
 const SESSION_COOKIE_MAX_AGE = 365 * 86_400;
 
-export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normalize: false })
+export const accessRoutesPlugin = new Elysia({
+  name: "tofu-access-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(desktopContext)
   .use(accessPlugin)
   .use(httpPolicyPlugin)

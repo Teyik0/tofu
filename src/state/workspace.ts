@@ -1,8 +1,8 @@
 import { atom, createStore } from "jotai";
 
 import type { Destination } from "../api/modules/destinations/model";
-import type { LibraryState, LiveState } from "../api/modules/torrents/projection";
-import type { ThemePreference } from "../api/modules/torrents/settings-model";
+import type { LibraryState, LiveState } from "../api/modules/torrents/helpers/projection";
+import type { ThemePreference } from "../api/modules/torrents/helpers/settings-model";
 import type { AutomationSection } from "../components/automation/automation-center";
 import type { FormModalKind } from "../components/modals/modal";
 import type { api } from "../lib/client";

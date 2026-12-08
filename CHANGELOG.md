@@ -8,13 +8,16 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 - Replace the libtorrent engine with the vendored zigtorrent SDK (`20261206n`): DHT discovery, per-piece progress while verifying data, and µTP, WebRTC tracker and web seed transfers on Windows.
 - Replace the vendored Furin archives with the published `@teyik0/furin@0.9.0-alpha.2` and `@teyik0/furin-electrobun@0.4.0` packages, and move to Elysia `2.0.0-rc.4`, `@elysia/eden@2.0.0-rc.1`, TypeBox `1.4.7` and Exact Mirror `1.2.7`. Electrobun is aligned on 2.0.6, the SDK the desktop integration pins. Desktop API routes await the asynchronous `desktop` context.
-- Use local libtorrent sessions for transfer test peers and remove the legacy JavaScript torrent engine and its types from development dependencies.
+- Use local zigtorrent seeds for transfer test peers, remove the libtorrent test peer binding and its native build, and remove the legacy JavaScript torrent engine and its types from development dependencies.
 - Remove the Jev/TypeSafe plugin and its settings, remote evaluations, and cache; migrate existing rules to local exact matching.
 - Rebuild the integration suite around 15 essential API scenarios with real server processes, local peers, HTTP provider fixtures, and shared resource cleanup; cover missing-file recovery across restarts and remote permissions.
 - Move stable release builds, signing, artifact preparation, and publication into GitHub Actions; use `bun run build` for local desktop builds.
-- Update to Elysia `2.0.0-rc.7`, Drizzle `1.0.0-rc.6`, `@teyik0/furin@0.9.0-alpha.8`, Effect `4.2.1` and Electrobun 2.0.8. Elysia instances set `normalize: false`, so routes validated with TypeBox reject unknown input keys; Valibot-validated routes still strip them.
+- Update to Elysia `2.0.0-rc.7`, Drizzle `1.0.0-rc.6`, `@teyik0/furin@0.9.0-alpha.8`, Effect `4.2.1` and Electrobun 2.0.8. Elysia instances set `normalize: false`, and routes reject unknown input keys.
 - Enforce project rules with Biome GritQL plugins and a check against new comments; `bun check` replaces `bun tscheck`.
 - Log each API request as one evlog wide event through a project logger plugin: the level follows the response status, returned problems are recorded, closed streams report 499, and service failures during a request enrich its event instead of emitting a separate one. Update `@elysia/eden` to `2.0.0-rc.2`.
+- Keep only `index.ts`, `service.ts`, `plugin.ts`, `model.ts` and `errors.ts` at the root of each API module, export the service first in `service.ts`, and enforce both with GritQL rules.
+- Reject unknown input keys: API models use `v.strictObject`, TypeBox objects set `additionalProperties: false`, arrays are bounded, and every Elysia instance sets `allowUnsafeValidationDetails: true`. Replace prose project rules with GritQL lints (no try/catch in the API, named `Effect.fn` operations, Formisch forms, no plugin factories, no thrown route failures, Eden loader errors, integration-only tests).
+- Reduce `AGENTS.md` to its verification line and remove the `tofu-verify` skill after a blinded ablation showed no quality difference; `bun check` now runs AniList codegen first, and a pre-commit job blocks changes to `src/lib/client.ts` and `patches/` without the owner's approval, and an evlog GritQL rule replaces the logging prose. Shorten the README to features, install, plugins and development commands.
 
 ### Fixed
 

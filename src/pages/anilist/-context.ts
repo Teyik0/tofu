@@ -1,8 +1,8 @@
 import { atom } from "jotai";
 import { createContext } from "react";
 
-import type { AniListCatalogSort } from "../../api/modules/anilist/catalog";
-import type { AniListMedia, AniListState } from "../../api/modules/anilist/types";
+import type { AniListCatalogSort } from "../../api/modules/anilist/helpers/catalog";
+import type { AniListMedia, AniListState } from "../../api/modules/anilist/helpers/types";
 import type { AutomationState } from "../../api/modules/automation/model";
 import type { SortValue } from "./-library-filters";
 import { noFilters } from "./-library-filters";

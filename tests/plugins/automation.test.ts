@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { defaultAutomationPreferences } from "../../src/api/modules/automation/rules";
+import { defaultAutomationPreferences } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";

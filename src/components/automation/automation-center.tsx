@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 
-import type { LiveState } from "../../api/modules/torrents/projection";
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { api } from "../../lib/client";
 import { AniListIcon } from "../anilist/icon";
 import { Alert, AlertDescription } from "../ui/alert";

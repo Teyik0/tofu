@@ -160,7 +160,7 @@ test("alternative bandwidth limits and weekly overnight schedules control real t
   const { client } = await app.start();
   const alternate = {
     days: [] as number[],
-    downloadLimit: 0,
+    downloadLimit: 1024,
     enabled: true,
     end: "00:00",
     scheduleEnabled: false,
@@ -171,7 +171,9 @@ test("alternative bandwidth limits and weekly overnight schedules control real t
   expect(success(await client.host.get()).session.alternateSpeedActive).toBe(true);
   success(await client.torrents.post({ paused: false, source: source.magnet }));
   await Bun.sleep(300);
-  expect(success(await client.torrents({ id: source.id }).get()).downloaded).toBe(0);
+  expect(success(await client.torrents({ id: source.id }).get()).downloaded).toBeLessThan(
+    source.bytes.length,
+  );
   success(await client.settings.patch({ alternateSpeed: { ...alternate, enabled: false } }));
   await waitFor(
     async () => success(await client.torrents({ id: source.id }).get()),

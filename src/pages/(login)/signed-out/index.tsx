@@ -15,7 +15,10 @@ import {
 import { api } from "../../../lib/client";
 
 export const route = defineRoute("/(login)/signed-out/")
-  .config({ mode: "ssr", query: t.Object({ reason: t.Optional(t.String()) }) })
+  .config({
+    mode: "ssr",
+    query: t.Object({ reason: t.Optional(t.String()) }, { additionalProperties: false }),
+  })
   .head(() => ({
     meta: [
       { title: "Signed out — Tofu" },

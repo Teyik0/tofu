@@ -3,7 +3,7 @@ import { useRouter } from "@teyik0/furin/link";
 import { useAtom, useSetAtom } from "jotai";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 
-import type { LibraryTorrent, LiveState } from "../api/modules/torrents/projection";
+import type { LibraryTorrent, LiveState } from "../api/modules/torrents/helpers/projection";
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
 import { selectedTorrentId, useRefresh } from "../lib/navigation";

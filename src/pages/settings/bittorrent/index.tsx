@@ -9,9 +9,9 @@ import * as v from "valibot";
 import {
   defaultTorrentNetwork,
   torrentNetworkSchema,
-} from "../../../api/modules/torrents/network-model";
-import type { Settings } from "../../../api/modules/torrents/settings-model";
-import type { SessionStats } from "../../../api/modules/torrents/types";
+} from "../../../api/modules/torrents/helpers/network-model";
+import type { Settings } from "../../../api/modules/torrents/helpers/settings-model";
+import type { SessionStats } from "../../../api/modules/torrents/helpers/types";
 import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
 import { OptionSelect } from "../../../components/option-select";
 import { Alert, AlertDescription } from "../../../components/ui/alert";

@@ -2,8 +2,11 @@ import { cn } from "cn";
 import { ChevronDownIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { AniListCatalogFilters, AniListCatalogSort } from "../../api/modules/anilist/catalog";
-import type { AniListCatalogOptions, AniListMedia } from "../../api/modules/anilist/types";
+import type {
+  AniListCatalogFilters,
+  AniListCatalogSort,
+} from "../../api/modules/anilist/helpers/catalog";
+import type { AniListCatalogOptions, AniListMedia } from "../../api/modules/anilist/helpers/types";
 import type { SelectOption } from "../../components/option-select";
 import { OptionSelect } from "../../components/option-select";
 import { Badge } from "../../components/ui/badge";

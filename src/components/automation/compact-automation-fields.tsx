@@ -2,7 +2,7 @@ import { ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { AutomationDraft } from "@/api/modules/automation/model";
-import type { LiveState } from "@/api/modules/torrents/projection";
+import type { LiveState } from "@/api/modules/torrents/helpers/projection";
 
 import { OptionSelect } from "../option-select";
 import { Field, FieldGroup, FieldLabel } from "../ui/field";

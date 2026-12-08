@@ -13,10 +13,14 @@ import { accessPlugin } from "../access/plugin";
 import { acceptOpenedTorrentSchema } from "../torrents/model";
 import { torrentServicePlugin } from "../torrents/plugin";
 import { updatesServicePlugin } from "../updates/plugin";
-import { setDefaultTorrentFileApp } from "./associations";
+import { setDefaultTorrentFileApp } from "./helpers/associations";
 import { openingsServicePlugin } from "./plugin";
 
-export const desktopPlugin = new Elysia({ name: "tofu-desktop-api", normalize: false })
+export const desktopPlugin = new Elysia({
+  name: "tofu-desktop-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(desktopContext)
   .use(torrentServicePlugin)
   .use(openingsServicePlugin)
@@ -51,6 +55,7 @@ export const desktopPlugin = new Elysia({ name: "tofu-desktop-api", normalize: f
         if (request.signal.aborted) {
           return;
         }
+        // biome-ignore lint/plugin: An unexpected stream failure is not an API failure; Elysia closes the stream.
         throw next.failure;
       }
       done = next.success.done === true;

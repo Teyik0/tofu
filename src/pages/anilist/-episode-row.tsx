@@ -3,10 +3,10 @@ import { useSetAtom } from "jotai";
 import { DownloadIcon, PlayIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/types";
+import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/helpers/types";
 import type { FeedRelease } from "../../api/modules/discovery/model";
-import type { EpisodeSource } from "../../api/modules/linked-libraries/availability";
-import type { LiveState } from "../../api/modules/torrents/projection";
+import type { EpisodeSource } from "../../api/modules/linked-libraries/helpers/availability";
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { bytes } from "../../components/format";
 import { OptionSelect } from "../../components/option-select";
 import { Badge } from "../../components/ui/badge";

@@ -25,21 +25,24 @@ await seedRuntime.dispose();
 const { torrentServicePlugin } = await import("../../../src/api/modules/torrents/plugin");
 const { servicesRuntime } = await import("../../../src/api/lib/services-runtime");
 
-const app = new Elysia()
+const app = new Elysia({ normalize: false, allowUnsafeValidationDetails: true })
   .onStop(() => servicesRuntime.dispose())
   .use(torrentServicePlugin)
   .get("/state", ({ torrents }) => torrents.refreshSnapshot(0))
   .get("/torrents/:id", ({ torrents, params }) => torrents.detail(params.id))
   .post(
     "/torrents/:id/peers",
-    { body: t.Object({ peer: t.String() }) },
+    { body: t.Object({ peer: t.String() }, { additionalProperties: false }) },
     ({ torrents, params, body }) => torrents.addPeer(params.id, body.peer),
   )
-  .post("/torrents", { body: t.Object({ source: t.String() }) }, ({ torrents, body }) =>
-    torrents.add(body.source, {
-      downloadPath,
-      paused: false,
-    }),
+  .post(
+    "/torrents",
+    { body: t.Object({ source: t.String() }, { additionalProperties: false }) },
+    ({ torrents, body }) =>
+      torrents.add(body.source, {
+        downloadPath,
+        paused: false,
+      }),
   )
   .listen({ hostname: "127.0.0.1", port: 0 });
 

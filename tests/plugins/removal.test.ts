@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
+import { ruleDraft } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { seedLegacyJev } from "../helpers/legacy-jev";
@@ -50,10 +51,16 @@ test("removing Jev migrates saved rules and AniList tracking to local matching",
   if (!rule) {
     throw new Error("The migrated automation is missing");
   }
-  const matching = success(await client.automations.preview.post({ ...rule, sources: ["nyaa"] }));
+  const matching = success(
+    await client.automations.preview.post({ ...ruleDraft(rule), sources: ["nyaa"] }),
+  );
   expect(matching.candidates).toHaveLength(1);
   const unrelated = success(
-    await client.automations.preview.post({ ...rule, sources: ["nyaa"], title: "Another show" }),
+    await client.automations.preview.post({
+      ...ruleDraft(rule),
+      sources: ["nyaa"],
+      title: "Another show",
+    }),
   );
   expect(unrelated.candidates).toEqual([]);
   using db = new Database(join(app.directory, "state/tofu.sqlite"), { readonly: true });

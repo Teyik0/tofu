@@ -9,6 +9,11 @@ import { problem } from "elysia";
 import { instance } from "../../../lib/instance";
 import type { TailscaleCommand, TailscaleStatus } from "./model";
 
+/** The native network companion that serves the LAN ingress and the embedded Tailscale node. */
+export class Tailscale extends Context.Service<Tailscale, Effect.Success<typeof make>>()(
+  "tofu/access/tailscale",
+) {}
+
 type Companion = ReturnType<typeof Bun.spawn<"pipe", "pipe", "ignore">>;
 
 const extension = process.platform === "win32" ? ".exe" : "";
@@ -212,10 +217,5 @@ const make = Effect.gen(function* () {
     start,
   };
 });
-
-/** The native network companion that serves the LAN ingress and the embedded Tailscale node. */
-export class Tailscale extends Context.Service<Tailscale, Effect.Success<typeof make>>()(
-  "tofu/access/tailscale",
-) {}
 
 export const tailscaleLayer = Layer.effect(Tailscale, make);

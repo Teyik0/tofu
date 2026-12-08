@@ -4,8 +4,8 @@ import { cn } from "cn";
 import { useAtomValue } from "jotai";
 import { useState } from "react";
 
-import type { TorrentHostDetail } from "../../api/modules/torrents/projection";
-import type { FilePriority } from "../../api/modules/torrents/types";
+import type { TorrentHostDetail } from "../../api/modules/torrents/helpers/projection";
+import type { FilePriority } from "../../api/modules/torrents/helpers/types";
 import type { DetailActionsProps, useDetailActions } from "../../hooks/use-detail-actions";
 import { api } from "../../lib/client";
 import { sessionAtom } from "../../state/workspace";

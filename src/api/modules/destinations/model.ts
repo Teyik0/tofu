@@ -15,7 +15,7 @@ export const destinationIconNames = [
   "flame",
 ] as const;
 
-export const updateDestinationSchema = v.object({
+export const updateDestinationSchema = v.strictObject({
   autoAddTorrentFiles: v.optional(v.boolean()),
   deleteTorrentFileAfterAdd: v.optional(v.nullable(v.boolean())),
   downloadPath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
@@ -27,13 +27,13 @@ export const updateDestinationSchema = v.object({
 
 export const createDestinationSchema = v.omit(updateDestinationSchema, ["moveFiles"]);
 
-export const destinationPresentationSchema = v.object({
+export const destinationPresentationSchema = v.strictObject({
   icon: v.optional(v.picklist(destinationIconNames)),
   pinned: v.optional(v.boolean()),
 });
 
 /** A thread placed beneath an owner-created storage root, by root ID and relative folder. */
-export const destinationWithinRootSchema = v.object({
+export const destinationWithinRootSchema = v.strictObject({
   folder: v.pipe(v.string(), v.maxLength(1024)),
   id: v.optional(v.string()),
   moveFiles: v.optional(v.boolean()),
@@ -41,7 +41,7 @@ export const destinationWithinRootSchema = v.object({
   rootId: v.string(),
 });
 
-export const storageRootSchema = v.object({
+export const storageRootSchema = v.strictObject({
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
   path: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
 });

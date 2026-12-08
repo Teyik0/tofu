@@ -1,6 +1,6 @@
 import * as v from "valibot";
 
-export const nativeServerActionSchema = v.object({
+export const nativeServerActionSchema = v.strictObject({
   action: v.union([
     v.literal("discover"),
     v.literal("pair"),

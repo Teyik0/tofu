@@ -19,13 +19,13 @@ export const listStatus = v.union([
   v.literal("REPEATING"),
 ]);
 export const organization = v.union([
-  v.object({ mode: v.literal("shared") }),
-  v.object({
+  v.strictObject({ mode: v.literal("shared") }),
+  v.strictObject({
     basePath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
     mode: v.literal("per-anime"),
     overrides: v.pipe(
       v.array(
-        v.object({
+        v.strictObject({
           destinationId: v.union([v.string(), v.null()]),
           downloadPath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
           mediaId: v.pipe(integerInput, v.integer(), v.minValue(1)),
@@ -50,7 +50,7 @@ export const criteria = v.pipe(
   v.maxLength(4),
   v.check((items) => new Set(items).size === items.length, "Items must be unique"),
 );
-export const preferences = v.object({
+export const preferences = v.strictObject({
   automatic: v.boolean(),
   codecs: v.pipe(
     v.array(v.pipe(v.string(), v.maxLength(20))),
@@ -81,7 +81,7 @@ export const preferences = v.object({
   waitMinutes: v.pipe(integerInput, v.integer(), v.minValue(0), v.maxValue(1440)),
 });
 export const draft = v.pipe(
-  v.object({
+  v.strictObject({
     afterEpisode: v.optional(v.pipe(integerInput, v.integer(), v.minValue(0), v.maxValue(10_000))),
     aliases: v.optional(v.pipe(v.array(v.pipe(v.string(), v.maxLength(500))), v.maxLength(30))),
     anilistId: v.optional(v.pipe(integerInput, v.integer(), v.minValue(1))),
@@ -163,7 +163,7 @@ export interface AutomationDecision {
   torrentId: string | null;
 }
 
-export const interpretationSchema = v.object({
+export const interpretationSchema = v.strictObject({
   destinationId: v.string(),
   query: v.pipe(v.string(), v.minLength(1), v.maxLength(2000)),
 });

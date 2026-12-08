@@ -1,6 +1,6 @@
 {
   "name": "tofu",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Torrent client powered by Bun, Furin, Elysia and Electrobun",
   "bugs": {
@@ -15,7 +15,7 @@
   "type": "module",
   "scripts": {
     "build": "bun run setup && bun run codegen && bun scripts/build.ts",
-    "check": "bun --bun furin-electrobun prepare && bun --bun furin typegen && tsc --noEmit",
+    "check": "bun run codegen && bun --bun furin-electrobun prepare && bun --bun furin typegen && tsc --noEmit",
     "codegen": "graphql-codegen --config scripts/anilist-codegen.ts",
     "db:generate": "DATABASE_URL=./tofu-dev.sqlite bunx --bun --no-install drizzle-kit generate",
     "db:push": "DATABASE_URL=./tofu-dev.sqlite bunx --bun --no-install drizzle-kit push",
@@ -27,7 +27,7 @@
     "prepare": "lefthook install",
     "setup": "bun scripts/setup.ts",
     "start": "open .furin/electrobun/build/dev-macos-arm64/Tofu-dev.app",
-    "test": "bun scripts/build-libtorrent.ts && bun run codegen && bun test --parallel=2 --isolate --bail --max-concurrency 2 --timeout 30000"
+    "test": "bun run codegen && bun test --parallel=2 --isolate --bail --max-concurrency 2 --timeout 30000"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

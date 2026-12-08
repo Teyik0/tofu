@@ -6,8 +6,11 @@ import { startTransition } from "react";
 import * as v from "valibot";
 
 import { rowClass, SettingsGroup, SettingsRow } from "../-settings-row";
-import type { HostState, LibraryTorrent } from "../../../api/modules/torrents/projection";
-import { bandwidthInputSchema, settingsSchema } from "../../../api/modules/torrents/settings-model";
+import type { HostState, LibraryTorrent } from "../../../api/modules/torrents/helpers/projection";
+import {
+  bandwidthInputSchema,
+  settingsSchema,
+} from "../../../api/modules/torrents/helpers/settings-model";
 import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
 import { TransferSettings } from "../../../components/transfer-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";

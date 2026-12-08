@@ -7,7 +7,7 @@ import { sync } from "../../../sync";
 import { accessPlugin } from "../access/plugin";
 import { anilistServicePlugin } from "../anilist/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
-import { findEpisodeSources } from "./availability";
+import { findEpisodeSources } from "./helpers/availability";
 import {
   availabilityBatchSchema,
   linkedAvailabilitySchema,
@@ -21,6 +21,7 @@ import { linkedLibrariesServicePlugin } from "./plugin";
 export const libraryAvailabilityPlugin = new Elysia({
   name: "tofu-library-availability",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(torrentServicePlugin)
   .use(accessPlugin)
@@ -38,7 +39,11 @@ export const libraryAvailabilityPlugin = new Elysia({
   );
 
 /** This server using other servers as playback sources for its own AniList. */
-export const linkedLibrariesPlugin = new Elysia({ name: "tofu-linked-libraries", normalize: false })
+export const linkedLibrariesPlugin = new Elysia({
+  name: "tofu-linked-libraries",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(anilistServicePlugin)
   .use(linkedLibrariesServicePlugin)
   .use(accessPlugin)

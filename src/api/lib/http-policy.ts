@@ -1,6 +1,10 @@
 import { Elysia } from "elysia";
 
-export const httpPolicyPlugin = new Elysia({ name: "tofu-http-policy", normalize: false }).macro({
+export const httpPolicyPlugin = new Elysia({
+  name: "tofu-http-policy",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+}).macro({
   noStore: {
     transform({ request, set }) {
       const { pathname } = new URL(request.url);

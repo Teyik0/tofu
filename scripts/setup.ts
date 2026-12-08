@@ -1,7 +1,7 @@
 import { cp, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { resolveAniListClient } from "../src/api/modules/anilist/client";
+import { resolveAniListClient } from "../src/api/modules/anilist/helpers/client";
 
 const root = join(import.meta.dir, "..");
 const runtime = join(root, "runtime");

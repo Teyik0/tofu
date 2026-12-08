@@ -5,12 +5,13 @@ import { databasePlugin, services } from "../../lib/services-runtime";
 import { discoveryServicePlugin } from "../discovery/plugin";
 import { pluginRegistryPlugin } from "../plugins/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
-import { ReleaseAutomation } from "./release-automation";
 import { Automation } from "./service";
+import { ReleaseAutomation } from "./services/release-automation";
 
 export const automationServicePlugin = new Elysia({
   name: "tofu-automation-service",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(databasePlugin)
   .decorate("automation", Context.get(services, Automation));
@@ -18,6 +19,7 @@ export const automationServicePlugin = new Elysia({
 export const releaseAutomationPlugin = new Elysia({
   name: "tofu-release-automation-service",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(automationServicePlugin)
   .use(discoveryServicePlugin)

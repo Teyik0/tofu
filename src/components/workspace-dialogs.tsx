@@ -1,7 +1,7 @@
 import { useRouter } from "@teyik0/furin/link";
 import { useAtom } from "jotai";
 
-import type { LiveState } from "../api/modules/torrents/projection";
+import type { LiveState } from "../api/modules/torrents/helpers/projection";
 import { showDestination, showTorrent } from "../lib/navigation";
 import { modalAtom } from "../state/workspace";
 import { AutomationCenter } from "./automation/automation-center";

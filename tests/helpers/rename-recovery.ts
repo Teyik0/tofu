@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { link, lstat, mkdtemp } from "node:fs/promises";
 import { basename, join } from "node:path";
 
-import type { TorrentDetail } from "../../src/api/modules/torrents/types";
+import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
 
 /** Materialize either side of the durable rename commit while the fixture server is stopped. */
 export async function interruptedRename(

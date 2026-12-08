@@ -4,7 +4,7 @@ import type { ContextType } from "react";
 import { useCallback, useEffectEvent, useRef, useState } from "react";
 
 import type { NotificationFilters } from "@/api/modules/anilist/model";
-import type { AniListInbox } from "@/api/modules/anilist/notification-service";
+import type { AniListInbox } from "@/api/modules/anilist/services/notifications";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useMountedLoad } from "@/hooks/use-mounted-load";
 import { api } from "@/lib/client";

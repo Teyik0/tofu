@@ -7,7 +7,11 @@ import { accessPlugin } from "../access/plugin";
 import { addReleaseSchema, discoverySchema } from "./model";
 import { discoveryServicePlugin } from "./plugin";
 
-export const discoveryPlugin = new Elysia({ name: "tofu-discovery-api", normalize: false })
+export const discoveryPlugin = new Elysia({
+  name: "tofu-discovery-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(discoveryServicePlugin)
   .use(accessPlugin)
   .use(furinSync(sync))

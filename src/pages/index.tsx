@@ -6,7 +6,10 @@ import { api } from "../lib/client";
 import { selectedTorrentId } from "../lib/navigation";
 
 export const route = defineRoute("/")
-  .config({ mode: "ssr", query: t.Object({ torrent: t.Optional(t.String()) }) })
+  .config({
+    mode: "ssr",
+    query: t.Object({ torrent: t.Optional(t.String()) }, { additionalProperties: false }),
+  })
   .loader(async ({ dashboard, query }) => {
     const state = await dashboard;
     if (!state) {

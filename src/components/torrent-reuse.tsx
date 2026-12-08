@@ -4,9 +4,9 @@ import { useMutation } from "@teyik0/furin/client";
 import { useAtomValue } from "jotai";
 import { useCallback, useState } from "react";
 
+import type { LiveState } from "../api/modules/torrents/helpers/projection";
 import type { ReuseProgress } from "../api/modules/torrents/model";
 import { reusePreviewFormSchema, reuseTorrentSchema } from "../api/modules/torrents/model";
-import type { LiveState } from "../api/modules/torrents/projection";
 import { useAsyncAction } from "../hooks/use-async-action";
 import { api } from "../lib/client";
 import { sessionAtom } from "../state/workspace";

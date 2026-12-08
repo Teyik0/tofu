@@ -26,6 +26,10 @@ import { instance } from "../../lib/instance";
 import { logOperation } from "../../lib/logger.plugin";
 import { providers } from "../../lib/providers";
 
+export class Updates extends Context.Service<Updates, Effect.Success<typeof make>>()(
+  "tofu/updates",
+) {}
+
 const repository = "Teyik0/Tofu";
 const versionPrefix = /^v/u;
 
@@ -535,9 +539,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-export class Updates extends Context.Service<Updates, Effect.Success<typeof make>>()(
-  "tofu/updates",
-) {}
 export const updatesLayer = Layer.effect(Updates, make);
 
 export interface UpdateState {

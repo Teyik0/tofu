@@ -7,8 +7,8 @@ import { useNow } from "@/hooks/use-now";
 import type { AniListView } from "@/state/workspace";
 import { anilistViewAtom, anilistViewCookie, dashboardAtom } from "@/state/workspace";
 
-import type { AniListCatalogFilters } from "../../api/modules/anilist/catalog";
-import type { LibraryState } from "../../api/modules/torrents/projection";
+import type { AniListCatalogFilters } from "../../api/modules/anilist/helpers/catalog";
+import type { LibraryState } from "../../api/modules/torrents/helpers/projection";
 import { browseRequest, catalogSortOptions } from "./-browse-filters";
 import {
   anilistCatalogSortAtom,

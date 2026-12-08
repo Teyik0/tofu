@@ -3,7 +3,7 @@ import { Form, getDeepError } from "@formisch/react";
 import { LoaderCircleIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { LiveState } from "../../api/modules/torrents/projection";
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { useAsyncAction } from "../../hooks/use-async-action";
 import { Alert, AlertDescription } from "../ui/alert";
 import {

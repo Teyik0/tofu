@@ -3,7 +3,7 @@ import { Link } from "@teyik0/furin/link";
 import { ChevronDownIcon, ListFilterIcon, UserRoundIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { AniListState } from "../../api/modules/anilist/types";
+import type { AniListState } from "../../api/modules/anilist/helpers/types";
 import { ActionTooltip } from "../../components/action-tooltip";
 import { AniListIcon } from "../../components/anilist/icon";
 import { aniListStatusLabel, aniListStatusLabels } from "../../components/anilist/status";
