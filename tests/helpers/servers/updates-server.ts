@@ -3,11 +3,15 @@ import { Elysia } from "elysia";
 
 import { instance } from "../../../src/api/lib/instance";
 import { servicesRuntime } from "../../../src/api/lib/services-runtime";
-import { publicDocumentsPlugin } from "../../../src/api/modules/access/documents";
 import { accessPlugin } from "../../../src/api/modules/access/plugin";
+import { publicDocumentsPlugin } from "../../../src/api/modules/access/routes/documents";
 import { updatesPlugin } from "../../../src/api/modules/updates";
 
-const app = new Elysia({ name: "tofu-updates-integration" })
+const app = new Elysia({
+  name: "tofu-updates-integration",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(accessPlugin)
   .use(desktopApp(({ access }) => ({ admission: access.admit.bind(access) })))
   .use(publicDocumentsPlugin)

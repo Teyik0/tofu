@@ -9,8 +9,11 @@ import { ElysiaStatus, problem } from "elysia";
 
 import { Tailscale } from ".";
 import { instance } from "../../../lib/instance";
-import type { SharingConfig } from "../persistence";
+import type { SharingConfig } from "../helpers/persistence";
 import type { AccessService } from "../service";
+
+/** The local network ingress and its Bonjour advertisement. */
+export class Lan extends Context.Service<Lan, Effect.Success<typeof make>>()("tofu/access/lan") {}
 
 const LOCAL_HOST_SUFFIX = /\.local$/iu;
 const LINK_LOCAL = /^fe[89ab][0-9a-f]:/iu;
@@ -144,8 +147,5 @@ const make = Effect.gen(function* () {
 
   return { close, open };
 });
-
-/** The local network ingress and its Bonjour advertisement. */
-export class Lan extends Context.Service<Lan, Effect.Success<typeof make>>()("tofu/access/lan") {}
 
 export const lanLayer = Layer.effect(Lan, make);

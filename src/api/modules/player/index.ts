@@ -5,13 +5,12 @@ import { dirname, join, normalize, sep } from "node:path";
 import { furinSync } from "@teyik0/furin/sync";
 import { Effect } from "effect";
 import { Elysia, ElysiaStatus, problem, t } from "elysia";
-import { useLogger } from "evlog/elysia";
 import { version } from "libvlc-wasm/package.json";
 
 import { sync } from "../../../sync";
-import { instance } from "../../lib/instance";
+import { loggerPlugin } from "../../lib/logger.plugin";
 import { accessPlugin } from "../access/plugin";
-import { mediaReaders, streamTorrentFile } from "../torrents/media";
+import { mediaReaders, streamTorrentFile } from "../torrents/helpers/media";
 import { torrentServicePlugin } from "../torrents/plugin";
 import {
   mediaKeyParamsSchema,
@@ -47,37 +46,43 @@ async function engineFile(params: { version: string; "*": string }, head: boolea
     : new Response(file, { headers: { "cache-control": cacheControl } });
 }
 
-export const playerPlugin = new Elysia({ name: "tofu-player-api", normalize: false })
+export const playerPlugin = new Elysia({
+  name: "tofu-player-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(accessPlugin)
+  .use(loggerPlugin)
   .guard({ personal: true })
   .post(
     "/player/diagnostics",
     {
-      body: t.Object({
-        audioState: t.String({ maxLength: 32 }),
-        buffering: t.Number({ maximum: 1, minimum: 0 }),
-        engineMessages: t.Array(t.String({ maxLength: 1024 }), { maxItems: 8 }),
-        fileIndex: t.Integer({ minimum: 0 }),
-        message: t.String({ maxLength: 2048 }),
-        operation: t.Union([
-          t.Literal("start"),
-          t.Literal("play"),
-          t.Literal("pause"),
-          t.Literal("engine"),
-          t.Literal("media"),
-        ]),
-        playbackState: t.String({ maxLength: 32 }),
-        time: t.Number({ minimum: 0 }),
-        torrentId: t.String({ maxLength: 64 }),
-      }),
+      body: t.Object(
+        {
+          audioState: t.String({ maxLength: 32 }),
+          buffering: t.Number({ maximum: 1, minimum: 0 }),
+          engineMessages: t.Array(t.String({ maxLength: 1024 }), { maxItems: 8 }),
+          fileIndex: t.Integer({ minimum: 0 }),
+          message: t.String({ maxLength: 2048 }),
+          operation: t.Union([
+            t.Literal("start"),
+            t.Literal("play"),
+            t.Literal("pause"),
+            t.Literal("engine"),
+            t.Literal("media"),
+          ]),
+          playbackState: t.String({ maxLength: 32 }),
+          time: t.Number({ minimum: 0 }),
+          torrentId: t.String({ maxLength: 64 }),
+        },
+        { additionalProperties: false },
+      ),
     },
-    ({ body }) => {
+    ({ body, log }) => {
       const { message, operation, ...context } = body;
-      const log = useLogger();
       log.set({
         component: "player",
         context: { ...context, engineVersion: version },
-        dataDir: instance.dataDir,
         error: { message },
         operation,
       });
@@ -97,7 +102,11 @@ export const playerPlugin = new Elysia({ name: "tofu-player-api", normalize: fal
   .get("/player/engine/:version/*", ({ params }) => engineFile(params, false));
 
 /** Playback progress belongs to the caller's profile: the owner's, or the paired device's. */
-export const playbackPositionsPlugin = new Elysia({ name: "tofu-playback-api", normalize: false })
+export const playbackPositionsPlugin = new Elysia({
+  name: "tofu-playback-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(playbackPositionsServicePlugin)
   .use(accessPlugin)
   .use(furinSync(sync))
@@ -134,7 +143,11 @@ const crossOrigin = {
   "referrer-policy": "no-referrer",
 };
 
-export const mediaLinksApiPlugin = new Elysia({ name: "tofu-media-links-api", normalize: false })
+export const mediaLinksApiPlugin = new Elysia({
+  name: "tofu-media-links-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(torrentServicePlugin)
   .use(mediaLinksServicePlugin)
   .use(accessPlugin)
@@ -172,7 +185,11 @@ export const mediaLinksApiPlugin = new Elysia({ name: "tofu-media-links-api", no
   );
 
 /** Public capability URLs: the path token is the only credential. */
-export const mediaLinksPlugin = new Elysia({ name: "tofu-media-links", normalize: false })
+export const mediaLinksPlugin = new Elysia({
+  name: "tofu-media-links",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(torrentServicePlugin)
   .use(mediaLinksServicePlugin)
   .use(accessPlugin)

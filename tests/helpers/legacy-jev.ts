@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 
-import { defaultAutomationPreferences } from "../../src/api/modules/automation/rules";
+import { defaultAutomationPreferences } from "../../src/api/modules/automation/helpers/rules";
 
 export async function seedLegacyJev(directory: string) {
   await mkdir(join(directory, "state"), { recursive: true });

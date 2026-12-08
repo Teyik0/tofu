@@ -5,12 +5,14 @@ import { Effect } from "effect";
 import { Elysia, ElysiaStatus, form, problem } from "elysia";
 
 import { sync } from "../../../sync";
+import { hash } from "../access/helpers/tokens";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
-import { hash } from "../access/tokens";
 import { storageRootsServicePlugin } from "../destinations/plugin";
-import { seedGeneratedTorrent } from "./creation";
-import { mediaReaders, streamTorrentFile } from "./media";
+import { mediaReaders, streamTorrentFile } from "./helpers/media";
+import { hostDetail, libraryDetail } from "./helpers/projection";
+import type { Settings, SettingsInput } from "./helpers/settings-model";
+import { settingsPatchSchema } from "./helpers/settings-model";
 import {
   addPeerSchema,
   banPeerSchema,
@@ -30,9 +32,7 @@ import {
   uploadTorrentSchema,
 } from "./model";
 import { torrentCreationServicePlugin, torrentServicePlugin } from "./plugin";
-import { hostDetail, libraryDetail } from "./projection";
-import type { Settings, SettingsInput } from "./settings-model";
-import { settingsPatchSchema } from "./settings-model";
+import { seedGeneratedTorrent } from "./services/creation";
 
 function mediaKey(caller: Caller) {
   return caller.kind === "device" ? caller.device.id : "owner";
@@ -50,7 +50,11 @@ function changesOwnerSettings(current: Settings, input: SettingsInput) {
   );
 }
 
-export const torrentPlugin = new Elysia({ name: "tofu-torrent-api", normalize: false })
+export const torrentPlugin = new Elysia({
+  name: "tofu-torrent-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(torrentServicePlugin)
   .use(storageRootsServicePlugin)
   .use(accessPlugin)

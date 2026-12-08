@@ -10,12 +10,8 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type {
-  AutomationDraft,
-  AutomationRule,
-  AutomationState,
-} from "../../api/modules/automation/model";
-import type { LiveState } from "../../api/modules/torrents/projection";
+import type { AutomationRule, AutomationState } from "../../api/modules/automation/model";
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { createAutomationMutations } from "../../lib/automation-mutations";
 import { api } from "../../lib/client";
 import { ActionTooltip } from "../action-tooltip";
@@ -82,33 +78,6 @@ export function SectionHeading({
       {children}
     </div>
   );
-}
-
-export function ruleDraft(rule: AutomationRule): AutomationDraft {
-  return {
-    afterEpisode: rule.afterEpisode,
-    aliases: rule.aliases,
-    anilistId: rule.anilistId,
-    automatic: rule.automatic,
-    codecs: rule.codecs,
-    deleteReplacedFiles: rule.deleteReplacedFiles,
-    destinationId: rule.destinationId,
-    enabled: rule.enabled,
-    episodeCount: rule.episodeCount,
-    excludePacks: rule.excludePacks,
-    includeExisting: rule.includeExisting,
-    intervalMinutes: rule.intervalMinutes,
-    languages: rule.languages,
-    matchMode: rule.matchMode,
-    paused: rule.paused,
-    priority: rule.priority,
-    query: rule.query,
-    resolutions: rule.resolutions,
-    season: rule.season,
-    sources: rule.sources,
-    title: rule.title,
-    waitMinutes: rule.waitMinutes,
-  };
 }
 
 export function RuleCard({

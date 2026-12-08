@@ -1,5 +1,5 @@
-import { Access } from "../access/layer";
-import { randomToken } from "../access/tokens";
+import { randomToken } from "../access/helpers/tokens";
+import { Access } from "../access/services/access";
 import "@teyik0/furin/server-only";
 import { eq } from "drizzle-orm";
 import { Context, Effect, Layer, Result, Schema } from "effect";
@@ -9,9 +9,13 @@ import { problem } from "elysia";
 import { linkedServers } from "../../../db/schema";
 import { PROTOCOL_MAJOR } from "../../../lib/protocol";
 import { Database } from "../../lib/db";
-import { animeEpisodeOffset, localAnimeSearch } from "../anilist/releases";
-import type { AniListEntry } from "../anilist/types";
-import type { AvailabilityQuery, EpisodeSource } from "./availability";
+import { animeEpisodeOffset, localAnimeSearch } from "../anilist/helpers/releases";
+import type { AniListEntry } from "../anilist/helpers/types";
+import type { AvailabilityQuery, EpisodeSource } from "./helpers/availability";
+
+export class Libraries extends Context.Service<Libraries, Effect.Success<typeof make>>()(
+  "tofu/linked-libraries",
+) {}
 
 const DEADLINE = 4000;
 const CACHE_TTL = 60_000;
@@ -442,7 +446,4 @@ const make = Effect.gen(function* () {
   };
 });
 
-export class Libraries extends Context.Service<Libraries, Effect.Success<typeof make>>()(
-  "tofu/linked-libraries",
-) {}
 export const librariesLayer = Layer.effect(Libraries, make);

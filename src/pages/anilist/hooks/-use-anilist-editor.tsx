@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { AniListEditor } from "../../../api/modules/anilist/editor";
+import type { AniListEditor } from "../../../api/modules/anilist/helpers/editor";
 import { useMountedLoad } from "../../../hooks/use-mounted-load";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";

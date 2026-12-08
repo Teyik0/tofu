@@ -2,7 +2,7 @@
 import type {
   LibraryTorrentDetail,
   TorrentHostDetail,
-} from "../../api/modules/torrents/projection";
+} from "../../api/modules/torrents/helpers/projection";
 import { ratio, speed } from "../format";
 
 // Finer than the 100-bin piece map: small cells read as texture behind the progress figure.

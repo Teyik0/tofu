@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from "effect";
-import { createLogger } from "evlog";
 
 import { PROTOCOL_MAJOR } from "../../../lib/protocol";
 import { instance } from "../../lib/instance";
+import { logOperation } from "../../lib/logger.plugin";
 import "@teyik0/furin/server-only";
 import { hostname } from "node:os";
 
@@ -26,12 +26,16 @@ import {
   LOOPBACK_PEER,
   NATIVE_PATHS,
   readCookie,
-} from "./admission";
-import { rank } from "./grants";
+} from "./helpers/admission";
+import { rank } from "./helpers/grants";
+import type { SharingConfig } from "./helpers/persistence";
+import { decodePendingChange, decodeSharingConfig } from "./helpers/persistence";
+import { hash, randomToken } from "./helpers/tokens";
 import type { DeviceRole, SessionKind } from "./model";
-import type { SharingConfig } from "./persistence";
-import { decodePendingChange, decodeSharingConfig } from "./persistence";
-import { hash, randomToken } from "./tokens";
+
+export class AccessControl extends Context.Service<AccessControl, Effect.Success<typeof make>>()(
+  "tofu/access-control",
+) {}
 
 const LOCAL_HOST_SUFFIX = /\.local$/iu;
 
@@ -374,7 +378,7 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      const log = createLogger({
+      logOperation("warn", {
         component: "access",
         context: {
           browser: request.headers.get("user-agent"),
@@ -387,8 +391,6 @@ const make = Effect.gen(function* () {
         },
         operation: "session-rejected",
       });
-      log.setLevel("warn");
-      log.emit();
     }
     const navigation =
       request.method === "GET" &&
@@ -808,10 +810,6 @@ const make = Effect.gen(function* () {
     writeState: serviceWrite,
   };
 });
-
-export class AccessControl extends Context.Service<AccessControl, Effect.Success<typeof make>>()(
-  "tofu/access-control",
-) {}
 
 export type AccessService = AccessControl["Service"];
 export const accessControlLayer = Layer.effect(AccessControl, make);

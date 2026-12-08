@@ -1,0 +1,5 @@
+language js
+
+or { JsxOpeningElement(name = `form`), JsxSelfClosingElement(name = `form`) } as $form where {
+  register_diagnostic(span=$form, message="Use Formisch's <Form> with useForm and a Valibot schema, not a raw <form>")
+}

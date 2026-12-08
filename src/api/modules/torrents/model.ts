@@ -1,13 +1,13 @@
 import * as v from "valibot";
 
 import { updateDestinationSchema } from "../destinations/model";
-import { seedingLimitsSchema } from "./settings-model";
+import { seedingLimitsSchema } from "./helpers/settings-model";
 
-export const trackersSchema = v.object({
+export const trackersSchema = v.strictObject({
   urls: v.pipe(v.array(v.pipe(v.string(), v.maxLength(2048))), v.maxLength(100)),
 });
 
-export const createTorrentSchema = v.object({
+export const createTorrentSchema = v.strictObject({
   destinationId: v.optional(v.string()),
   downloadPath: v.optional(v.string()),
   paused: v.boolean(),
@@ -15,7 +15,7 @@ export const createTorrentSchema = v.object({
   trackers: v.optional(trackersSchema.entries.urls),
 });
 
-export const uploadTorrentSchema = v.object({
+export const uploadTorrentSchema = v.strictObject({
   destinationId: v.optional(v.string()),
   downloadPath: v.optional(v.string()),
   file: v.pipe(v.file(), v.maxSize(8_388_608)),
@@ -31,35 +31,35 @@ export const uploadTorrentSchema = v.object({
   ),
 });
 
-export const acceptOpenedTorrentSchema = v.object({
+export const acceptOpenedTorrentSchema = v.strictObject({
   destinationId: v.string(),
   paused: v.boolean(),
   trackers: v.optional(trackersSchema.entries.urls),
 });
 
-export const removeTorrentSchema = v.object({ deleteFiles: v.boolean() });
+export const removeTorrentSchema = v.strictObject({ deleteFiles: v.boolean() });
 
-export const locateTorrentSchema = v.object({
+export const locateTorrentSchema = v.strictObject({
   // The dialog sends the trimmed folder, so whitespace-only input fails validation in the form.
   downloadPath: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4096)),
 });
 
-export const filePrioritySchema = v.object({
+export const filePrioritySchema = v.strictObject({
   priority: v.union([v.literal("skip"), v.literal("normal"), v.literal("high")]),
 });
 
-export const addPeerSchema = v.object({
+export const addPeerSchema = v.strictObject({
   peer: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
 });
 
-export const torrentSeedingSchema = v.object({
+export const torrentSeedingSchema = v.strictObject({
   inactiveMinutes: v.nullable(seedingLimitsSchema.entries.inactiveMinutes),
   minutes: v.nullable(seedingLimitsSchema.entries.minutes),
   ratio: v.nullable(seedingLimitsSchema.entries.ratio),
 });
 
 export const torrentOptionsSchema = v.partial(
-  v.object({
+  v.strictObject({
     downloadLimit: v.pipe(v.number(), v.integer(), v.minValue(-1)),
     firstLastPriority: v.boolean(),
     forceStart: v.boolean(),
@@ -70,15 +70,15 @@ export const torrentOptionsSchema = v.partial(
   }),
 );
 
-export const banPeerSchema = v.object({
+export const banPeerSchema = v.strictObject({
   address: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
 });
 
-export const queueActionSchema = v.object({
+export const queueActionSchema = v.strictObject({
   position: v.picklist(["top", "up", "down", "bottom"]),
 });
 
-export const torrentOrganizationSchema = v.object({
+export const torrentOrganizationSchema = v.strictObject({
   autoManaged: v.boolean(),
   categoryId: v.nullable(v.pipe(v.string(), v.maxLength(128))),
   tags: v.pipe(
@@ -96,13 +96,13 @@ export const torrentOrganizationSchema = v.object({
   ),
 });
 
-export const bulkActionSchema = v.object({
+export const bulkActionSchema = v.strictObject({
   action: v.union([v.literal("pause"), v.literal("resume")]),
   ids: v.optional(v.pipe(v.array(v.string()), v.maxLength(1000))),
 });
 
 export const addTorrentFormSchema = v.pipe(
-  v.object({
+  v.strictObject({
     destinationId: v.string(),
     file: v.nullable(uploadTorrentSchema.entries.file),
     paused: v.boolean(),
@@ -119,7 +119,7 @@ export const addTorrentFormSchema = v.pipe(
     ["source"],
   ),
 );
-export const destinationFormSchema = v.object({
+export const destinationFormSchema = v.strictObject({
   autoAddTorrentFiles: v.boolean(),
   deleteTorrentFile: v.picklist(["inherit", "always", "never"]),
   destinationIcon: updateDestinationSchema.entries.icon.wrapped,
@@ -129,7 +129,7 @@ export const destinationFormSchema = v.object({
   pinned: v.boolean(),
 });
 export const dropTorrentFormSchema = v.pipe(
-  v.object({ destinationId: v.string(), name: v.string(), path: v.string() }),
+  v.strictObject({ destinationId: v.string(), name: v.string(), path: v.string() }),
   v.forward(
     v.partialCheck(
       [["destinationId"], ["name"]],
@@ -150,9 +150,9 @@ export const dropTorrentFormSchema = v.pipe(
     ["path"],
   ),
 );
-export const trackersFormSchema = v.object({ trackers: v.string() });
+export const trackersFormSchema = v.strictObject({ trackers: v.string() });
 export const peerFormSchema = v.pipe(
-  v.object({ source: v.string() }),
+  v.strictObject({ source: v.string() }),
   v.forward(
     v.partialCheck(
       [["source"]],
@@ -162,14 +162,14 @@ export const peerFormSchema = v.pipe(
     ["source"],
   ),
 );
-export const openTorrentFormSchema = v.object({
+export const openTorrentFormSchema = v.strictObject({
   destinationId: v.string(),
   paused: v.boolean(),
   trackers: v.string(),
 });
-export const removeTorrentFormSchema = v.object({ removeFiles: v.boolean() });
+export const removeTorrentFormSchema = v.strictObject({ removeFiles: v.boolean() });
 
-export const torrentCreationSchema = v.object({
+export const torrentCreationSchema = v.strictObject({
   comment: v.pipe(v.string(), v.maxLength(4096)),
   path: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
   pieceSize: v.picklist(["auto", "16384", "65536", "262144", "1048576", "4194304"]),
@@ -184,7 +184,7 @@ const invalidName = /[<>:"/\\|?*\p{Cc}]/u;
 const reservedName = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu;
 const drivePath = /^[a-z]:/iu;
 
-export const renameTorrentSchema = v.object({
+export const renameTorrentSchema = v.strictObject({
   name: v.pipe(
     v.string(),
     v.minLength(1),
@@ -217,18 +217,18 @@ export const renameTorrentSchema = v.object({
 
 export type TorrentRenameInput = v.InferOutput<typeof renameTorrentSchema>;
 
-export const reuseSourceSchema = v.object({
+export const reuseSourceSchema = v.strictObject({
   sourceDirectory: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(4096))),
   sourceId: v.optional(v.pipe(v.string(), v.minLength(40), v.maxLength(40))),
   torrent: v.pipe(v.string(), v.maxLength(11_184_812), v.base64()),
 });
 
-export const reuseTorrentSchema = v.object({
+export const reuseTorrentSchema = v.strictObject({
   ...reuseSourceSchema.entries,
   destinationId: v.string(),
   files: v.pipe(
     v.array(
-      v.object({
+      v.strictObject({
         index: v.pipe(v.number(), v.integer(), v.minValue(0)),
         sourcePath: v.pipe(
           v.string(),
@@ -250,7 +250,7 @@ export const reuseTorrentSchema = v.object({
 });
 
 export const reusePreviewFormSchema = v.pipe(
-  v.object({
+  v.strictObject({
     sourceDirectory: v.string(),
     sourceId: v.pipe(v.string(), v.minLength(1, "Choose an existing source torrent or folder")),
     torrentFile: v.pipe(

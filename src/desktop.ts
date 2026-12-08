@@ -5,7 +5,7 @@ import { defineNative, getDesktopDevelopment, getDesktopHost } from "@teyik0/fur
 import { ApplicationMenu, Tray, Updater, Utils } from "electrobun/main";
 import { ElysiaStatus } from "elysia";
 
-import { setDefaultTorrentApp } from "./api/modules/desktop/associations";
+import { setDefaultTorrentApp } from "./api/modules/desktop/helpers/associations";
 import { discoverLocalServers } from "./native/discovery";
 import {
   closeServerWindow,

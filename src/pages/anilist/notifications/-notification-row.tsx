@@ -1,10 +1,10 @@
 import { BellIcon, CheckCheckIcon, DownloadIcon, ExternalLinkIcon, ZapIcon } from "lucide-react";
 import { useRef } from "react";
 
-import type { AniListNotification } from "@/api/modules/anilist/notifications";
-import type { AniListEntry, AniListMedia } from "@/api/modules/anilist/types";
+import type { AniListNotification } from "@/api/modules/anilist/helpers/notifications";
+import type { AniListEntry, AniListMedia } from "@/api/modules/anilist/helpers/types";
 import type { AutomationRule, AutomationState } from "@/api/modules/automation/model";
-import type { LibraryTorrent, LiveState } from "@/api/modules/torrents/projection";
+import type { LibraryTorrent, LiveState } from "@/api/modules/torrents/helpers/projection";
 import { ActionTooltip } from "@/components/action-tooltip";
 import { date, relative, statusLabels, useDateZone } from "@/components/format";
 import { Button } from "@/components/ui/button";

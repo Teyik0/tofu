@@ -6,12 +6,16 @@ import { automationServicePlugin, releaseAutomationPlugin } from "../automation/
 import { discoveryServicePlugin } from "../discovery/plugin";
 import { pluginRegistryPlugin } from "../plugins/plugin";
 import { torrentServicePlugin } from "../torrents/plugin";
-import { AniListCatalog } from "./catalog-service";
-import { AniListNotifications } from "./notification-service";
-import { AniListReleases } from "./release-search";
 import { AniList } from "./service";
+import { AniListCatalog } from "./services/catalog";
+import { AniListNotifications } from "./services/notifications";
+import { AniListReleases } from "./services/release-search";
 
-export const anilistServicePlugin = new Elysia({ name: "tofu-anilist-service", normalize: false })
+export const anilistServicePlugin = new Elysia({
+  name: "tofu-anilist-service",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(databasePlugin)
   .use(automationServicePlugin)
   .use(releaseAutomationPlugin)

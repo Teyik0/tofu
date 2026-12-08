@@ -3,12 +3,12 @@ import * as v from "valibot";
 import { source } from "../automation/model";
 import type { SourcePluginId } from "../plugins/model";
 
-export const discoverySchema = v.object({
+export const discoverySchema = v.strictObject({
   query: v.pipe(v.string(), v.maxLength(1000)),
   sources: v.optional(v.pipe(v.array(source), v.maxLength(32))),
 });
 
-export const addReleaseSchema = v.object({
+export const addReleaseSchema = v.strictObject({
   destinationId: v.string(),
   id: v.pipe(v.string(), v.maxLength(4096)),
   paused: v.boolean(),

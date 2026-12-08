@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import parseTorrent from "parse-torrent";
 
-import { defaultTorrentNetwork } from "../../src/api/modules/torrents/network-model";
+import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { waitFor } from "../helpers/poll";

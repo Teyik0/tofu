@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import type { AniListState } from "../../api/modules/anilist/types";
+import type { AniListState } from "../../api/modules/anilist/helpers/types";
 import type { AutomationState } from "../../api/modules/automation/model";
-import type { LiveState } from "../../api/modules/torrents/projection";
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { AniListPanel } from "../../components/anilist/panel";
 import { OptionSelect } from "../../components/option-select";
 import {

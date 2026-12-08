@@ -8,14 +8,18 @@ import { automationReleases } from "../../../db/schema";
 import { Database } from "../../lib/db";
 import { providers } from "../../lib/providers";
 import { normalizeTitle } from "../../lib/title";
+import { publicRelease } from "../plugins/helpers/releases";
 import type { SourcePluginId } from "../plugins/model";
-import { publicRelease } from "../plugins/releases";
 import { Plugins } from "../plugins/service";
-import { TorrentClient } from "../torrents/layer";
-import type { AnimeMapping } from "./anime-mapping";
-import { animeMappingSchema } from "./anime-mapping";
+import { TorrentClient } from "../torrents/service";
+import type { AnimeMapping } from "./helpers/anime-mapping";
+import { animeMappingSchema } from "./helpers/anime-mapping";
+import { decodeRelease } from "./helpers/persistence";
 import type { DiscoveryResult, DiscoverySearch, FeedRelease } from "./model";
-import { decodeRelease } from "./persistence";
+
+export class Discovery extends Context.Service<Discovery, Effect.Success<typeof make>>()(
+  "tofu/discovery",
+) {}
 
 const MAX_CACHED_RELEASES = 10_000;
 const combinedEpisode = /\bs(?<season>\d{1,3})\s*e(?<episode>\d{1,4})\b/giu;
@@ -313,7 +317,4 @@ const make = Effect.gen(function* () {
   };
 });
 
-export class Discovery extends Context.Service<Discovery, Effect.Success<typeof make>>()(
-  "tofu/discovery",
-) {}
 export const discoveryLayer = Layer.effect(Discovery, make);

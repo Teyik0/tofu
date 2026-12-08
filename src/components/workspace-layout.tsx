@@ -2,7 +2,7 @@ import { Provider, useAtomValue } from "jotai";
 import type { CSSProperties, ReactNode } from "react";
 import { useState } from "react";
 
-import type { LibraryState } from "../api/modules/torrents/projection";
+import type { LibraryState } from "../api/modules/torrents/helpers/projection";
 import { destinationFromPath, isSettingsPath, threadFromPath } from "../lib/navigation";
 import type { DevicePreferences } from "../state/workspace";
 import { createTofuStore, dashboardAtom, sessionAtom } from "../state/workspace";

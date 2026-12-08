@@ -4,18 +4,18 @@ import { integerInput } from "../../lib/validation";
 
 const dailyLimit = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100_000));
 
-export const pluginConfigurationSchema = v.object({
+export const pluginConfigurationSchema = v.strictObject({
   apiKey: v.optional(v.pipe(v.string(), v.maxLength(4096))),
   dailyLimit: v.optional(v.pipe(integerInput, dailyLimit)),
   enabled: v.boolean(),
 });
 
-export const pluginFormSchema = v.object({
+export const pluginFormSchema = v.strictObject({
   apiKey: pluginConfigurationSchema.entries.apiKey.wrapped,
   dailyLimit: v.pipe(v.string(), v.nonEmpty("Enter a daily call limit"), v.toNumber(), dailyLimit),
 });
 
-export const rssSourceSchema = v.object({
+export const rssSourceSchema = v.strictObject({
   enabled: v.boolean(),
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
   url: v.pipe(

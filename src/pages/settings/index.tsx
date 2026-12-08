@@ -3,7 +3,7 @@ import { useAtomValue } from "jotai";
 import type { ReactNode } from "react";
 import { startTransition, useState } from "react";
 
-import type { HostState } from "../../api/modules/torrents/projection";
+import type { HostState } from "../../api/modules/torrents/helpers/projection";
 import { AccessRequired, SettingsSkeleton } from "../../components/access-required";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";

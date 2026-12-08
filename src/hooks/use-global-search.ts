@@ -4,10 +4,10 @@ import { useAtom } from "jotai";
 import { useMemo, useState } from "react";
 
 import { normalizeTitle } from "../api/lib/title";
+import { interpretLocally } from "../api/modules/automation/helpers/rules";
 import type { AutomationDraft, AutomationRule } from "../api/modules/automation/model";
-import { interpretLocally } from "../api/modules/automation/rules";
 import type { SourcePluginId } from "../api/modules/plugins/model";
-import type { LibraryTorrent, LiveState } from "../api/modules/torrents/projection";
+import type { LibraryTorrent, LiveState } from "../api/modules/torrents/helpers/projection";
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
 import type { SearchReleaseGroup } from "../lib/global-search";

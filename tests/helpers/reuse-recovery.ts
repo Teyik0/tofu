@@ -2,8 +2,8 @@ import { Database } from "bun:sqlite";
 import { link, mkdir, mkdtemp, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
 import type { ReuseJournal } from "../../src/api/modules/torrents/model";
-import type { TorrentDetail } from "../../src/api/modules/torrents/types";
 
 export function pendingReuseCommit(directory: string, operationId: string) {
   using database = new Database(join(directory, "state", "tofu.sqlite"));

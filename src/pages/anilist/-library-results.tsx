@@ -1,4 +1,8 @@
-import type { AniListEntry, AniListMedia, AniListState } from "../../api/modules/anilist/types";
+import type {
+  AniListEntry,
+  AniListMedia,
+  AniListState,
+} from "../../api/modules/anilist/helpers/types";
 import { AniListIcon } from "../../components/anilist/icon";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";

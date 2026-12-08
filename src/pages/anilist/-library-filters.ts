@@ -1,12 +1,15 @@
-import type { AniListCatalogFilters, AniListCatalogSort } from "../../api/modules/anilist/catalog";
-import type { AniListCatalogPage } from "../../api/modules/anilist/catalog-service";
+import type {
+  AniListCatalogFilters,
+  AniListCatalogSort,
+} from "../../api/modules/anilist/helpers/catalog";
 import type {
   AniListCatalogOptions,
   AniListEntry,
   AniListMedia,
   AniListSeason,
   AniListState,
-} from "../../api/modules/anilist/types";
+} from "../../api/modules/anilist/helpers/types";
+import type { AniListCatalogPage } from "../../api/modules/anilist/services/catalog";
 import type { BrowseFilters } from "./-browse-filters";
 import {
   airingOptions,

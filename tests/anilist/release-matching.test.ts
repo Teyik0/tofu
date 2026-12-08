@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
+import { ruleDraft } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { releaseProvider } from "../helpers/release-provider";
@@ -250,7 +251,7 @@ test("AniList automation rejects contradictory provider IDs in preview and execu
     }),
   );
   expect(rule.anilistId).toBe(154_587);
-  const preview = success(await server.client.automations.preview.post(rule));
+  const preview = success(await server.client.automations.preview.post(ruleDraft(rule)));
   expect(preview.releases.map((release) => release.id)).toEqual(["correct"]);
   const run = success(await server.client.automations({ id: rule.id }).run.post());
   expect(run.decisions).toHaveLength(1);
@@ -277,7 +278,7 @@ test("AniList automation rejects contradictory provider IDs in preview and execu
   expect(legacyRule?.anilistId).toBe(154_587);
   expect(legacy.decisions[0]?.release.anilistId).toBeUndefined();
   const updated = success(
-    await server.client.anilist.entries({ mediaId: 154_587 }).automation.put(rule),
+    await server.client.anilist.entries({ mediaId: 154_587 }).automation.put(ruleDraft(rule)),
   );
   expect(updated.anilistId).toBe(154_587);
 });
@@ -363,7 +364,7 @@ test("Bleach automation uses recorded episode coordinates and excludes episodes 
       .entries({ mediaId: 185_874 })
       .automation.put({ ...draft, automatic: false, includeExisting: true, sources: ["tsundere"] }),
   );
-  const preview = success(await client.automations.preview.post(rule));
+  const preview = success(await client.automations.preview.post(ruleDraft(rule)));
   expect(preview.releases.map((release) => release.episode).sort()).toEqual([10, 9]);
   const run = success(await client.automations({ id: rule.id }).run.post());
   expect(run.decisions).toHaveLength(2);

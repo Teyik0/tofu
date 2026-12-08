@@ -2,8 +2,8 @@ import { Form, getDeepError, reset, useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 import { useMemo } from "react";
 
+import type { TorrentHostDetail } from "../api/modules/torrents/helpers/projection";
 import { renameTorrentSchema } from "../api/modules/torrents/model";
-import type { TorrentHostDetail } from "../api/modules/torrents/projection";
 import { api } from "../lib/client";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";

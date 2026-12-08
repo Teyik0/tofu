@@ -10,8 +10,8 @@ import { accessPlugin } from "../access/plugin";
 import { draft } from "../automation/model";
 import { automationServicePlugin, releaseAutomationPlugin } from "../automation/plugin";
 import type { FeedRelease } from "../discovery/model";
-import type { AniListCatalogFilters } from "./catalog";
-import { catalogSchema } from "./catalog";
+import type { AniListCatalogFilters } from "./helpers/catalog";
+import { catalogSchema } from "./helpers/catalog";
 import {
   aniListConfigurationSchema,
   aniListEntrySchema,
@@ -26,13 +26,14 @@ import {
   threadPreviewSchema,
 } from "./model";
 import { anilistServicePlugin } from "./plugin";
-import type { AniListReleaseSearch } from "./release-search";
+import type { AniListReleaseSearch } from "./services/release-search";
 
 const invalidateLibrary = { path: "/anilist", type: "page" } as const;
 export const anilistPlugin = new Elysia({
   name: "tofu-anilist-api",
   prefix: "/anilist",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(anilistServicePlugin)
   .use(automationServicePlugin)

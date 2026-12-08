@@ -1,8 +1,8 @@
 import { useMutation } from "@teyik0/furin/client";
 import { useState } from "react";
 
-import type { LibraryTorrentDetail, LiveState } from "../api/modules/torrents/projection";
-import type { FilePriority } from "../api/modules/torrents/types";
+import type { LibraryTorrentDetail, LiveState } from "../api/modules/torrents/helpers/projection";
+import type { FilePriority } from "../api/modules/torrents/helpers/types";
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
 import type { ModalKind } from "../state/workspace";

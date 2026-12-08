@@ -4,11 +4,15 @@ import { Elysia, ElysiaStatus } from "elysia";
 
 import { sync } from "../../../sync";
 import { accessPlugin } from "../access/plugin";
+import { interpretLocally } from "./helpers/rules";
 import { draft, interpretationSchema, preferences } from "./model";
 import { automationServicePlugin, releaseAutomationPlugin } from "./plugin";
-import { interpretLocally } from "./rules";
 
-export const automationPlugin = new Elysia({ name: "tofu-automation-api", normalize: false })
+export const automationPlugin = new Elysia({
+  name: "tofu-automation-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(automationServicePlugin)
   .use(releaseAutomationPlugin)
   .use(accessPlugin)

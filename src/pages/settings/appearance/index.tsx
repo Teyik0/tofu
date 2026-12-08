@@ -3,7 +3,7 @@ import { getRouteApi } from "@teyik0/furin/client";
 import { useAtom } from "jotai";
 
 import { SettingsGroup, SettingsRow } from "../-settings-row";
-import type { ThemePreference } from "../../../api/modules/torrents/settings-model";
+import type { ThemePreference } from "../../../api/modules/torrents/helpers/settings-model";
 import { OptionSelect } from "../../../components/option-select";
 import type { DetailPosition } from "../../../state/workspace";
 import {

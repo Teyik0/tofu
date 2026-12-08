@@ -47,7 +47,7 @@
             "paths": {
               "react": {
                 "importNames": ["useEffect", "useLayoutEffect"],
-                "message": "useEffect and useLayoutEffect are banned in this repository. See the No useEffect or useLayoutEffect rule in AGENTS.md.",
+                "message": "useEffect and useLayoutEffect are banned. Derive state during render, handle the triggering event, or use useEffectEvent, a ref callback with cleanup, or useSyncExternalStore, keeping the same behavior.",
               },
             },
           },
@@ -72,11 +72,63 @@
   "overrides": [
     {
       "includes": ["src/**"],
-      "plugins": ["./lint/drizzle-builder.grit", "./lint/elysia-strict-input.grit"],
+      "plugins": [
+        "./lint/drizzle-builder.grit",
+        "./lint/effect-fn-named.grit",
+        "./lint/no-elysia-factory.grit",
+        "./lint/no-test-hooks.grit",
+      ],
+    },
+    {
+      "includes": ["src/**/*.tsx"],
+      "plugins": ["./lint/formisch-forms.grit"],
+    },
+    {
+      "includes": ["src/api/**"],
+      "plugins": ["./lint/no-try-in-api.grit"],
+    },
+    {
+      "includes": [
+        "src/api/index.ts",
+        "src/api/modules/*/index.ts",
+        "src/api/modules/*/routes/*.ts",
+      ],
+      "plugins": ["./lint/no-throw-in-routes.grit"],
+    },
+    {
+      "includes": ["src/**", "!src/lib/client.ts", "!src/api/modules/remote-servers/**"],
+      "plugins": ["./lint/isomorphic-client.grit"],
+    },
+    {
+      "includes": ["src/**", "!src/api/lib/logger.plugin.ts"],
+      "plugins": ["./lint/evlog-usage.grit"],
+    },
+    {
+      "includes": ["tests/**/*.test.ts"],
+      "plugins": ["./lint/integration-tests.grit"],
+    },
+    {
+      "includes": ["src/**", "tests/**"],
+      "plugins": ["./lint/elysia-strict-input.grit", "./lint/typebox-strict.grit"],
     },
     {
       "includes": ["src/pages/**/*.tsx", "!src/pages/**/-*.tsx"],
-      "plugins": ["./lint/route-definition-first.grit"],
+      "plugins": ["./lint/route-definition-first.grit", "./lint/loader-eden-errors.grit"],
+    },
+    {
+      "includes": ["src/api/modules/**/*.ts"],
+      "plugins": ["./lint/service-first.grit"],
+    },
+    {
+      "includes": ["src/api/**"],
+      "plugins": ["./lint/valibot-strict-model.grit"],
+    },
+    {
+      "includes": [
+        "src/api/modules/*/*.{ts,tsx}",
+        "!src/api/modules/*/{index,service,plugin,model,errors}.ts",
+      ],
+      "plugins": ["./lint/module-layout.grit"],
     },
     {
       "includes": ["tests/**"],

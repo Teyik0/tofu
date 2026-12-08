@@ -1,4 +1,4 @@
-import type { TorrentStatus } from "../api/modules/torrents/types";
+import type { TorrentStatus } from "../api/modules/torrents/helpers/types";
 import type { IconName } from "./icon";
 import { Icon } from "./icon";
 

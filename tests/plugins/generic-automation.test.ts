@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { defaultAutomationPreferences } from "../../src/api/modules/automation/rules";
+import { defaultAutomationPreferences } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { releaseProvider } from "../helpers/release-provider";

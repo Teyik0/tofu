@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useCallback, useRef } from "react";
 
-import type { LiveState } from "../api/modules/torrents/projection";
+import type { LiveState } from "../api/modules/torrents/helpers/projection";
 import type { SearchItem } from "../hooks/use-global-search";
 import { useGlobalSearch } from "../hooks/use-global-search";
 import { globalSearchOpenAtom } from "../state/workspace";

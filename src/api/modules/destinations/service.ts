@@ -5,10 +5,14 @@ import type * as v from "valibot";
 import { Database } from "../../lib/db";
 import { AniList } from "../anilist/service";
 import { Automation } from "../automation/service";
-import { TorrentFolders } from "../torrents/folders";
-import { TorrentClient } from "../torrents/layer";
+import { TorrentClient } from "../torrents/service";
+import { TorrentFolders } from "../torrents/services/folders";
 import type { DestinationInput, destinationWithinRootSchema } from "./model";
-import { StorageRoots } from "./storage-roots";
+import { StorageRoots } from "./services/storage-roots";
+
+export class Destinations extends Context.Service<Destinations, Effect.Success<typeof make>>()(
+  "tofu/destinations",
+) {}
 
 /** Thread changes and their effects on watched folders, automation rules and AniList templates. */
 const make = Effect.gen(function* () {
@@ -63,9 +67,5 @@ const make = Effect.gen(function* () {
 
   return { remove, save, saveWithinRoot };
 });
-
-export class Destinations extends Context.Service<Destinations, Effect.Success<typeof make>>()(
-  "tofu/destinations",
-) {}
 
 export const destinationsLayer = Layer.effect(Destinations, make);

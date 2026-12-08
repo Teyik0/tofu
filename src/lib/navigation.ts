@@ -1,7 +1,7 @@
 import { useRouter } from "@teyik0/furin/link";
 import { useCallback } from "react";
 
-import type { LibraryTorrent } from "../api/modules/torrents/projection";
+import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
 
 type Router = ReturnType<typeof useRouter>;
 const THREAD_PATH = /^\/thread\/(?<serverId>[^/]+)\/(?<threadId>[^/]+)\/?$/u;

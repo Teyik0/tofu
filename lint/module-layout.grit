@@ -1,0 +1,22 @@
+language js
+
+pattern statement() {
+  or {
+    JsImport(),
+    JsExport(),
+    JsVariableStatement(),
+    JsFunctionDeclaration(),
+    JsClassDeclaration(),
+    JsExpressionStatement(),
+    TsTypeAliasDeclaration(),
+    TsInterfaceDeclaration(),
+    TsEnumDeclaration()
+  }
+}
+
+statement() as $first where {
+  $first <: not after statement(),
+  $first <: not within or { JsFunctionBody(), JsBlockStatement() },
+  or { $first <: or { JsImport(), JsExport() }, $first <: not within JsExport() },
+  register_diagnostic(span=$first, message="A module root holds only index.ts, service.ts, plugin.ts, model.ts and errors.ts: move this file into a subfolder such as helpers/, services/ or routes/")
+}

@@ -7,12 +7,12 @@ import { desktopContext } from "@teyik0/furin-electrobun/server";
 import { furinSync } from "@teyik0/furin/sync";
 import { Effect, Result } from "effect";
 import { Elysia, ElysiaStatus, problem } from "elysia";
-import { createLogger } from "evlog";
 
 import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
 import { instance } from "../../lib/instance";
-import { cookieName } from "./admission";
+import { loggerPlugin } from "../../lib/logger.plugin";
+import { cookieName } from "./helpers/admission";
 import {
   connectionsUpdateSchema,
   deviceChangeSchema,
@@ -30,10 +30,15 @@ import { checkTailscale } from "./tailscale/system";
 
 const SESSION_COOKIE_MAX_AGE = 365 * 86_400;
 
-export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normalize: false })
+export const accessRoutesPlugin = new Elysia({
+  name: "tofu-access-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(desktopContext)
   .use(accessPlugin)
   .use(httpPolicyPlugin)
+  .use(loggerPlugin)
   .use(furinSync(sync))
   .get("/session", { noStore: true, personal: true }, ({ access, caller, desktop }) =>
     access.sessionView(caller, {
@@ -44,7 +49,7 @@ export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normaliz
   .post(
     "/auth/pair",
     { body: pairSchema, idempotent: false, public: true },
-    ({ access, body, caller, cookie, devices, invitations, request, server, set }) => {
+    ({ access, body, caller, cookie, devices, invitations, log, request, server, set }) => {
       set.headers["cache-control"] = "no-store";
       // A browser page never receives a durable desktop or server credential.
       if (body.kind !== "browser" && request.headers.has("origin")) {
@@ -75,12 +80,11 @@ export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normaliz
         secure,
         value: paired.session.token,
       });
-      const log = createLogger({
+      log.set({
         component: "access",
         context: { deviceId: paired.device.id, origin, secure },
         operation: "browser-paired",
       });
-      log.emit();
       return { ...result, token: null };
     },
   )
@@ -92,7 +96,7 @@ export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normaliz
   .post(
     "/auth/session-transfers/redeem",
     { body: sessionTransferSchema, idempotent: false, public: true },
-    ({ access, body, caller, cookie, request, set }) => {
+    ({ access, body, caller, cookie, log, request, set }) => {
       set.headers["cache-control"] = "no-store";
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
       const transferred = access.redeemSessionTransfer(body.secret, origin);
@@ -108,12 +112,11 @@ export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normaliz
         secure,
         value: transferred.session.token,
       });
-      const log = createLogger({
+      log.set({
         component: "access",
         context: { deviceId: transferred.deviceId, origin },
         operation: "browser-session-transferred",
       });
-      log.emit();
       return { transferred: true as const };
     },
   )
@@ -129,7 +132,7 @@ export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normaliz
   .post(
     "/auth/reconnections/complete",
     { body: reconnectionCompleteSchema, idempotent: false, public: true },
-    ({ access, body, caller, cookie, devices, request, set }) => {
+    ({ access, body, caller, cookie, devices, log, request, set }) => {
       set.headers["cache-control"] = "no-store";
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
       const result = devices.completeReconnection(body.id, body.browserSecret, origin);
@@ -145,12 +148,11 @@ export const accessRoutesPlugin = new Elysia({ name: "tofu-access-api", normaliz
         secure,
         value: result.session.token,
       });
-      const log = createLogger({
+      log.set({
         component: "access",
         context: { deviceId: result.deviceId, origin },
         operation: "browser-reconnected",
       });
-      log.emit();
       return { connected: true as const };
     },
   )

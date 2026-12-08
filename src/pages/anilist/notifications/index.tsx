@@ -4,9 +4,9 @@ import { useAtomValue } from "jotai";
 import { BellIcon } from "lucide-react";
 import { Fragment, useContext, useState } from "react";
 
+import type { AniListNotification } from "@/api/modules/anilist/helpers/notifications";
 import type { NotificationFilters } from "@/api/modules/anilist/model";
 import { notificationCategories } from "@/api/modules/anilist/model";
-import type { AniListNotification } from "@/api/modules/anilist/notifications";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {

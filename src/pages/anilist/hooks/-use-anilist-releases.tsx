@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import type { AniListReleaseSearch } from "../../../api/modules/anilist/release-search";
-import type { AniListEntry, AniListMedia } from "../../../api/modules/anilist/types";
+import type { AniListEntry, AniListMedia } from "../../../api/modules/anilist/helpers/types";
+import type { AniListReleaseSearch } from "../../../api/modules/anilist/services/release-search";
 import type { FeedRelease } from "../../../api/modules/discovery/model";
 import { useMountedLoad } from "../../../hooks/use-mounted-load";
 import { api } from "../../../lib/client";

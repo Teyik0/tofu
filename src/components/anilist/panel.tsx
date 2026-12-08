@@ -13,9 +13,9 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import * as v from "valibot";
 
+import type { AniListState, AniListStatus } from "../../api/modules/anilist/helpers/types";
 import type { AniListThreadProposal } from "../../api/modules/anilist/model";
 import { aniListConfigurationSchema, trackingFormSchema } from "../../api/modules/anilist/model";
-import type { AniListState, AniListStatus } from "../../api/modules/anilist/types";
 import type {
   AutomationDraft,
   AutomationPreferences,

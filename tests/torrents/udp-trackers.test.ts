@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { defaultTorrentNetwork } from "../../src/api/modules/torrents/network-model";
+import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";

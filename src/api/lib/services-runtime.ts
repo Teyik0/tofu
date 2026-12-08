@@ -16,4 +16,5 @@ export const db = Context.get(services, Database);
 export const databasePlugin = new Elysia({
   name: "tofu-database-service",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 }).decorate("db", db);

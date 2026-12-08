@@ -14,7 +14,11 @@ import {
 } from "./model";
 import { destinationsServicePlugin, storageRootsServicePlugin } from "./plugin";
 
-export const destinationsPlugin = new Elysia({ name: "tofu-destinations-api", normalize: false })
+export const destinationsPlugin = new Elysia({
+  name: "tofu-destinations-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(torrentServicePlugin)
   .use(destinationsServicePlugin)
   .use(accessPlugin)
@@ -51,7 +55,11 @@ export const destinationsPlugin = new Elysia({ name: "tofu-destinations-api", no
   );
 
 /** Remote administrators see root names only; host paths stay with the owner. */
-export const storageRootsPlugin = new Elysia({ name: "tofu-storage-roots-api", normalize: false })
+export const storageRootsPlugin = new Elysia({
+  name: "tofu-storage-roots-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(storageRootsServicePlugin)
   .use(accessPlugin)
   .get("/storage-roots", { administration: true }, ({ caller, storageRoots }) =>

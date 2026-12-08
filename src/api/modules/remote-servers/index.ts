@@ -12,6 +12,7 @@ import { remoteServersPlugin } from "./plugin";
 export const remoteServersApiPlugin = new Elysia({
   name: "tofu-remote-servers-api",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(desktopContext)
   .use(remoteServersPlugin)

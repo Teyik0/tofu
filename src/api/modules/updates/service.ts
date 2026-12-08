@@ -23,7 +23,12 @@ import { createLogger } from "evlog";
 import { version } from "../../../../package.json";
 import { desktopTarget, installerName } from "../../../lib/platform";
 import { instance } from "../../lib/instance";
+import { logOperation } from "../../lib/logger.plugin";
 import { providers } from "../../lib/providers";
+
+export class Updates extends Context.Service<Updates, Effect.Success<typeof make>>()(
+  "tofu/updates",
+) {}
 
 const repository = "Teyik0/Tofu";
 const versionPrefix = /^v/u;
@@ -429,7 +434,19 @@ const make = Effect.gen(function* () {
             Result.isSuccess(info) && info.success.updateReady ? "ready" : "available";
           current.error = installed.failure.message;
         }
-      }).pipe(Effect.tapCause(report("install")));
+      }).pipe(
+        Effect.tapCause((cause) =>
+          Effect.sync(() => {
+            if (!Cause.hasInterruptsOnly(cause)) {
+              logOperation("error", {
+                component: "updates",
+                error: Cause.squash(cause),
+                operation: "install",
+              });
+            }
+          }),
+        ),
+      );
       // Let the HTTP response and its synchronized state reach the WebView first.
       restart = yield* Effect.forkIn(
         Effect.gen(function* () {
@@ -522,9 +539,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-export class Updates extends Context.Service<Updates, Effect.Success<typeof make>>()(
-  "tofu/updates",
-) {}
 export const updatesLayer = Layer.effect(Updates, make);
 
 export interface UpdateState {
