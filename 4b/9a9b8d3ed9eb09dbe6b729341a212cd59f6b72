@@ -1,0 +1,64 @@
+src/api/modules/updates/service.ts
+  s_54c676e14322ae::t_9b58e97c8869af 21
+  s_54c676e14322ae::t_7ff35c84dd9051 26,82,84,433-445
+AGENTS.md
+  s_54c676e14322ae::t_bf794282848d3b 122,124-125
+src/api/modules/torrents/reuse-operations.ts
+  s_54c676e14322ae::t_b36309fe1d2bd4 10,67,548-549,551,569,609,611,653
+src/api/modules/torrents/index.ts
+  s_54c676e14322ae::t_b36309fe1d2bd4 123,130,242-245
+src/api/modules/anilist/notification-service.ts
+  s_54c676e14322ae::t_98b2fad2ae50c8 177-181
+  s_5c0b282ceb219f::t_0410fffb8d62f7 7
+src/api/modules/torrents/verification.ts
+  s_54c676e14322ae::t_b36309fe1d2bd4 10,301,322,324,335,337,349,357
+src/api/lib/logger.plugin.ts
+  s_54c676e14322ae::t_35bb60db99ea41 2
+  s_54c676e14322ae::t_a9f69420d108f0 34,37-38,40-42
+src/api/modules/access/service.ts
+  s_54c676e14322ae::t_ecb3a7258b05b9 5,377
+src/api/modules/remote-servers/remote-threads.ts
+  s_54c676e14322ae::t_a823a87cd35805 11,144
+src/api/modules/torrents/engine.ts
+  s_54c676e14322ae::t_8b4e18672e5d20 8,294,300
+src/api/modules/torrents/folders.ts
+  s_54c676e14322ae::t_11f8326d584de8 16,90
+src/api/modules/torrents/media.ts
+  s_54c676e14322ae::t_01044dab75673e 9,273
+src/api/modules/torrents/network-session.ts
+  s_54c676e14322ae::t_98e088999feea8 8,165
+src/api/modules/torrents/renames.ts
+  s_54c676e14322ae::t_039a523189119b 8,122
+src/api/modules/torrents/start.ts
+  s_54c676e14322ae::t_88942d3a441440 8,168
+src/api/modules/torrents/storage-inspection.ts
+  s_54c676e14322ae::t_755deece98373a 5,134,317
+src/api/modules/torrents/storage.ts
+  s_54c676e14322ae::t_6f2e19efa05dc5 7,74
+src/api/modules/torrents/transfers.ts
+  s_54c676e14322ae::t_9060b1a2194d6f 3,116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4b9a9b8d3ed9eb09dbe6b729341a212cd59f6b72",
+  "prompts": {},
+  "sessions": {
+    "s_54c676e14322ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "cb311b61-12f0-4ecf-b014-cea42666eb15",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_5c0b282ceb219f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dae9a39c-fa3c-40f6-81c8-e5c6d61419fa",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
