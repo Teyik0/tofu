@@ -42,7 +42,7 @@ Optional and disabled by default; enable them from **Plugins** in the sidebar.
 
 ## 🛠️ Development
 
-Requires **Bun 1.4.5+** and **Go 1.26.2+** (Tailscale helper). macOS needs Xcode Command Line Tools; Linux needs build-essential, GTK 3, WebKitGTK 4.1, Ayatana AppIndicator and librsvg.
+Requires **Bun 1.4.5+** and **Go 1.27.1+** (Tailscale helper). macOS needs Xcode Command Line Tools; Linux needs build-essential, GTK 3, WebKitGTK 4.1, Ayatana AppIndicator and librsvg.
 
 ```sh
 git clone https://github.com/Teyik0/Tofu.git

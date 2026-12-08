@@ -120,12 +120,12 @@
       "plugins": ["./lint/service-first.grit"],
     },
     {
-      "includes": ["src/api/modules/**/model.ts"],
+      "includes": ["src/api/**"],
       "plugins": ["./lint/valibot-strict-model.grit"],
     },
     {
       "includes": [
-        "src/api/modules/*/*.ts",
+        "src/api/modules/*/*.{ts,tsx}",
         "!src/api/modules/*/{index,service,plugin,model,errors}.ts",
       ],
       "plugins": ["./lint/module-layout.grit"],

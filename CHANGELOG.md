@@ -12,7 +12,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Remove the Jev/TypeSafe plugin and its settings, remote evaluations, and cache; migrate existing rules to local exact matching.
 - Rebuild the integration suite around 15 essential API scenarios with real server processes, local peers, HTTP provider fixtures, and shared resource cleanup; cover missing-file recovery across restarts and remote permissions.
 - Move stable release builds, signing, artifact preparation, and publication into GitHub Actions; use `bun run build` for local desktop builds.
-- Update to Elysia `2.0.0-rc.7`, Drizzle `1.0.0-rc.6`, `@teyik0/furin@0.9.0-alpha.8`, Effect `4.2.1` and Electrobun 2.0.8. Elysia instances set `normalize: false`, so routes validated with TypeBox reject unknown input keys; Valibot-validated routes still strip them.
+- Update to Elysia `2.0.0-rc.7`, Drizzle `1.0.0-rc.6`, `@teyik0/furin@0.9.0-alpha.8`, Effect `4.2.1` and Electrobun 2.0.8. Elysia instances set `normalize: false`, and routes reject unknown input keys.
 - Enforce project rules with Biome GritQL plugins and a check against new comments; `bun check` replaces `bun tscheck`.
 - Log each API request as one evlog wide event through a project logger plugin: the level follows the response status, returned problems are recorded, closed streams report 499, and service failures during a request enrich its event instead of emitting a separate one. Update `@elysia/eden` to `2.0.0-rc.2`.
 - Keep only `index.ts`, `service.ts`, `plugin.ts`, `model.ts` and `errors.ts` at the root of each API module, export the service first in `service.ts`, and enforce both with GritQL rules.

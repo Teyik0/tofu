@@ -38,7 +38,9 @@ const responseDecoders: Record<string, typeof createGunzip> = {
 // HTTP agents remove the standard signal before invoking their socket factory.
 const connectionSignal = Symbol("tofu.connectionSignal");
 type ConnectionOptions = ClientRequestArgs & { [connectionSignal]?: AbortSignal };
+// biome-ignore lint/plugin: A resolver response is external data whose extra fields are ignored.
 const dnsResponse = v.object({
+  // biome-ignore lint/plugin: The resolver decides how many answers it returns and which fields they carry.
   Answer: v.optional(v.array(v.object({ data: v.string(), type: v.number() }))),
   Status: v.number(),
 });

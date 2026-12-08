@@ -25,7 +25,7 @@ export const dashboardPlugin = new Elysia({
     {
       noStore: true,
       playback: true,
-      query: v.object({ detail: v.optional(v.string()), selected: v.optional(v.string()) }),
+      query: v.strictObject({ detail: v.optional(v.string()), selected: v.optional(v.string()) }),
     },
     async ({ access, caller, desktop, torrents, query }) => {
       const state = await torrents.refreshSnapshot(1000);

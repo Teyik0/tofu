@@ -3,7 +3,7 @@ import * as v from "valibot";
 const resolverProtocol = /^https?:\/\//iu;
 const port = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(65_535));
 
-export const torrentNetworkSchema = v.object({
+export const torrentNetworkSchema = v.strictObject({
   bindAddress: v.pipe(v.string(), v.maxLength(128)),
   bindInterface: v.pipe(v.string(), v.maxLength(256)),
   blocklist: v.pipe(v.string(), v.maxLength(2_000_000)),
@@ -17,7 +17,7 @@ export const torrentNetworkSchema = v.object({
   natPmp: v.boolean(),
   natUpnp: v.boolean(),
   pex: v.boolean(),
-  proxy: v.object({
+  proxy: v.strictObject({
     dnsResolver: v.optional(
       v.pipe(
         v.string(),

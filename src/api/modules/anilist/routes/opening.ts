@@ -20,7 +20,7 @@ export const anilistOpeningPlugin = new Elysia({
   .post(
     "/open",
     {
-      body: v.object({ url: v.pipe(v.string(), v.maxLength(2000)) }),
+      body: v.strictObject({ url: v.pipe(v.string(), v.maxLength(2000)) }),
       idempotent: false,
       personal: true,
     },

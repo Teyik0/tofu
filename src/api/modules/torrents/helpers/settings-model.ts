@@ -11,21 +11,21 @@ const seedingLimit = v.pipe(
   v.check((value) => value === -1 || value >= 0, "Use -1 for unlimited or a nonnegative limit"),
 );
 
-export const queueSchema = v.object({
+export const queueSchema = v.strictObject({
   enabled: v.boolean(),
   maxActive: v.pipe(v.number(), v.integer(), v.minValue(-1), v.maxValue(10_000)),
   maxDownloads: v.pipe(v.number(), v.integer(), v.minValue(-1), v.maxValue(10_000)),
   maxSeeds: v.pipe(v.number(), v.integer(), v.minValue(-1), v.maxValue(10_000)),
 });
 
-export const seedingLimitsSchema = v.object({
+export const seedingLimitsSchema = v.strictObject({
   inactiveMinutes: v.pipe(seedingLimit, v.maxValue(10_000_000)),
   minutes: v.pipe(seedingLimit, v.maxValue(10_000_000)),
   ratio: v.pipe(seedingLimit, v.maxValue(1_000_000)),
 });
 
 const clockTime = v.pipe(v.string(), v.regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u));
-export const alternateSpeedSchema = v.object({
+export const alternateSpeedSchema = v.strictObject({
   days: v.pipe(
     v.array(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(6))),
     v.maxLength(7),
@@ -38,7 +38,7 @@ export const alternateSpeedSchema = v.object({
   uploadLimit: bandwidthLimit,
 });
 
-export const settingsSchema = v.object({
+export const settingsSchema = v.strictObject({
   alternateSpeed: v.optional(alternateSpeedSchema),
   clearProxyPassword: v.optional(v.boolean()),
   deleteTorrentFileAfterAdd: v.optional(v.boolean()),

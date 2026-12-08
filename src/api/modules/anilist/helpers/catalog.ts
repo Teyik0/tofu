@@ -52,7 +52,7 @@ const names = v.optional(
 );
 const year = v.optional(v.pipe(integerInput, v.integer(), v.minValue(1900), v.maxValue(2200)));
 const count = v.optional(v.pipe(integerInput, v.integer(), v.minValue(0), v.maxValue(100_000)));
-export const catalogSchema = v.object({
+export const catalogSchema = v.strictObject({
   airingStatus: choices(mediaStatuses),
   countryOfOrigin: choices(["JP", "KR", "CN", "TW"]),
   doujin: v.optional(v.picklist(["any", "only", "exclude"])),
