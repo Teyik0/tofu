@@ -30,6 +30,7 @@ import { remoteServersApiPlugin } from "./modules/remote-servers";
 import { remoteServersPlugin } from "./modules/remote-servers/plugin";
 import { torrentPlugin } from "./modules/torrents";
 import { torrentServicePlugin } from "./modules/torrents/plugin";
+import { transmissionPlugin } from "./modules/transmission";
 import { updatesPlugin } from "./modules/updates";
 
 export const apiPlugin = new Elysia({
@@ -57,6 +58,7 @@ export const apiPlugin = new Elysia({
       .use(healthPlugin)
       .use(dashboardPlugin)
       .use(torrentPlugin)
+      .use(transmissionPlugin)
       .use(destinationsPlugin)
       .use(storageRootsPlugin)
       .use(anilistPlugin)

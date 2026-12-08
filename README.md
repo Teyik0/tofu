@@ -14,9 +14,10 @@ Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn
 - **Search everywhere**: `Cmd+K` / `Ctrl+K` searches your torrents and every enabled source.
 - **Full control**: queue, speed limits and schedules, file priorities, trackers, categories and tags, seeding limits, renames, and repair of missing data.
 - **Reuse existing files**: seed another torrent from data you already have, through hardlinks, without downloading again.
-- **Create torrents** from a local file or folder.
+- **Watch anywhere**: browse your library, play media, and sync AniList progress from another device.
 - **Network options**: interface binding, HTTP CONNECT and SOCKS5 proxies, encryption, and IP filters.
 - **Follow releases**: Nyaa, Tsundere-Raws, C411 and RSS/Torznab feeds, with optional AniList automation.
+- **Drive a Transmission daemon**: connect a `transmission-daemon` RPC endpoint (configured by administrators) and manage its torrents from the Transmission page, with session limits restricted to administrators.
 - **Safe by default**: files are only deleted when you ask, and everything survives restarts.
 
 Logs are written locally to `logs/` in the data directory (**Settings → General → Open logs folder**) and are never uploaded.

@@ -2,6 +2,7 @@ import { Link, useRouter } from "@teyik0/furin/link";
 import { cn } from "cn";
 import { useAtomValue, useSetAtom } from "jotai";
 import {
+  ArrowDownToLineIcon,
   GlobeIcon,
   HardDriveIcon,
   LayersIcon,
@@ -180,7 +181,7 @@ export const DestinationSidebar = memo(
     active: string | null;
     remoteThread: ThreadSelection | null;
   }) {
-    const router = useRouter();
+    const { currentPattern, navigate } = useRouter();
     const { setOpenMobile } = useSidebar();
     const open = useSetAtom(modalAtom);
     const capabilities = useAtomValue(sessionAtom)?.capabilities;
@@ -467,6 +468,20 @@ export const DestinationSidebar = memo(
                     ) : null}
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+                {capabilities?.manage ? (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      aria-label="Transmission"
+                      className={cn(NAV_ITEM, "[&>svg]:text-foreground!")}
+                      isActive={currentPattern === "/transmission"}
+                      render={<Link resetScroll={false} to="/transmission" />}
+                      tooltip="Transmission"
+                    >
+                      <ArrowDownToLineIcon />
+                      <span>Transmission</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ) : null}
               </SidebarMenu>
             </SidebarGroup>
           ) : null}
@@ -508,7 +523,7 @@ export const DestinationSidebar = memo(
                   onClick={() => {
                     // The mobile sheet would otherwise stay open over the settings page.
                     setOpenMobile(false);
-                    void router.navigate({ to: "/settings" });
+                    void navigate({ to: "/settings" });
                   }}
                   size="icon"
                   type="button"
