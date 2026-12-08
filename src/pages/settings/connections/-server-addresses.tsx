@@ -46,7 +46,7 @@ export function TextField({
 }: Omit<ComponentProps<typeof Input>, keyof FieldElementProps | "value"> & {
   field: {
     errors: [string, ...string[]] | null;
-    input: string | undefined;
+    input: string | null | undefined;
     onChange: (value: string) => void;
     props: FieldElementProps;
   };

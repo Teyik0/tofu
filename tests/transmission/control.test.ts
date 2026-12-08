@@ -1,7 +1,10 @@
 import { expect, test } from "bun:test";
 
+import { treaty } from "@elysia/eden";
+
+import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
-import { success } from "../helpers/assert";
+import { sessionCookie, success } from "../helpers/assert";
 import { transmissionServer } from "../helpers/transmission-server";
 
 test("a Transmission server is configured, read, and controlled through RPC", async () => {
@@ -185,4 +188,124 @@ test("Transmission credentials reach the daemon and rejections surface as 401", 
   );
   const state = success(await client.transmission.servers({ id: created.id }).state.get());
   expect(state.torrents).toHaveLength(1);
+});
+
+test("Transmission 4.1 negotiates JSON-RPC 2.0", async () => {
+  using transmission = transmissionServer({ mode: "jsonrpc" });
+  await using app = await application();
+  const { client } = await app.start();
+  const created = success(
+    await client.transmission.servers.post({
+      name: "Remote daemon",
+      origin: transmission.url,
+      rpcPath: "/transmission/rpc",
+    }),
+  );
+
+  const state = success(await client.transmission.servers({ id: created.id }).state.get());
+  expect(state.torrents).toHaveLength(1);
+  expect(state.session.version).toBe("2.83 (30)");
+  expect(transmission.served).toEqual(["jsonrpc", "jsonrpc", "jsonrpc"]);
+
+  success(
+    await client.transmission.servers({ id: created.id }).action.post({ action: "stop", ids: [1] }),
+  );
+  expect(transmission.calls).toContain("torrent-stop");
+  expect(transmission.served.every((protocol) => protocol === "jsonrpc")).toBe(true);
+});
+
+test("a daemon that rejects JSON-RPC methods falls back to the legacy protocol", async () => {
+  using transmission = transmissionServer({ mode: "jsonrpc-reject" });
+  await using app = await application();
+  const { client } = await app.start();
+  const created = success(
+    await client.transmission.servers.post({
+      name: "Remote daemon",
+      origin: transmission.url,
+      rpcPath: "/transmission/rpc",
+    }),
+  );
+
+  const state = success(await client.transmission.servers({ id: created.id }).state.get());
+  expect(state.torrents).toHaveLength(1);
+  expect(transmission.served[0]).toBe("jsonrpc");
+  expect(transmission.served).toContain("legacy");
+});
+
+test("management devices cannot change limits, choose folders or delete files", async () => {
+  using transmission = transmissionServer();
+  await using app = await application();
+  const { client, url } = await app.start();
+  const created = success(
+    await client.transmission.servers.post({
+      name: "Remote daemon",
+      origin: transmission.url,
+      rpcPath: "/transmission/rpc",
+    }),
+  );
+  const invitation = success(
+    await client.access.invitations.post({
+      canDeleteFiles: false,
+      expiresInMinutes: 10,
+      label: "Phone",
+      role: "management",
+    }),
+  );
+  const sharing = await client.connections.put({
+    enabled: true,
+    proxyOrigin: "https://tofu.example.test",
+    transport: "proxy",
+  });
+  success(sharing);
+  const paired = await client.auth.pair.post(
+    {
+      kind: "browser",
+      label: "Phone",
+      nonce: crypto.randomUUID().replaceAll("-", ""),
+      secret: invitation.secret,
+    },
+    { headers: { origin: url } },
+  );
+  success(paired);
+  const phone = treaty<Api>(url, {
+    headers: { cookie: sessionCookie(paired.response), origin: url },
+  }).api;
+
+  success(await phone.transmission.servers.get());
+  success(await phone.transmission.servers({ id: created.id }).state.get());
+  expect(
+    (
+      await phone.transmission.servers({ id: created.id }).limits.put({
+        downloadLimit: 1,
+        downloadLimited: true,
+      })
+    ).status,
+  ).toBe(403);
+  expect(
+    (
+      await phone.transmission.servers({ id: created.id }).torrents.post({
+        downloadDir: "/downloads/phone",
+        source: "magnet:?xt=urn:btih:phone",
+      })
+    ).status,
+  ).toBe(403);
+  success(
+    await phone.transmission.servers({ id: created.id }).torrents.post({
+      source: "magnet:?xt=urn:btih:phone",
+    }),
+  );
+  expect(
+    (
+      await phone.transmission.servers({ id: created.id }).torrents.delete({
+        deleteLocalData: true,
+        ids: [1],
+      })
+    ).status,
+  ).toBe(403);
+  success(
+    await phone.transmission.servers({ id: created.id }).torrents.delete({
+      deleteLocalData: false,
+      ids: [1],
+    }),
+  );
 });

@@ -7,14 +7,58 @@ export interface TransmissionFixture {
   calls: string[];
   deleted: { deleteLocalData: boolean; ids: number[] }[];
   files: { unwanted: number[][]; wanted: number[][] };
+  /** Protocols actually served, in order; the 409 challenge is not counted. */
+  served: ("jsonrpc" | "legacy")[];
   torrents: Record<string, unknown>[];
   url: string;
   [Symbol.dispose]: () => void;
 }
 
 interface FixtureOptions {
+  /** `jsonrpc-reject` advertises JSON-RPC 2.0 but rejects every method with -32601. */
+  mode?: "jsonrpc" | "jsonrpc-reject" | "legacy";
   password?: string;
   username?: string;
+}
+
+const PARAMETER_KEYS: Record<string, string> = {
+  alt_speed_enabled: "alt-speed-enabled",
+  delete_local_data: "delete-local-data",
+  download_dir: "download-dir",
+  files_unwanted: "files-unwanted",
+  files_wanted: "files-wanted",
+  idle_seeding_limit: "idle-seeding-limit",
+  idle_seeding_limit_enabled: "idle-seeding-limit-enabled",
+  peer_limit_global: "peer-limit-global",
+  peer_limit_per_torrent: "peer-limit-per-torrent",
+  seed_ratio_limit: "seedRatioLimit",
+  seed_ratio_limited: "seedRatioLimited",
+  speed_limit_down: "speed-limit-down",
+  speed_limit_down_enabled: "speed-limit-down-enabled",
+  speed_limit_up: "speed-limit-up",
+  speed_limit_up_enabled: "speed-limit-up-enabled",
+};
+
+function snakeKey(key: string) {
+  return key.replaceAll("-", "_").replace(/[A-Z]/gu, (letter) => `_${letter.toLowerCase()}`);
+}
+
+function snakeValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(snakeValue);
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [snakeKey(key), snakeValue(entry)]),
+    );
+  }
+  return value;
+}
+
+function legacyParameters(parameters: Record<string, unknown>) {
+  return Object.fromEntries(
+    Object.entries(parameters).map(([key, value]) => [PARAMETER_KEYS[key] ?? key, value]),
+  );
 }
 
 const SESSION = {
@@ -74,6 +118,7 @@ function torrent(id: number, status: number) {
         isUploadingTo: false,
         peerIsChoked: false,
         peerIsInterested: true,
+        port: 51_413,
         progress: 0.5,
         rateToClient: 2048,
         rateToPeer: 0,
@@ -140,6 +185,7 @@ export function transmissionServer(options: FixtureOptions = {}): TransmissionFi
   const calls: string[] = [];
   const deleted: { deleteLocalData: boolean; ids: number[] }[] = [];
   const files: { unwanted: number[][]; wanted: number[][] } = { unwanted: [], wanted: [] };
+  const served: ("jsonrpc" | "legacy")[] = [];
   const sessionId = crypto.randomUUID();
   let nextId = 2;
   const expected =
@@ -225,28 +271,51 @@ export function transmissionServer(options: FixtureOptions = {}): TransmissionFi
   };
 
   const server = Bun.serve({
+    // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: The fixture mirrors the protocol branches under test.
     fetch: async (request) => {
       if (expected !== null && request.headers.get("authorization") !== expected) {
         return new Response("Unauthorized", { status: 401 });
       }
       if (request.headers.get("x-transmission-session-id") !== sessionId) {
-        return new Response("Conflict", {
-          headers: { "x-transmission-session-id": sessionId },
-          status: 409,
-        });
+        const headers: Record<string, string> = { "x-transmission-session-id": sessionId };
+        if ((options.mode ?? "legacy") !== "legacy") {
+          headers["x-transmission-rpc-version"] = "6.0.0";
+        }
+        return new Response("Conflict", { headers, status: 409 });
       }
       const body = (await request.json()) as {
         arguments?: Record<string, unknown>;
+        id?: number;
+        jsonrpc?: string;
         method: string;
+        params?: Record<string, unknown>;
       };
-      const { method } = body;
-      const args = body.arguments ?? {};
+      const jsonRpc = body.jsonrpc === "2.0";
+      served.push(jsonRpc ? "jsonrpc" : "legacy");
+      if (jsonRpc && options.mode === "jsonrpc-reject") {
+        return Response.json({
+          error: { code: -32_601, message: "Method not found" },
+          id: body.id,
+          jsonrpc: "2.0",
+        });
+      }
+      const method = jsonRpc ? body.method.replaceAll("_", "-") : body.method;
+      const args = jsonRpc ? legacyParameters(body.params ?? {}) : (body.arguments ?? {});
       calls.push(method);
       const handler = handlers[method];
       if (handler === undefined) {
-        return Response.json({ result: "method not recognized" });
+        return Response.json(
+          jsonRpc
+            ? { error: { code: -32_601, message: "Method not found" }, id: body.id, jsonrpc: "2.0" }
+            : { result: "method not recognized" },
+        );
       }
-      return Response.json({ arguments: handler(args), result: "success" });
+      const result = handler(args);
+      return Response.json(
+        jsonRpc
+          ? { id: body.id, jsonrpc: "2.0", result: snakeValue(result) }
+          : { arguments: result, result: "success" },
+      );
     },
     hostname: "127.0.0.1",
     port: 0,
@@ -256,6 +325,7 @@ export function transmissionServer(options: FixtureOptions = {}): TransmissionFi
     calls,
     deleted,
     files,
+    served,
     torrents,
     url: `http://127.0.0.1:${server.port}`,
     [Symbol.dispose]: () => server.stop(true),

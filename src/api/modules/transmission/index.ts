@@ -67,16 +67,26 @@ export const transmissionPlugin = new Elysia({ name: "tofu-transmission-api", no
   .post(
     "/transmission/servers/:id/torrents",
     { body: transmissionAddSchema, management: true },
-    ({ transmission, params, body }) => Effect.runPromise(transmission.add(params.id, body)),
+    ({ transmission, params, body, caller }) => {
+      if (body.downloadDir !== undefined && caller.kind !== "owner") {
+        return problem(403, { detail: "Only the server owner can choose a download folder" });
+      }
+      return Effect.runPromise(transmission.add(params.id, body));
+    },
   )
   .delete(
     "/transmission/servers/:id/torrents",
     { body: transmissionRemoveSchema, management: true },
-    ({ transmission, params, body }) => Effect.runPromise(transmission.remove(params.id, body)),
+    ({ transmission, params, body, caller }) => {
+      if (body.deleteLocalData && !(caller.kind === "owner" || caller.device.canDeleteFiles)) {
+        return problem(403, { detail: "Deleting downloaded files is not allowed for this device" });
+      }
+      return Effect.runPromise(transmission.remove(params.id, body));
+    },
   )
   .put(
     "/transmission/servers/:id/limits",
-    { body: transmissionLimitsSchema, management: true },
+    { administration: true, body: transmissionLimitsSchema },
     ({ transmission, params, body }) => Effect.runPromise(transmission.setLimits(params.id, body)),
   )
   .put(

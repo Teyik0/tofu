@@ -1,8 +1,10 @@
+import { Form, getDeepError, getInput, useField, useForm } from "@formisch/react";
 import { LoaderCircleIcon, PencilIcon, PlusIcon, ServerIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useState } from "react";
+import { boolean, object } from "valibot";
 
 import type { TransmissionServer } from "../../../api/modules/transmission/model";
-import { Alert, AlertDescription } from "../../../components/ui/alert";
+import { transmissionServerSchema } from "../../../api/modules/transmission/model";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -21,12 +23,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../../components/ui/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "../../../components/ui/field";
-import { Input } from "../../../components/ui/input";
+import { Field, FieldGroup, FieldLabel } from "../../../components/ui/field";
 import { Switch } from "../../../components/ui/switch";
 import { useMountedLoad } from "../../../hooks/use-mounted-load";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
+import {
+  actions,
+  dialogClass,
+  ErrorAlert,
+  header,
+  list,
+  muted,
+  originCode,
+  row,
+  rowBody,
+  rowIcon,
+  TextField,
+} from "./-server-addresses";
 
 /** Transmission RPC daemons controlled from this server, configured by its administrators. */
 export function TransmissionServers() {
@@ -81,10 +95,10 @@ export function TransmissionServers() {
   return (
     <section
       aria-labelledby="transmission-servers-title"
-      className="connections-section"
+      className="flex flex-col gap-2.5"
       ref={attach}
     >
-      <div className="connections-section-title">
+      <div className={header}>
         <h3 id="transmission-servers-title">Transmission</h3>
         <Button
           disabled={busy}
@@ -101,32 +115,30 @@ export function TransmissionServers() {
           Add server
         </Button>
       </div>
-      <p className="connections-row-copy">
+      <p className={muted}>
         Manage torrents running on a transmission-daemon through its RPC interface. Files stay on
         the daemon host; this server only reads and controls them.
       </p>
-      {error === null ? null : (
-        <Alert variant="destructive">
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
+      <ErrorAlert message={error} />
       {notice === null ? null : (
-        <Alert>
-          <AlertDescription>{notice}</AlertDescription>
-        </Alert>
+        <p className={muted} role="status">
+          {notice}
+        </p>
       )}
       {servers === null ? (
-        <p className="connections-row-copy">Loading Transmission servers…</p>
+        <p className={muted}>Loading Transmission servers…</p>
       ) : servers.length === 0 ? (
-        <p className="connections-row-copy">No Transmission server configured.</p>
+        <p className={muted}>No Transmission server configured.</p>
       ) : (
-        <div className="settings-group">
+        <div className={list}>
           {servers.map((server) => (
-            <div className="connections-row" key={server.id}>
-              <ServerIcon aria-hidden="true" className="connections-row-icon" />
-              <div className="connections-row-copy">
+            <div className={row} key={server.id}>
+              <span className={rowIcon}>
+                <ServerIcon aria-hidden="true" />
+              </span>
+              <div className={rowBody}>
                 <strong>{server.name}</strong>
-                <code className="connections-address">
+                <code className={originCode}>
                   {server.origin}
                   {server.rpcPath}
                 </code>
@@ -136,35 +148,37 @@ export function TransmissionServers() {
                   {server.hasPassword ? " · password stored" : ""}
                 </p>
               </div>
-              <Button
-                disabled={busy}
-                onClick={() => void test(server)}
-                size="sm"
-                type="button"
-                variant="ghost"
-              >
-                Test
-              </Button>
-              <Button
-                aria-label={`Edit ${server.name}`}
-                disabled={busy}
-                onClick={() => setEditing(server)}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <PencilIcon className="size-3.5" />
-              </Button>
-              <Button
-                aria-label={`Delete ${server.name}`}
-                disabled={busy}
-                onClick={() => setConfirm(server)}
-                size="icon-sm"
-                type="button"
-                variant="ghost"
-              >
-                <Trash2Icon className="size-3.5" />
-              </Button>
+              <div className={actions}>
+                <Button
+                  disabled={busy}
+                  onClick={() => void test(server)}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  Test
+                </Button>
+                <Button
+                  aria-label={`Edit ${server.name}`}
+                  disabled={busy}
+                  onClick={() => setEditing(server)}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <PencilIcon className="size-3.5" />
+                </Button>
+                <Button
+                  aria-label={`Delete ${server.name}`}
+                  disabled={busy}
+                  onClick={() => setConfirm(server)}
+                  size="icon-sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  <Trash2Icon className="size-3.5" />
+                </Button>
+              </div>
             </div>
           ))}
         </div>
@@ -204,6 +218,11 @@ export function TransmissionServers() {
   );
 }
 
+const serverFormSchema = object({
+  ...transmissionServerSchema.entries,
+  clearPassword: boolean(),
+});
+
 function ServerDialog({
   close,
   refresh,
@@ -213,38 +232,45 @@ function ServerDialog({
   refresh: () => Promise<void>;
   server: TransmissionServer | null;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [name, setName] = useState(server?.name ?? "Transmission");
-  const [origin, setOrigin] = useState(server?.origin ?? "");
-  const [rpcPath, setRpcPath] = useState(server?.rpcPath ?? "/transmission/rpc");
-  const [username, setUsername] = useState(server?.username ?? "");
-  const [password, setPassword] = useState("");
-  const [clearPassword, setClearPassword] = useState(false);
-  const [enabled, setEnabled] = useState(server?.enabled ?? true);
+  const form = useForm({
+    initialInput: {
+      clearPassword: false,
+      enabled: server?.enabled ?? true,
+      name: server?.name ?? "Transmission",
+      origin: server?.origin ?? "",
+      password: "",
+      rpcPath: server?.rpcPath ?? "/transmission/rpc",
+      username: server?.username ?? "",
+    },
+    schema: serverFormSchema,
+  });
+  const name = useField(form, { path: ["name"] });
+  const origin = useField(form, { path: ["origin"] });
+  const rpcPath = useField(form, { path: ["rpcPath"] });
+  const username = useField(form, { path: ["username"] });
+  const password = useField(form, { path: ["password"] });
+  const clearPassword = useField(form, { path: ["clearPassword"] });
+  const enabled = useField(form, { path: ["enabled"] });
+  const failure = getDeepError(form) ?? error;
 
   const submit = async () => {
-    if (!(name.trim() && origin.trim() && rpcPath.trim())) {
-      setError("Enter a name, an origin and the RPC path.");
-      return;
-    }
-    setBusy(true);
     setError(null);
+    const input = getInput(form);
     const body = {
-      enabled,
-      name: name.trim(),
-      origin: origin.trim(),
-      password: clearPassword ? null : password || undefined,
-      rpcPath: rpcPath.trim(),
-      username: username.trim() || null,
+      enabled: input.enabled,
+      name: (input.name ?? "").trim(),
+      origin: (input.origin ?? "").trim(),
+      password: input.clearPassword ? null : input.password || undefined,
+      rpcPath: (input.rpcPath ?? "").trim(),
+      username: (input.username ?? "").trim() || null,
     };
-    const { error: failure } =
+    const { error: rejected } =
       server === null
         ? await api.transmission.servers.post(body)
         : await api.transmission.servers({ id: server.id }).put(body);
-    setBusy(false);
-    if (failure) {
-      setError(errorMessage(failure, "Unable to save this Transmission server"));
+    if (rejected) {
+      setError(errorMessage(rejected, "Unable to save this Transmission server"));
       return;
     }
     await refresh();
@@ -253,7 +279,7 @@ function ServerDialog({
 
   return (
     <Dialog onOpenChange={(open) => !open && close()} open>
-      <DialogContent>
+      <DialogContent className={dialogClass}>
         <DialogHeader>
           <DialogTitle>
             {server === null ? "Add a Transmission server" : `Edit ${server.name}`}
@@ -263,75 +289,47 @@ function ServerDialog({
             directory.
           </DialogDescription>
         </DialogHeader>
-        {error === null ? null : (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}
-        >
+        <Form of={form} onSubmit={submit}>
+          <ErrorAlert message={failure} />
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="transmission-name">Name</FieldLabel>
-              <Input
-                id="transmission-name"
-                onChange={(event) => setName(event.target.value)}
-                value={name}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="transmission-origin">Origin</FieldLabel>
-              <Input
-                id="transmission-origin"
-                onChange={(event) => setOrigin(event.target.value)}
-                placeholder="http://192.0.2.10:9091"
-                value={origin}
-              />
-              <FieldDescription>Scheme, host and port, without the RPC path.</FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="transmission-rpc-path">RPC path</FieldLabel>
-              <Input
-                id="transmission-rpc-path"
-                onChange={(event) => setRpcPath(event.target.value)}
-                placeholder="/transmission/rpc"
-                value={rpcPath}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="transmission-username">Username (optional)</FieldLabel>
-              <Input
-                autoComplete="username"
-                id="transmission-username"
-                onChange={(event) => setUsername(event.target.value)}
-                value={username}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="transmission-password">Password (optional)</FieldLabel>
-              <Input
-                autoComplete="current-password"
-                disabled={clearPassword}
-                id="transmission-password"
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder={server?.hasPassword ? "Leave blank to keep the stored password" : ""}
-                type="password"
-                value={password}
-              />
-            </Field>
+            <TextField field={name} id="transmission-name" label="Name" />
+            <TextField
+              description="Scheme, host and port, without the RPC path."
+              field={origin}
+              id="transmission-origin"
+              label="Origin"
+              placeholder="http://192.0.2.10:9091"
+            />
+            <TextField
+              field={rpcPath}
+              id="transmission-rpc-path"
+              label="RPC path"
+              placeholder="/transmission/rpc"
+            />
+            <TextField
+              autoComplete="username"
+              field={username}
+              id="transmission-username"
+              label="Username (optional)"
+            />
+            <TextField
+              autoComplete="current-password"
+              disabled={clearPassword.input === true}
+              field={password}
+              id="transmission-password"
+              label="Password (optional)"
+              placeholder={server?.hasPassword ? "Leave blank to keep the stored password" : ""}
+              type="password"
+            />
             {server?.hasPassword ? (
               <Field orientation="horizontal">
                 <Switch
-                  checked={clearPassword}
+                  checked={clearPassword.input === true}
                   id="transmission-clear-password"
                   onCheckedChange={(value) => {
-                    setClearPassword(value);
-                    if (value) {
-                      setPassword("");
+                    clearPassword.onChange(value === true);
+                    if (value === true) {
+                      password.onChange("");
                     }
                   }}
                 />
@@ -341,20 +339,26 @@ function ServerDialog({
               </Field>
             ) : null}
             <Field orientation="horizontal">
-              <Switch checked={enabled} id="transmission-enabled" onCheckedChange={setEnabled} />
+              <Switch
+                checked={enabled.input === true}
+                id="transmission-enabled"
+                onCheckedChange={(value) => enabled.onChange(value === true)}
+              />
               <FieldLabel htmlFor="transmission-enabled">Enabled</FieldLabel>
             </Field>
           </FieldGroup>
-          <DialogFooter>
-            <Button disabled={busy} onClick={close} type="button" variant="ghost">
+          <DialogFooter className="mt-6">
+            <Button disabled={form.isSubmitting} onClick={close} type="button" variant="ghost">
               Cancel
             </Button>
-            <Button disabled={busy} type="submit">
-              {busy ? <LoaderCircleIcon className="animate-spin" data-icon="inline-start" /> : null}
-              {busy ? "Saving…" : "Save server"}
+            <Button disabled={form.isSubmitting} type="submit">
+              {form.isSubmitting ? (
+                <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />
+              ) : null}
+              {form.isSubmitting ? "Saving…" : "Save server"}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

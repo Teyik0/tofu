@@ -181,7 +181,7 @@ function timestamp(seconds: number, zone: DateZone) {
 }
 
 function kilobytes(value: number) {
-  return `${value.toLocaleString("en-US")} kB/s`;
+  return speed(value * 1024);
 }
 
 function Fact({ children, label }: { children: React.ReactNode; label: string }) {
@@ -418,7 +418,10 @@ function PeersTab({ detail }: { detail: TransmissionTorrentDetail }) {
   return (
     <ul className="max-h-80 divide-y overflow-y-auto text-xs">
       {detail.peers.map((peer) => (
-        <li className="flex flex-col gap-1 py-2" key={`${peer.address}:${peer.clientName}`}>
+        <li
+          className="flex flex-col gap-1 py-2"
+          key={`${peer.address}:${peer.port}:${peer.clientName}`}
+        >
           <span className="font-medium break-all">{peer.address || "Unknown address"}</span>
           <span className="text-muted-foreground">
             {peer.clientName || "Unknown client"} · {percent(peer.progress)} ·{" "}

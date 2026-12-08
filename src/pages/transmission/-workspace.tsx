@@ -23,6 +23,7 @@ import type {
 } from "../../api/modules/transmission/model";
 import { bytes, duration, percent, speed } from "../../components/format";
 import { OptionSelect } from "../../components/option-select";
+import { SidebarToggle } from "../../components/sidebar-toggle";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -287,6 +288,7 @@ function WorkspaceHeader({ workspace }: { workspace: Workspace }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
       <div className="flex min-w-0 items-center gap-3">
+        <SidebarToggle className="mobile-sidebar-toggle" />
         <ArrowDownToLineIcon aria-hidden="true" className="text-muted-foreground size-5" />
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold">Transmission</h1>
@@ -338,7 +340,7 @@ function WorkspaceHeader({ workspace }: { workspace: Workspace }) {
 }
 
 function limitText(enabled: boolean, limit: number) {
-  return enabled ? `${limit} kB/s` : "unlimited";
+  return enabled ? speed(limit * 1024) : "unlimited";
 }
 
 function SessionBar({

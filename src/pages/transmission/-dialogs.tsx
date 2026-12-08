@@ -1,9 +1,15 @@
+import { Form, getDeepError, getInput, useField, useForm } from "@formisch/react";
 import { LoaderCircleIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
 import type {
   TransmissionSession,
   TransmissionTorrent,
+} from "../../api/modules/transmission/model";
+import {
+  transmissionAddSchema,
+  transmissionLimitsSchema,
+  transmissionRemoveSchema,
 } from "../../api/modules/transmission/model";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import {
@@ -44,26 +50,25 @@ export function AddTorrentDialog({
   serverId: string;
   session: TransmissionSession;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [source, setSource] = useState("");
-  const [downloadDir, setDownloadDir] = useState("");
-  const [paused, setPaused] = useState(false);
+  const form = useForm({
+    initialInput: { downloadDir: "", paused: false, source: "" },
+    schema: transmissionAddSchema,
+  });
+  const source = useField(form, { path: ["source"] });
+  const downloadDir = useField(form, { path: ["downloadDir"] });
+  const paused = useField(form, { path: ["paused"] });
+  const failure = getDeepError(form) ?? error;
   const submit = async () => {
-    if (!source.trim()) {
-      setError("Enter a magnet link, a torrent URL or a .torrent file URL.");
-      return;
-    }
-    setBusy(true);
     setError(null);
-    const { error: failure } = await api.transmission.servers({ id: serverId }).torrents.post({
-      downloadDir: downloadDir.trim() || undefined,
-      paused,
-      source: source.trim(),
+    const input = getInput(form);
+    const { error: rejected } = await api.transmission.servers({ id: serverId }).torrents.post({
+      downloadDir: input.downloadDir?.trim() || undefined,
+      paused: input.paused === true,
+      source: (input.source ?? "").trim(),
     });
-    setBusy(false);
-    if (failure) {
-      setError(errorMessage(failure, "Unable to add this torrent"));
+    if (rejected) {
+      setError(errorMessage(rejected, "Unable to add this torrent"));
       return;
     }
     await refresh();
@@ -78,70 +83,67 @@ export function AddTorrentDialog({
             Sent to Transmission with its own metadata. Nothing is added to this Tofu server.
           </DialogDescription>
         </DialogHeader>
-        {error === null ? null : (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="transmission-source">Magnet link or torrent URL</FieldLabel>
-            <Textarea
-              id="transmission-source"
-              onChange={(event) => setSource(event.target.value)}
-              placeholder="magnet:?xt=urn:btih:… or https://…/file.torrent"
-              rows={3}
-              value={source}
-            />
-          </Field>
-          {owner ? (
-            <Field>
-              <FieldLabel htmlFor="transmission-download-dir">
-                Download folder (optional)
-              </FieldLabel>
-              <Input
-                id="transmission-download-dir"
-                onChange={(event) => setDownloadDir(event.target.value)}
-                placeholder={session.downloadDir}
-                value={downloadDir}
+        <Form of={form} onSubmit={submit}>
+          {failure === null ? null : (
+            <Alert variant="destructive">
+              <AlertDescription>{failure}</AlertDescription>
+            </Alert>
+          )}
+          <FieldGroup>
+            <Field data-invalid={Boolean(source.errors)}>
+              <FieldLabel htmlFor="transmission-source">Magnet link or torrent URL</FieldLabel>
+              <Textarea
+                {...source.props}
+                aria-invalid={Boolean(source.errors)}
+                id="transmission-source"
+                onChange={(event) => source.onChange(event.target.value)}
+                placeholder="magnet:?xt=urn:btih:… or https://…/file.torrent"
+                rows={3}
+                value={source.input ?? ""}
               />
             </Field>
-          ) : null}
-          <Field orientation="horizontal">
-            <Checkbox
-              checked={paused}
-              id="transmission-paused"
-              onCheckedChange={(value) => setPaused(value === true)}
-            />
-            <FieldLabel htmlFor="transmission-paused">Add paused</FieldLabel>
-          </Field>
-        </FieldGroup>
-        <DialogFooter>
-          <Button disabled={busy} onClick={close} type="button" variant="ghost">
-            Cancel
-          </Button>
-          <Button disabled={busy} onClick={() => void submit()} type="button">
-            {busy ? <LoaderCircleIcon className="animate-spin" data-icon="inline-start" /> : null}
-            {busy ? "Adding…" : "Add torrent"}
-          </Button>
-        </DialogFooter>
+            {owner ? (
+              <Field>
+                <FieldLabel htmlFor="transmission-download-dir">
+                  Download folder (optional)
+                </FieldLabel>
+                <Input
+                  {...downloadDir.props}
+                  id="transmission-download-dir"
+                  onChange={(event) => downloadDir.onChange(event.target.value)}
+                  placeholder={session.downloadDir}
+                  value={downloadDir.input ?? ""}
+                />
+              </Field>
+            ) : null}
+            <Field orientation="horizontal">
+              <Checkbox
+                checked={paused.input === true}
+                id="transmission-paused"
+                onCheckedChange={(value) => paused.onChange(value === true)}
+              />
+              <FieldLabel htmlFor="transmission-paused">Add paused</FieldLabel>
+            </Field>
+          </FieldGroup>
+          <DialogFooter className="mt-6">
+            <Button disabled={form.isSubmitting} onClick={close} type="button" variant="ghost">
+              Cancel
+            </Button>
+            <Button disabled={form.isSubmitting} type="submit">
+              {form.isSubmitting ? (
+                <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />
+              ) : null}
+              {form.isSubmitting ? "Adding…" : "Add torrent"}
+            </Button>
+          </DialogFooter>
+        </Form>
       </DialogContent>
     </Dialog>
   );
 }
 
-function numberValue(value: string, integer: boolean) {
-  if (value.trim() === "") {
-    return;
-  }
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return;
-  }
-  if (integer && !Number.isInteger(parsed)) {
-    return;
-  }
-  return parsed;
+function limitValue(value: string) {
+  return value === "" ? undefined : Number(value);
 }
 
 export function LimitsDialog({
@@ -155,218 +157,212 @@ export function LimitsDialog({
   serverId: string;
   session: TransmissionSession;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [downloadLimited, setDownloadLimited] = useState(session.downloadLimited);
-  const [downloadLimit, setDownloadLimit] = useState(String(session.downloadLimit));
-  const [uploadLimited, setUploadLimited] = useState(session.uploadLimited);
-  const [uploadLimit, setUploadLimit] = useState(String(session.uploadLimit));
-  const [altSpeedEnabled, setAltSpeedEnabled] = useState(session.altSpeedEnabled);
-  const [peerLimitGlobal, setPeerLimitGlobal] = useState(String(session.peerLimitGlobal));
-  const [peerLimitPerTorrent, setPeerLimitPerTorrent] = useState(
-    String(session.peerLimitPerTorrent),
-  );
-  const [seedRatioLimited, setSeedRatioLimited] = useState(session.seedRatioLimited);
-  const [seedRatioLimit, setSeedRatioLimit] = useState(String(session.seedRatioLimit));
-  const [idleSeedingLimitEnabled, setIdleSeedingLimitEnabled] = useState(
-    session.idleSeedingLimitEnabled,
-  );
-  const [idleSeedingLimit, setIdleSeedingLimit] = useState(String(session.idleSeedingLimit));
-
+  const form = useForm({
+    initialInput: {
+      altSpeedEnabled: session.altSpeedEnabled,
+      downloadLimit: session.downloadLimit,
+      downloadLimited: session.downloadLimited,
+      idleSeedingLimit: session.idleSeedingLimit,
+      idleSeedingLimitEnabled: session.idleSeedingLimitEnabled,
+      peerLimitGlobal: session.peerLimitGlobal,
+      peerLimitPerTorrent: session.peerLimitPerTorrent,
+      seedRatioLimit: session.seedRatioLimit,
+      seedRatioLimited: session.seedRatioLimited,
+      uploadLimit: session.uploadLimit,
+      uploadLimited: session.uploadLimited,
+    },
+    schema: transmissionLimitsSchema,
+  });
+  const downloadLimited = useField(form, { path: ["downloadLimited"] });
+  const downloadLimit = useField(form, { path: ["downloadLimit"] });
+  const uploadLimited = useField(form, { path: ["uploadLimited"] });
+  const uploadLimit = useField(form, { path: ["uploadLimit"] });
+  const altSpeedEnabled = useField(form, { path: ["altSpeedEnabled"] });
+  const peerLimitGlobal = useField(form, { path: ["peerLimitGlobal"] });
+  const peerLimitPerTorrent = useField(form, { path: ["peerLimitPerTorrent"] });
+  const seedRatioLimited = useField(form, { path: ["seedRatioLimited"] });
+  const seedRatioLimit = useField(form, { path: ["seedRatioLimit"] });
+  const idleSeedingLimitEnabled = useField(form, { path: ["idleSeedingLimitEnabled"] });
+  const idleSeedingLimit = useField(form, { path: ["idleSeedingLimit"] });
+  const failure = getDeepError(form) ?? error;
   const submit = async () => {
-    const down = numberValue(downloadLimit, true);
-    const up = numberValue(uploadLimit, true);
-    const peers = numberValue(peerLimitGlobal, true);
-    const perTorrent = numberValue(peerLimitPerTorrent, true);
-    const ratio = numberValue(seedRatioLimit, false);
-    const idle = numberValue(idleSeedingLimit, true);
-    if (
-      (downloadLimited && down === undefined) ||
-      (uploadLimited && up === undefined) ||
-      peers === undefined ||
-      peers < 1 ||
-      perTorrent === undefined ||
-      perTorrent < 1 ||
-      (seedRatioLimited && ratio === undefined) ||
-      (idleSeedingLimitEnabled && idle === undefined)
-    ) {
-      setError(
-        "Enter valid numbers: peer limits start at 1, speeds use kilobytes per second, idle uses minutes, and the share ratio may be decimal.",
-      );
-      return;
-    }
-    setBusy(true);
     setError(null);
-    const { error: failure } = await api.transmission.servers({ id: serverId }).limits.put({
-      altSpeedEnabled,
-      downloadLimit: down,
-      downloadLimited,
-      idleSeedingLimit: idle,
-      idleSeedingLimitEnabled,
-      peerLimitGlobal: peers,
-      peerLimitPerTorrent: perTorrent,
-      seedRatioLimit: ratio,
-      seedRatioLimited,
-      uploadLimit: up,
-      uploadLimited,
+    const input = getInput(form);
+    const { error: rejected } = await api.transmission.servers({ id: serverId }).limits.put({
+      altSpeedEnabled: input.altSpeedEnabled,
+      downloadLimit: input.downloadLimit,
+      downloadLimited: input.downloadLimited,
+      idleSeedingLimit: input.idleSeedingLimit,
+      idleSeedingLimitEnabled: input.idleSeedingLimitEnabled,
+      peerLimitGlobal: input.peerLimitGlobal,
+      peerLimitPerTorrent: input.peerLimitPerTorrent,
+      seedRatioLimit: input.seedRatioLimit,
+      seedRatioLimited: input.seedRatioLimited,
+      uploadLimit: input.uploadLimit,
+      uploadLimited: input.uploadLimited,
     });
-    setBusy(false);
-    if (failure) {
-      setError(errorMessage(failure, "Unable to update the transfer limits"));
+    if (rejected) {
+      setError(errorMessage(rejected, "Unable to update the transfer limits"));
       return;
     }
     await refresh();
     close();
   };
-
   return (
     <Dialog onOpenChange={(open) => !open && close()} open>
       <DialogContent className="max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Transfer limits</DialogTitle>
           <DialogDescription>
-            Applied to the whole Transmission session. Speeds use kilobytes per second.
+            Applied to the whole Transmission session. Speeds use KiB/s.
           </DialogDescription>
         </DialogHeader>
-        {error === null ? null : (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        <FieldSet>
-          <FieldLegend variant="label">Speed</FieldLegend>
-          <FieldGroup>
-            <Field orientation="horizontal">
-              <Checkbox
-                checked={downloadLimited}
-                id="transmission-download-limited"
-                onCheckedChange={(value) => setDownloadLimited(value === true)}
-              />
-              <FieldLabel htmlFor="transmission-download-limited">
-                Limit the download speed
-              </FieldLabel>
-              <Input
-                aria-label="Download limit in kilobytes per second"
-                className="w-28"
-                disabled={!downloadLimited}
-                min={0}
-                onChange={(event) => setDownloadLimit(event.target.value)}
-                type="number"
-                value={downloadLimit}
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <Checkbox
-                checked={uploadLimited}
-                id="transmission-upload-limited"
-                onCheckedChange={(value) => setUploadLimited(value === true)}
-              />
-              <FieldLabel htmlFor="transmission-upload-limited">Limit the upload speed</FieldLabel>
-              <Input
-                aria-label="Upload limit in kilobytes per second"
-                className="w-28"
-                disabled={!uploadLimited}
-                min={0}
-                onChange={(event) => setUploadLimit(event.target.value)}
-                type="number"
-                value={uploadLimit}
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <Checkbox
-                checked={altSpeedEnabled}
-                id="transmission-alt-speed"
-                onCheckedChange={(value) => setAltSpeedEnabled(value === true)}
-              />
-              <FieldLabel htmlFor="transmission-alt-speed">
-                Use the alternative speed limits
-              </FieldLabel>
-            </Field>
-          </FieldGroup>
-        </FieldSet>
-        <FieldSet>
-          <FieldLegend variant="label">Peers</FieldLegend>
-          <FieldGroup>
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="transmission-peers-global">Maximum peers overall</FieldLabel>
-              <Input
-                className="w-28"
-                id="transmission-peers-global"
-                min={1}
-                onChange={(event) => setPeerLimitGlobal(event.target.value)}
-                type="number"
-                value={peerLimitGlobal}
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <FieldLabel htmlFor="transmission-peers-torrent">
-                Maximum peers per torrent
-              </FieldLabel>
-              <Input
-                className="w-28"
-                id="transmission-peers-torrent"
-                min={1}
-                onChange={(event) => setPeerLimitPerTorrent(event.target.value)}
-                type="number"
-                value={peerLimitPerTorrent}
-              />
-            </Field>
-          </FieldGroup>
-        </FieldSet>
-        <FieldSet>
-          <FieldLegend variant="label">Seeding</FieldLegend>
-          <FieldGroup>
-            <Field orientation="horizontal">
-              <Checkbox
-                checked={seedRatioLimited}
-                id="transmission-seed-ratio-limited"
-                onCheckedChange={(value) => setSeedRatioLimited(value === true)}
-              />
-              <FieldLabel htmlFor="transmission-seed-ratio-limited">
-                Stop at a share ratio of
-              </FieldLabel>
-              <Input
-                aria-label="Share ratio"
-                className="w-24"
-                disabled={!seedRatioLimited}
-                min={0}
-                onChange={(event) => setSeedRatioLimit(event.target.value)}
-                step="0.01"
-                type="number"
-                value={seedRatioLimit}
-              />
-            </Field>
-            <Field orientation="horizontal">
-              <Checkbox
-                checked={idleSeedingLimitEnabled}
-                id="transmission-idle-limited"
-                onCheckedChange={(value) => setIdleSeedingLimitEnabled(value === true)}
-              />
-              <FieldLabel htmlFor="transmission-idle-limited">
-                Stop seeding after this idle time
-              </FieldLabel>
-              <Input
-                aria-label="Idle minutes before stopping"
-                className="w-24"
-                disabled={!idleSeedingLimitEnabled}
-                min={0}
-                onChange={(event) => setIdleSeedingLimit(event.target.value)}
-                type="number"
-                value={idleSeedingLimit}
-              />
-              <span className="text-muted-foreground text-xs">minutes</span>
-            </Field>
-          </FieldGroup>
-        </FieldSet>
-        <DialogFooter>
-          <Button disabled={busy} onClick={close} type="button" variant="ghost">
-            Cancel
-          </Button>
-          <Button disabled={busy} onClick={() => void submit()} type="button">
-            {busy ? <LoaderCircleIcon className="animate-spin" data-icon="inline-start" /> : null}
-            {busy ? "Applying…" : "Apply limits"}
-          </Button>
-        </DialogFooter>
+        <Form of={form} onSubmit={submit}>
+          {failure === null ? null : (
+            <Alert variant="destructive">
+              <AlertDescription>{failure}</AlertDescription>
+            </Alert>
+          )}
+          <FieldSet>
+            <FieldLegend variant="label">Speed</FieldLegend>
+            <FieldGroup>
+              <Field orientation="horizontal">
+                <Checkbox
+                  checked={downloadLimited.input === true}
+                  id="transmission-download-limited"
+                  onCheckedChange={(value) => downloadLimited.onChange(value === true)}
+                />
+                <FieldLabel htmlFor="transmission-download-limited">
+                  Limit the download speed
+                </FieldLabel>
+                <Input
+                  aria-label="Download limit in KiB/s"
+                  className="w-28"
+                  disabled={downloadLimited.input !== true}
+                  min={0}
+                  onChange={(event) => downloadLimit.onChange(limitValue(event.target.value))}
+                  type="number"
+                  value={downloadLimit.input ?? ""}
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <Checkbox
+                  checked={uploadLimited.input === true}
+                  id="transmission-upload-limited"
+                  onCheckedChange={(value) => uploadLimited.onChange(value === true)}
+                />
+                <FieldLabel htmlFor="transmission-upload-limited">
+                  Limit the upload speed
+                </FieldLabel>
+                <Input
+                  aria-label="Upload limit in KiB/s"
+                  className="w-28"
+                  disabled={uploadLimited.input !== true}
+                  min={0}
+                  onChange={(event) => uploadLimit.onChange(limitValue(event.target.value))}
+                  type="number"
+                  value={uploadLimit.input ?? ""}
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <Checkbox
+                  checked={altSpeedEnabled.input === true}
+                  id="transmission-alt-speed"
+                  onCheckedChange={(value) => altSpeedEnabled.onChange(value === true)}
+                />
+                <FieldLabel htmlFor="transmission-alt-speed">
+                  Use the alternative speed limits
+                </FieldLabel>
+              </Field>
+            </FieldGroup>
+          </FieldSet>
+          <FieldSet>
+            <FieldLegend variant="label">Peers</FieldLegend>
+            <FieldGroup>
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="transmission-peers-global">Maximum peers overall</FieldLabel>
+                <Input
+                  className="w-28"
+                  id="transmission-peers-global"
+                  min={1}
+                  onChange={(event) => peerLimitGlobal.onChange(limitValue(event.target.value))}
+                  type="number"
+                  value={peerLimitGlobal.input ?? ""}
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <FieldLabel htmlFor="transmission-peers-torrent">
+                  Maximum peers per torrent
+                </FieldLabel>
+                <Input
+                  className="w-28"
+                  id="transmission-peers-torrent"
+                  min={1}
+                  onChange={(event) => peerLimitPerTorrent.onChange(limitValue(event.target.value))}
+                  type="number"
+                  value={peerLimitPerTorrent.input ?? ""}
+                />
+              </Field>
+            </FieldGroup>
+          </FieldSet>
+          <FieldSet>
+            <FieldLegend variant="label">Seeding</FieldLegend>
+            <FieldGroup>
+              <Field orientation="horizontal">
+                <Checkbox
+                  checked={seedRatioLimited.input === true}
+                  id="transmission-seed-ratio-limited"
+                  onCheckedChange={(value) => seedRatioLimited.onChange(value === true)}
+                />
+                <FieldLabel htmlFor="transmission-seed-ratio-limited">
+                  Stop at a share ratio of
+                </FieldLabel>
+                <Input
+                  aria-label="Share ratio"
+                  className="w-24"
+                  disabled={seedRatioLimited.input !== true}
+                  min={0}
+                  onChange={(event) => seedRatioLimit.onChange(limitValue(event.target.value))}
+                  step="0.01"
+                  type="number"
+                  value={seedRatioLimit.input ?? ""}
+                />
+              </Field>
+              <Field orientation="horizontal">
+                <Checkbox
+                  checked={idleSeedingLimitEnabled.input === true}
+                  id="transmission-idle-limited"
+                  onCheckedChange={(value) => idleSeedingLimitEnabled.onChange(value === true)}
+                />
+                <FieldLabel htmlFor="transmission-idle-limited">
+                  Stop seeding after this idle time
+                </FieldLabel>
+                <Input
+                  aria-label="Idle minutes before stopping"
+                  className="w-24"
+                  disabled={idleSeedingLimitEnabled.input !== true}
+                  min={0}
+                  onChange={(event) => idleSeedingLimit.onChange(limitValue(event.target.value))}
+                  type="number"
+                  value={idleSeedingLimit.input ?? ""}
+                />
+                <span className="text-muted-foreground text-xs">minutes</span>
+              </Field>
+            </FieldGroup>
+          </FieldSet>
+          <DialogFooter className="mt-6">
+            <Button disabled={form.isSubmitting} onClick={close} type="button" variant="ghost">
+              Cancel
+            </Button>
+            <Button disabled={form.isSubmitting} type="submit">
+              {form.isSubmitting ? (
+                <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />
+              ) : null}
+              {form.isSubmitting ? "Applying…" : "Apply limits"}
+            </Button>
+          </DialogFooter>
+        </Form>
       </DialogContent>
     </Dialog>
   );
@@ -385,19 +381,21 @@ export function RemoveTorrentDialog({
   serverId: string;
   torrent: TransmissionTorrent;
 }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [deleteLocalData, setDeleteLocalData] = useState(false);
+  const form = useForm({
+    initialInput: { deleteLocalData: false, ids: [torrent.id] },
+    schema: transmissionRemoveSchema,
+  });
+  const deleteLocalData = useField(form, { path: ["deleteLocalData"] });
+  const failure = getDeepError(form) ?? error;
   const remove = async () => {
-    setBusy(true);
     setError(null);
-    const { error: failure } = await api.transmission.servers({ id: serverId }).torrents.delete({
-      deleteLocalData: canDeleteFiles && deleteLocalData,
+    const { error: rejected } = await api.transmission.servers({ id: serverId }).torrents.delete({
+      deleteLocalData: canDeleteFiles && deleteLocalData.input === true,
       ids: [torrent.id],
     });
-    setBusy(false);
-    if (failure) {
-      setError(errorMessage(failure, "Unable to remove this torrent"));
+    if (rejected) {
+      setError(errorMessage(rejected, "Unable to remove this torrent"));
       return;
     }
     await refresh();
@@ -409,38 +407,42 @@ export function RemoveTorrentDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {torrent.name || "this torrent"}?</AlertDialogTitle>
           <AlertDialogDescription>
-            This removes the torrent from Transmission. Downloaded files handled by Transmission are
-            kept unless you delete them here.
+            This removes the torrent from Transmission.{" "}
+            {canDeleteFiles
+              ? "Downloaded files handled by Transmission are kept unless you delete them here."
+              : "Downloaded files handled by Transmission are kept."}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {error === null ? null : (
-          <Alert variant="destructive">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {canDeleteFiles ? (
-          <Field orientation="horizontal">
-            <Checkbox
-              checked={deleteLocalData}
-              id="transmission-delete-data"
-              onCheckedChange={(value) => setDeleteLocalData(value === true)}
-            />
-            <FieldLabel htmlFor="transmission-delete-data">
-              Also delete the downloaded files on the Transmission host
-            </FieldLabel>
-          </Field>
-        ) : null}
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy} onClick={() => void remove()} type="button" variant="destructive">
-            {busy ? (
-              <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />
-            ) : (
-              <Trash2Icon data-icon="inline-start" />
-            )}
-            {busy ? "Removing…" : "Remove torrent"}
-          </Button>
-        </AlertDialogFooter>
+        <Form of={form} onSubmit={remove}>
+          {failure === null ? null : (
+            <Alert variant="destructive">
+              <AlertDescription>{failure}</AlertDescription>
+            </Alert>
+          )}
+          {canDeleteFiles ? (
+            <Field orientation="horizontal">
+              <Checkbox
+                checked={deleteLocalData.input === true}
+                id="transmission-delete-data"
+                onCheckedChange={(value) => deleteLocalData.onChange(value === true)}
+              />
+              <FieldLabel htmlFor="transmission-delete-data">
+                Also delete the downloaded files on the Transmission host
+              </FieldLabel>
+            </Field>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={form.isSubmitting}>Cancel</AlertDialogCancel>
+            <Button disabled={form.isSubmitting} type="submit" variant="destructive">
+              {form.isSubmitting ? (
+                <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />
+              ) : (
+                <Trash2Icon data-icon="inline-start" />
+              )}
+              {form.isSubmitting ? "Removing…" : "Remove torrent"}
+            </Button>
+          </AlertDialogFooter>
+        </Form>
       </AlertDialogContent>
     </AlertDialog>
   );

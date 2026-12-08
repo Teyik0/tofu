@@ -195,6 +195,7 @@ export interface TransmissionPeer {
   isUploadingTo: boolean;
   peerIsChoked: boolean;
   peerIsInterested: boolean;
+  port: number;
   progress: number;
   rateToClient: number;
   rateToPeer: number;

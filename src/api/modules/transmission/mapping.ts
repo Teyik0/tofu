@@ -97,6 +97,7 @@ interface RawPeer {
   isUploadingTo?: boolean;
   peerIsChoked?: boolean;
   peerIsInterested?: boolean;
+  port?: number;
   progress?: number;
   rateToClient?: number;
   rateToPeer?: number;
@@ -305,6 +306,7 @@ function mapPeers(raw: RawTorrent): TransmissionPeer[] {
     isUploadingTo: peer.isUploadingTo ?? false,
     peerIsChoked: peer.peerIsChoked ?? false,
     peerIsInterested: peer.peerIsInterested ?? false,
+    port: peer.port ?? 0,
     progress: peer.progress ?? 0,
     rateToClient: peer.rateToClient ?? 0,
     rateToPeer: peer.rateToPeer ?? 0,

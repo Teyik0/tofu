@@ -24,8 +24,8 @@ import type {
   TransmissionState,
   TransmissionTorrentDetail,
 } from "./model";
-import type { TransmissionEndpoint } from "./rpc";
-import { forgetTransmissionSession, transmissionRpc, TransmissionRpcError } from "./rpc";
+import type { TransmissionSessions } from "./rpc";
+import { transmissionRequest } from "./rpc";
 
 const REQUEST_TIMEOUT = 10_000;
 const TRAILING_SLASHES = /\/+$/u;
@@ -65,46 +65,16 @@ function view(row: Row): TransmissionServer {
   };
 }
 
-function endpoint(row: Row): TransmissionEndpoint {
-  return {
-    origin: row.origin,
-    password: row.password,
-    rpcPath: row.rpcPath,
-    username: row.username,
-  };
+function isTransmissionFailure(value: unknown): value is TransmissionFailure {
+  return value instanceof ElysiaStatus;
 }
 
-/** Every RPC exchange is bounded so a sleeping daemon cannot hold an API request open. */
-function deadline(signal: AbortSignal) {
-  return AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]);
-}
-
-function failure(cause: unknown): TransmissionFailure {
-  if (cause instanceof TransmissionRpcError) {
-    if (cause.status === 401) {
-      return problem(401, { detail: cause.message });
-    }
-    if (cause.status === 403) {
-      return problem(403, { detail: cause.message });
-    }
-    if (cause.status === 409) {
-      return problem(409, { detail: cause.message });
-    }
-    return problem(502, { detail: cause.message });
-  }
+/** Network failures reach the API boundary as typed responses, not exceptions. */
+function transportFailure(cause: unknown): TransmissionFailure {
   if (cause instanceof Error && (cause.name === "TimeoutError" || cause.name === "AbortError")) {
     return problem(504, { detail: "Transmission did not answer in time" });
   }
   return problem(502, { detail: "Transmission could not be reached" });
-}
-
-async function readSession(server: Row, signal: AbortSignal) {
-  const scoped = deadline(signal);
-  const [session, stats] = await Promise.all([
-    transmissionRpc<RawSession>(endpoint(server), "session-get", undefined, scoped),
-    transmissionRpc<RawStats>(endpoint(server), "session-stats", undefined, scoped),
-  ]);
-  return mapSession(session, stats);
 }
 
 function limitParameters(input: TransmissionLimitsInput) {
@@ -159,18 +129,14 @@ function addParameters(input: TransmissionAddInput) {
 
 const make = Effect.gen(function* () {
   const db = yield* Database;
-
-  const listed = () =>
-    db
-      .select()
-      .from(transmissionServers)
-      .orderBy(sql`rowid`)
-      .all();
-  const stored = (serverId: string) =>
-    db.select().from(transmissionServers).where(eq(transmissionServers.id, serverId)).get();
+  const sessions: TransmissionSessions = new Map();
 
   function requireServer(serverId: string): Row | TransmissionFailure {
-    const row = stored(serverId);
+    const row = db
+      .select()
+      .from(transmissionServers)
+      .where(eq(transmissionServers.id, serverId))
+      .get();
     if (!row) {
       return problem(404, { detail: "This Transmission server is not configured" });
     }
@@ -181,14 +147,24 @@ const make = Effect.gen(function* () {
   }
 
   const servers = Effect.fn("Transmission.servers")(function* () {
-    return yield* Effect.sync(() => listed().map(view));
+    return yield* Effect.sync(() =>
+      db
+        .select()
+        .from(transmissionServers)
+        .orderBy(sql`rowid`)
+        .all()
+        .map(view),
+    );
   });
 
   const saveServer = Effect.fn("Transmission.saveServer")(function* (
     serverId: string | null,
     input: TransmissionServerInput,
   ) {
-    const existing = serverId === null ? undefined : stored(serverId);
+    const existing =
+      serverId === null
+        ? undefined
+        : db.select().from(transmissionServers).where(eq(transmissionServers.id, serverId)).get();
     if (serverId !== null && !existing) {
       return problem(404, { detail: "This Transmission server is not configured" });
     }
@@ -217,78 +193,103 @@ const make = Effect.gen(function* () {
         db.insert(transmissionServers).values(row).run();
       }
     });
+    sessions.delete(`${row.origin}${row.rpcPath}`);
     return view(row);
   });
 
   const removeServer = Effect.fn("Transmission.removeServer")(function* (serverId: string) {
-    const existing = yield* Effect.sync(() => stored(serverId));
+    const existing = yield* Effect.sync(() =>
+      db.select().from(transmissionServers).where(eq(transmissionServers.id, serverId)).get(),
+    );
     if (!existing) {
       return problem(404, { detail: "This Transmission server is not configured" });
     }
     yield* Effect.sync(() => {
       db.delete(transmissionServers).where(eq(transmissionServers.id, serverId)).run();
-      forgetTransmissionSession(endpoint(existing));
     });
+    sessions.delete(`${existing.origin}${existing.rpcPath}`);
     return { ok: true } as const;
   });
 
   const state = Effect.fn("Transmission.state")(function* (serverId: string) {
     const server = requireServer(serverId);
-    if (server instanceof ElysiaStatus) {
+    if (isTransmissionFailure(server)) {
       return server;
     }
+    const target = {
+      origin: server.origin,
+      password: server.password,
+      rpcPath: server.rpcPath,
+      username: server.username,
+    };
     const result = yield* Effect.result(
       Effect.tryPromise({
-        catch: (cause) => cause,
+        catch: transportFailure,
         try: async (signal) => {
-          const scoped = deadline(signal);
+          const scoped = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]);
           const [session, stats, torrents] = await Promise.all([
-            transmissionRpc<RawSession>(endpoint(server), "session-get", undefined, scoped),
-            transmissionRpc<RawStats>(endpoint(server), "session-stats", undefined, scoped),
-            transmissionRpc<{ torrents?: RawTorrent[] }>(
-              endpoint(server),
+            transmissionRequest<RawSession>(sessions, target, "session-get", undefined, scoped),
+            transmissionRequest<RawStats>(sessions, target, "session-stats", undefined, scoped),
+            transmissionRequest<{ torrents?: RawTorrent[] }>(
+              sessions,
+              target,
               "torrent-get",
               { fields: TORRENT_FIELDS },
               scoped,
             ),
           ]);
+          for (const response of [session, stats, torrents]) {
+            if (isTransmissionFailure(response)) {
+              return response;
+            }
+          }
           return {
             fetchedAt: Date.now(),
             server: view(server),
-            session: mapSession(session, stats),
-            torrents: (torrents.torrents ?? []).map(mapTorrent),
+            session: mapSession(session as RawSession, stats as RawStats),
+            torrents: ((torrents as { torrents?: RawTorrent[] }).torrents ?? []).map(mapTorrent),
           } satisfies TransmissionState;
         },
       }),
     );
     if (Result.isFailure(result)) {
-      return failure(result.failure);
+      return result.failure;
     }
     return result.success;
   });
 
   const detail = Effect.fn("Transmission.detail")(function* (serverId: string, torrentId: number) {
     const server = requireServer(serverId);
-    if (server instanceof ElysiaStatus) {
+    if (isTransmissionFailure(server)) {
       return server;
     }
+    const target = {
+      origin: server.origin,
+      password: server.password,
+      rpcPath: server.rpcPath,
+      username: server.username,
+    };
     const result = yield* Effect.result(
       Effect.tryPromise({
-        catch: (cause) => cause,
+        catch: transportFailure,
         try: async (signal) => {
-          const payload = await transmissionRpc<{ torrents?: RawTorrent[] }>(
-            endpoint(server),
+          const payload = await transmissionRequest<{ torrents?: RawTorrent[] }>(
+            sessions,
+            target,
             "torrent-get",
             { fields: TORRENT_DETAIL_FIELDS, ids: [torrentId] },
-            deadline(signal),
+            AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]),
           );
+          if (isTransmissionFailure(payload)) {
+            return payload;
+          }
           const [torrent] = payload.torrents ?? [];
           return torrent ? mapTorrentDetail(torrent) : null;
         },
       }),
     );
     if (Result.isFailure(result)) {
-      return failure(result.failure);
+      return result.failure;
     }
     if (result.success === null) {
       return problem(404, { detail: "This torrent does not exist in Transmission" });
@@ -309,23 +310,35 @@ const make = Effect.gen(function* () {
     input: TransmissionActionInput,
   ) {
     const server = requireServer(serverId);
-    if (server instanceof ElysiaStatus) {
+    if (isTransmissionFailure(server)) {
       return server;
     }
+    const target = {
+      origin: server.origin,
+      password: server.password,
+      rpcPath: server.rpcPath,
+      username: server.username,
+    };
     const result = yield* Effect.result(
       Effect.tryPromise({
-        catch: (cause) => cause,
-        try: (signal) =>
-          transmissionRpc(
-            endpoint(server),
+        catch: transportFailure,
+        try: async (signal) => {
+          const response = await transmissionRequest(
+            sessions,
+            target,
             methods[input.action],
             { ids: input.ids },
-            deadline(signal),
-          ),
+            AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]),
+          );
+          return isTransmissionFailure(response) ? response : null;
+        },
       }),
     );
     if (Result.isFailure(result)) {
-      return failure(result.failure);
+      return result.failure;
+    }
+    if (result.success !== null) {
+      return result.success;
     }
     return { ok: true } as const;
   });
@@ -335,21 +348,38 @@ const make = Effect.gen(function* () {
     input: TransmissionAddInput,
   ) {
     const server = requireServer(serverId);
-    if (server instanceof ElysiaStatus) {
+    if (isTransmissionFailure(server)) {
       return server;
     }
+    const target = {
+      origin: server.origin,
+      password: server.password,
+      rpcPath: server.rpcPath,
+      username: server.username,
+    };
     const result = yield* Effect.result(
       Effect.tryPromise({
-        catch: (cause) => cause,
-        try: (signal) =>
-          transmissionRpc<{
+        catch: transportFailure,
+        try: async (signal) => {
+          const response = await transmissionRequest<{
             "torrent-added"?: RpcAddedTorrent;
             "torrent-duplicate"?: RpcAddedTorrent;
-          }>(endpoint(server), "torrent-add", addParameters(input), deadline(signal)),
+          }>(
+            sessions,
+            target,
+            "torrent-add",
+            addParameters(input),
+            AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]),
+          );
+          return response;
+        },
       }),
     );
     if (Result.isFailure(result)) {
-      return failure(result.failure);
+      return result.failure;
+    }
+    if (isTransmissionFailure(result.success)) {
+      return result.success;
     }
     const added = result.success["torrent-added"] ?? result.success["torrent-duplicate"];
     return {
@@ -364,23 +394,35 @@ const make = Effect.gen(function* () {
     input: TransmissionRemoveInput,
   ) {
     const server = requireServer(serverId);
-    if (server instanceof ElysiaStatus) {
+    if (isTransmissionFailure(server)) {
       return server;
     }
+    const target = {
+      origin: server.origin,
+      password: server.password,
+      rpcPath: server.rpcPath,
+      username: server.username,
+    };
     const result = yield* Effect.result(
       Effect.tryPromise({
-        catch: (cause) => cause,
-        try: (signal) =>
-          transmissionRpc(
-            endpoint(server),
+        catch: transportFailure,
+        try: async (signal) => {
+          const response = await transmissionRequest(
+            sessions,
+            target,
             "torrent-remove",
             { "delete-local-data": input.deleteLocalData === true, ids: input.ids },
-            deadline(signal),
-          ),
+            AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]),
+          );
+          return isTransmissionFailure(response) ? response : null;
+        },
       }),
     );
     if (Result.isFailure(result)) {
-      return failure(result.failure);
+      return result.failure;
+    }
+    if (result.success !== null) {
+      return result.success;
     }
     return { ok: true } as const;
   });
@@ -390,22 +432,48 @@ const make = Effect.gen(function* () {
     input: TransmissionLimitsInput,
   ) {
     const server = requireServer(serverId);
-    if (server instanceof ElysiaStatus) {
+    if (isTransmissionFailure(server)) {
       return server;
     }
-    const parameters = limitParameters(input);
+    const target = {
+      origin: server.origin,
+      password: server.password,
+      rpcPath: server.rpcPath,
+      username: server.username,
+    };
     const result = yield* Effect.result(
       Effect.tryPromise({
-        catch: (cause) => cause,
+        catch: transportFailure,
         try: async (signal) => {
-          const scoped = deadline(signal);
-          await transmissionRpc(endpoint(server), "session-set", parameters, scoped);
-          return readSession(server, scoped);
+          const scoped = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]);
+          const updated = await transmissionRequest(
+            sessions,
+            target,
+            "session-set",
+            limitParameters(input),
+            scoped,
+          );
+          if (isTransmissionFailure(updated)) {
+            return updated;
+          }
+          const [session, stats] = await Promise.all([
+            transmissionRequest<RawSession>(sessions, target, "session-get", undefined, scoped),
+            transmissionRequest<RawStats>(sessions, target, "session-stats", undefined, scoped),
+          ]);
+          for (const response of [session, stats]) {
+            if (isTransmissionFailure(response)) {
+              return response;
+            }
+          }
+          return mapSession(session as RawSession, stats as RawStats);
         },
       }),
     );
     if (Result.isFailure(result)) {
-      return failure(result.failure);
+      return result.failure;
+    }
+    if (isTransmissionFailure(result.success)) {
+      return result.success;
     }
     return result.success satisfies TransmissionSession;
   });
@@ -416,30 +484,41 @@ const make = Effect.gen(function* () {
     input: TransmissionFilesInput,
   ) {
     const server = requireServer(serverId);
-    if (server instanceof ElysiaStatus) {
+    if (isTransmissionFailure(server)) {
       return server;
     }
+    const target = {
+      origin: server.origin,
+      password: server.password,
+      rpcPath: server.rpcPath,
+      username: server.username,
+    };
     const result = yield* Effect.result(
       Effect.tryPromise({
-        catch: (cause) => cause,
+        catch: transportFailure,
         try: async (signal) => {
-          const scoped = deadline(signal);
-          const payload = await transmissionRpc<{ torrents?: RawTorrent[] }>(
-            endpoint(server),
+          const scoped = AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT)]);
+          const payload = await transmissionRequest<{ torrents?: RawTorrent[] }>(
+            sessions,
+            target,
             "torrent-get",
             { fields: ["files"], ids: [torrentId] },
             scoped,
           );
+          if (isTransmissionFailure(payload)) {
+            return payload;
+          }
           const [torrent] = payload.torrents ?? [];
           if (!torrent) {
-            return null;
+            return problem(404, { detail: "This torrent does not exist in Transmission" });
           }
           const indexes = (torrent.files ?? []).map((_, index) => index);
           const wanted = new Set(input.wanted);
           const wantedIndices = indexes.filter((index) => wanted.has(index));
           const unwantedIndices = indexes.filter((index) => !wanted.has(index));
-          await transmissionRpc(
-            endpoint(server),
+          const updated = await transmissionRequest(
+            sessions,
+            target,
             "torrent-set",
             {
               "files-unwanted": unwantedIndices,
@@ -448,16 +527,17 @@ const make = Effect.gen(function* () {
             },
             scoped,
           );
+          return isTransmissionFailure(updated) ? updated : ({ ok: true } as const);
         },
       }),
     );
     if (Result.isFailure(result)) {
-      return failure(result.failure);
+      return result.failure;
     }
-    if (result.success === null) {
-      return problem(404, { detail: "This torrent does not exist in Transmission" });
+    if (isTransmissionFailure(result.success)) {
+      return result.success;
     }
-    return { ok: true } as const;
+    return result.success;
   });
 
   return {
