@@ -6,12 +6,15 @@ package.json
   s_61857a374cf81f::t_2d097f6fad3457 18
 biome.jsonc
   s_61857a374cf81f::t_2d097f6fad3457 50
+  s_61857a374cf81f::t_12cb8423151be9 103-105
 CONTRIBUTING.md
   s_61857a374cf81f::t_2d097f6fad3457 3
 README.md
   s_61857a374cf81f::t_d7712b0d2d1ddc 11,13-20,22,26,28-30,34,45,48-51,54-59,61
 CHANGELOG.md
   s_61857a374cf81f::t_fc8b7373de9540 20
+lint/evlog-usage.grit
+  s_61857a374cf81f::t_317c28db438b11 1-15
 ---
 {
   "schema_version": "authorship/3.0.0",
