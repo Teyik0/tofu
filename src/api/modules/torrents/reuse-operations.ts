@@ -5,9 +5,9 @@ import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import { createLogger } from "evlog";
 
 import { operationReceipts } from "../../../db/schema";
+import { logOperation } from "../../lib/logger.plugin";
 import type { TorrentAdd } from "./add";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
@@ -546,14 +546,12 @@ export function reuseOperations(
 
   /** Reports a link or hashing failure and records its message in the journal. */
   function reuseFailure(id: string, journal: ReuseJournal | null, cause: unknown) {
-    const log = createLogger({
+    logOperation("error", {
       component: "storage",
       dataDir: engineOptions.dataDir,
       error: cause,
       operation: "reuse",
     });
-    log.setLevel("error");
-    log.emit();
     const message =
       cause instanceof Error && !("code" in cause)
         ? cause.message
@@ -608,14 +606,12 @@ export function reuseOperations(
       }
       const recovered = await finishReuseJournal(id);
       if (recovered instanceof ElysiaStatus) {
-        const log = createLogger({
+        logOperation("error", {
           component: "storage",
           dataDir: engineOptions.dataDir,
           error: recovered.response.detail,
           operation: "reuse-cleanup",
         });
-        log.setLevel("error");
-        log.emit();
       }
     });
     await Promise.allSettled([

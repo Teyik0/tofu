@@ -1,6 +1,6 @@
 import { ElysiaStatus, problem } from "elysia";
-import { createLogger } from "evlog";
 
+import { logOperation } from "../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
 import type { TorrentPersistence } from "./persistence";
@@ -113,7 +113,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
   }
 
   function markStorageIssue(entry: Entry, issue: TorrentStorageIssue) {
-    const log = createLogger({
+    logOperation("warn", {
       component: "storage",
       context: {
         expected: entry.storageRoot,
@@ -124,8 +124,6 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       dataDir: engineOptions.dataDir,
       operation: "blocked",
     });
-    log.setLevel("warn");
-    log.emit();
     entry.detail.storageIssue = issue;
     entry.detail.error = issue.message;
     entry.detail.downloaded = null;

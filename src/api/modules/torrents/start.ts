@@ -5,6 +5,7 @@ import { ElysiaStatus } from "elysia";
 import { createLogger } from "evlog";
 import parseTorrent from "parse-torrent";
 
+import { logOperation } from "../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
@@ -164,14 +165,12 @@ export function torrentStart(
           urlList: [...new Set([...(parsed.urlList ?? []), ...(fetched.success.urlList ?? [])])],
         };
       }
-      const log = createLogger({
+      logOperation("warn", {
         component: "torrent-network",
         dataDir: engineOptions.dataDir,
         error: fetched.failure,
         operation: "exact-source",
       });
-      log.setLevel("warn");
-      log.emit();
     }
     return parsed;
   }

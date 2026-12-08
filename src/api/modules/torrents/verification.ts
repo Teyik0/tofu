@@ -5,9 +5,9 @@ import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import { createLogger } from "evlog";
 
 import { operationReceipts } from "../../../db/schema";
+import { logOperation } from "../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, entryStatus } from "./entries";
 import type { DetachJournal } from "./model";
@@ -319,14 +319,12 @@ export function torrentVerification(
       }
       const recovered = await finishDetachJournal(id);
       if (recovered instanceof ElysiaStatus) {
-        const log = createLogger({
+        logOperation("error", {
           component: "storage",
           dataDir: engineOptions.dataDir,
           error: recovered.response.detail,
           operation: "detach-cleanup",
         });
-        log.setLevel("error");
-        log.emit();
       }
     });
     // Copy failures leave shared data untouched and are reported as a conflict.
@@ -334,14 +332,12 @@ export function torrentVerification(
       Effect.result(separateStorage(entry, id, previous, progress).pipe(Effect.scoped)),
     );
     if (Result.isFailure(result)) {
-      const log = createLogger({
+      logOperation("error", {
         component: "storage",
         dataDir: engineOptions.dataDir,
         error: result.failure,
         operation: "detach",
       });
-      log.setLevel("error");
-      log.emit();
       return problem(409, {
         detail:
           "Unable to create private storage for repair. Check disk space and permissions; shared data was preserved.",

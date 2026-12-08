@@ -3,8 +3,8 @@ import { constants } from "node:fs";
 import { access, realpath, stat } from "node:fs/promises";
 
 import { HTTPError } from "elysia";
-import { createLogger } from "evlog";
 
+import { logOperation } from "../../lib/logger.plugin";
 import type { NativeTorrent as Torrent } from "./native";
 import type { FileStats, TorrentStorageIssue } from "./types";
 
@@ -71,15 +71,13 @@ export function storageFailure(
 ): TorrentStorageIssue {
   if (context) {
     const { dataDir, ...fields } = context;
-    const log = createLogger({
+    logOperation("error", {
       component: "storage",
       context: { ...fields, paths },
       dataDir,
       error: cause,
       operation: "access",
     });
-    log.setLevel("error");
-    log.emit();
   }
   const message = cause instanceof Error ? cause.message : String(cause);
   const code =

@@ -1,4 +1,3 @@
-import { createLogger } from "evlog";
 import "@teyik0/furin/server-only";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
@@ -7,6 +6,7 @@ import { Effect, Result } from "effect";
 import type { Context } from "elysia";
 import { ElysiaStatus, problem } from "elysia";
 
+import { logOperation } from "../../lib/logger.plugin";
 import type { TorrentClient } from "./layer";
 
 const CHUNK = 256 * 1024;
@@ -270,13 +270,11 @@ export async function streamTorrentFile(options: {
         ),
       );
       if (Result.isFailure(cancelled)) {
-        const log = createLogger({
+        logOperation("error", {
           component: "torrent-stream",
           error: cancelled.failure,
           operation: "cancel",
         });
-        log.setLevel("error");
-        log.emit();
       }
     };
     using listener = new DisposableStack();

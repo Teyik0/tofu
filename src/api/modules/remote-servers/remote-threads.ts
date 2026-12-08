@@ -8,6 +8,7 @@ import { createLogger } from "evlog";
 
 import { PROTOCOL_MAJOR } from "../../../lib/protocol";
 import { instance } from "../../lib/instance";
+import { logOperation } from "../../lib/logger.plugin";
 import type { accessRoutesPlugin } from "../access";
 import type { publicDocumentsPlugin } from "../access/documents";
 import type { dashboardPlugin } from "../dashboard";
@@ -140,15 +141,13 @@ async function connect(options: RemoteThreadsOptions, serverId: string, signal: 
     if (signal.aborted) {
       break;
     }
-    const log = createLogger({
+    logOperation("error", {
       component: "remote-threads",
       context: { serverId },
       dataDir: instance.dataDir,
       error: attempt.failure,
       operation: "open",
     });
-    log.setLevel("error");
-    log.emit();
   }
   return unavailable;
 }

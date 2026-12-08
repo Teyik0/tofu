@@ -1,12 +1,8 @@
 import "@teyik0/furin/server-only";
 
 import { Elysia } from "elysia";
-import { toMiddlewareOptions } from "evlog";
-import { evlog, useLogger } from "evlog/elysia";
 
-import { config } from "../../evlog.config";
 import { httpPolicyPlugin } from "./lib/http-policy";
-import { instance } from "./lib/instance";
 import { accessRoutesPlugin } from "./modules/access";
 import { publicDocumentsPlugin } from "./modules/access/documents";
 import { accessPlugin } from "./modules/access/plugin";
@@ -37,7 +33,6 @@ import { torrentServicePlugin } from "./modules/torrents/plugin";
 import { updatesPlugin } from "./modules/updates";
 
 export const apiPlugin = new Elysia({ name: "tofu-api", normalize: false })
-  .use(evlog(toMiddlewareOptions(config)))
   .use(anilistServicePlugin)
   .use(releaseAutomationPlugin)
   .use(discoveryServicePlugin)
@@ -50,14 +45,6 @@ export const apiPlugin = new Elysia({ name: "tofu-api", normalize: false })
   .use(httpPolicyPlugin)
   .group("/api", (app) =>
     app
-      .derive(() => ({ log: useLogger() }))
-      .onBeforeHandle(({ log }) => {
-        log.set({
-          component: "api",
-          dataDir: instance.dataDir,
-          operation: "request",
-        });
-      })
       .use(accessRoutesPlugin)
       .use(mediaLinksApiPlugin)
       .use(libraryAvailabilityPlugin)
