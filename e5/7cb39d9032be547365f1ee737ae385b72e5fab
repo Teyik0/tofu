@@ -162,6 +162,7 @@ src/components/detail/detail-panels.tsx
   s_61857a374cf81f::t_01a537334bfe92 7-8
 src/api/modules/remote-servers/helpers/remote-threads.ts
   s_61857a374cf81f::t_01a537334bfe92 1-10,12-143,145-150,151-590
+  s_61857a374cf81f::t_b14c184cd4c7c3 11
 .github/workflows/release.yml
   s_61857a374cf81f::t_05fb32da6dd4b0 69,73
 src/desktop.ts
@@ -193,6 +194,7 @@ src/pages/settings/bittorrent/index.tsx
 src/api/modules/torrents/helpers/verification.ts
   s_61857a374cf81f::t_01a537334bfe92 1-7,8-9,12-321,323-327,328-334,336-340,341-484
   s_61857a374cf81f::t_4987378361f065 11
+  s_61857a374cf81f::t_b14c184cd4c7c3 10
 src/pages/thread/$serverId/$threadId/index.tsx
   s_61857a374cf81f::t_fe51bdc0f75d66 12-19
 src/api/modules/torrents/services/zigtorrent.ts
@@ -329,6 +331,7 @@ src/api/modules/access/index.ts
   s_61857a374cf81f::t_fe51bdc0f75d66 33-37
 src/api/modules/torrents/helpers/media.ts
   s_61857a374cf81f::t_01a537334bfe92 1-9,11-272,274-277,278-340
+  s_61857a374cf81f::t_b14c184cd4c7c3 10
 tests/helpers/servers/network-server.ts
   s_61857a374cf81f::t_4987378361f065 7
   s_61857a374cf81f::t_fe51bdc0f75d66 9-13
@@ -341,6 +344,7 @@ src/api/modules/automation/plugin.ts
 src/api/modules/torrents/helpers/reuse-operations.ts
   s_61857a374cf81f::t_4987378361f065 11
   s_61857a374cf81f::t_01a537334bfe92 1-7,8-9,12-548,550-554,555-608,610-614,615-666
+  s_61857a374cf81f::t_b14c184cd4c7c3 10
 src/lib/navigation.ts
   s_61857a374cf81f::t_01a537334bfe92 4
 src/api/modules/linked-libraries/plugin.ts
@@ -454,6 +458,7 @@ src/api/modules/discovery/plugin.ts
 src/api/modules/torrents/services/folders.ts
   s_61857a374cf81f::t_01a537334bfe92 1-15,17-19,24-93,95-100,101-324
   s_61857a374cf81f::t_20ae6a27f1c19e 20-23
+  s_61857a374cf81f::t_b14c184cd4c7c3 16
 tests/anilist/release-matching.test.ts
   s_61857a374cf81f::t_eed2cd73b7db4d 5,254,367
   s_61857a374cf81f::t_504b3babde8a57 281
@@ -472,6 +477,7 @@ src/api/modules/anilist/services/notifications.ts
   s_61857a374cf81f::t_4987378361f065 18
   s_61857a374cf81f::t_01a537334bfe92 1-11,13-17,19-20,26-181,187-315
   s_61857a374cf81f::t_20ae6a27f1c19e 21-25
+  s_61857a374cf81f::t_b14c184cd4c7c3 12
 src/api/modules/desktop/index.ts
   s_61857a374cf81f::t_01a537334bfe92 16
   s_61857a374cf81f::t_fe51bdc0f75d66 19-23
@@ -500,6 +506,7 @@ src/api/modules/torrents/helpers/queue.ts
   s_61857a374cf81f::t_01a537334bfe92 1-4,6-235
 src/api/modules/torrents/helpers/renames.ts
   s_61857a374cf81f::t_01a537334bfe92 1-5,6-7,9-121,123-128,129-132
+  s_61857a374cf81f::t_b14c184cd4c7c3 8
 src/api/lib/services-runtime.ts
   s_61857a374cf81f::t_fe51bdc0f75d66 19
 src/api/modules/access/model.ts
@@ -536,6 +543,16 @@ src/api/modules/plugins/index.ts
   s_61857a374cf81f::t_fe51bdc0f75d66 13-17
 tests/torrents/creation.test.ts
   s_61857a374cf81f::t_eed2cd73b7db4d 183,185-186
+src/api/modules/torrents/helpers/start.ts
+  s_61857a374cf81f::t_1fa9121bb3672c 8
+src/api/modules/torrents/helpers/storage.ts
+  s_61857a374cf81f::t_1fa9121bb3672c 7
+src/api/modules/torrents/helpers/transfers.ts
+  s_61857a374cf81f::t_1fa9121bb3672c 3
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_61857a374cf81f::t_1fa9121bb3672c 5
+src/api/modules/torrents/helpers/network-session.ts
+  s_61857a374cf81f::t_1fa9121bb3672c 8
 ---
 {
   "schema_version": "authorship/3.0.0",
