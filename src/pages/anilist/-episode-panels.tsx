@@ -3,14 +3,14 @@ import { useSetAtom } from "jotai";
 import { LoaderCircleIcon, RefreshCwIcon, SearchIcon, SettingsIcon, ZapIcon } from "lucide-react";
 import { useCallback, useState } from "react";
 
-import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/types";
+import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/helpers/types";
 import type {
   AutomationDraft,
   AutomationRule,
   AutomationState,
 } from "../../api/modules/automation/model";
-import type { EpisodeSource } from "../../api/modules/linked-libraries/availability";
-import type { LiveState } from "../../api/modules/torrents/projection";
+import type { EpisodeSource } from "../../api/modules/linked-libraries/helpers/availability";
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { RuleFields } from "../../components/automation/automation-fields";
 import { OptionSelect } from "../../components/option-select";
 import { Alert, AlertDescription } from "../../components/ui/alert";

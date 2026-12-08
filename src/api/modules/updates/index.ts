@@ -10,6 +10,7 @@ export const updatesPlugin = new Elysia({
   name: "tofu-updates-api",
   prefix: "/updates",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(updatesServicePlugin)
   .use(accessPlugin)

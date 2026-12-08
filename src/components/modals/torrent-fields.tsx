@@ -3,11 +3,11 @@ import { useMutation } from "@teyik0/furin/client";
 import { FolderIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import type {
   destinationFormSchema,
   openTorrentFormSchema,
 } from "../../api/modules/torrents/model";
-import type { LiveState } from "../../api/modules/torrents/projection";
 import { api } from "../../lib/client";
 import { errorMessage } from "../../lib/errors";
 import { Checkbox } from "../ui/checkbox";

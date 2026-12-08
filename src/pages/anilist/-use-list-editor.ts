@@ -4,10 +4,10 @@ import { FrownIcon, MehIcon, SmileIcon } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import * as v from "valibot";
 
-import type { AniListEditor } from "../../api/modules/anilist/editor";
+import type { AniListEditor } from "../../api/modules/anilist/helpers/editor";
+import type { AniListMedia } from "../../api/modules/anilist/helpers/types";
 import type { AniListListUpdate } from "../../api/modules/anilist/model";
 import { aniListEntrySchema } from "../../api/modules/anilist/model";
-import type { AniListMedia } from "../../api/modules/anilist/types";
 import type { AniListSaveState } from "../../lib/anilist-autosave";
 import { createAniListAutosave } from "../../lib/anilist-autosave";
 import { aniListScoreScales } from "../../lib/anilist-score";

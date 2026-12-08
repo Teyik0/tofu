@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-import type { LibraryTorrent } from "../api/modules/torrents/projection";
-import type { TorrentStatus, TorrentStorageIssue } from "../api/modules/torrents/types";
+import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
+import type { TorrentStatus, TorrentStorageIssue } from "../api/modules/torrents/helpers/types";
 
 // Server (Bun) and browser ICU join date and time differently ("," vs "at"); compose the parts so hydration matches.
 const dateOptions = {

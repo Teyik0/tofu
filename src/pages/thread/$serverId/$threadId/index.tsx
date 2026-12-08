@@ -9,11 +9,14 @@ import { RemoteThread } from "./-remote-thread";
 export const route = defineRoute("/thread/$serverId/$threadId/")
   .config({
     mode: "ssr",
-    params: t.Object({
-      serverId: t.String({ format: "uuid" }),
-      threadId: t.String(),
-    }),
-    query: t.Object({ torrent: t.Optional(t.String()) }),
+    params: t.Object(
+      {
+        serverId: t.String({ format: "uuid" }),
+        threadId: t.String(),
+      },
+      { additionalProperties: false },
+    ),
+    query: t.Object({ torrent: t.Optional(t.String()) }, { additionalProperties: false }),
   })
   .loader(async ({ dashboard, params, query }) => {
     const state = await dashboard;

@@ -1,6 +1,9 @@
-import type { OpenedTorrent } from "../../api/modules/desktop/opening";
+import type { OpenedTorrent } from "../../api/modules/desktop/service";
 import type { Destination } from "../../api/modules/destinations/model";
-import type { LibraryTorrent, LibraryTorrentDetail } from "../../api/modules/torrents/projection";
+import type {
+  LibraryTorrent,
+  LibraryTorrentDetail,
+} from "../../api/modules/torrents/helpers/projection";
 import { AddTorrentModal } from "./add-torrent-modal";
 import { DestinationModal } from "./destination-modal";
 import { DropTorrentModal } from "./drop-torrent-modal";

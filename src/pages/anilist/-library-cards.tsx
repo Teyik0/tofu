@@ -3,7 +3,11 @@ import { ZapIcon } from "lucide-react";
 import { useCallback, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import type { AniListEntry, AniListMedia, AniListStatus } from "../../api/modules/anilist/types";
+import type {
+  AniListEntry,
+  AniListMedia,
+  AniListStatus,
+} from "../../api/modules/anilist/helpers/types";
 import { AniListCover } from "../../components/anilist/cover";
 import { aniListStatusLabel } from "../../components/anilist/status";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../../components/ui/hover-card";

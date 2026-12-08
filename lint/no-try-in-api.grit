@@ -1,0 +1,5 @@
+language js
+
+or { JsTryStatement(), JsTryFinallyStatement() } as $try where {
+  register_diagnostic(span=$try, message="No try/catch in the API: use Effect.try or Effect.tryPromise at the concrete external boundary")
+}

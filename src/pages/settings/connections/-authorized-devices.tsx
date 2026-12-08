@@ -12,7 +12,7 @@ import { useCallback, useMemo, useState } from "react";
 import { encode } from "uqr";
 import * as v from "valibot";
 
-import { holds } from "../../../api/modules/access/grants";
+import { holds } from "../../../api/modules/access/helpers/grants";
 import type { DeviceRole } from "../../../api/modules/access/model";
 import { deviceChangeSchema, invitationSchema } from "../../../api/modules/access/model";
 import { ActionTooltip } from "../../../components/action-tooltip";

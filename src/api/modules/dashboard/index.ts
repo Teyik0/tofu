@@ -6,10 +6,14 @@ import * as v from "valibot";
 import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
 import { accessPlugin } from "../access/plugin";
+import { hostDetail, hostState, libraryState } from "../torrents/helpers/projection";
 import { torrentServicePlugin } from "../torrents/plugin";
-import { hostDetail, hostState, libraryState } from "../torrents/projection";
 
-export const dashboardPlugin = new Elysia({ name: "tofu-dashboard-api", normalize: false })
+export const dashboardPlugin = new Elysia({
+  name: "tofu-dashboard-api",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(desktopContext)
   .use(torrentServicePlugin)
   .use(accessPlugin)

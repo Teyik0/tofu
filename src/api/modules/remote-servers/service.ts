@@ -7,10 +7,14 @@ import { ElysiaStatus, problem } from "elysia";
 import { PROTOCOL_MAJOR } from "../../../lib/protocol";
 import type { discoverLocalServers } from "../../../native/discovery";
 import { instance } from "../../lib/instance";
-import type { SavedServer } from "./catalog";
-import { ServerCatalog } from "./catalog";
+import type { SavedServer } from "./helpers/catalog";
+import { ServerCatalog } from "./helpers/catalog";
+import { RemoteThreads } from "./helpers/remote-threads";
 import type { NativeServerAction } from "./model";
-import { RemoteThreads } from "./remote-threads";
+
+export class RemoteServers extends Context.Service<RemoteServers, Effect.Success<typeof make>>()(
+  "tofu/remote-servers",
+) {}
 
 const WHITESPACE = /\s+/u;
 const CREDENTIAL_FAILURE = /identity|revoked|expired|Incompatible|cookie/u;
@@ -576,9 +580,5 @@ const make = Effect.gen(function* () {
 
   return { open, run, snapshot, threads };
 });
-
-export class RemoteServers extends Context.Service<RemoteServers, Effect.Success<typeof make>>()(
-  "tofu/remote-servers",
-) {}
 
 export const remoteServersLayer = Layer.effect(RemoteServers, make);

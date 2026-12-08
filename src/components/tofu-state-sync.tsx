@@ -3,8 +3,8 @@ import { createSyncClient } from "@teyik0/furin/sync/client";
 import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useRef, useSyncExternalStore } from "react";
 
-import type { LibraryState } from "../api/modules/torrents/projection";
-import type { ThemePreference } from "../api/modules/torrents/settings-model";
+import type { LibraryState } from "../api/modules/torrents/helpers/projection";
+import type { ThemePreference } from "../api/modules/torrents/helpers/settings-model";
 import { api } from "../lib/client";
 import { destinationFromPath, selectedTorrentId } from "../lib/navigation";
 import {

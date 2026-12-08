@@ -10,13 +10,16 @@ import { errorMessage } from "../../../lib/errors";
 export const route = defineRoute("/player/remote/")
   .config({
     mode: "ssr",
-    query: t.Object({
-      episode: t.String(),
-      file: t.String(),
-      link: t.String(),
-      media: t.String(),
-      torrent: t.String(),
-    }),
+    query: t.Object(
+      {
+        episode: t.String(),
+        file: t.String(),
+        link: t.String(),
+        media: t.String(),
+        torrent: t.String(),
+      },
+      { additionalProperties: false },
+    ),
   })
   .loader(({ query, set }) => {
     set.headers["cross-origin-embedder-policy"] = "require-corp";

@@ -1,7 +1,7 @@
 language js
 
 `export const route = $definition` as $route where {
-  $definition <: contains `defineRoute($_)`,
+  $definition <: contains or { `defineRoute($_)`, `defineRootRoute()` },
   $route <: not after JsImport(),
   register_diagnostic(span=$route, message="Put export const route = defineRoute(...) right after the imports")
 }

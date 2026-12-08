@@ -13,9 +13,9 @@ const started = join(directory, "listener-started");
 process.env.TOFU_TEST_WORKER_FIXTURE = started;
 // Test simulations replace native and runtime boundaries in this process.
 await import("./slow-startup.ts");
-const { zigTorrentLayer } = await import("../../../src/api/modules/torrents/zigtorrent");
+const { zigTorrentLayer } = await import("../../../src/api/modules/torrents/services/zigtorrent");
 const { TorrentClient, torrentClientLayer } =
-  await import("../../../src/api/modules/torrents/layer");
+  await import("../../../src/api/modules/torrents/service");
 
 await using cleanup = new AsyncDisposableStack();
 const runtime = cleanup.use(

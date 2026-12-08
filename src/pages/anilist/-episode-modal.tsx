@@ -4,10 +4,10 @@ import { BookOpenIcon, ListChecksIcon, ZapIcon } from "lucide-react";
 import { useState } from "react";
 import * as v from "valibot";
 
-import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/types";
+import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/helpers/types";
 import type { AutomationState } from "../../api/modules/automation/model";
-import type { EpisodeSource } from "../../api/modules/linked-libraries/availability";
-import type { LiveState } from "../../api/modules/torrents/projection";
+import type { EpisodeSource } from "../../api/modules/linked-libraries/helpers/availability";
+import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { Dialog, DialogContent } from "../../components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { api } from "../../lib/client";

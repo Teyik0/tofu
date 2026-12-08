@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import parseTorrent from "parse-torrent";
 
-import { libtorrent as nativeBinding } from "./libtorrent";
+import { fixtureEngine } from "./peer";
 
 export async function reuseTorrent(
   directory: string,
@@ -19,16 +19,17 @@ export async function reuseTorrent(
       await Bun.write(path, file.bytes);
     }),
   );
-  const metadata = await nativeBinding.createTorrent(
-    JSON.stringify({
-      comment: "",
-      createdBy: "Tofu integration fixture",
-      path: root,
-      pieceLength: 16_384,
-      private: false,
-      trackers: [],
-    }),
-  );
+  const { engine, lease } = await fixtureEngine();
+  await using _lease = lease;
+  const created = await engine.create_torrent({
+    created_by: "Tofu integration fixture",
+    path: root,
+    piece_length_bytes: 16_384,
+  });
+  if (created.error) {
+    throw created.error;
+  }
+  const metadata = created.data;
   const parsed = await parseTorrent(metadata);
   return {
     id: parsed.infoHash,

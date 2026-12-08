@@ -13,18 +13,17 @@ import { instance } from "../../lib/instance";
 import { refreshRecords } from "../../lib/persisted-cache";
 import { providers } from "../../lib/providers";
 import type { AutomationDraft } from "../automation/model";
-import { ReleaseAutomation } from "../automation/release-automation";
 import { Automation } from "../automation/service";
+import { ReleaseAutomation } from "../automation/services/release-automation";
 import { Plugins } from "../plugins/service";
-import { TorrentClient } from "../torrents/layer";
-import { catalogMedia } from "./catalog";
-import { readAniListClient } from "./client";
-import { editorState, isAniListStatus, validateEntryUpdate } from "./editor";
+import { TorrentClient } from "../torrents/service";
 import type { LibraryQuery } from "./graphql/generated";
 import type { AniListCancelled, AniListRequest, AniListUnavailable } from "./graphql/transport";
 import { anilistRequestError, createAniListSdk } from "./graphql/transport";
-import type { AniListListUpdate, AniListThreadProposal } from "./model";
-import { AniListAuthorization } from "./oauth";
+import { catalogMedia } from "./helpers/catalog";
+import { readAniListClient } from "./helpers/client";
+import { editorState, isAniListStatus, validateEntryUpdate } from "./helpers/editor";
+import { AniListAuthorization } from "./helpers/oauth";
 import {
   decodeAniListAccount,
   decodeAniListCache,
@@ -34,14 +33,20 @@ import {
   decodeAniListStatuses,
   decodeAniListSubscription,
   decodeAniListWatched,
-} from "./persistence";
+} from "./helpers/persistence";
 import type {
   AniListEntry,
   AniListMedia,
   AniListState,
   AniListStatus,
   AniListSubscription,
-} from "./types";
+} from "./helpers/types";
+import type { AniListListUpdate, AniListThreadProposal } from "./model";
+
+/** The AniList account, list, editor, OAuth and tracking subscriptions. */
+export class AniList extends Context.Service<AniList, Effect.Success<typeof make>>()(
+  "tofu/anilist",
+) {}
 
 interface AniListConfig {
   clientId: string;
@@ -1533,8 +1538,4 @@ const make = Effect.gen(function* () {
   };
 });
 
-/** The AniList account, list, editor, OAuth and tracking subscriptions. */
-export class AniList extends Context.Service<AniList, Effect.Success<typeof make>>()(
-  "tofu/anilist",
-) {}
 export const aniListLayer = Layer.effect(AniList, make);

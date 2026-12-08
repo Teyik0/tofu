@@ -40,6 +40,12 @@ guide doesn't cover, search through the source code in `node_modules/effect/src`
 - Own resources and background work in the service's scope. Attach cleanup when acquiring resources and preserve operation reservations and shared in-flight work before the first asynchronous boundary.
 - Read mutable service state through operations. Do not expose mutable getters through Elysia decorators: composition can copy their current values instead of preserving the getters.
 - Native SDK objects, transport adapters, data objects, and local resource types may remain classes. Do not duplicate their APIs with parallel service interfaces.
+- Put `export class <Service> extends Context.Service` right after the imports, before `make` and any helper (`lint/service-first.grit`).
+
+## API module layout
+
+- A module root in `src/api/modules/<module>/` holds only `index.ts` (routes), `service.ts`, `plugin.ts`, `model.ts` and `errors.ts` (`lint/module-layout.grit`).
+- Other files live in a subfolder: `services/` for additional Effect services, `routes/` for additional Elysia route plugins, `helpers/` for the rest. A module with a single service keeps it in `service.ts`.
 
 ## Async syntax
 
@@ -266,8 +272,8 @@ return { torrent: data };
 - Tests verify product requirements and production behavior; they must not drive runtime architecture or unrelated code changes.
 - Never change runtime behavior, logging, configuration, startup, or public contracts solely to make a test pass. Fix incorrect test assumptions, setup, or fixtures in the test layer instead.
 - If a test exposes a genuine production defect outside the requested scope, report it and obtain explicit approval before changing runtime code. Do not disable or weaken assertions to hide the defect.
-- Keep only essential integration scenarios. Exercise API behavior through typed Eden endpoints with real application services; do not add function unit tests, component snapshots, or tests of framework internals.
-- Test torrent transfers and lifecycle behavior with real peers in temporary directories. Simulate external providers only at their HTTP or native SDK boundaries.
+- Keep only essential integration scenarios. Exercise API behavior through typed Eden endpoints with real application services; do not add function unit tests, component snapshots, SDK comparison tests, or tests of framework internals.
+- Test torrent transfers and lifecycle behavior with real zigtorrent peers (`tests/helpers/peer.ts`) in temporary directories. Simulate external providers only at their HTTP or native SDK boundaries.
 - Put shared fixtures, resource cleanup, and assertion helpers in `tests/helpers/`. Keep endpoint calls visible in the tests rather than wrapping them in request helpers.
 - Keep AniList tests in `tests/anilist/` and omit redundant `anilist-` filename prefixes.
 - Keep test-only exports, configuration, branches, adapters, and dependency injection out of runtime code. Simulate external dependencies only at the existing HTTP or native SDK boundaries.

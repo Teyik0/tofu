@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { ruleDraft } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
@@ -59,20 +60,24 @@ test("notification automation keeps one anime rule, its preferences and download
   const changed = success(
     await client.anilist
       .entries({ mediaId })
-      .automation.put({ ...rule, resolutions: ["720p", "1080p"] }),
+      .automation.put({ ...ruleDraft(rule), resolutions: ["720p", "1080p"] }),
   );
   expect(changed.id).toBe(rule.id);
   expect(changed.languages).toEqual(["VOSTFR", "MULTI"]);
   expect(changed.codecs).toEqual(rule.codecs);
   const paused = success(
-    await client.anilist.entries({ mediaId }).automation.put({ ...changed, enabled: false }),
+    await client.anilist
+      .entries({ mediaId })
+      .automation.put({ ...ruleDraft(changed), enabled: false }),
   );
   expect(paused).toMatchObject({ enabled: false, id: rule.id, paused: false });
   expect(success(await client.automation.get()).automations).toContainEqual(
     expect.objectContaining({ id: rule.id, status: "paused" }),
   );
   const resumed = success(
-    await client.anilist.entries({ mediaId }).automation.put({ ...paused, enabled: true }),
+    await client.anilist
+      .entries({ mediaId })
+      .automation.put({ ...ruleDraft(paused), enabled: true }),
   );
   expect(resumed.id).toBe(rule.id);
   const state = success(await client.automation.get());

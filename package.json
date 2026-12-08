@@ -27,7 +27,7 @@
     "prepare": "lefthook install",
     "setup": "bun scripts/setup.ts",
     "start": "open .furin/electrobun/build/dev-macos-arm64/Tofu-dev.app",
-    "test": "bun scripts/build-libtorrent.ts && bun run codegen && bun test --parallel=2 --isolate --bail --max-concurrency 2 --timeout 30000"
+    "test": "bun run codegen && bun test --parallel=2 --isolate --bail --max-concurrency 2 --timeout 30000"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",

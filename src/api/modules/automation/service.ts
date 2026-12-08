@@ -7,26 +7,30 @@ import type { DatabaseConnection, DatabaseTransaction } from "../../lib/db";
 import { Database } from "../../lib/db";
 import { refreshRecords } from "../../lib/persisted-cache";
 import type { FeedRelease } from "../discovery/model";
+import { publicRelease } from "../plugins/helpers/releases";
 import type { SourcePluginId } from "../plugins/model";
-import { publicRelease } from "../plugins/releases";
-import type {
-  AutomationDecision,
-  AutomationDraft,
-  AutomationPreferences,
-  AutomationRule,
-} from "./model";
 import {
   decodeAutomationDecision,
   decodeAutomationPreferences,
   decodeAutomationRule,
-} from "./persistence";
+} from "./helpers/persistence";
 import {
   compareQuality,
   compareReleases,
   defaultAutomationPreferences,
   localMatch,
   preferred,
-} from "./rules";
+} from "./helpers/rules";
+import type {
+  AutomationDecision,
+  AutomationDraft,
+  AutomationPreferences,
+  AutomationRule,
+} from "./model";
+
+export class Automation extends Context.Service<Automation, Effect.Success<typeof make>>()(
+  "tofu/automation",
+) {}
 
 export interface RuleOwnership {
   executorId?: string;
@@ -555,9 +559,6 @@ const make = Effect.gen(function* () {
   };
 });
 
-export class Automation extends Context.Service<Automation, Effect.Success<typeof make>>()(
-  "tofu/automation",
-) {}
 export const automationLayer = Layer.effect(Automation, make);
 
 export interface PreparedRule {

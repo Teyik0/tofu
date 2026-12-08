@@ -3,10 +3,10 @@ import { Context } from "effect";
 import { Elysia, ElysiaStatus, problem } from "elysia";
 
 import { databasePlugin, services } from "../../lib/services-runtime";
-import { rank } from "./grants";
-import { Access } from "./layer";
+import { rank } from "./helpers/grants";
 import type { Caller } from "./service";
 import { callers } from "./service";
+import { Access } from "./services/access";
 
 type Member = Exclude<Caller, { kind: "anonymous" }>;
 
@@ -30,7 +30,11 @@ function atLeast(caller: Member, role: "management" | "administration") {
  * admission and fails with a literal 401 or 403 that Eden types preserve. Only `playback`
  * admits in-process dispatch, so server rendering can read Playback-safe data and nothing else.
  */
-export const accessPlugin = new Elysia({ name: "tofu-access", normalize: false })
+export const accessPlugin = new Elysia({
+  name: "tofu-access",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(databasePlugin)
   .decorate(Context.get(services, Access))
   .macro({

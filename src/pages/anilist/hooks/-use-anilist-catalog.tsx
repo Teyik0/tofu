@@ -1,8 +1,8 @@
 import { useCallback, useEffectEvent, useRef, useState } from "react";
 
-import type { AniListCatalogFilters } from "../../../api/modules/anilist/catalog";
-import type { AniListCatalogPage } from "../../../api/modules/anilist/catalog-service";
-import type { AniListCatalogOptions } from "../../../api/modules/anilist/types";
+import type { AniListCatalogFilters } from "../../../api/modules/anilist/helpers/catalog";
+import type { AniListCatalogOptions } from "../../../api/modules/anilist/helpers/types";
+import type { AniListCatalogPage } from "../../../api/modules/anilist/services/catalog";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 

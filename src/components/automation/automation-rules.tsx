@@ -2,8 +2,8 @@ import { useMutation } from "@teyik0/furin/client";
 import { PlusIcon, RefreshCwIcon, ZapIcon } from "lucide-react";
 import { useState } from "react";
 
+import { interpretLocally, ruleDraft } from "../../api/modules/automation/helpers/rules";
 import type { AutomationDraft, AutomationRule } from "../../api/modules/automation/model";
-import { interpretLocally } from "../../api/modules/automation/rules";
 import { useAsyncAction } from "../../hooks/use-async-action";
 import { useNow } from "../../hooks/use-now";
 import { api } from "../../lib/client";
@@ -18,7 +18,6 @@ import {
   QuietEmpty,
   reloadAutomations as reload,
   RuleCard,
-  ruleDraft,
   SectionHeading,
 } from "./automation-section";
 

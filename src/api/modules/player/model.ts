@@ -1,14 +1,14 @@
 import * as v from "valibot";
 
-export const mediaLinkSchema = v.object({
+export const mediaLinkSchema = v.strictObject({
   fileIndex: v.pipe(v.number(), v.integer(), v.minValue(0)),
   torrentId: v.pipe(v.string(), v.maxLength(64)),
 });
 
-export const mediaLinkRevokeSchema = v.object({ id: v.pipe(v.string(), v.maxLength(64)) });
+export const mediaLinkRevokeSchema = v.strictObject({ id: v.pipe(v.string(), v.maxLength(64)) });
 
 // A local file `<infohash>:<file index>:<length>`, or the same prefixed by a linked server ID.
-export const mediaKeyParamsSchema = v.object({
+export const mediaKeyParamsSchema = v.strictObject({
   mediaKey: v.pipe(
     v.string(),
     v.maxLength(200),
@@ -16,7 +16,7 @@ export const mediaKeyParamsSchema = v.object({
   ),
 });
 
-export const positionSchema = v.object({
+export const positionSchema = v.strictObject({
   duration: v.pipe(v.number(), v.minValue(0)),
   position: v.pipe(v.number(), v.minValue(0)),
   sequence: v.pipe(v.number(), v.integer(), v.minValue(0)),

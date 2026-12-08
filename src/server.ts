@@ -10,18 +10,18 @@ import { config } from "../evlog.config";
 import { apiPlugin } from "./api";
 import { instance } from "./api/lib/instance";
 import { services, servicesRuntime } from "./api/lib/services-runtime";
-import { AniListNotifications } from "./api/modules/anilist/notification-service";
 import { AniList } from "./api/modules/anilist/service";
-import { ReleaseAutomation } from "./api/modules/automation/release-automation";
-import { StateJournals } from "./api/modules/dashboard/state-journals";
-import { Openings } from "./api/modules/desktop/opening";
-import { TorrentFolders } from "./api/modules/torrents/folders";
+import { AniListNotifications } from "./api/modules/anilist/services/notifications";
+import { ReleaseAutomation } from "./api/modules/automation/services/release-automation";
+import { StateJournals } from "./api/modules/dashboard/service";
+import { Openings } from "./api/modules/desktop/service";
+import { TorrentFolders } from "./api/modules/torrents/services/folders";
 import { Updates } from "./api/modules/updates/service";
 import { sync } from "./sync";
 
 initLogger(toLoggerConfig(config));
 
-const app = new Elysia({ name: "tofu", normalize: false })
+const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDetails: true })
   .use(apiPlugin)
   .use(
     desktopApp(({ access, anilist, remoteServers, torrents }) => ({

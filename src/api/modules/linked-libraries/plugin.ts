@@ -9,6 +9,7 @@ import { Libraries } from "./service";
 export const linkedLibrariesServicePlugin = new Elysia({
   name: "tofu-linked-libraries-service",
   normalize: false,
+  allowUnsafeValidationDetails: true,
 })
   .use(databasePlugin)
   .use(accessPlugin)

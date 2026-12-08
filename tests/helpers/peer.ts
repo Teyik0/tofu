@@ -3,11 +3,40 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { create_engine } from "@zigtorrent/sdk";
+import type { Engine } from "@zigtorrent/sdk";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
 
-import type { NativeEvent, SessionSnapshot } from "../../native/libtorrent/binding";
-import { libtorrent as nativeBinding } from "./libtorrent";
 import { waitFor } from "./poll";
+
+let shared: { engine: Promise<Engine>; users: number } | undefined;
+let closing: Promise<unknown> = Promise.resolve();
+
+export async function fixtureEngine() {
+  shared ??= {
+    engine: (async () => {
+      await closing;
+      const opened = await create_engine({ network_autostart: false, transfers_limit: 5 });
+      if (opened.error) {
+        throw opened.error;
+      }
+      return opened.data;
+    })(),
+    users: 0,
+  };
+  const current = shared;
+  current.users += 1;
+  const lease = new AsyncDisposableStack();
+  lease.defer(async () => {
+    current.users -= 1;
+    if (current.users === 0) {
+      shared = undefined;
+      closing = (await current.engine).close();
+      await closing;
+    }
+  });
+  return { engine: await current.engine, lease };
+}
 
 export async function peer(
   length?: number,
@@ -21,59 +50,50 @@ export async function peer(
   const name = filename ?? "Example - 01.mkv";
   const source = join(directory, name);
   await Bun.write(source, bytes);
-  const torrentFile = await nativeBinding.createTorrent(
-    JSON.stringify({
-      createdBy: "Tofu integration fixture",
-      path: source,
-      pieceLength: 16_384,
-      private: false,
-      trackers: [],
-    }),
-  );
+  const { engine, lease } = await fixtureEngine();
+  startup.use(lease);
+  const created = await engine.create_torrent({
+    created_by: "Tofu integration fixture",
+    path: source,
+    piece_length_bytes: 16_384,
+  });
+  if (created.error) {
+    throw created.error;
+  }
+  const torrentFile = created.data;
   const parsed = await parseTorrent(torrentFile);
-  const session = nativeBinding.open(
-    JSON.stringify({
-      bindAddress: options.bindAddress ?? "127.0.0.1",
-      dht: false,
-      lsd: false,
-      natPmp: false,
-      natUpnp: false,
-      pex: false,
-      utp: false,
-    }),
-  );
-  startup.defer(() => nativeBinding.close(session));
-  nativeBinding.command(
-    session,
-    JSON.stringify({
-      id: parsed.infoHash,
-      op: "add",
-      savePath: directory,
-      source: Buffer.from(torrentFile).toString("base64"),
-    }),
-  );
-  nativeBinding.command(session, JSON.stringify({ id: parsed.infoHash, op: "admit" }));
+  const host = options.bindAddress ?? "127.0.0.1";
+  const endpoint = host.includes(":") ? `[${host}]` : host;
+  const started = await engine.start_seed({
+    listen_address: `${endpoint}:0`,
+    source_path: source,
+    torrent: torrentFile,
+  });
+  if (started.error) {
+    throw started.error;
+  }
+  startup.defer(async () => {
+    await engine.remove(started.data);
+  });
   const snapshot = await waitFor(
-    () => {
-      const events = JSON.parse(nativeBinding.poll(session)) as NativeEvent[];
-      const failure = events.find(
-        (event) => event.type === "error" || event.type === "networkError",
-      );
-      if (failure) {
-        throw new Error(failure.message ?? "The local peer failed to start");
+    async () => {
+      const result = await engine.snapshot(started.data);
+      if (result.error) {
+        throw result.error;
       }
-      return JSON.parse(
-        nativeBinding.command(session, JSON.stringify({ op: "snapshot" })),
-      ) as SessionSnapshot;
+      if (result.data.error) {
+        throw result.data.error;
+      }
+      return result.data;
     },
-    (current) => current.listening && current.torrents[0]?.done === true,
+    (current) => current.listening && current.phase === "seeding",
   );
   const resources = startup.move();
   return {
     bytes,
     filename: name,
     id: parsed.infoHash,
-    magnet: `${toMagnetURI(parsed)}&x.pe=${options.bindAddress?.includes(":") ? `[${options.bindAddress}]` : (options.bindAddress ?? "127.0.0.1")}:${snapshot.port}`,
+    magnet: `${toMagnetURI(parsed)}&x.pe=${endpoint}:${snapshot.bound_address?.split(":").pop()}`,
     torrentFile,
     [Symbol.asyncDispose]: resources.disposeAsync.bind(resources),
   };

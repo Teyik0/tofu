@@ -8,10 +8,14 @@ import { Database } from "../../lib/db";
 import { providers } from "../../lib/providers";
 import { normalizeTitle } from "../../lib/title";
 import type { FeedRelease } from "../discovery/model";
-import { TorrentClient } from "../torrents/layer";
-import { normalizePluginCredential, validatePluginCredential } from "./credentials";
-import { parseNyaaHtml, parseRss, parseTsundere } from "./feeds";
+import { TorrentClient } from "../torrents/service";
+import { normalizePluginCredential, validatePluginCredential } from "./helpers/credentials";
+import { parseNyaaHtml, parseRss, parseTsundere } from "./helpers/feeds";
 import type { PluginId, PluginState, RssSourceInput, SourcePluginId, StoredPlugin } from "./model";
+
+export class Plugins extends Context.Service<Plugins, Effect.Success<typeof make>>()(
+  "tofu/plugins",
+) {}
 
 const feedFailure = /^(?:Source unavailable|Invalid RSS feed|RSS feed missing|Invalid JSON feed)/u;
 const c411Season = /\bS(?<season>\d{1,3})(?:E(?<episode>\d{1,4}))?\b/iu;
@@ -702,7 +706,4 @@ const make = Effect.gen(function* () {
   };
 });
 
-export class Plugins extends Context.Service<Plugins, Effect.Success<typeof make>>()(
-  "tofu/plugins",
-) {}
 export const pluginsLayer = Layer.effect(Plugins, make);

@@ -3,7 +3,7 @@ import { useRouter } from "@teyik0/furin/link";
 import { useStore } from "jotai";
 import { useCallback, useEffectEvent, useRef } from "react";
 
-import type { OpenedTorrent } from "../api/modules/desktop/opening";
+import type { OpenedTorrent } from "../api/modules/desktop/service";
 import { api } from "../lib/client";
 import { showTorrent } from "../lib/navigation";
 import { modalAtom } from "../state/workspace";

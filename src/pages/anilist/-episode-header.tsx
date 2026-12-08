@@ -5,7 +5,7 @@ import { ExternalLinkIcon, HeartIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import { useState } from "react";
 
-import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/types";
+import type { AniListEntry, AniListMedia } from "../../api/modules/anilist/helpers/types";
 import { ActionTooltip } from "../../components/action-tooltip";
 import { AniListCover } from "../../components/anilist/cover";
 import { Button, buttonVariants } from "../../components/ui/button";

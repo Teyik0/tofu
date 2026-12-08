@@ -4,12 +4,12 @@ import type { ComponentProps } from "react";
 import { startTransition } from "react";
 import * as v from "valibot";
 
-import type { Settings } from "../api/modules/torrents/settings-model";
+import type { Settings } from "../api/modules/torrents/helpers/settings-model";
 import {
   alternateSpeedSchema,
   queueSchema,
   seedingLimitsSchema,
-} from "../api/modules/torrents/settings-model";
+} from "../api/modules/torrents/helpers/settings-model";
 import { useSettingsAction } from "../hooks/use-settings-action";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";

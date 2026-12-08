@@ -3,10 +3,14 @@ import { Elysia } from "elysia";
 
 import { instance } from "../../../src/api/lib/instance";
 import { accessRoutesPlugin } from "../../../src/api/modules/access";
-import { publicDocumentsPlugin } from "../../../src/api/modules/access/documents";
 import { accessPlugin } from "../../../src/api/modules/access/plugin";
+import { publicDocumentsPlugin } from "../../../src/api/modules/access/routes/documents";
 
-const app = new Elysia({ name: "tofu-network-integration" })
+const app = new Elysia({
+  name: "tofu-network-integration",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+})
   .use(accessPlugin)
   .use(desktopApp(({ access }) => ({ admission: access.admit.bind(access) })))
   .use(publicDocumentsPlugin)

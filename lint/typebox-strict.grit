@@ -1,0 +1,12 @@
+language js
+
+or {
+  JsCallExpression(callee = `t.Object`, arguments = JsCallArguments(args = $args)) as $object where {
+    $args <: or { [$props], [$props, $options] where { $options <: not contains `additionalProperties: false` } },
+    register_diagnostic(span=$object, message="Pass { additionalProperties: false } to t.Object so unknown keys are rejected")
+  },
+  JsCallExpression(callee = `t.Array`, arguments = JsCallArguments(args = $args)) as $array where {
+    $args <: or { [$items], [$items, $options] where { $options <: not contains `maxItems: $_` } },
+    register_diagnostic(span=$array, message="Bound t.Array with maxItems")
+  }
+}

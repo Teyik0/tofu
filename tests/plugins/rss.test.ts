@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { treaty } from "@elysia/eden";
 
 import type { Api } from "../../src/api";
-import { defaultAutomationPreferences } from "../../src/api/modules/automation/rules";
+import { defaultAutomationPreferences } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";

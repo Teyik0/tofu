@@ -8,7 +8,7 @@ import type {
   AutomationRule,
   AutomationState,
 } from "@/api/modules/automation/model";
-import type { LiveState } from "@/api/modules/torrents/projection";
+import type { LiveState } from "@/api/modules/torrents/helpers/projection";
 import { useAsyncAction } from "@/hooks/use-async-action";
 import { useAutomationDraftForm } from "@/hooks/use-automation-draft-form";
 import { api } from "@/lib/client";

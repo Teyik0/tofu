@@ -4,14 +4,14 @@ import { Link } from "@teyik0/furin/link";
 import { CheckIcon, LoaderCircleIcon, XIcon, ZapIcon } from "lucide-react";
 import { useId } from "react";
 
-import type { AniListEntry, AniListMedia } from "@/api/modules/anilist/types";
+import type { AniListEntry, AniListMedia } from "@/api/modules/anilist/helpers/types";
+import { interpretLocally, ruleDraft } from "@/api/modules/automation/helpers/rules";
 import type {
   AutomationDraft,
   AutomationRule,
   AutomationState,
 } from "@/api/modules/automation/model";
-import { interpretLocally } from "@/api/modules/automation/rules";
-import type { LiveState } from "@/api/modules/torrents/projection";
+import type { LiveState } from "@/api/modules/torrents/helpers/projection";
 import { ActionTooltip } from "@/components/action-tooltip";
 import { CompactAutomationFields } from "@/components/automation/compact-automation-fields";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -182,7 +182,7 @@ export function NotificationAutomation({
               disabled={busy}
               onClick={() =>
                 action(async () => {
-                  await save.mutateAsync({ ...rule, enabled: false });
+                  await save.mutateAsync({ ...ruleDraft(rule), enabled: false });
                   await refresh();
                   close();
                 })

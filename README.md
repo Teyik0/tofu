@@ -63,9 +63,9 @@ See the [release guide](docs/releases.md) for updates and signing details. macOS
 
 ## 🚀 Run from source
 
-You need **Bun 1.4.5+** for the built-in `bun fmt` formatter, **Go 1.26.2+** to build the Tailscale helper, and **CMake, a C++ compiler, Boost.JSON and OpenSSL development libraries** to build the libtorrent test peers used by `bun run test`. macOS requires **Xcode Command Line Tools**; Linux requires **build-essential**, GTK 3, WebKitGTK 4.1, Ayatana AppIndicator, and librsvg; Windows requires **Visual Studio Build Tools with Desktop development with C++** and a **vcpkg** installation located by `VCPKG_ROOT` or `VCPKG_INSTALLATION_ROOT`, which the test peer build uses for its Boost and OpenSSL dependencies. The build downloads and verifies pinned Node-API headers; no Node.js installation is required.
+You need **Bun 1.4.5+** for the built-in `bun fmt` formatter and **Go 1.26.2+** to build the Tailscale helper. macOS requires **Xcode Command Line Tools**; Linux requires **build-essential**, GTK 3, WebKitGTK 4.1, Ayatana AppIndicator, and librsvg. No Node.js installation is required.
 
-The torrent engine runs in the server process through the vendored `@zigtorrent/sdk` package. No extra torrent process, Node.js installation, or Python runtime is needed. SOCKS5 uses an authenticated loopback adapter in the same process to enforce the selected source address and validate relayed datagrams; it does not expose another HTTP API. Tailscale remains a separate helper. Packaged applications need no compiler. Transfer tests use local libtorrent sessions, built from pinned official sources, as real peers with real files and sockets.
+The torrent engine runs in the server process through the vendored `@zigtorrent/sdk` package. No extra torrent process, Node.js installation, or Python runtime is needed. SOCKS5 uses an authenticated loopback adapter in the same process to enforce the selected source address and validate relayed datagrams; it does not expose another HTTP API. Tailscale remains a separate helper. Packaged applications need no compiler. Transfer tests use local zigtorrent seeds as real peers with real files and sockets.
 
 ```sh
 git clone https://github.com/Teyik0/Tofu.git

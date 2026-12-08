@@ -4,7 +4,10 @@ import { useAtomValue } from "jotai";
 import { AlertCircleIcon, PlusIcon, ZapIcon } from "lucide-react";
 import { useId } from "react";
 
-import type { LibraryState, LibraryTorrentDetail } from "../api/modules/torrents/projection";
+import type {
+  LibraryState,
+  LibraryTorrentDetail,
+} from "../api/modules/torrents/helpers/projection";
 import { useTorrentLibrary } from "../hooks/use-torrent-library";
 import { api } from "../lib/client";
 import { dashboardAtom, detailPositionAtom, sessionAtom } from "../state/workspace";

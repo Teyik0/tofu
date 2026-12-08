@@ -180,12 +180,10 @@ test("folders seed their complete nested contents and normal imports still rejec
     trackers: [],
   };
   const metadataOnly = success(await client["torrent-creation"].post(input));
-  const ordinaryImport = {
-    claimExisting: true,
-    file: metadataOnly.torrent,
-    paused: "true" as const,
-  };
+  const ordinaryImport = { file: metadataOnly.torrent, paused: "true" as const };
   expect((await client.torrents.file.post(ordinaryImport)).status).toBe(409);
+  const claimedImport = { ...ordinaryImport, claimExisting: true };
+  expect((await client.torrents.file.post(claimedImport)).status).toBe(422);
   expect(success(await client.state.get()).torrents).toHaveLength(0);
   const created = success(await client["torrent-creation"].post({ ...input, startSeeding: true }));
   const parsed = await parseTorrent(new Uint8Array(await created.torrent.arrayBuffer()));
