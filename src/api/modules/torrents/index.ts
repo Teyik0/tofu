@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { Elysia, ElysiaStatus, form, problem } from "elysia";
 
 import { sync } from "../../../sync";
+import { loggerPlugin } from "../../lib/logger.plugin";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
 import { hash } from "../access/tokens";
@@ -54,6 +55,7 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api", normalize: f
   .use(torrentServicePlugin)
   .use(storageRootsServicePlugin)
   .use(accessPlugin)
+  .use(loggerPlugin)
   .use(furinSync(sync))
   .use(torrentCreationServicePlugin)
   .get("/torrent-network/interfaces", { owner: true }, () =>
@@ -120,14 +122,14 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api", normalize: f
   .post(
     "/torrents/reuse",
     { body: reuseTorrentSchema, management: true },
-    ({ torrents, body, caller, server, request }) => {
+    ({ torrents, body, caller, log, server, request }) => {
       server?.timeout(request, 0);
       if (body.sourceDirectory !== undefined && caller.kind !== "owner") {
         return problem(403, {
           detail: "Only the owner can select an arbitrary source folder on the host",
         });
       }
-      return torrents.startReuse(body);
+      return torrents.startReuse(body, log);
     },
   )
   .get("/torrents/reuse/:operationId", { management: true }, ({ torrents, params }) =>
@@ -239,10 +241,14 @@ export const torrentPlugin = new Elysia({ name: "tofu-torrent-api", normalize: f
   .post("/torrents/:id/verify", { management: true }, ({ torrents, params }) =>
     torrents.verify(params.id),
   )
-  .post("/torrents/:id/repair", { management: true }, ({ torrents, params, server, request }) => {
-    server?.timeout(request, 0);
-    return torrents.repair(params.id);
-  })
+  .post(
+    "/torrents/:id/repair",
+    { management: true },
+    ({ torrents, log, params, server, request }) => {
+      server?.timeout(request, 0);
+      return torrents.repair(params.id, log);
+    },
+  )
   .post(
     "/torrents/:id/rename",
     { body: renameTorrentSchema, owner: true },

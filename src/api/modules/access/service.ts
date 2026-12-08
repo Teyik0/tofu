@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from "effect";
-import { createLogger } from "evlog";
 
 import { PROTOCOL_MAJOR } from "../../../lib/protocol";
 import { instance } from "../../lib/instance";
+import { operationLog } from "../../lib/logger.plugin";
 import "@teyik0/furin/server-only";
 import { hostname } from "node:os";
 
@@ -374,7 +374,8 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      const log = createLogger({
+      const { emit, log } = operationLog();
+      log.set({
         component: "access",
         context: {
           browser: request.headers.get("user-agent"),
@@ -388,7 +389,7 @@ const make = Effect.gen(function* () {
         operation: "session-rejected",
       });
       log.setLevel("warn");
-      log.emit();
+      emit();
     }
     const navigation =
       request.method === "GET" &&

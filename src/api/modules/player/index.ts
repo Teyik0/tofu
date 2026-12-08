@@ -5,11 +5,10 @@ import { dirname, join, normalize, sep } from "node:path";
 import { furinSync } from "@teyik0/furin/sync";
 import { Effect } from "effect";
 import { Elysia, ElysiaStatus, problem, t } from "elysia";
-import { useLogger } from "evlog/elysia";
 import { version } from "libvlc-wasm/package.json";
 
 import { sync } from "../../../sync";
-import { instance } from "../../lib/instance";
+import { loggerPlugin } from "../../lib/logger.plugin";
 import { accessPlugin } from "../access/plugin";
 import { mediaReaders, streamTorrentFile } from "../torrents/media";
 import { torrentServicePlugin } from "../torrents/plugin";
@@ -49,6 +48,7 @@ async function engineFile(params: { version: string; "*": string }, head: boolea
 
 export const playerPlugin = new Elysia({ name: "tofu-player-api", normalize: false })
   .use(accessPlugin)
+  .use(loggerPlugin)
   .guard({ personal: true })
   .post(
     "/player/diagnostics",
@@ -71,13 +71,11 @@ export const playerPlugin = new Elysia({ name: "tofu-player-api", normalize: fal
         torrentId: t.String({ maxLength: 64 }),
       }),
     },
-    ({ body }) => {
+    ({ body, log }) => {
       const { message, operation, ...context } = body;
-      const log = useLogger();
       log.set({
         component: "player",
         context: { ...context, engineVersion: version },
-        dataDir: instance.dataDir,
         error: { message },
         operation,
       });

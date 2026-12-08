@@ -2,6 +2,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
 
+import { operationLog } from "../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
 import type { NativeTorrent as Torrent } from "./native";
@@ -130,7 +131,8 @@ export function storageInspection(
       previousRoot &&
       (previousRoot.dev !== entry.storageRoot.dev || previousRoot.ino !== entry.storageRoot.ino)
     ) {
-      const log = createLogger({
+      const { emit, log } = operationLog();
+      log.set({
         component: "storage",
         context: {
           expected: previousRoot,
@@ -141,7 +143,7 @@ export function storageInspection(
         dataDir: engineOptions.dataDir,
         operation: "rebind",
       });
-      log.emit();
+      emit();
     }
     for (const file of entry.detail.files) {
       const path = yield* Effect.try({
@@ -314,13 +316,14 @@ export function storageInspection(
     } else {
       entry.detail.storageIssue = null;
       entry.detail.error = null;
-      const log = createLogger({
+      const { emit, log } = operationLog();
+      log.set({
         component: "storage",
         context: { previous, root, savePath: entry.detail.savePath, torrentId: entry.detail.id },
         dataDir: engineOptions.dataDir,
         operation: "recovered",
       });
-      log.emit();
+      emit();
     }
     return true;
   }

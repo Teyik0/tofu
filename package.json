@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
-    "@elysia/eden": "2.0.0-rc.1",
+    "@elysia/eden": "2.0.0-rc.2",
     "@fontsource-variable/geist-mono": "5.3.1",
     "@fontsource-variable/schibsted-grotesk": "5.3.1",
     "@formisch/react": "1.2.0",

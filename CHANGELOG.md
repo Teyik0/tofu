@@ -14,6 +14,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Move stable release builds, signing, artifact preparation, and publication into GitHub Actions; use `bun run build` for local desktop builds.
 - Update to Elysia `2.0.0-rc.7`, Drizzle `1.0.0-rc.6`, `@teyik0/furin@0.9.0-alpha.8`, Effect `4.2.1` and Electrobun 2.0.8. Elysia instances set `normalize: false`, so routes validated with TypeBox reject unknown input keys; Valibot-validated routes still strip them.
 - Enforce project rules with Biome GritQL plugins and a check against new comments; `bun check` replaces `bun tscheck`.
+- Log each API request as one evlog wide event through a project logger plugin: the level follows the response status, returned problems are recorded, closed streams report 499, and service failures during a request enrich its event instead of emitting a separate one. Update `@elysia/eden` to `2.0.0-rc.2`.
 
 ### Fixed
 

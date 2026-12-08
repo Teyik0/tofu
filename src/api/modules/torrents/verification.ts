@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import { createLogger } from "evlog";
+import type { RequestLogger } from "evlog";
 
 import { operationReceipts } from "../../../db/schema";
 import type { EngineContext, Entry } from "./entries";
@@ -298,7 +298,7 @@ export function torrentVerification(
     changed("state");
   });
 
-  async function detachShared(entry: Entry) {
+  async function detachShared(entry: Entry, log: RequestLogger) {
     const id = `detach:${crypto.randomUUID()}`;
     const progress: { journal: DetachJournal | null } = { journal: null };
     const previous = {
@@ -319,14 +319,12 @@ export function torrentVerification(
       }
       const recovered = await finishDetachJournal(id);
       if (recovered instanceof ElysiaStatus) {
-        const log = createLogger({
+        log.set({
           component: "storage",
-          dataDir: engineOptions.dataDir,
           error: recovered.response.detail,
           operation: "detach-cleanup",
         });
         log.setLevel("error");
-        log.emit();
       }
     });
     // Copy failures leave shared data untouched and are reported as a conflict.
@@ -334,14 +332,11 @@ export function torrentVerification(
       Effect.result(separateStorage(entry, id, previous, progress).pipe(Effect.scoped)),
     );
     if (Result.isFailure(result)) {
-      const log = createLogger({
+      log.set({
         component: "storage",
-        dataDir: engineOptions.dataDir,
         error: result.failure,
         operation: "detach",
       });
-      log.setLevel("error");
-      log.emit();
       return problem(409, {
         detail:
           "Unable to create private storage for repair. Check disk space and permissions; shared data was preserved.",
@@ -350,7 +345,7 @@ export function torrentVerification(
     return result.success;
   }
 
-  function repair(id: string) {
+  function repair(id: string, log: RequestLogger) {
     const entry = get(id);
     if (entry instanceof ElysiaStatus) {
       return entry;
@@ -358,7 +353,7 @@ export function torrentVerification(
     return checkedOperation(entry, async () => {
       if (entry.readOnly) {
         await stop(entry);
-        const separated = await detachShared(entry);
+        const separated = await detachShared(entry, log);
         if (separated instanceof ElysiaStatus) {
           return separated;
         }

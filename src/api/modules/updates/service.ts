@@ -18,11 +18,11 @@ import {
 } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import { problem } from "elysia";
-import { createLogger } from "evlog";
 
 import { version } from "../../../../package.json";
 import { desktopTarget, installerName } from "../../../lib/platform";
 import { instance } from "../../lib/instance";
+import { operationLog } from "../../lib/logger.plugin";
 import { providers } from "../../lib/providers";
 
 const repository = "Teyik0/Tofu";
@@ -78,9 +78,10 @@ function report(operation: string) {
       if (Cause.hasInterruptsOnly(cause)) {
         return;
       }
-      const log = createLogger({ component: "updates", error: Cause.squash(cause), operation });
+      const { emit, log } = operationLog();
+      log.set({ component: "updates", error: Cause.squash(cause), operation });
       log.setLevel("error");
-      log.emit();
+      emit();
     });
 }
 
