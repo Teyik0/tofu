@@ -1,0 +1,27 @@
+src/api/modules/torrents/helpers/media.ts
+  s_61857a374cf81f::t_08828cfb3af9a0 10
+CHANGELOG.md
+  s_61857a374cf81f::t_08828cfb3af9a0 20
+src/api/modules/access/index.ts
+  s_61857a374cf81f::t_08828cfb3af9a0 15
+src/api/lib/logger.plugin.ts
+  s_61857a374cf81f::t_ffed5fcfe6a9d5 45-49
+src/api/modules/anilist/services/notifications.ts
+  s_61857a374cf81f::t_08828cfb3af9a0 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7f2fb551dbc0ec0f9ee046a07e461cae0479b4b8",
+  "prompts": {},
+  "sessions": {
+    "s_61857a374cf81f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94e5876f-366c-4849-ac74-763a4184be95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
