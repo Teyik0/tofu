@@ -22,10 +22,12 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Keep only `index.ts`, `service.ts`, `plugin.ts`, `model.ts` and `errors.ts` at the root of each API module, export the service first in `service.ts`, and enforce both with GritQL rules.
 - Reject unknown input keys: API models use `v.strictObject`, TypeBox objects set `additionalProperties: false`, arrays are bounded, and every Elysia instance sets `allowUnsafeValidationDetails: true`. Replace prose project rules with GritQL lints (no try/catch in the API, named `Effect.fn` operations, Formisch forms, no plugin factories, no thrown route failures, Eden loader errors, integration-only tests).
 - Reduce `AGENTS.md` to its verification line and remove the `tofu-verify` skill after a blinded ablation showed no quality difference; `bun check` now runs AniList codegen first, and a pre-commit job blocks changes to `src/lib/client.ts` and `patches/` without the owner's approval, and an evlog GritQL rule replaces the logging prose. Shorten the README to features, install, plugins and development commands.
+- Install the zigtorrent SDK from npm (`@zigtorrent/sdk@0.1.2`) and remove the vendored archive. Magnet links can no longer make the engine fetch metadata from local network addresses, and a started download reports `checking_files` until its existing files are scanned.
 
 ### Fixed
 
 - Keep the torrent worker available when an HTTPS source closes TCP without completing TLS shutdown in the embedded desktop runtime.
+- Keep a download running when one peer sends corrupt data, or answers too slowly while a magnet link resolves, and stop losing UDP packets on Windows.
 
 ## [0.2.7] - 2026-10-19
 
