@@ -2,6 +2,8 @@ import { chmod, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { DesktopContext } from "@teyik0/furin-electrobun/host";
+import type { SyncRuntimeOptions } from "@teyik0/furin/sync";
+import { invalidateSync } from "@teyik0/furin/sync";
 import {
   Cause,
   Clock,
@@ -495,12 +497,14 @@ const make = Effect.gen(function* () {
           if (Result.isFailure(downloaded)) {
             current.status = "available";
             current.error = downloaded.failure.message;
+            yield* report("prepare")(Cause.fail(downloaded.failure));
             return;
           }
           const info = downloaded.success;
           if (info.error || !info.updateReady || info.version !== current.latestVersion) {
             current.status = "available";
             current.error = info.error || "The update could not be prepared";
+            yield* report("prepare")(Cause.fail(new UpdateError({ message: current.error })));
           } else {
             current.status = "ready";
           }
@@ -522,13 +526,18 @@ const make = Effect.gen(function* () {
       return snapshot();
     }),
     snapshot,
-    start: Effect.fn("Updates.start")(function* () {
+    start: Effect.fn("Updates.start")(function* (sync: SyncRuntimeOptions) {
       if (closed || timer) {
         return;
       }
       timer = yield* Effect.forkIn(
         check().pipe(
-          Effect.asVoid,
+          Effect.andThen(
+            Effect.tryPromise(() => invalidateSync(sync, "/api/updates")).pipe(
+              Effect.uninterruptible,
+              Effect.catchCause(report("publish")),
+            ),
+          ),
           Effect.repeat(Schedule.spaced("6 hours")),
           Effect.asVoid,
           Effect.tapCause(report("check")),

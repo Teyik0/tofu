@@ -1,7 +1,9 @@
 import type { DesktopContext } from "@teyik0/furin-electrobun/server";
+import { Effect } from "effect";
 
 import { servicesRuntime } from "../../../src/api/lib/services-runtime";
 import { Updates } from "../../../src/api/modules/updates/service";
+import { sync } from "../../../src/sync";
 
 const info: Awaited<ReturnType<DesktopContext["native"]["updateInfo"]>> = {
   error: "",
@@ -40,4 +42,6 @@ updates.attachNative(desktop as unknown as DesktopContext, (version) =>
   process.send?.({ type: "update-available", version }),
 );
 
-await import("./updates-server");
+process.once("message", () => Effect.runPromise(updates.start(sync)));
+
+await import("./migrated-server");
