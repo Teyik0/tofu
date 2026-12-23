@@ -79,6 +79,28 @@ export class TorrentBlocklist {
   }
 }
 
+export const privateAddresses = new TorrentBlocklist();
+for (const [network, prefix, type] of [
+  ["0.0.0.0", 8, "ipv4"],
+  ["10.0.0.0", 8, "ipv4"],
+  ["100.64.0.0", 10, "ipv4"],
+  ["127.0.0.0", 8, "ipv4"],
+  ["169.254.0.0", 16, "ipv4"],
+  ["172.16.0.0", 12, "ipv4"],
+  ["192.0.0.0", 24, "ipv4"],
+  ["192.168.0.0", 16, "ipv4"],
+  ["198.18.0.0", 15, "ipv4"],
+  ["224.0.0.0", 3, "ipv4"],
+  ["::", 128, "ipv6"],
+  ["::1", 128, "ipv6"],
+  ["64:ff9b::", 96, "ipv6"],
+  ["fc00::", 7, "ipv6"],
+  ["fe80::", 10, "ipv6"],
+  ["ff00::", 8, "ipv6"],
+] as const) {
+  privateAddresses.addresses.addSubnet(network, prefix, type);
+}
+
 export function resolveTorrentNetwork(config: TorrentNetworkConfig) {
   const interfaces = networkInterfaces();
   const candidates = config.bindInterface
@@ -477,6 +499,8 @@ export class TorrentTransport {
   private readonly resolved: ResolvedNetwork;
   private readonly httpAgent: HttpAgent;
   private readonly httpsAgent: HttpsAgent;
+  private readonly publicHttpAgent: HttpAgent;
+  private readonly publicHttpsAgent: HttpsAgent;
   private readonly sockets = new Set<Socket>();
   private readonly httpConnections = new Set<AbortController>();
   private readonly probeControls = new Set<Socket>();
@@ -499,8 +523,14 @@ export class TorrentTransport {
     this.resolved = resolved;
     this.httpAgent = new HttpAgent({ keepAlive: true });
     this.httpsAgent = new HttpsAgent({ keepAlive: true });
-    for (const agent of [this.httpAgent, this.httpsAgent]) {
-      const secure = agent === this.httpsAgent;
+    this.publicHttpAgent = new HttpAgent({ keepAlive: true });
+    this.publicHttpsAgent = new HttpsAgent({ keepAlive: true });
+    for (const { agent, publicOnly, secure } of [
+      { agent: this.httpAgent, publicOnly: false, secure: false },
+      { agent: this.httpsAgent, publicOnly: false, secure: true },
+      { agent: this.publicHttpAgent, publicOnly: true, secure: false },
+      { agent: this.publicHttpsAgent, publicOnly: true, secure: true },
+    ]) {
       agent.createConnection = (options: ConnectionOptions, callback) => {
         if (!callback) {
           throw new Error("The torrent HTTP agent requires a connection callback");
@@ -509,7 +539,7 @@ export class TorrentTransport {
         const controller = new AbortController();
         this.httpConnections.add(controller);
         Effect.runCallback(
-          this.open(host, Number(options.port ?? (secure ? 443 : 80))).pipe(
+          this.open(host, Number(options.port ?? (secure ? 443 : 80)), publicOnly).pipe(
             Effect.flatMap((socket) =>
               Effect.try({
                 catch: (cause) => {
@@ -1199,40 +1229,47 @@ export class TorrentTransport {
     );
   }
 
-  readonly open = Effect.fn("TorrentTransport.open")((host: string, port: number) => {
-    const binding = this.checkBinding();
-    if (binding instanceof ElysiaStatus) {
-      return Effect.fail(new Error(binding.response.detail));
-    }
-    if (this.resolved.blocked.contains(host)) {
-      return Effect.fail(new Error("The remote address is blocked"));
-    }
-    const { config, address } = this.resolved;
-    return Effect.gen({ self: this }, function* () {
-      const { proxy } = config;
-      const socket = yield* openTcp(
-        proxy.type === "none" ? host : proxy.host,
-        proxy.type === "none" ? port : proxy.port,
-        address,
-      );
-      this.sockets.add(socket);
-      socket.once("close", () => this.sockets.delete(socket));
-      if (proxy.type === "none") {
-        if (this.resolved.blocked.contains(socket.remoteAddress ?? "")) {
-          socket.destroy();
-          return yield* Effect.fail(new Error("The remote address is blocked"));
-        }
-        return socket;
+  readonly open = Effect.fn("TorrentTransport.open")(
+    (host: string, port: number, publicOnly = false) => {
+      const binding = this.checkBinding();
+      if (binding instanceof ElysiaStatus) {
+        return Effect.fail(new Error(binding.response.detail));
       }
-      return yield* proxyTunnel(socket, host, port, proxy).pipe(
-        Effect.map((tunnel) => tunnel.socket),
-        Effect.onError(() => Effect.sync(() => socket.destroy())),
-      );
-    });
-  });
+      const denied = (remote: string) =>
+        this.resolved.blocked.contains(remote) || (publicOnly && privateAddresses.contains(remote));
+      if (denied(host)) {
+        return Effect.fail(new Error("The remote address is blocked"));
+      }
+      const { config, address } = this.resolved;
+      return Effect.gen({ self: this }, function* () {
+        const { proxy } = config;
+        const socket = yield* openTcp(
+          proxy.type === "none" ? host : proxy.host,
+          proxy.type === "none" ? port : proxy.port,
+          address,
+        );
+        this.sockets.add(socket);
+        socket.once("close", () => this.sockets.delete(socket));
+        if (proxy.type === "none") {
+          if (denied(socket.remoteAddress ?? "")) {
+            socket.destroy();
+            return yield* Effect.fail(new Error("The remote address is blocked"));
+          }
+          return socket;
+        }
+        return yield* proxyTunnel(socket, host, port, proxy).pipe(
+          Effect.map((tunnel) => tunnel.socket),
+          Effect.onError(() => Effect.sync(() => socket.destroy())),
+        );
+      });
+    },
+  );
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Redirect policy, response streaming and socket cancellation share this HTTP boundary.
-  readonly fetch = async (url: string, init: RequestInit = {}) => {
+  readonly fetch = async (url: string, init: RequestInit & { publicOnly?: boolean } = {}) => {
+    const agents = init.publicOnly
+      ? { http: this.publicHttpAgent, https: this.publicHttpsAgent }
+      : { http: this.httpAgent, https: this.httpsAgent };
     const binding = this.checkBinding();
     if (binding instanceof ElysiaStatus) {
       return await Effect.runPromise(Effect.fail(new Error(binding.response.detail)));
@@ -1260,7 +1297,7 @@ export class TorrentTransport {
               const cancelled = AbortSignal.any([signal, interrupted]);
               const options = {
                 [connectionSignal]: cancelled,
-                agent: secure ? this.httpsAgent : this.httpAgent,
+                agent: secure ? agents.https : agents.http,
                 headers: Object.fromEntries(headers.entries()),
                 method: init.method ?? "GET",
                 signal: cancelled,
@@ -1347,6 +1384,8 @@ export class TorrentTransport {
     this.probeControls.clear();
     this.httpAgent.destroy();
     this.httpsAgent.destroy();
+    this.publicHttpAgent.destroy();
+    this.publicHttpsAgent.destroy();
     for (const socket of this.sockets) {
       socket.destroy();
     }

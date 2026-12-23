@@ -30,6 +30,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 - Keep the torrent worker available when an HTTPS source closes TCP without completing TLS shutdown in the embedded desktop runtime.
 - Keep a download running when one peer sends corrupt data, or answers too slowly while a magnet link resolves, and stop losing UDP packets on Windows.
+- Refuse local and private addresses for the `xs` metadata sources of magnet links, including after a redirect or a DNS answer. Behind a proxy, which resolves names itself, only literal addresses are checked.
 
 ## [0.2.7] - 2026-10-19
 

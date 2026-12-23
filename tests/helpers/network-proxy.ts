@@ -271,7 +271,8 @@ export async function torrentHttpTransports(source: Awaited<ReturnType<typeof pe
     xs: `http://source.invalid:${server.port}/xs`,
   });
   const direct = new URLSearchParams({
-    xs: `http://127.0.0.1:${server.port}/xs`,
+    tr: `http://127.0.0.1:${server.port}/announce`,
+    xs: `http://source.invalid:${server.port}/xs`,
   });
   return {
     directMagnet: `magnet:?xt=urn:btih:${source.id}&${direct}`,

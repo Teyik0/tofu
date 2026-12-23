@@ -1,5 +1,5 @@
 import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
@@ -9,7 +9,12 @@ import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext } from "./entries";
 import type { OpenOptions as TorrentNetworkOptions } from "./native";
 import { NativeClient } from "./native";
-import { parseTorrentBlocklist, resolveTorrentNetwork, TorrentTransport } from "./network";
+import {
+  parseTorrentBlocklist,
+  privateAddresses,
+  resolveTorrentNetwork,
+  TorrentTransport,
+} from "./network";
 import { defaultTorrentNetwork } from "./network-model";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
@@ -22,28 +27,6 @@ type ResolvedNetwork = Exclude<
 >;
 
 const ipv6Brackets = /^\[|\]$/gu;
-/** Loopback, private, shared, link-local, multicast and reserved ranges; IPv4-mapped IPv6 included. */
-const privateAddresses = new BlockList();
-for (const [network, prefix, type] of [
-  ["0.0.0.0", 8, "ipv4"],
-  ["10.0.0.0", 8, "ipv4"],
-  ["100.64.0.0", 10, "ipv4"],
-  ["127.0.0.0", 8, "ipv4"],
-  ["169.254.0.0", 16, "ipv4"],
-  ["172.16.0.0", 12, "ipv4"],
-  ["192.0.0.0", 24, "ipv4"],
-  ["192.168.0.0", 16, "ipv4"],
-  ["198.18.0.0", 15, "ipv4"],
-  ["224.0.0.0", 3, "ipv4"],
-  ["::", 128, "ipv6"],
-  ["::1", 128, "ipv6"],
-  ["64:ff9b::", 96, "ipv6"],
-  ["fc00::", 7, "ipv6"],
-  ["fe80::", 10, "ipv6"],
-  ["ff00::", 8, "ipv6"],
-] as const) {
-  privateAddresses.addSubnet(network, prefix, type);
-}
 
 /** Reads a bounded torrent file response, cancelling it once it exceeds 8 MiB. */
 async function readTorrentFile(response: Response) {
@@ -356,11 +339,7 @@ export function networkSession(
         detail: "Unable to download the torrent file through the configured network",
       });
     }
-    if (
-      resolved.success.some(({ address, family }) =>
-        privateAddresses.check(address, family === 6 ? "ipv6" : "ipv4"),
-      )
-    ) {
+    if (resolved.success.some(({ address }) => privateAddresses.contains(address))) {
       return problem(403, {
         detail: "Torrent downloads from this device must use a public internet address",
       });

@@ -29,7 +29,7 @@ const fetchExactSource = Effect.fn("TorrentStart.fetchExactSource")(function* (
   infoHash: string,
 ) {
   const response = yield* Effect.tryPromise(() =>
-    connection.fetch(url.href, { signal: AbortSignal.timeout(5000) }),
+    connection.fetch(url.href, { publicOnly: true, signal: AbortSignal.timeout(5000) }),
   );
   if (!(response.ok && response.body)) {
     yield* Effect.tryPromise(() => response.body?.cancel() ?? Promise.resolve());
