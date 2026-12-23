@@ -497,12 +497,14 @@ const make = Effect.gen(function* () {
           if (Result.isFailure(downloaded)) {
             current.status = "available";
             current.error = downloaded.failure.message;
+            yield* report("prepare")(Cause.fail(downloaded.failure));
             return;
           }
           const info = downloaded.success;
           if (info.error || !info.updateReady || info.version !== current.latestVersion) {
             current.status = "available";
             current.error = info.error || "The update could not be prepared";
+            yield* report("prepare")(Cause.fail(new UpdateError({ message: current.error })));
           } else {
             current.status = "ready";
           }

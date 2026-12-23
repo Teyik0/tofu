@@ -33,6 +33,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Refuse local and private addresses for the `xs` metadata sources of magnet links, including after a redirect or a DNS answer. Behind a proxy, which resolves names itself, only literal addresses are checked.
 - Update the zigtorrent SDK to `0.1.3`: a peer is no longer dropped when verifying and writing a piece to a slow disk takes longer than its timeout, and picking a system-reserved port on Windows no longer writes a stack trace to stderr.
 - Publish the result of background update checks to open windows, so the update button no longer spins indefinitely when the interface loads during the startup check.
+- Show the state of an in-app update after each step: the update button now follows the download and offers the restart, and a failed download is logged and shown in its tooltip.
 
 ## [0.2.7] - 2026-10-19
 

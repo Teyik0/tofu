@@ -56,7 +56,7 @@ export function SidebarUpdateAction() {
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const { error: refreshError } = await api.updates.get();
+        const { error: refreshError } = await api.updates.get.live();
         if (refreshError) {
           throw refreshError;
         }
@@ -101,7 +101,7 @@ export function SidebarUpdateAction() {
             </Button>
           }
         />
-        <TooltipContent side="top">{label}</TooltipContent>
+        <TooltipContent side="top">{error ?? label}</TooltipContent>
       </Tooltip>
       <span className="sr-only" role="status">
         {label}
@@ -182,7 +182,7 @@ function useUpdateControls() {
         const feedback = new Promise<void>((resolve) => setTimeout(resolve, 500));
         try {
           await checkMutation.mutateAsync();
-          const { error: refreshError } = await api.updates.get();
+          const { error: refreshError } = await api.updates.get.live();
           if (refreshError) {
             throw refreshError;
           }
@@ -198,7 +198,7 @@ function useUpdateControls() {
       downloadAction.run(async () => {
         if (data?.automatic) {
           await (data.status === "ready" ? install.mutateAsync() : prepare.mutateAsync());
-          const { error: refreshError } = await api.updates.get();
+          const { error: refreshError } = await api.updates.get.live();
           if (refreshError) {
             throw refreshError;
           }
