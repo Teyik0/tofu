@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_22bb61932685b2::t_e9a9b1f10bead2 27
+package.json
+  s_22bb61932685b2::t_2f2bdbaf77835b 52
+src/components/media-player.tsx
+  s_22bb61932685b2::t_d0c7ecf2fde8c1 469-471
+  s_22bb61932685b2::t_f3652699b2782c 38-39,50-54
+  s_22bb61932685b2::t_dde214d74dca92 55
+bun.lock
+  s_22bb61932685b2::t_538bd06715c4cd 27,1068
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c12443b36d270c22fa658ea823ae3f7cd6bc1140",
+  "prompts": {},
+  "sessions": {
+    "s_22bb61932685b2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d0c07933-fdf6-416d-aae6-e399317c0ae0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
