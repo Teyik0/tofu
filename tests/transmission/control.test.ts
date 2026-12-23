@@ -11,6 +11,7 @@ test("a Transmission server is configured, read, and controlled through RPC", as
   using transmission = transmissionServer();
   await using app = await application();
   const { client } = await app.start();
+  success(await client.plugins({ id: "transmission" }).put({ enabled: true }));
 
   const created = success(
     await client.transmission.servers.post({
@@ -140,6 +141,7 @@ test("Transmission credentials reach the daemon and rejections surface as 401", 
   using transmission = transmissionServer({ password: "secret", username: "tofu" });
   await using app = await application();
   const { client } = await app.start();
+  success(await client.plugins({ id: "transmission" }).put({ enabled: true }));
 
   const withoutUsername = await client.transmission.servers.post({
     name: "Remote daemon",
@@ -194,6 +196,7 @@ test("Transmission 4.1 negotiates JSON-RPC 2.0", async () => {
   using transmission = transmissionServer({ mode: "jsonrpc" });
   await using app = await application();
   const { client } = await app.start();
+  success(await client.plugins({ id: "transmission" }).put({ enabled: true }));
   const created = success(
     await client.transmission.servers.post({
       name: "Remote daemon",
@@ -218,6 +221,7 @@ test("a daemon that rejects JSON-RPC methods falls back to the legacy protocol",
   using transmission = transmissionServer({ mode: "jsonrpc-reject" });
   await using app = await application();
   const { client } = await app.start();
+  success(await client.plugins({ id: "transmission" }).put({ enabled: true }));
   const created = success(
     await client.transmission.servers.post({
       name: "Remote daemon",
@@ -236,6 +240,7 @@ test("management devices cannot change limits, choose folders or delete files", 
   using transmission = transmissionServer();
   await using app = await application();
   const { client, url } = await app.start();
+  success(await client.plugins({ id: "transmission" }).put({ enabled: true }));
   const created = success(
     await client.transmission.servers.post({
       name: "Remote daemon",
@@ -308,4 +313,35 @@ test("management devices cannot change limits, choose folders or delete files", 
       ids: [1],
     }),
   );
+});
+
+test("plugin switches control sidebar entries and Transmission access", async () => {
+  using transmission = transmissionServer();
+  await using app = await application();
+  const first = await app.start();
+  const enabledPlugins = async (client: typeof first.client) =>
+    success(await client.state.get({ query: { detail: "false" } })).host?.enabledPlugins;
+  expect(await enabledPlugins(first.client)).toEqual([]);
+  const created = success(
+    await first.client.transmission.servers.post({
+      name: "Remote daemon",
+      origin: transmission.url,
+      rpcPath: "/transmission/rpc",
+    }),
+  );
+  const refused = await first.client.transmission.servers({ id: created.id }).state.get();
+  expect(refused.error?.status).toBe(409);
+  expect(transmission.calls).toEqual([]);
+  await first.stop();
+
+  const second = await app.start();
+  expect(await enabledPlugins(second.client)).toEqual(["transmission"]);
+  success(await second.client.transmission.servers({ id: created.id }).state.get());
+  success(await second.client.plugins({ id: "anilist" }).put({ enabled: true }));
+  success(await second.client.plugins({ id: "transmission" }).put({ enabled: false }));
+  expect(await enabledPlugins(second.client)).toEqual(["anilist"]);
+  await second.stop();
+
+  const third = await app.start();
+  expect(await enabledPlugins(third.client)).toEqual(["anilist"]);
 });

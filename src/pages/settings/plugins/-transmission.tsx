@@ -40,7 +40,7 @@ import {
   rowBody,
   rowIcon,
   TextField,
-} from "./-server-addresses";
+} from "../connections/-server-addresses";
 
 export function TransmissionServers() {
   const [servers, setServers] = useState<TransmissionServer[] | null>(null);
@@ -98,7 +98,7 @@ export function TransmissionServers() {
       ref={attach}
     >
       <div className={header}>
-        <h3 id="transmission-servers-title">Transmission</h3>
+        <h3 id="transmission-servers-title">Transmission servers</h3>
         <Button
           disabled={busy}
           onClick={() => {
@@ -115,8 +115,7 @@ export function TransmissionServers() {
         </Button>
       </div>
       <p className={muted}>
-        Manage torrents running on a transmission-daemon through its RPC interface. Files stay on
-        the daemon host; this server only reads and controls them.
+        Files stay on the daemon host; this server only reads and controls its torrents.
       </p>
       <ErrorAlert message={error} />
       {notice === null ? null : (
@@ -124,11 +123,9 @@ export function TransmissionServers() {
           {notice}
         </p>
       )}
-      {servers === null ? (
-        <p className={muted}>Loading Transmission servers…</p>
-      ) : servers.length === 0 ? (
-        <p className={muted}>No Transmission server configured.</p>
-      ) : (
+      {servers === null ? <p className={muted}>Loading Transmission servers…</p> : null}
+      {servers?.length === 0 ? <p className={muted}>No Transmission server configured.</p> : null}
+      {servers?.length ? (
         <div className={list}>
           {servers.map((server) => (
             <div className={row} key={server.id}>
@@ -181,7 +178,7 @@ export function TransmissionServers() {
             </div>
           ))}
         </div>
-      )}
+      ) : null}
       {editing === null ? null : (
         <ServerDialog
           close={() => setEditing(null)}

@@ -508,7 +508,7 @@ export const AniListPanel = ({
         >
           <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 text-[12px]">
             <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-              {preferenceSummary(formats).map((item) => (
+              {preferenceSummary(formats, sources).map((item) => (
                 <li className={summaryItemClass} key={item}>
                   {item}
                 </li>

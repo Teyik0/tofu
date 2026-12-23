@@ -6,7 +6,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Added
 
-- Control transmission-daemon torrents over RPC from a dedicated Transmission page: list, add magnet links and torrent URLs, pause, resume, remove, choose files, request more peers, and adjust session speed, peer, share-ratio and idle-seeding limits. A detail panel shows files, trackers, peers, magnet links, dates and per-torrent limits. RPC servers and optional credentials are configured in Settings → Connections.
+- Control transmission-daemon torrents over RPC from a dedicated Transmission page: list, add magnet links and torrent URLs, pause, resume, remove, choose files, request more peers, and adjust session speed, peer, share-ratio and idle-seeding limits. A detail panel shows files, trackers, peers, magnet links, dates and per-torrent limits. RPC servers and optional credentials are configured in Settings → Plugins, where Transmission is a plugin that can be turned off; installations with a configured server start with it enabled.
 
 ### Changed
 
@@ -28,6 +28,9 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Hide AniList and Transmission from the sidebar while their plugin is disabled, and update it live in every open window.
+- Hide disabled sources from the source order in preferences and automation rules, keeping their saved rank for when they are enabled again.
+- Stop making an automation wait for a better version from a disabled source.
 - Keep the torrent worker available when an HTTPS source closes TCP without completing TLS shutdown in the embedded desktop runtime.
 - Keep a download running when one peer sends corrupt data, or answers too slowly while a magnet link resolves, and stop losing UDP packets on Windows.
 - Refuse local and private addresses for the `xs` metadata sources of magnet links, including after a redirect or a DNS answer. Behind a proxy, which resolves names itself, only literal addresses are checked.

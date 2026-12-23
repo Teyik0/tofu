@@ -24,6 +24,7 @@ export function usePluginForms(plugins: PluginState[]) {
     anilist: usePluginForm(limit("anilist")),
     c411: usePluginForm(limit("c411")),
     nyaa: usePluginForm(limit("nyaa")),
+    transmission: usePluginForm(limit("transmission")),
     tsundere: usePluginForm(limit("tsundere")),
   };
 }

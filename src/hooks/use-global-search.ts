@@ -54,7 +54,7 @@ export function useGlobalSearch({
   const sourceIds =
     automation && "plugins" in automation
       ? automation.plugins
-          .filter((plugin) => plugin.enabled && plugin.id !== "anilist")
+          .filter((plugin) => plugin.enabled && plugin.source)
           .map((plugin) => plugin.id as SourcePluginId)
       : [];
   const sourceNames: Record<string, string> = Object.fromEntries(

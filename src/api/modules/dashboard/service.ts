@@ -4,6 +4,7 @@ import { Cause, Context, Duration, Effect, Layer, Queue, Schedule, Scope } from 
 import { createLogger } from "evlog";
 
 import { instance } from "../../lib/instance";
+import { Plugins } from "../plugins/service";
 import { RemoteServers } from "../remote-servers/service";
 import { TorrentClient } from "../torrents/service";
 
@@ -31,6 +32,7 @@ function report(component: string, operation: string, error: unknown, serverId?:
 
 const make = Effect.gen(function* () {
   const torrents = yield* TorrentClient;
+  const plugins = yield* Plugins;
   const remote = (yield* RemoteServers).threads;
   const scope = yield* Effect.scope;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
@@ -48,6 +50,10 @@ const make = Effect.gen(function* () {
     const changed = () => Queue.offerUnsafe(wake, undefined);
     yield* Effect.acquireRelease(
       Effect.sync(() => torrents.subscribeChanges(changed)),
+      (unsubscribe) => Effect.sync(unsubscribe),
+    );
+    yield* Effect.acquireRelease(
+      Effect.sync(() => plugins.subscribeChanges(changed)),
       (unsubscribe) => Effect.sync(unsubscribe),
     );
 

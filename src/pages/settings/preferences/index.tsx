@@ -25,5 +25,5 @@ export const route = defineRoute("/settings/preferences/")
     if (!(session && data && "preferences" in data)) {
       return <SettingsSkeleton label="Loading preferences" />;
     }
-    return <GeneralPreferences initialPreferences={data.preferences} />;
+    return <GeneralPreferences initialState={data} />;
   });

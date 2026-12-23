@@ -15,7 +15,6 @@ import { LinkedLibraries } from "./-linked-libraries";
 import { NetworkAccess } from "./-network-access";
 import { OwnConnection } from "./-own-connection";
 import { muted, ServerAddresses } from "./-server-addresses";
-import { TransmissionServers } from "./-transmission";
 
 export const route = defineRoute("/settings/connections/")
   .config({ mode: "ssr" })
@@ -85,7 +84,6 @@ export const route = defineRoute("/settings/connections/")
         <AuthorizedDevices session={session} state={state} />
         {session.capabilities.hostNative ? <DesktopServers /> : null}
         <LinkedLibraries />
-        <TransmissionServers />
         <p className={muted}>
           Devices need both a working connection and an invitation. Turning off remote access keeps
           your local files and downloads.

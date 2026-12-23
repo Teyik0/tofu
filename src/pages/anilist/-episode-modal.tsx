@@ -35,9 +35,7 @@ export function AniListEpisodeModal({
 }) {
   const { data: liveAutomation } = useQuery(api.automation.get.live());
   const currentAutomation = liveAutomation ?? automation;
-  const hasSources = currentAutomation.plugins.some(
-    (plugin) => plugin.enabled && plugin.id !== "anilist",
-  );
+  const hasSources = currentAutomation.plugins.some((plugin) => plugin.enabled && plugin.source);
   const listed = "progress" in entry;
   const canAutomate =
     listed &&
@@ -115,7 +113,7 @@ export function AniListEpisodeModal({
                 reload={releases.reload}
                 rule={rule}
                 setDestinationId={destination.onChange}
-                sources={currentAutomation.plugins.filter((plugin) => plugin.id !== "anilist")}
+                sources={currentAutomation.plugins.filter((plugin) => plugin.source)}
               />
             ) : null}
           </Tabs>

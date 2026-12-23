@@ -3,7 +3,7 @@ import { Clock, Context, Effect, Layer, Result, Schema, Semaphore, Stream } from
 import { HttpClient } from "effect/http";
 import { ElysiaStatus, problem } from "elysia";
 
-import { automationPlugins } from "../../../db/schema";
+import { automationPlugins, transmissionServers } from "../../../db/schema";
 import { Database } from "../../lib/db";
 import { providers } from "../../lib/providers";
 import { normalizeTitle } from "../../lib/title";
@@ -63,6 +63,11 @@ export const plugins: Pick<PluginState, "id" | "name" | "description">[] = [
     name: "Tsundere-Raws",
   },
   { description: "Torznab search with your personal key.", id: "c411", name: "C411" },
+  {
+    description: "Manage torrents running on a transmission-daemon through its RPC interface.",
+    id: "transmission",
+    name: "Transmission",
+  },
 ];
 
 function configureC411Search(url: URL, query: string) {
@@ -85,6 +90,7 @@ const make = Effect.gen(function* () {
   const db = yield* Database;
 
   const servicePlugins = new Map<PluginId, StoredPlugin>();
+  const serviceListeners = new Set<() => void>();
   const serviceLifecycle: { closed: boolean } = { closed: false };
   const serviceRequests = new Map<PluginId, Set<AbortController>>();
   const serviceC411Queue = yield* Semaphore.make(1);
@@ -95,7 +101,14 @@ const make = Effect.gen(function* () {
   >();
   const serviceTsundereQueue = yield* Semaphore.make(1);
   let serviceTsundereCache: { expires: number; releases: FeedRelease[] } | null = null;
+  function serviceSubscribeChanges(listener: () => void) {
+    serviceListeners.add(listener);
+    return () => {
+      serviceListeners.delete(listener);
+    };
+  }
   function serviceSnapshot() {
+    const sources = new Set(serviceSourceIds());
     return Array.from(servicePlugins.values())
       .filter((plugin) => !plugin.removed)
       .map(({ apiKey, callsDay, rssUrl, removed, ...plugin }) => ({
@@ -103,6 +116,7 @@ const make = Effect.gen(function* () {
         callsToday:
           callsDay === new Date(Date.now()).toISOString().slice(0, 10) ? plugin.callsToday : 0,
         hasApiKey: Boolean(apiKey),
+        source: sources.has(plugin.id),
       }));
   }
   function serviceRssSources() {
@@ -209,6 +223,9 @@ const make = Effect.gen(function* () {
       serviceAbort(next.id);
     }
     serviceStorePlugin(next);
+    for (const listener of serviceListeners) {
+      listener();
+    }
     return serviceSnapshot();
   }
   const serviceTest = Effect.fn("Plugins.test")(function* (id: string) {
@@ -661,6 +678,7 @@ const make = Effect.gen(function* () {
       serviceAbort(id);
     }
   }
+  const transmissionAlreadyConfigured = db.select().from(transmissionServers).get() !== undefined;
   for (const plugin of plugins) {
     const row = db
       .select()
@@ -670,6 +688,7 @@ const make = Effect.gen(function* () {
     servicePlugins.set(plugin.id, {
       ...plugin,
       ...defaults,
+      enabled: plugin.id === "transmission" && transmissionAlreadyConfigured,
       ...(row ? decodeStoredPlugin(row.value) : {}),
     });
   }
@@ -702,6 +721,7 @@ const make = Effect.gen(function* () {
     saveRss: serviceSaveRss,
     snapshot: serviceSnapshot,
     sourceIds: serviceSourceIds,
+    subscribeChanges: serviceSubscribeChanges,
     test: serviceTest,
   };
 });

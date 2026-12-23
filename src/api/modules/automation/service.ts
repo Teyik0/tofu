@@ -325,7 +325,7 @@ const make = Effect.gen(function* () {
     const { groups, evaluations } = yield* serviceCandidateGroups(rule, input);
     const decisions: AutomationDecision[] = [];
     for (const [key, releases] of groups) {
-      const decision = serviceChoose(rule, key, releases, evaluations);
+      const decision = serviceChoose(rule, key, releases, evaluations, input.activeSources);
       if (decision) {
         decisions.push(decision);
       }
@@ -432,6 +432,7 @@ const make = Effect.gen(function* () {
     key: string,
     releases: FeedRelease[],
     evaluations: Map<string, Evaluation>,
+    activeSources: SourcePluginId[],
   ) {
     const id = `${rule.id}:${key}`;
     const previous = serviceDecisions.get(id);
@@ -449,10 +450,11 @@ const make = Effect.gen(function* () {
       previous?.approved === true &&
       previous.release.id === release.id &&
       previous.release.sourceId === release.sourceId;
+    const bestAvailable = preferred({ ...rule, sources: activeSources }, release);
     let status: AutomationDecision["status"] = "adding";
     if (!approved && (!rule.automatic || evaluation?.uncertain)) {
       status = "review";
-    } else if (!(approved || preferred(rule, release)) && Date.now() < deadline) {
+    } else if (!(approved || bestAvailable) && Date.now() < deadline) {
       status = "waiting";
     }
     return {

@@ -154,7 +154,7 @@ export function NotificationAutomation({
           draft={draft}
           onChange={setDraft}
           prefix={prefix}
-          sources={automation.plugins.filter((plugin) => plugin.id !== "anilist")}
+          sources={automation.plugins.filter((plugin) => plugin.source)}
         >
           <Field className="mt-5 items-start" orientation="horizontal">
             <Checkbox
