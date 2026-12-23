@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
+import { treaty } from "@elysia/eden";
+import { createSyncClient, furinSync } from "@teyik0/furin/sync/client";
+
+import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { waitFor } from "../helpers/poll";
@@ -68,4 +72,27 @@ test.each([
   await stop();
   expect(notified).toEqual(notifications ? ["99.0.0"] : []);
   expect(await file.json()).toEqual({ notifiedVersion: "99.0.0" });
+});
+
+test("a background check publishes its result to connected clients", async () => {
+  await using app = await application({ entry: "tests/helpers/servers/updates-native-server.ts" });
+  const { child, url } = await app.start({ onMessage: () => undefined });
+  const live = createSyncClient({ url });
+  using cleanup = new DisposableStack();
+  cleanup.defer(live.close);
+  let status: string | undefined;
+  cleanup.defer(
+    live.subscribe(treaty<Api>(url).use(furinSync).api.updates.get.live(), ({ data }) => {
+      status = data?.status;
+    }),
+  );
+  await waitFor(
+    () => status,
+    (value) => value === "idle",
+  );
+  child.send("start");
+  await waitFor(
+    () => status,
+    (value) => value === "available",
+  );
 });

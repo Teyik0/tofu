@@ -170,7 +170,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
         ),
       );
     });
-    await Effect.runPromise(updates.start());
+    await Effect.runPromise(updates.start(sync));
   })
   .onStop(() => {
     Context.get(services, TorrentFolders).events.removeAllListeners("added");

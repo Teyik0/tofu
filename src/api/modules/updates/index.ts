@@ -16,7 +16,7 @@ export const updatesPlugin = new Elysia({
   .use(accessPlugin)
   .use(furinSync(sync))
   .guard({ administration: true, idempotent: false })
-  .get("/", ({ updates }) => updates.snapshot())
+  .get("", ({ updates }) => updates.snapshot())
   .post("/check", ({ updates }) => Effect.runPromise(updates.check()))
   .guard({ owner: true })
   .post("/prepare", ({ updates }) => Effect.runPromise(updates.prepare()))
