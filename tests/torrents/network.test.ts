@@ -182,6 +182,29 @@ test("required peer encryption rejects plaintext and admits encrypted real trans
   );
 });
 
+test("magnet exact sources never reach a local address", async () => {
+  await using source = await peer();
+  using local = torrentHttpSource(source.torrentFile);
+  await using app = await application();
+  const { client } = await app.start();
+  const hints = ["127.0.0.1", "localhost", "[::ffff:127.0.0.1]"].map(
+    (host) => `&xs=${encodeURIComponent(`http://${host}:${local.port}/${source.id}.torrent`)}`,
+  );
+  success(await client.settings.patch({ network: localNetwork }));
+  success(
+    await client.torrents.post({ paused: false, source: `${source.magnet}${hints.join("")}` }),
+  );
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+  expectBytes(
+    await client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+    source.bytes,
+  );
+  expect(local.requests).toEqual([]);
+});
+
 for (const type of ["http", "socks5"] as const) {
   test(`${type} proxy protects tracker, magnet xs redirects and webseed requests`, async () => {
     await using source = await peer();
@@ -224,8 +247,8 @@ for (const type of ["http", "socks5"] as const) {
     const attempts = proxy.requests.length;
     success(await client.torrents.post({ paused: false, source: upstream.directMagnet }));
     await waitFor(
-      () => proxy.requests.length,
-      (count) => count > attempts,
+      () => proxy.requests.slice(attempts).map((request) => request.host),
+      (hosts) => hosts.includes("127.0.0.1") && hosts.includes("source.invalid"),
     );
     await Bun.sleep(250);
     expect(upstream.requests.length).toBe(before);

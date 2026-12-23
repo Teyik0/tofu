@@ -20,7 +20,6 @@ if (release && process.platform === "darwin" && !process.env.ELECTROBUN_DEVELOPE
 // The SDK loads its addon from native/<platform> next to the server bundle's directory.
 const torrentEngine = `native/${process.platform}-${process.arch}/zigtorrent.node`;
 if (!existsSync(join(import.meta.dir, "node_modules/@zigtorrent/sdk", torrentEngine))) {
-  // Windows on ARM64, for example, has no addon in the vendored SDK and cannot be packaged.
   throw new Error(`The zigtorrent SDK has no native addon for ${process.platform}-${process.arch}`);
 }
 const nativeDependencies = /^(?:parse-torrent|electrobun\/main)$/u;
