@@ -49,7 +49,7 @@
     "graphql": "17.1.0",
     "graphql-request": "7.4.0",
     "jotai": "3.1.1",
-    "libvlc-wasm": "0.2.0",
+    "libvlc-wasm": "0.2.1",
     "lucide-react": "1.95.0",
     "parse-torrent": "11.0.24",
     "react": "19.3.1",
@@ -85,8 +85,5 @@
   },
   "engines": {
     "bun": ">=1.4.5"
-  },
-  "patchedDependencies": {
-    "libvlc-wasm@0.2.0": "patches/libvlc-wasm@0.2.0.patch"
   }
 }

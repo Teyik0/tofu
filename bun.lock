@@ -24,7 +24,7 @@
         "graphql": "17.1.0",
         "graphql-request": "7.4.0",
         "jotai": "3.1.1",
-        "libvlc-wasm": "0.2.0",
+        "libvlc-wasm": "0.2.1",
         "lucide-react": "1.95.0",
         "parse-torrent": "11.0.24",
         "react": "19.3.1",
@@ -59,9 +59,6 @@
         "yuku-parser": "0.19.0",
       },
     },
-  },
-  "patchedDependencies": {
-    "libvlc-wasm@0.2.0": "patches/libvlc-wasm@0.2.0.patch",
   },
   "packages": {
     "@ardatan/relay-compiler": ["@ardatan/relay-compiler@13.0.3", "", { "dependencies": { "@babel/runtime": "^8.1.0", "immutable": "^5.1.9", "invariant": "^2.2.4" }, "peerDependencies": { "graphql": "*" } }, "sha512-ESuRrAASIZbih3pSypvNhL32dXTnt9tnOv8gPINRgE7AE5seCqssvEy6+cYf3jWXOD+6Y7877VTJsNpUz2JEtA=="],
@@ -1068,7 +1065,7 @@
 
     "lefthook-windows-x64": ["lefthook-windows-x64@2.3.3", "", { "os": "win32", "cpu": "x64" }, "sha512-liIiNioWnIBElfkr3joUBLBB44ctz3udXedGWmgKXeEYBC0MYKuF/Y9UREg7gQvHgZuT0KLk6Xbn/L1yk2uyNQ=="],
 
-    "libvlc-wasm": ["libvlc-wasm@0.2.0", "", {}, "sha512-MdzgN/krYOIWtHbyyCHZoh8GPoTB1TPbObBltZS/wxMidkppam7yafceqLHq3jOpuTjhpiIUrV5OVq+xXD3VeA=="],
+    "libvlc-wasm": ["libvlc-wasm@0.2.1", "", {}, "sha512-YPWpE2qcY5WIYRKCknbzjj93W5jmlXvSUBmp2W9fzwGpYg37iWnz/nKSxCHvvTEh6E0DLJpRpxWo/GG+pGW5GQ=="],
 
     "lines-and-columns": ["lines-and-columns@1.2.4", "", {}, "sha512-7ylylesZQ/PV29jhEDl3Ufjo6ZX7gCqJr5F7PKrqc93v7fzSymt1BpwEU8nAUXs8qzzvqhbjhK5QZg6Mt/HkBg=="],
 

@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
-import { version as tofuVersion } from "../../package.json";
 import { useMountedLoad } from "../hooks/use-mounted-load";
 import { CanvasVideoFullscreen } from "../lib/canvas-video-fullscreen";
 import { api } from "../lib/client";
@@ -36,9 +35,8 @@ import {
   SelectValue,
 } from "./ui/select";
 
-// The engine is loaded at runtime from the server so its worker and WebAssembly files resolve
-// next to it. Tofu's version also invalidates immutable caches when its engine patch changes.
-const engineUrl = `/api/player/engine/${version}/src/index.js?tofu=${tofuVersion}`;
+const engineUrl = `/api/player/engine/${version}/src/index.js`;
+const engineShutdownTimeout = 500;
 const CHROMIUM_BROWSER = /(?:Chrome|Chromium|Edg)\//u;
 const IOS_BROWSER = /iPhone|iPad|iPod/u;
 
@@ -48,6 +46,12 @@ interface Grant {
   url: string;
 }
 type PlaybackState = "loading" | "playing" | "paused" | "ended" | "error";
+
+function destroyEngine(engine: VLC) {
+  const { worker } = engine as VLC & { worker: Worker };
+  void engine.destroy();
+  setTimeout(() => worker.terminate(), engineShutdownTimeout);
+}
 
 function clock(seconds: number) {
   const total = Number.isFinite(seconds) ? Math.max(Math.floor(seconds), 0) : 0;
@@ -462,8 +466,9 @@ export function MediaPlayer({
         if (audioSession?.type === "playback" && previousAudioType) {
           audioSession.type = previousAudioType;
         }
-        // The engine owns its players and bounds their shutdown before terminating its worker.
-        void engine?.destroy();
+        if (engine) {
+          destroyEngine(engine);
+        }
         void context.close();
       };
     },
