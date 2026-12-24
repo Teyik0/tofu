@@ -12,7 +12,7 @@ mkdirSync(join(directory, "state"), { recursive: true });
 Object.assign(instance, {
   dataDir: join(directory, "state"),
   defaultDownloadPath: join(directory, "downloads"),
-  desktop: false,
+  desktop: process.env.TOFU_TEST_DESKTOP === "1",
   logDirectory: join(directory, "state", "logs"),
   port: Number(testPort),
 });

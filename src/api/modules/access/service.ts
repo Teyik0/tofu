@@ -24,6 +24,7 @@ import {
   LINK_PATHS,
   LOOPBACK_HOSTS,
   LOOPBACK_PEER,
+  MCP_PATHS,
   NATIVE_PATHS,
   readCookie,
 } from "./helpers/admission";
@@ -44,6 +45,12 @@ const SESSION_IDLE = 30 * DAY;
 const SESSION_ABSOLUTE = 365 * DAY;
 const WINDOW_SESSION_ABSOLUTE = 7 * DAY;
 const LAST_SEEN_PRECISION = 10 * 60_000;
+
+const BEARER_PATHS: { [Kind in SessionKind]?: Set<string> } = {
+  link: LINK_PATHS,
+  mcp: MCP_PATHS,
+  native: NATIVE_PATHS,
+};
 
 export type Device = typeof authorizedDevices.$inferSelect;
 type DeviceSession = typeof deviceSessions.$inferSelect;
@@ -268,7 +275,22 @@ const make = Effect.gen(function* () {
       context.peerAddress !== undefined &&
       LOOPBACK_PEER.test(context.peerAddress) &&
       LOOPBACK_HOSTS.has(url.hostname);
+    const authorization = request.headers.get("authorization");
+    const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
     if (!policy.enabled) {
+      const assistant =
+        loopback && bearer && MCP_PATHS.has(url.pathname)
+          ? serviceAuthenticate(bearer, ["mcp"])
+          : null;
+      if (assistant) {
+        callers.set(request, {
+          ...assistant,
+          kind: "device",
+          origin: url.origin,
+          principal: `device:${assistant.device.id}`,
+        });
+        return;
+      }
       if (
         !(context.desktopHost || instance.desktop) &&
         loopback &&
@@ -313,23 +335,17 @@ const make = Effect.gen(function* () {
       callers.set(request, { kind: "anonymous", origin });
       return;
     }
-    const authorization = request.headers.get("authorization");
-    const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
     const cookie = readCookie(
       request.headers.get("cookie"),
       cookieName(serviceIdentity().serverId, secure),
     );
     let authenticated: ReturnType<typeof serviceAuthenticate> = null;
     if (bearer) {
-      authenticated = serviceAuthenticate(bearer, ["native", "link"]);
+      authenticated = serviceAuthenticate(bearer, ["native", "link", "mcp"]);
     } else if (cookie) {
       authenticated = serviceAuthenticate(cookie, ["browser", "window"]);
     }
-    if (
-      authenticated &&
-      (!bearer ||
-        (authenticated.session.kind === "native" ? NATIVE_PATHS : LINK_PATHS).has(url.pathname))
-    ) {
+    if (authenticated && (!bearer || BEARER_PATHS[authenticated.session.kind]?.has(url.pathname))) {
       if (
         !(
           bearer ||

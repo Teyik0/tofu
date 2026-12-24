@@ -63,7 +63,11 @@ export async function application(options?: {
   return {
     directory,
     downloadPath,
-    async start(listen?: { port?: number; onMessage?: (message: unknown) => void }) {
+    async start(listen?: {
+      desktop?: boolean;
+      port?: number;
+      onMessage?: (message: unknown) => void;
+    }) {
       const shutdownPath = join(directory, `shutdown-${crypto.randomUUID()}`);
       const port = listen?.port ?? availablePort();
       const origin = `http://127.0.0.1:${port}`;
@@ -85,6 +89,7 @@ export async function application(options?: {
             NODE_ENV: "development",
             TOFU_DISCOVERY: "0",
             TOFU_TAILSCALE_CLI: join(directory, "tailscale-not-installed"),
+            TOFU_TEST_DESKTOP: listen?.desktop ? "1" : undefined,
             TOFU_TEST_PROVIDER: options?.provider,
             TOFU_TEST_SHUTDOWN: process.platform === "win32" ? shutdownPath : undefined,
           },
@@ -145,7 +150,7 @@ export async function application(options?: {
             }
             try {
               const response = await fetch(`${origin}/.well-known/tofu`);
-              return response.ok ? origin : null;
+              return response.ok || (listen?.desktop && response.status === 403) ? origin : null;
             } catch {
               return null;
             }

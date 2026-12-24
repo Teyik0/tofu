@@ -9,6 +9,7 @@ import { hash } from "../access/helpers/tokens";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
 import { storageRootsServicePlugin } from "../destinations/plugin";
+import { mcpToolPlugin } from "../mcp/helpers/tools";
 import { mediaReaders, streamTorrentFile } from "./helpers/media";
 import { hostDetail, libraryDetail } from "./helpers/projection";
 import type { Settings, SettingsInput } from "./helpers/settings-model";
@@ -58,6 +59,7 @@ export const torrentPlugin = new Elysia({
   .use(torrentServicePlugin)
   .use(storageRootsServicePlugin)
   .use(accessPlugin)
+  .use(mcpToolPlugin)
   .use(furinSync(sync))
   .use(torrentCreationServicePlugin)
   .get("/torrent-network/interfaces", { owner: true }, () =>
@@ -143,6 +145,10 @@ export const torrentPlugin = new Elysia({
   .get(
     "/torrents/:id",
     {
+      mcp: {
+        description: "Return one torrent with its files. Use an id from list_torrents.",
+        name: "get_torrent",
+      },
       playback: true,
     },
     async ({ torrents, params }) => {
@@ -162,7 +168,15 @@ export const torrentPlugin = new Elysia({
   })
   .post(
     "/torrents",
-    { body: createTorrentSchema, management: true },
+    {
+      body: createTorrentSchema,
+      management: true,
+      mcp: {
+        description:
+          "Add a magnet link or the URL of a torrent file, given in source. Choose a destinationId from list_torrents instead of a downloadPath.",
+        name: "add_torrent",
+      },
+    },
     ({ torrents, body, caller, request }) => {
       if (body.downloadPath !== undefined && caller.kind !== "owner") {
         return problem(403, { detail: "Choose one of the server's threads" });
@@ -193,8 +207,10 @@ export const torrentPlugin = new Elysia({
       });
     },
   )
-  .post("/torrents/:id/pause", { management: true }, ({ torrents, params }) =>
-    torrents.pause(params.id),
+  .post(
+    "/torrents/:id/pause",
+    { management: true, mcp: { description: "Pause one torrent.", name: "pause_torrent" } },
+    ({ torrents, params }) => torrents.pause(params.id),
   )
   .put(
     "/torrents/:id/organization",
@@ -219,8 +235,10 @@ export const torrentPlugin = new Elysia({
       return torrents.updateOrganization(params.id, body);
     },
   )
-  .post("/torrents/:id/resume", { management: true }, ({ torrents, params }) =>
-    torrents.resume(params.id),
+  .post(
+    "/torrents/:id/resume",
+    { management: true, mcp: { description: "Resume one torrent.", name: "resume_torrent" } },
+    ({ torrents, params }) => torrents.resume(params.id),
   )
   .patch(
     "/torrents/:id/options",
@@ -267,7 +285,15 @@ export const torrentPlugin = new Elysia({
   )
   .delete(
     "/torrents/:id",
-    { body: removeTorrentSchema, management: true },
+    {
+      body: removeTorrentSchema,
+      management: true,
+      mcp: {
+        description:
+          "Remove one torrent. deleteFiles also deletes its downloaded files, which cannot be undone.",
+        name: "remove_torrent",
+      },
+    },
     ({ torrents, params, body, caller, request }) => {
       if (body.deleteFiles && !(caller.kind === "owner" || caller.device.canDeleteFiles)) {
         return problem(403, { detail: "Deleting downloaded files is not allowed for this device" });

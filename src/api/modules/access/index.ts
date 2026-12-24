@@ -14,6 +14,7 @@ import { instance } from "../../lib/instance";
 import { loggerPlugin } from "../../lib/logger.plugin";
 import { cookieName } from "./helpers/admission";
 import {
+  assistantSchema,
   connectionsUpdateSchema,
   deviceChangeSchema,
   invitationSchema,
@@ -227,6 +228,11 @@ export const accessRoutesPlugin = new Elysia({
     { body: reconnectionDecisionSchema, noStore: true },
     ({ body, caller, devices, params }) =>
       devices.decideReconnection(caller, params.id, params.requestId, body.code, body.approve),
+  )
+  .post(
+    "/access/assistants",
+    { body: assistantSchema, noStore: true },
+    ({ body, caller, devices }) => devices.createAssistant(caller, body),
   )
   .get("/access/devices", ({ devices }) => devices.list())
   .patch("/access/devices/:id", { body: deviceChangeSchema }, ({ body, caller, devices, params }) =>

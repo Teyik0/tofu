@@ -4,12 +4,13 @@ import { AccessControl } from "../service";
 import "@teyik0/furin/server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { ElysiaStatus, problem } from "elysia";
+import type { InferOutput } from "valibot";
 
 import { authorizedDevices, deviceSessions } from "../../../../db/schema";
 import { Database } from "../../../lib/db";
 import { grantsOf, holds } from "../helpers/grants";
 import { hash, randomToken } from "../helpers/tokens";
-import type { DeviceRole } from "../model";
+import type { assistantSchema, DeviceRole } from "../model";
 import type { Caller, Device } from "../service";
 
 export class AuthorizedDevices extends Context.Service<
@@ -136,6 +137,44 @@ const make = Effect.gen(function* () {
       access.interrupt(id);
     }
     return serviceSummary(updated);
+  }
+  function serviceCreateAssistant(editor: Caller, input: InferOutput<typeof assistantSchema>) {
+    const grants = grantsOf(editor);
+    if (!(grants && holds(grants, input))) {
+      return problem(403, { detail: "You can grant only permissions you hold" });
+    }
+    if (input.canDeleteFiles && input.role === "playback") {
+      return problem(400, {
+        detail: "Deleting files requires Management or Administration access",
+      });
+    }
+    const label = input.label.trim();
+    if (!label) {
+      return problem(400, { detail: "Enter an assistant name of 64 characters or fewer" });
+    }
+    const now = Date.now();
+    const id = crypto.randomUUID();
+    const device: Device = {
+      canDeleteFiles: input.canDeleteFiles,
+      createdAt: now,
+      grantVersion: 1,
+      id,
+      invitationId: null,
+      issuer: editor.kind === "device" ? editor.device.id : "owner",
+      kind: "assistant",
+      label,
+      lastSeenAt: now,
+      pairedAt: now,
+      profileId: id,
+      redemptionNonceHash: null,
+      revokedAt: null,
+      role: input.role,
+    };
+    const { token } = db.transaction((tx) => {
+      tx.insert(authorizedDevices).values(device).run();
+      return access.issueSession(id, "mcp");
+    });
+    return { device: serviceSummary(device), token };
   }
   function serviceRevoke(editor: Caller, id: string) {
     const grants = grantsOf(editor);
@@ -349,6 +388,7 @@ const make = Effect.gen(function* () {
   return {
     claimReconnection: serviceClaimReconnection,
     completeReconnection: serviceCompleteReconnection,
+    createAssistant: serviceCreateAssistant,
     createReconnection: serviceCreateReconnection,
     decideReconnection: serviceDecideReconnection,
     list: serviceList,

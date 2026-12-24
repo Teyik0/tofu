@@ -6,6 +6,7 @@ import * as v from "valibot";
 import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
 import { accessPlugin } from "../access/plugin";
+import { mcpToolPlugin } from "../mcp/helpers/tools";
 import { pluginRegistryPlugin } from "../plugins/plugin";
 import { hostDetail, hostState, libraryState } from "../torrents/helpers/projection";
 import { torrentServicePlugin } from "../torrents/plugin";
@@ -19,12 +20,18 @@ export const dashboardPlugin = new Elysia({
   .use(torrentServicePlugin)
   .use(pluginRegistryPlugin)
   .use(accessPlugin)
+  .use(mcpToolPlugin)
   .use(httpPolicyPlugin)
   .use(furinSync(sync))
   .guard({ idempotent: false })
   .get(
     "/state",
     {
+      mcp: {
+        description:
+          'List every torrent with its progress and state, and the destinations downloads are saved to. Send detail: "false" to leave out the files of the first torrent.',
+        name: "list_torrents",
+      },
       noStore: true,
       playback: true,
       query: v.strictObject({ detail: v.optional(v.string()), selected: v.optional(v.string()) }),
