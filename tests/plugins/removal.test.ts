@@ -24,6 +24,7 @@ test("removing Jev migrates saved rules and AniList tracking to local matching",
     "nyaa",
     "tsundere",
     "c411",
+    "v3x",
     "transmission",
   ]);
   expect((await client.plugins({ id: "jev" }).put({ enabled: true })).status).toBe(404);

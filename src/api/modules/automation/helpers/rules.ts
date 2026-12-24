@@ -14,6 +14,7 @@ const feedExpression8 = /tsundere(?:-raws)?/iu;
 const feedExpression9 = /nyaa(?:\.si)?/iu;
 const feedExpression10 = /c411/iu;
 const feedExpression11 = /\b(?:(?:saison|season)\s+|s)(?<season>\d+)\b/iu;
+const feedExpression12 = /\bv3x\b/iu;
 const codecExpression = /\b(?:x26[45]|h[ .]?26[45]|HEVC|AVC|AV1)\b/giu;
 const unrestrictedLanguages =
   /\b(?:(?:any|all|every)\s+languages?|no\s+language\s+restrictions?|(?:toutes?\s+(?:les\s+)?)langues?|sans\s+restriction\s+de\s+langue)\b/iu;
@@ -30,7 +31,7 @@ export const defaultAutomationPreferences: AutomationPreferences = {
   paused: false,
   priority: ["language", "resolution", "source", "codec"],
   resolutions: ["1080p", "720p"],
-  sources: ["tsundere", "nyaa", "c411"],
+  sources: ["tsundere", "nyaa", "c411", "v3x"],
   waitMinutes: 0,
 };
 /** Formats and sources named in the request win over the general preferences. */
@@ -66,6 +67,7 @@ export function interpretLocally(
     { expression: feedExpression8, id: "tsundere" },
     { expression: feedExpression9, id: "nyaa" },
     { expression: feedExpression10, id: "c411" },
+    { expression: feedExpression12, id: "v3x" },
   ];
   const listed = known
     .map((source) => ({ id: source.id, index: query.search(source.expression) }))

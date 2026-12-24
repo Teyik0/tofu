@@ -7,25 +7,29 @@ import { parseRss } from "./feeds";
 
 const urlCredential = /^[a-zA-Z][a-zA-Z\d+.-]*:/u;
 
-/** The API key in `input`, or a returned 400 when a C411 link cannot carry one. */
+const credentialPlugins: Record<CredentialPluginId, { link: string; name: string }> = {
+  c411: { link: "https://c411.org/api/torznab", name: "C411" },
+  v3x: { link: "https://api.v3x.club/torznab/api", name: "V3X" },
+};
+
 export function normalizePluginCredential(id: CredentialPluginId, input: string) {
   const value = input.trim();
-  if (id !== "c411" || !urlCredential.test(value)) {
+  if (!urlCredential.test(value)) {
     return value;
   }
+  const { link, name } = credentialPlugins[id];
   const url = URL.parse(value);
   const keys = url?.searchParams.getAll("apikey");
   if (
-    url?.origin !== "https://c411.org" ||
+    !(url && [link, `${link}/`].includes(`${url.origin}${url.pathname}`)) ||
     url.username ||
     url.password ||
     url.hash ||
-    !["/api/torznab", "/api/torznab/"].includes(url.pathname) ||
     keys?.length !== 1 ||
     !keys[0]?.trim()
   ) {
     return problem(400, {
-      detail: "Paste your C411 API key or a Torznab link from C411 API integrations",
+      detail: `Paste your ${name} API key or a Torznab link from ${name} API integrations`,
     });
   }
   return keys[0].trim();
@@ -33,13 +37,13 @@ export function normalizePluginCredential(id: CredentialPluginId, input: string)
 
 export const validatePluginCredential = Effect.fn("Plugins.validateCredentialResponse")(
   function* (options: { id: CredentialPluginId; apiKey: string; endpoint: string }) {
-    const { apiKey, endpoint } = options;
+    const { apiKey, endpoint, id } = options;
     const http = HttpClient.withScope(yield* HttpClient.HttpClient);
     const url = new URL(endpoint);
     url.searchParams.set("apikey", apiKey);
     url.searchParams.set("t", "search");
     url.searchParams.set("limit", "1");
-    const name = "C411";
+    const { name } = credentialPlugins[id];
     const request = HttpClientRequest.get(url);
     const fetched = yield* Effect.result(
       http
@@ -67,7 +71,7 @@ export const validatePluginCredential = Effect.fn("Plugins.validateCredentialRes
     }
     const parsed = yield* Effect.result(
       response.text.pipe(
-        Effect.flatMap((text) => parseRss(text, "c411")),
+        Effect.flatMap((text) => parseRss(text, id)),
         Effect.asVoid,
       ),
     );

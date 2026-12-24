@@ -26,5 +26,6 @@ export function usePluginForms(plugins: PluginState[]) {
     nyaa: usePluginForm(limit("nyaa")),
     transmission: usePluginForm(limit("transmission")),
     tsundere: usePluginForm(limit("tsundere")),
+    v3x: usePluginForm(limit("v3x")),
   };
 }

@@ -5,7 +5,7 @@ import { ExternalLinkIcon, LoaderCircleIcon } from "lucide-react";
 import { useRef, useState } from "react";
 
 import type { PluginConfiguration, PluginState } from "../../../api/modules/plugins/model";
-import { pluginCredentialPages } from "../../../api/modules/plugins/model";
+import { isCredentialPlugin, pluginCredentialPages } from "../../../api/modules/plugins/model";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button, buttonVariants } from "../../../components/ui/button";
@@ -44,7 +44,8 @@ export function PluginCard({
   const key = keyField.input ?? "";
   const limit = limitField.input ?? String(plugin.dailyLimit);
   const keyInput = useRef<HTMLInputElement>(null);
-  const keyed = plugin.id === "c411";
+  const credentialPage = isCredentialPlugin(plugin.id) ? pluginCredentialPages[plugin.id] : null;
+  const keyed = credentialPage !== null;
   const errorId = `plugin-error-${plugin.id}`;
   const formId = `plugin-form-${plugin.id}`;
   const [feedback, setFeedback] = useState({ error: null as string | null, keyRequired: false });
@@ -69,7 +70,7 @@ export function PluginCard({
       keyInput.current?.focus();
       setPending(false);
       setFeedback({
-        error: "Add your C411 API key before enabling this plugin.",
+        error: `Add your ${plugin.name} API key before enabling this plugin.`,
         keyRequired: true,
       });
       return;
@@ -166,10 +167,12 @@ export function PluginCard({
               orientation="responsive"
             >
               <FieldContent>
-                <FieldLabel htmlFor={`key-${plugin.id}`}>C411 API key or Torznab link</FieldLabel>
+                <FieldLabel htmlFor={`key-${plugin.id}`}>
+                  {plugin.name} API key or Torznab link
+                </FieldLabel>
                 <FieldDescription>
-                  Open C411 API integrations, then paste your key or the full Torznab link. Tofu
-                  extracts the key automatically.
+                  Open {plugin.name} API integrations, then paste your key or the full Torznab link.
+                  Tofu extracts the key automatically.
                 </FieldDescription>
                 <FieldDescription id={`key-help-${plugin.id}`}>
                   {plugin.hasApiKey
@@ -215,11 +218,11 @@ export function PluginCard({
       )}
       {(plugin.enabled || keyed || plugin.id === "anilist") && (
         <div className="flex flex-wrap items-center gap-2.5">
-          {keyed && (
+          {credentialPage !== null && (
             <a
               aria-disabled={isOpening || undefined}
               className={buttonVariants({ size: "sm", variant: "outline" })}
-              href={pluginCredentialPages.c411}
+              href={credentialPage}
               onClick={async (event) => {
                 if (!desktop) {
                   return;
@@ -244,7 +247,7 @@ export function PluginCard({
               target="_blank"
             >
               <ExternalLinkIcon data-icon="inline-start" />
-              Open C411 API integrations
+              Open {plugin.name} API integrations
             </a>
           )}
           {plugin.enabled && plugin.id !== "transmission" ? (

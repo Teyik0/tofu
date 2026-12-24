@@ -1,7 +1,8 @@
 import type { FeedRelease } from "../../discovery/model";
+import { isCredentialPlugin } from "../model";
 
 export function publicRelease(release: FeedRelease) {
-  return release.sourceId === "c411" || release.privateDownload
+  return isCredentialPlugin(release.sourceId) || release.privateDownload
     ? {
         ...release,
         downloadUrl: `private:${release.sourceId}:${release.id}`,

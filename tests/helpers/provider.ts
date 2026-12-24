@@ -11,6 +11,7 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
     notificationRequests: { variables: Record<string, unknown>; token: string | null }[];
     notifications: { type: string; [key: string]: unknown }[];
     unreadCount: number;
+    v3xRequests: string[];
     notes: string;
     progress: number;
     listed: boolean;
@@ -32,6 +33,7 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
     published: true,
     status: "CURRENT",
     unreadCount: 2,
+    v3xRequests: [],
     writes: [],
   };
   const media = {
@@ -96,6 +98,28 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
         return new Response("<rss><channel></channel></rss>", {
           headers: { "content-type": "application/rss+xml" },
         });
+      }
+      if (new URL(request.url).pathname.startsWith("/v3x")) {
+        const url = new URL(request.url);
+        state.v3xRequests.push(`${url.pathname}${url.search}`);
+        if (url.searchParams.get("apikey") !== "test-v3x-key") {
+          return Response.json(
+            { error: "Invalid API Key or missing 'torznab' scope" },
+            { status: 401 },
+          );
+        }
+        if (url.pathname === "/v3x/download" && source) {
+          return new Response(new Uint8Array(source.torrentFile), {
+            headers: { "content-type": "application/x-bittorrent" },
+          });
+        }
+        const item = source
+          ? `<item><title>Example.S01E01.VOSTFR.1080p.x264</title><guid isPermaLink="true">https://v3x.club/torrents/example-id</guid><link>${url.origin}/v3x/download?id=example-id&amp;apikey=test-v3x-key</link><torznab:attr name="size" value="65536"/><torznab:attr name="seeders" value="12"/><torznab:attr name="infohash" value="${source.id}"/></item>`
+          : "";
+        return new Response(
+          `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><title>V3X</title>${item}</channel></rss>`,
+          { headers: { "content-type": "application/rss+xml" } },
+        );
       }
       if (new URL(request.url).pathname === "/nyaa") {
         if (state.failSource) {

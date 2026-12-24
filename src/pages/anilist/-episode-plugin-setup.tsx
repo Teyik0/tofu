@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai";
 import { PlugIcon } from "lucide-react";
 
 import type { PluginState } from "../../api/modules/plugins/model";
+import { isCredentialPlugin } from "../../api/modules/plugins/model";
 import { Button } from "../../components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../../components/ui/empty";
 import { useAsyncAction } from "../../hooks/use-async-action";
@@ -24,7 +25,6 @@ export function EpisodePluginSetup({
   const configure = useMutation((id: string) => api.plugins({ id }).put({ enabled: true }));
   const { action, busy, error } = useAsyncAction("Unable to enable this plugin");
   const anilist = plugins.find((plugin) => plugin.id === "anilist");
-  const c411 = plugins.find((plugin) => plugin.id === "c411");
   const suggested = plugins.filter(
     (plugin) => !plugin.enabled && (hasSources ? plugin.id === "anilist" : plugin.source),
   );
@@ -47,7 +47,7 @@ export function EpisodePluginSetup({
         <>
           <div className="flex flex-col gap-3">
             {suggested
-              .filter((plugin) => plugin.id !== "c411" || plugin.hasApiKey)
+              .filter((plugin) => !isCredentialPlugin(plugin.id) || plugin.hasApiKey)
               .map((plugin) => (
                 <article
                   className="flex items-center justify-between gap-5 max-[520px]:flex-col max-[520px]:items-stretch max-[520px]:gap-2"
@@ -75,18 +75,20 @@ export function EpisodePluginSetup({
                 </article>
               ))}
           </div>
-          {!hasSources && c411 && !c411.hasApiKey ? (
-            <details className="border-border border-t pt-4 [&>article]:mt-4">
-              <summary className="text-muted-foreground cursor-pointer text-[12px]">
-                Set up C411 with an API key
-              </summary>
-              <PluginCard
-                desktop={session.capabilities.hostNative}
-                form={forms.c411}
-                plugin={c411}
-              />
-            </details>
-          ) : null}
+          {suggested.map((plugin) =>
+            isCredentialPlugin(plugin.id) && !plugin.hasApiKey ? (
+              <details className="border-border border-t pt-4 [&>article]:mt-4" key={plugin.id}>
+                <summary className="text-muted-foreground cursor-pointer text-[12px]">
+                  Set up {plugin.name} with an API key
+                </summary>
+                <PluginCard
+                  desktop={session.capabilities.hostNative}
+                  form={forms[plugin.id]}
+                  plugin={plugin}
+                />
+              </details>
+            ) : null,
+          )}
         </>
       ) : (
         <EmptyDescription>Ask this server's administrator to enable a plugin.</EmptyDescription>

@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 
 import type { FeedRelease } from "../../discovery/model";
 import type { SourcePluginId } from "../model";
+import { isCredentialPlugin } from "../model";
 
 const feedExpression1 = /^(?<value>[\d.]+)\s*(?<unit>Bytes|B|KiB|MiB|GiB|TiB|KB|MB|GB)$/iu;
 const feedExpression2 = /\bS(?<season>\d{1,3})E(?<episode>\d{1,4})\b/iu;
@@ -221,15 +222,16 @@ export const parseRss = Effect.fn("Feeds.parseRss")(function* (
       {
         ...releaseMetadata(item.title),
         downloadUrl,
-        id:
-          sourceId === "c411"
-            ? Bun.SHA256.hash(String(guid ?? downloadUrl), "hex")
-            : String(guid ?? downloadUrl),
+        id: isCredentialPlugin(sourceId)
+          ? Bun.SHA256.hash(String(guid ?? downloadUrl), "hex")
+          : String(guid ?? downloadUrl),
         infoHash: hash(item["nyaa:infoHash"] ?? attribute("infohash")),
         pageUrl: guid?.startsWith("http") ? guid : null,
         publishedAt: date(item.pubDate),
         seeders: numberOrNull(item["nyaa:seeders"] ?? attribute("seeders")),
-        size: numberOrNull(item.size ?? item.enclosure?.["@length"]) ?? fileSize(item["nyaa:size"]),
+        size:
+          numberOrNull(item.size ?? item.enclosure?.["@length"] ?? attribute("size")) ??
+          fileSize(item["nyaa:size"]),
         sourceId,
         title: item.title,
       },

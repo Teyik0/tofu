@@ -11,7 +11,15 @@ import type { FeedRelease } from "../discovery/model";
 import { TorrentClient } from "../torrents/service";
 import { normalizePluginCredential, validatePluginCredential } from "./helpers/credentials";
 import { parseNyaaHtml, parseRss, parseTsundere } from "./helpers/feeds";
-import type { PluginId, PluginState, RssSourceInput, SourcePluginId, StoredPlugin } from "./model";
+import type {
+  CredentialPluginId,
+  PluginId,
+  PluginState,
+  RssSourceInput,
+  SourcePluginId,
+  StoredPlugin,
+} from "./model";
+import { isCredentialPlugin } from "./model";
 
 export class Plugins extends Context.Service<Plugins, Effect.Success<typeof make>>()(
   "tofu/plugins",
@@ -63,6 +71,11 @@ export const plugins: Pick<PluginState, "id" | "name" | "description">[] = [
     name: "Tsundere-Raws",
   },
   { description: "Torznab search with your personal key.", id: "c411", name: "C411" },
+  {
+    description: "Torznab search with a personal key that has the Torznab scope.",
+    id: "v3x",
+    name: "V3X",
+  },
   {
     description: "Manage torrents running on a transmission-daemon through its RPC interface.",
     id: "transmission",
@@ -171,7 +184,7 @@ const make = Effect.gen(function* () {
     }
   }
   function serviceSourceIds() {
-    return ["nyaa", "tsundere", "c411", ...serviceRssSources().map((source) => source.id)];
+    return ["nyaa", "tsundere", "c411", "v3x", ...serviceRssSources().map((source) => source.id)];
   }
   function serviceRecordCheck(id: PluginId, error: string | null) {
     const plugin = servicePlugins.get(id);
@@ -210,7 +223,7 @@ const make = Effect.gen(function* () {
       apiKey: input.apiKey === undefined ? plugin.apiKey : input.apiKey.trim(),
       error: null,
     };
-    if (next.enabled && id === "c411" && !next.apiKey) {
+    if (next.enabled && isCredentialPlugin(id) && !next.apiKey) {
       return problem(400, { detail: "Add your API key before enabling this plugin" });
     }
     if (id === "tsundere") {
@@ -229,7 +242,7 @@ const make = Effect.gen(function* () {
     return serviceSnapshot();
   }
   const serviceTest = Effect.fn("Plugins.test")(function* (id: string) {
-    if (!(id === "nyaa" || id === "tsundere" || id === "c411" || servicePlugins.get(id)?.rssUrl)) {
+    if (!serviceSourceIds().includes(id)) {
       return problem(404, { detail: "Unknown plugin" });
     }
     serviceForgetSearches(id);
@@ -246,7 +259,7 @@ const make = Effect.gen(function* () {
     id: string,
     input: { apiKey?: string; enabled: boolean; dailyLimit?: number },
   ) {
-    if (id !== "c411") {
+    if (!isCredentialPlugin(id)) {
       return problem(400, { detail: "This plugin does not use an API key" });
     }
     const plugin = servicePlugins.get(id);
@@ -492,7 +505,7 @@ const make = Effect.gen(function* () {
     if (plugin.rssUrl) {
       return yield* serviceRssCatalog(sourceId, query, plugin);
     }
-    if (sourceId !== "nyaa" && sourceId !== "tsundere" && sourceId !== "c411") {
+    if (sourceId !== "nyaa" && sourceId !== "tsundere" && !isCredentialPlugin(sourceId)) {
       return problem(409, { detail: "Plugin unavailable" });
     }
     if (sourceId === "tsundere") {
@@ -503,8 +516,13 @@ const make = Effect.gen(function* () {
       url.searchParams.set("page", "rss");
       url.searchParams.set("q", query);
     }
-    if (sourceId === "c411") {
-      configureC411Search(url, query);
+    if (isCredentialPlugin(sourceId)) {
+      if (sourceId === "c411") {
+        configureC411Search(url, query);
+      } else {
+        url.searchParams.set("t", "search");
+        url.searchParams.set("q", query);
+      }
       url.searchParams.set("apikey", plugin.apiKey);
       url.searchParams.set("limit", "100");
     }
@@ -604,7 +622,7 @@ const make = Effect.gen(function* () {
     return result instanceof ElysiaStatus ? result : structuredClone(result);
   });
   const serviceValidateCredential = Effect.fn("Plugins.validateCredential")(function* (
-    id: "c411",
+    id: CredentialPluginId,
     input: string,
     plugin: StoredPlugin,
   ) {
@@ -615,7 +633,8 @@ const make = Effect.gen(function* () {
     if (!apiKey) {
       return problem(400, { detail: "Paste your API key before validating the connection" });
     }
-    const validated = yield* serviceRequest(id, 15_000, serviceReserveC411(), (controller) =>
+    const reserve = id === "c411" ? serviceReserveC411() : null;
+    const validated = yield* serviceRequest(id, 15_000, reserve, (controller) =>
       Effect.gen(function* () {
         const rejected = yield* validatePluginCredential({
           apiKey,

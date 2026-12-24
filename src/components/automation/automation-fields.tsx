@@ -18,6 +18,7 @@ export const sourceNames: Record<SourcePluginId, string> = {
   c411: "C411",
   nyaa: "Nyaa",
   tsundere: "Tsundere-Raws",
+  v3x: "V3X",
 };
 const criterionNames: Record<AutomationCriterion, string> = {
   codec: "Codec",

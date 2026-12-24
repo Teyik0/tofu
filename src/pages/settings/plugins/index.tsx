@@ -128,7 +128,7 @@ function PluginSections({ desktop, state }: { desktop: boolean; state: Automatio
   );
   return (
     <>
-      {group("Torrent sources", ["nyaa", "tsundere", "c411"])}
+      {group("Torrent sources", ["nyaa", "tsundere", "c411", "v3x"])}
       <RssSources />
       {group("Account integrations", ["anilist"])}
       {group("Torrent clients", ["transmission"])}

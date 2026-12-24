@@ -36,15 +36,20 @@ export const rssSourceSchema = v.strictObject({
 
 export type RssSourceInput = v.InferOutput<typeof rssSourceSchema>;
 
-export const pluginCredentialPages: Record<CredentialPluginId, string> = {
+export const pluginCredentialPages = {
   c411: "https://c411.org/user/integrations",
+  v3x: "https://v3x.club/settings?tab=integrations",
 };
+
+export function isCredentialPlugin(id: string): id is CredentialPluginId {
+  return Object.hasOwn(pluginCredentialPages, id);
+}
 
 export type SourcePluginId = string;
 
 export type PluginId = SourcePluginId | "anilist" | "transmission";
 
-export type CredentialPluginId = "c411";
+export type CredentialPluginId = keyof typeof pluginCredentialPages;
 
 export interface StoredPlugin extends Omit<PluginState, "source"> {
   apiKey: string;

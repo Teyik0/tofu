@@ -8,7 +8,12 @@ import { httpPolicyPlugin } from "../../lib/http-policy";
 import { openExternalUrl } from "../../lib/native-opening";
 import { accessPlugin } from "../access/plugin";
 import { anilistServicePlugin } from "../anilist/plugin";
-import { pluginConfigurationSchema, pluginCredentialPages, rssSourceSchema } from "./model";
+import {
+  isCredentialPlugin,
+  pluginConfigurationSchema,
+  pluginCredentialPages,
+  rssSourceSchema,
+} from "./model";
 
 export const pluginsPlugin = new Elysia({
   name: "tofu-plugins-api",
@@ -26,7 +31,7 @@ export const pluginsPlugin = new Elysia({
     "/plugins/:id/credentials/open",
     { idempotent: false },
     async ({ caller, desktop, params }) => {
-      if (params.id !== "c411") {
+      if (!isCredentialPlugin(params.id)) {
         return problem(400, { detail: "This plugin does not use an API key" });
       }
       const url = pluginCredentialPages[params.id];
