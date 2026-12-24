@@ -95,7 +95,8 @@ test("V3X validates its key, hides it from clients and downloads the torrent fil
   const rejected = await v3x.connect.post({ apiKey: "wrong-key", enabled: true });
   expect(rejected.status).toBe(400);
   expect(rejected.error?.value).toMatchObject({
-    detail: "V3X rejected this API key. Generate a new key and try again.",
+    detail:
+      "V3X rejected this API key. Check that it has the Torznab scope, or generate a new key.",
   });
   const requests = upstream.state.v3xRequests.length;
   for (const link of [
@@ -118,7 +119,7 @@ test("V3X validates its key, hides it from clients and downloads the torrent fil
   });
   expect(JSON.stringify(connected)).not.toContain("test-v3x-key");
 
-  const found = success(await client.discover.post({ query: "Example S01E01", sources: ["v3x"] }));
+  const found = success(await client.discover.post({ query: "Example s1e1", sources: ["v3x"] }));
   expect(found.errors).toEqual([]);
   expect(upstream.state.v3xRequests.at(-1)).toBe(
     "/v3x?t=search&q=Example+S01E01&apikey=test-v3x-key&limit=100",

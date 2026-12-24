@@ -26,8 +26,8 @@ export class Plugins extends Context.Service<Plugins, Effect.Success<typeof make
 ) {}
 
 const feedFailure = /^(?:Source unavailable|Invalid RSS feed|RSS feed missing|Invalid JSON feed)/u;
-const c411Season = /\bS(?<season>\d{1,3})(?:E(?<episode>\d{1,4}))?\b/iu;
-const c411Spaces = /\s+/gu;
+const seasonMarker = /\bS(?<season>\d{1,3})(?:E(?<episode>\d{1,4}))?\b/iu;
+const repeatedSpaces = /\s+/gu;
 const decodeStoredPlugin = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
@@ -84,8 +84,10 @@ export const plugins: Pick<PluginState, "id" | "name" | "description">[] = [
 ];
 
 function configureC411Search(url: URL, query: string) {
-  const series = query.match(c411Season);
-  const title = series ? query.replace(c411Season, " ").replace(c411Spaces, " ").trim() : query;
+  const series = query.match(seasonMarker);
+  const title = series
+    ? query.replace(seasonMarker, " ").replace(repeatedSpaces, " ").trim()
+    : query;
   url.searchParams.set("t", series && title ? "tvsearch" : "search");
   url.searchParams.set("q", series && title ? title : query);
   if (series && title) {
@@ -521,7 +523,14 @@ const make = Effect.gen(function* () {
         configureC411Search(url, query);
       } else {
         url.searchParams.set("t", "search");
-        url.searchParams.set("q", query);
+        url.searchParams.set(
+          "q",
+          query.replace(
+            seasonMarker,
+            (_match, season: string, episode?: string) =>
+              `S${season.padStart(2, "0")}${episode ? `E${episode.padStart(2, "0")}` : ""}`,
+          ),
+        );
       }
       url.searchParams.set("apikey", plugin.apiKey);
       url.searchParams.set("limit", "100");

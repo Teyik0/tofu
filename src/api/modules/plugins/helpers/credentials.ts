@@ -7,9 +7,25 @@ import { parseRss } from "./feeds";
 
 const urlCredential = /^[a-zA-Z][a-zA-Z\d+.-]*:/u;
 
-const credentialPlugins: Record<CredentialPluginId, { link: string; name: string }> = {
-  c411: { link: "https://c411.org/api/torznab", name: "C411" },
-  v3x: { link: "https://api.v3x.club/torznab/api", name: "V3X" },
+const credentialPlugins: Record<
+  CredentialPluginId,
+  { links: string[]; name: string; rejectedHelp: string }
+> = {
+  c411: {
+    links: ["https://c411.org/api/torznab", "https://c411.org/api/torznab/"],
+    name: "C411",
+    rejectedHelp: "Generate a new key and try again.",
+  },
+  v3x: {
+    links: [
+      "https://api.v3x.club/torznab",
+      "https://api.v3x.club/torznab/",
+      "https://api.v3x.club/torznab/api",
+      "https://api.v3x.club/torznab/api/",
+    ],
+    name: "V3X",
+    rejectedHelp: "Check that it has the Torznab scope, or generate a new key.",
+  },
 };
 
 export function normalizePluginCredential(id: CredentialPluginId, input: string) {
@@ -17,11 +33,11 @@ export function normalizePluginCredential(id: CredentialPluginId, input: string)
   if (!urlCredential.test(value)) {
     return value;
   }
-  const { link, name } = credentialPlugins[id];
+  const { links, name } = credentialPlugins[id];
   const url = URL.parse(value);
   const keys = url?.searchParams.getAll("apikey");
   if (
-    !(url && [link, `${link}/`].includes(`${url.origin}${url.pathname}`)) ||
+    !(url && links.includes(`${url.origin}${url.pathname}`)) ||
     url.username ||
     url.password ||
     url.hash ||
@@ -43,7 +59,7 @@ export const validatePluginCredential = Effect.fn("Plugins.validateCredentialRes
     url.searchParams.set("apikey", apiKey);
     url.searchParams.set("t", "search");
     url.searchParams.set("limit", "1");
-    const { name } = credentialPlugins[id];
+    const { name, rejectedHelp } = credentialPlugins[id];
     const request = HttpClientRequest.get(url);
     const fetched = yield* Effect.result(
       http
@@ -58,7 +74,7 @@ export const validatePluginCredential = Effect.fn("Plugins.validateCredentialRes
     const response = fetched.success;
     if ([401, 403].includes(response.status)) {
       return problem(400, {
-        detail: `${name} rejected this API key. Generate a new key and try again.`,
+        detail: `${name} rejected this API key. ${rejectedHelp}`,
       });
     }
     if (response.status === 429) {

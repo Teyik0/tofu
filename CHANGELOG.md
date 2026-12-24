@@ -6,7 +6,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Added
 
-- Search and follow releases from the private tracker V3X with a personal API key that has the Torznab scope.
+- Search and follow releases from the private tracker V3X with a personal API key that has the Torznab scope. Saved automation preferences and existing rules keep their sources; select V3X there to follow its releases automatically.
 - Control transmission-daemon torrents over RPC from a dedicated Transmission page: list, add magnet links and torrent URLs, pause, resume, remove, choose files, request more peers, and adjust session speed, peer, share-ratio and idle-seeding limits. A detail panel shows files, trackers, peers, magnet links, dates and per-torrent limits. RPC servers and optional credentials are configured in Settings → Plugins, where Transmission is a plugin that can be turned off; installations with a configured server start with it enabled.
 
 ### Changed

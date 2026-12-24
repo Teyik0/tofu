@@ -27,7 +27,7 @@ const fixtures = [
   },
 ] as const;
 
-for (const source of ["nyaa", "tsundere", "c411"] as const) {
+for (const source of ["nyaa", "tsundere", "c411", "v3x"] as const) {
   test(`${source} preserves airing and finished anime matches, including continuous provider seasons`, async () => {
     await using upstream = releaseProvider();
     upstream.state.entries = [
@@ -46,7 +46,11 @@ for (const source of ["nyaa", "tsundere", "c411"] as const) {
     success(
       await client
         .plugins({ id: source })
-        .put(source === "c411" ? { apiKey: "test-c411-key", enabled: true } : { enabled: true }),
+        .put(
+          source === "c411" || source === "v3x"
+            ? { apiKey: "test-private-key", enabled: true }
+            : { enabled: true },
+        ),
     );
     for (const fixture of fixtures) {
       const result = success(
@@ -54,6 +58,7 @@ for (const source of ["nyaa", "tsundere", "c411"] as const) {
         await client.anilist.entries({ mediaId: fixture.mediaId }).releases.post({}),
       );
       expect(result.errors).toEqual([]);
+      expect(JSON.stringify(result)).not.toContain("test-private-key");
       expect(result.releases).toHaveLength(1);
       expect(result.releases[0]).toMatchObject({
         episode: fixture.episode,
