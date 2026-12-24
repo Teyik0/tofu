@@ -194,7 +194,7 @@ export function AutomationEditor({
             draft={draft}
             onChange={change}
             prefix={prefix}
-            sources={state.plugins.filter((plugin) => plugin.id !== "anilist")}
+            sources={state.plugins.filter((plugin) => plugin.source)}
           >
             <Field
               className="mt-5 items-start [&_[data-slot=checkbox]]:mt-0.5"

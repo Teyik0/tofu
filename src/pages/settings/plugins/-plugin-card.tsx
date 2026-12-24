@@ -247,7 +247,7 @@ export function PluginCard({
               Open C411 API integrations
             </a>
           )}
-          {plugin.enabled ? (
+          {plugin.enabled && plugin.id !== "transmission" ? (
             <Button
               disabled={busy}
               onClick={() => void run({ type: "test" })}
@@ -266,6 +266,17 @@ export function PluginCard({
               variant="outline"
             >
               Open AniList
+            </Button>
+          )}
+          {plugin.id === "transmission" && (
+            <Button
+              onClick={() => {
+                void router.navigate({ to: "/transmission" });
+              }}
+              size="sm"
+              variant="outline"
+            >
+              Open Transmission
             </Button>
           )}
           {plugin.checkedAt !== null && (

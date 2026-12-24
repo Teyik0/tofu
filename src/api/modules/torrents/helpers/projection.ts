@@ -1,3 +1,4 @@
+import type { PluginState } from "../../plugins/model";
 import type { DashboardState, TorrentDetail, TorrentSummary } from "./types";
 
 // Absolute POSIX or Windows paths embedded in engine messages.
@@ -120,8 +121,13 @@ export function libraryState(
   };
 }
 
-export function hostState(state: DashboardState) {
-  return { destinations: state.destinations, session: state.session, settings: state.settings };
+export function hostState(state: DashboardState, plugins: PluginState[]) {
+  return {
+    destinations: state.destinations,
+    enabledPlugins: plugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id),
+    session: state.session,
+    settings: state.settings,
+  };
 }
 
 export type LibraryTorrent = ReturnType<typeof libraryTorrent>;

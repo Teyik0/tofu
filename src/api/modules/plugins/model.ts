@@ -42,11 +42,11 @@ export const pluginCredentialPages: Record<CredentialPluginId, string> = {
 
 export type SourcePluginId = string;
 
-export type PluginId = SourcePluginId | "anilist";
+export type PluginId = SourcePluginId | "anilist" | "transmission";
 
 export type CredentialPluginId = "c411";
 
-export interface StoredPlugin extends PluginState {
+export interface StoredPlugin extends Omit<PluginState, "source"> {
   apiKey: string;
   callsDay: string;
   removed?: boolean;
@@ -63,6 +63,7 @@ export interface PluginState {
   hasApiKey: boolean;
   id: PluginId;
   name: string;
+  source: boolean;
 }
 
 export type PluginConfiguration = v.InferOutput<typeof pluginConfigurationSchema>;

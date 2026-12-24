@@ -6,7 +6,8 @@ import type { LiveState } from "@/api/modules/torrents/helpers/projection";
 
 import { OptionSelect } from "../option-select";
 import { Field, FieldGroup, FieldLabel } from "../ui/field";
-import { PreferenceFields, sourceNames } from "./automation-fields";
+import type { AutomationSource } from "./automation-fields";
+import { availableSources, PreferenceFields, sourceNames } from "./automation-fields";
 
 const languages = [
   { label: "Any language", value: "any" },
@@ -32,7 +33,7 @@ export function CompactAutomationFields({
   destinations: NonNullable<LiveState["host"]>["destinations"];
   children: ReactNode;
   advanced?: ReactNode;
-  sources?: { id: string; name: string }[];
+  sources: AutomationSource[];
 }) {
   const qualities = [...new Set(["2160p", "1080p", "900p", "720p", "480p", ...draft.resolutions])];
   return (
@@ -86,8 +87,10 @@ export function CompactAutomationFields({
       <p className="text-muted-foreground mt-3.5 flex items-center gap-1.5 text-[11px] [&_svg]:size-[13px] [&_svg]:shrink-0">
         <SlidersHorizontalIcon aria-hidden="true" />
         <span>
-          {draft.sources.map((source) => sourceNames[source] ?? source).join(" → ")} ·{" "}
-          {draft.codecs.join(" → ") || "Any codec"}
+          {availableSources(draft.sources, sources)
+            .map((source) => sourceNames[source] ?? source)
+            .join(" → ") || "No enabled source"}{" "}
+          · {draft.codecs.join(" → ") || "Any codec"}
         </span>
       </p>
       {children}

@@ -65,7 +65,7 @@ export function LibrarySettings({
           plugin={plugin}
           preferences={automationState.preferences}
           reload={refresh}
-          sources={automationState.plugins.filter((source) => source.id !== "anilist")}
+          sources={automationState.plugins.filter((source) => source.source)}
           state={state}
           target={target}
         />

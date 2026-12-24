@@ -26,7 +26,7 @@ export function EpisodePluginSetup({
   const anilist = plugins.find((plugin) => plugin.id === "anilist");
   const c411 = plugins.find((plugin) => plugin.id === "c411");
   const suggested = plugins.filter(
-    (plugin) => !plugin.enabled && (hasSources ? plugin.id === "anilist" : plugin.id !== "anilist"),
+    (plugin) => !plugin.enabled && (hasSources ? plugin.id === "anilist" : plugin.source),
   );
   if (hasSources && anilist?.enabled) {
     return null;

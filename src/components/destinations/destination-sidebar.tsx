@@ -187,6 +187,8 @@ export const DestinationSidebar = memo(
     const capabilities = useAtomValue(sessionAtom)?.capabilities;
     const aniListBackPath = useAtomValue(anilistBackPathAtom);
     const aniListHasUpdates = useAtomValue(anilistHasUpdatesAtom);
+    const showAniList = data?.host?.enabledPlugins.includes("anilist") === true;
+    const showTransmission = data?.host?.enabledPlugins.includes("transmission") === true;
     const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
     const serverFilter = capabilities?.hostNative ? selectedServerId : null;
     const showCurrentServer = serverFilter === null || serverFilter === data?.server.id;
@@ -432,43 +434,45 @@ export const DestinationSidebar = memo(
                 })}
             </SidebarMenu>
           </SidebarGroup>
-          {capabilities?.administer ? (
+          {capabilities?.administer && (showAniList || showTransmission) ? (
             <SidebarGroup className="px-3 group-data-[collapsible=icon]:px-0">
               <SidebarGroupLabel>Watch</SidebarGroupLabel>
               <SidebarMenu aria-label="Watch" className="gap-px">
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    aria-label={aniListHasUpdates ? "AniList — new notifications" : "AniList"}
-                    className={cn(NAV_ITEM, "[&>svg]:text-foreground!")}
-                    isActive={active === "anilist"}
-                    render={
-                      <Link
-                        aria-current={active === "anilist" ? "page" : undefined}
-                        resetScroll={false}
-                        to={active === "anilist" ? "/anilist" : aniListBackPath}
-                      />
-                    }
-                    tooltip="AniList"
-                  >
-                    <AniListIcon />
-                    <span>AniList</span>
-                    {aniListHasUpdates ? (
-                      <>
-                        <span
-                          aria-hidden="true"
-                          className="ml-auto rounded-full bg-[#02a9ff] px-[7px] py-px text-[10.5px] font-bold text-white"
-                        >
-                          New
-                        </span>
-                        <i
-                          aria-hidden="true"
-                          className="absolute top-1 right-1 hidden size-[7px] rounded-full bg-[#02a9ff] shadow-[0_0_0_2px_var(--sidebar)] group-data-[collapsible=icon]:block"
+                {showAniList ? (
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      aria-label={aniListHasUpdates ? "AniList — new notifications" : "AniList"}
+                      className={cn(NAV_ITEM, "[&>svg]:text-foreground!")}
+                      isActive={active === "anilist"}
+                      render={
+                        <Link
+                          aria-current={active === "anilist" ? "page" : undefined}
+                          resetScroll={false}
+                          to={active === "anilist" ? "/anilist" : aniListBackPath}
                         />
-                      </>
-                    ) : null}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-                {capabilities?.manage ? (
+                      }
+                      tooltip="AniList"
+                    >
+                      <AniListIcon />
+                      <span>AniList</span>
+                      {aniListHasUpdates ? (
+                        <>
+                          <span
+                            aria-hidden="true"
+                            className="ml-auto rounded-full bg-[#02a9ff] px-[7px] py-px text-[10.5px] font-bold text-white"
+                          >
+                            New
+                          </span>
+                          <i
+                            aria-hidden="true"
+                            className="absolute top-1 right-1 hidden size-[7px] rounded-full bg-[#02a9ff] shadow-[0_0_0_2px_var(--sidebar)] group-data-[collapsible=icon]:block"
+                          />
+                        </>
+                      ) : null}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ) : null}
+                {showTransmission ? (
                   <SidebarMenuItem>
                     <SidebarMenuButton
                       aria-label="Transmission"

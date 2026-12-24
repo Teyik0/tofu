@@ -4,6 +4,7 @@ import { ElysiaStatus, problem } from "elysia";
 
 import { transmissionServers } from "../../../db/schema";
 import { Database } from "../../lib/db";
+import { Plugins } from "../plugins/service";
 import type { RawSession, RawStats, RawTorrent } from "./helpers/mapping";
 import {
   mapSession,
@@ -167,9 +168,13 @@ function addParameters(input: TransmissionAddInput) {
 
 const make = Effect.gen(function* () {
   const db = yield* Database;
+  const plugins = yield* Plugins;
   const sessions: TransmissionSessions = new Map();
 
   function requireServer(serverId: string): Row | TransmissionFailure {
+    if (!plugins.plugin("transmission").enabled) {
+      return problem(409, { detail: "Enable the Transmission plugin in Settings → Plugins" });
+    }
     const row = db
       .select()
       .from(transmissionServers)

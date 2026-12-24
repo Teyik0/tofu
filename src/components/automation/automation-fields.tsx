@@ -6,7 +6,7 @@ import type {
   AutomationDraft,
   AutomationPreferences,
 } from "../../api/modules/automation/model";
-import type { SourcePluginId } from "../../api/modules/plugins/model";
+import type { PluginState, SourcePluginId } from "../../api/modules/plugins/model";
 import { ActionTooltip } from "../action-tooltip";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -25,13 +25,22 @@ const criterionNames: Record<AutomationCriterion, string> = {
   resolution: "Resolution",
   source: "Source",
 };
+export type AutomationSource = Pick<PluginState, "enabled" | "id" | "name">;
+
+export function availableSources(values: SourcePluginId[], sources: AutomationSource[]) {
+  const disabled = new Set(sources.filter((source) => !source.enabled).map((source) => source.id));
+  return values.filter((id) => !disabled.has(id));
+}
+
 /** One-line summary of formats, e.g. "VOSTFR → VF · 1080p → 720p · Nyaa → Tsundere-Raws". */
-export function preferenceSummary(preferences: AutomationPreferences) {
+export function preferenceSummary(preferences: AutomationPreferences, sources: AutomationSource[]) {
   return [
     preferences.languages.join(" → ") || "Any language",
     preferences.resolutions.join(" → ") || "Any resolution",
     preferences.codecs.join(" → ") || "Any codec",
-    preferences.sources.map((id) => sourceNames[id] ?? id).join(" → "),
+    availableSources(preferences.sources, sources)
+      .map((id) => sourceNames[id] ?? id)
+      .join(" → ") || "No enabled source",
   ];
 }
 
@@ -119,16 +128,16 @@ function MoveButtons({
   );
 }
 
-function swap<T>(values: T[], index: number, direction: number) {
-  const next = [...values];
-  const value = next[index];
-  const other = next[index + direction];
-  if (value === undefined || other === undefined) {
+function swap<T>(values: T[], first: T, second: T | undefined) {
+  if (second === undefined) {
     return values;
   }
-  next[index] = other;
-  next[index + direction] = value;
-  return next;
+  return values.map((value) => {
+    if (value === first) {
+      return second;
+    }
+    return value === second ? first : value;
+  });
 }
 
 /** Enabled sources keep their priority order; unchecked ones are listed after them. */
@@ -141,18 +150,30 @@ function SourceOrder({
   id: string;
   values: SourcePluginId[];
   onChange: (values: SourcePluginId[]) => void;
-  sources?: { id: string; name: string }[];
+  sources: AutomationSource[];
 }) {
-  const selectedSources = new Set(values);
-  const names = sources
-    ? Object.fromEntries(sources.map((source) => [source.id, source.name]))
-    : sourceNames;
-  const unused = Object.keys(names).filter((source) => !selectedSources.has(source));
+  const visible = availableSources(values, sources);
+  const selectedSources = new Set(visible);
+  const names = Object.fromEntries(sources.map((source) => [source.id, source.name]));
+  const listed = [
+    ...visible,
+    ...sources
+      .filter((source) => source.enabled && !selectedSources.has(source.id))
+      .map((source) => source.id),
+  ];
+  if (!listed.length) {
+    return (
+      <FieldSet>
+        <FieldLegend variant="label">Sources, in priority order</FieldLegend>
+        <FieldDescription>No source is enabled. Enable one in Plugins.</FieldDescription>
+      </FieldSet>
+    );
+  }
   return (
     <FieldSet>
       <FieldLegend variant="label">Sources, in priority order</FieldLegend>
       <div className="flex flex-col overflow-hidden rounded-[10px] border border-(--line) bg-(--panel)">
-        {[...values, ...unused].map((source, index) => {
+        {listed.map((source, index) => {
           const used = selectedSources.has(source);
           return (
             <div
@@ -162,7 +183,7 @@ function SourceOrder({
             >
               <Checkbox
                 checked={used}
-                disabled={used && values.length === 1}
+                disabled={used && visible.length === 1}
                 id={`${id}-${source}`}
                 onCheckedChange={(checked) =>
                   onChange(
@@ -179,8 +200,8 @@ function SourceOrder({
               {used ? (
                 <MoveButtons
                   first={index === 0}
-                  last={index === values.length - 1}
-                  move={(direction) => onChange(swap(values, index, direction))}
+                  last={index === visible.length - 1}
+                  move={(direction) => onChange(swap(values, source, visible[index + direction]))}
                   name={names[source] ?? source}
                 />
               ) : null}
@@ -216,7 +237,7 @@ function CriteriaOrder({
             <MoveButtons
               first={index === 0}
               last={index === values.length - 1}
-              move={(direction) => onChange(swap(values, index, direction))}
+              move={(direction) => onChange(swap(values, value, values[index + direction]))}
               name={criterionNames[value]}
             />
           </div>
@@ -312,7 +333,7 @@ export function PreferenceFields<Value extends AutomationPreferences>({
   idPrefix: string;
   value: Value;
   onChange: (value: Value) => void;
-  sources?: { id: string; name: string }[];
+  sources: AutomationSource[];
 }) {
   const set = <K extends keyof AutomationPreferences>(key: K, next: Value[K]) =>
     onChange({ ...value, [key]: next });
@@ -423,7 +444,7 @@ export function RuleFields({
   draft: AutomationDraft;
   onChange: (draft: AutomationDraft) => void;
   identity: ReactNode;
-  sources: { id: string; name: string }[];
+  sources: AutomationSource[];
 }) {
   const set = <K extends keyof AutomationDraft>(key: K, value: AutomationDraft[K]) =>
     onChange({ ...draft, [key]: value });

@@ -17,7 +17,7 @@ Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn
 - **Watch anywhere**: browse your library, play media, and sync AniList progress from another device.
 - **Network options**: interface binding, HTTP CONNECT and SOCKS5 proxies, encryption, and IP filters.
 - **Follow releases**: Nyaa, Tsundere-Raws, C411 and RSS/Torznab feeds, with optional AniList automation.
-- **Drive a Transmission daemon**: connect a `transmission-daemon` RPC endpoint (configured by administrators) and manage its torrents from the Transmission page, with session limits restricted to administrators.
+- **Drive a Transmission daemon**: enable the Transmission plugin, connect a `transmission-daemon` RPC endpoint (both configured by administrators) and manage its torrents from the Transmission page, with session limits restricted to administrators.
 - **Safe by default**: files are only deleted when you ask, and everything survives restarts.
 
 Logs are written locally to `logs/` in the data directory (**Settings → General → Open logs folder**) and are never uploaded.
