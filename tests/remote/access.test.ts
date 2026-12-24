@@ -64,7 +64,7 @@ test("an invitation grants device access and revocation invalidates its session"
 });
 
 test("public login pages render without exposing the library or protected endpoints", async () => {
-  await using app = await application();
+  await using app = await application({ entry: "tests/helpers/servers/development-server.ts" });
   const { client, url } = await app.start();
   success(
     await client.connections.put({

@@ -4,7 +4,7 @@ Tofu uses Bun, React/Furin, Elysia, zigtorrent and Electrobun. Use Bun for devel
 
 ## Setup
 
-You need access to the private Teyik0/Tofu repository, Bun 1.4.5, and a Mac with Xcode command-line tools for native builds.
+You need access to the private Teyik0/Tofu repository, Bun 1.5.0, and a Mac with Xcode command-line tools for native builds.
 
 ```sh
 bun install --frozen-lockfile

@@ -25,6 +25,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Install the zigtorrent SDK from npm (`@zigtorrent/sdk@0.1.2`) and remove the vendored archive. The engine refuses web seeds on local network addresses when a magnet link advertises them, and a started download reports `checking_files` until its existing files are scanned.
 - Update to Elysia `2.0.0-rc.11`, `@teyik0/furin@0.9.0-alpha.18`, `@teyik0/furin-electrobun@0.5.0`, TypeBox `1.4.12`, evlog `2.41.0`, Base UI `1.10.0`, TypeScript `7.1.2` and Ultracite `8.4.1`, along with smaller dependency updates.
 - Update the player engine to `libvlc-wasm@0.2.1`, which bounds its HTTP cache, and remove Tofu's patch. Tofu now stops the engine worker itself when a player waiting for missing data does not close within 500 ms.
+- Require Bun 1.5.0 for development, CI and release builds. The desktop app keeps the Bun runtime that Electrobun 2.0.8 embeds.
 
 ### Fixed
 
