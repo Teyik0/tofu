@@ -214,6 +214,7 @@ export function releaseProvider() {
       if (url.pathname === "/nyaa" && rss && state.nyaaRssStatus !== 200) {
         return new Response("RSS unavailable", { status: state.nyaaRssStatus });
       }
+      const apiKey = url.searchParams.get("apikey");
       const escaped = state.entries.map((entry) => ({
         ...entry,
         title: entry.title
@@ -227,7 +228,7 @@ export function releaseProvider() {
         );
       }
       return new Response(
-        `<rss><channel>${escaped.map((entry) => `<item><guid>https://releases.example.test/${entry.id}</guid><title>${entry.title}</title><link>https://releases.example.test/${entry.id}.torrent</link><torznab:attr name="seeders" value="12"/></item>`).join("")}</channel></rss>`,
+        `<rss><channel>${escaped.map((entry) => `<item><guid>https://releases.example.test/${entry.id}</guid><title>${entry.title}</title><link>https://releases.example.test/${entry.id}.torrent${apiKey ? `?apikey=${apiKey}` : ""}</link><torznab:attr name="seeders" value="12"/></item>`).join("")}</channel></rss>`,
         {
           headers: { "content-type": "application/rss+xml" },
         },

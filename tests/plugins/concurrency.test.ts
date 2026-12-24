@@ -44,6 +44,8 @@ test("disabling C411 cancels in-flight and queued requests without retaining the
     (count) => count === 1,
   );
   const queued = client.plugins({ id: "c411" }).test.post();
+  await Bun.sleep(1000);
+  expect(upstream.state.c411Requests).toHaveLength(1);
   success(await client.plugins({ id: "c411" }).put({ enabled: false }));
   const responses = await Promise.all([active, queued]);
   for (const response of responses) {

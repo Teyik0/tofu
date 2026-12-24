@@ -11,4 +11,5 @@ export const providers = {
   ],
   nyaa: "https://nyaa.si/",
   tsundere: "https://tsundere.to/api/v1/feed.json",
+  v3x: "https://api.v3x.club/torznab/api",
 };

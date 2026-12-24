@@ -16,7 +16,7 @@ Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn
 - **Reuse existing files**: seed another torrent from data you already have, through hardlinks, without downloading again.
 - **Watch anywhere**: browse your library, play media, and sync AniList progress from another device.
 - **Network options**: interface binding, HTTP CONNECT and SOCKS5 proxies, encryption, and IP filters.
-- **Follow releases**: Nyaa, Tsundere-Raws, C411 and RSS/Torznab feeds, with optional AniList automation.
+- **Follow releases**: Nyaa, Tsundere-Raws, C411, V3X and RSS/Torznab feeds, with optional AniList automation.
 - **Drive a Transmission daemon**: enable the Transmission plugin, connect a `transmission-daemon` RPC endpoint (both configured by administrators) and manage its torrents from the Transmission page, with session limits restricted to administrators.
 - **Safe by default**: files are only deleted when you ask, and everything survives restarts.
 
@@ -39,6 +39,7 @@ Optional and disabled by default; enable them from **Plugins** in the sidebar.
 | Nyaa          | Torrent search and release feeds                     |
 | Tsundere-Raws | Recent releases from the official JSON feed          |
 | C411          | Torznab search with your API key                     |
+| V3X           | Torznab search with your API key                     |
 | AniList       | Track selected anime from Watching and Plan to Watch |
 
 ## 🛠️ Development
