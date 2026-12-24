@@ -1,0 +1,57 @@
+CHANGELOG.md
+  s_fe27ec4022fa68::t_2298da1433e8cb 10
+README.md
+  s_fe27ec4022fa68::t_b6d050be563de3 18
+bun.lock
+  s_fe27ec4022fa68::t_d48952f4c2ed04 13,16,48,355,357-359,369-370,567-568,865-868,1021,1031-1032,1209,1223-1224,1457,1507-1508,1615-1616,1633-1634,1661-1662,1717
+package.json
+  s_fe27ec4022fa68::t_31be23ef4b7ce9 38,41,73
+src/api/modules/access/helpers/admission.ts
+  s_fe27ec4022fa68::t_ae59d956921806 53-54
+src/api/modules/access/index.ts
+  s_fe27ec4022fa68::t_e7b6c85c7da8ca 17,232-236
+src/api/modules/access/model.ts
+  s_fe27ec4022fa68::t_7cb955f070f489 24-25,36,42
+src/api/modules/access/service.ts
+  s_fe27ec4022fa68::t_ee9d872069ccbf 27,49-54,278-279,281-293,344,348
+src/api/modules/access/services/devices.ts
+  s_fe27ec4022fa68::t_3b0fad073023cf 7,13,141-178,391
+src/api/modules/access/services/invitations.ts
+  s_fe27ec4022fa68::t_221c8e8ced170c 27
+src/api/modules/dashboard/index.ts
+  s_fe27ec4022fa68::t_dab1fe0445c6c4 9,23,30-34
+src/api/modules/discovery/index.ts
+  s_fe27ec4022fa68::t_7e097b6a1f233f 7,18,25-30,38-42
+src/api/modules/mcp/helpers/tools.ts
+  s_fe27ec4022fa68::t_bdee1172474557 1-135
+src/api/modules/mcp/index.ts
+  s_fe27ec4022fa68::t_2698092a093cab 1-49
+src/api/modules/torrents/index.ts
+  s_fe27ec4022fa68::t_4431876e2dd2fa 12,62,148-151,171-179,210-213,238-241,288-296
+src/pages/settings/connections/-authorized-devices.tsx
+  s_fe27ec4022fa68::t_36aba3cf0c0ea9 3,18-22,91-96,122,146-159,201,245-252,451-488,490-492,494-496,970-1106
+src/server.ts
+  s_fe27ec4022fa68::t_ece13dabb26646 18,84
+tests/helpers/app.ts
+  s_fe27ec4022fa68::t_ce1ed5edf3abc6 66-70,92,153
+tests/helpers/preload.ts
+  s_fe27ec4022fa68::t_970f8ee93045a3 15
+tests/remote/assistants.test.ts
+  s_fe27ec4022fa68::t_b5c42493f0552b 1-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7abf053db53245303a33cd45c8af9daf46dad547",
+  "prompts": {},
+  "sessions": {
+    "s_fe27ec4022fa68": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86796f30-2d22-4f92-95b5-70a1498f524f",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
