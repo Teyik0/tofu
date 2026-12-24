@@ -47,6 +47,12 @@ test("source configuration persists, releases are searchable and provider failur
   );
   expect(failed.releases).toEqual([]);
   expect(failed.errors).toEqual([{ message: expect.stringContaining("503"), sourceId: "nyaa" }]);
+  upstream.state.failSource = false;
+  success(await server.client.discover.post({ query: "Example", sources: ["nyaa"] }));
+  await server.stop();
+  server = await app.start();
+  const recovered = success(await server.client.automation.get());
+  expect(recovered.plugins.find((plugin) => plugin.id === "nyaa")?.error).toBeNull();
 });
 
 test("C411 uses Torznab season filters for series searches", async () => {

@@ -579,8 +579,7 @@ const make = Effect.gen(function* () {
           ) {
             return [];
           }
-          plugin.error = null;
-          plugin.checkedAt = Date.now();
+          serviceRecordCheck(sourceId, null);
           return releases;
         }).pipe(Effect.scoped),
     );
