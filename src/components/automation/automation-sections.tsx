@@ -76,7 +76,7 @@ export function AutomationAniListSection({
         plugin={state.plugins.find((plugin) => plugin.id === "anilist")}
         preferences={state.preferences}
         reloadPlugins={reload}
-        sources={state.plugins.filter((source) => source.id !== "anilist")}
+        sources={state.plugins.filter((source) => source.source)}
         target={target}
       />
     </AutomationSectionPanel>
@@ -159,7 +159,7 @@ export function AutomationPreferencesSection({ state }: AutomationPanelProps) {
         description="New rules and AniList tracking start from these settings. Existing rules keep their own; edit a rule to change it."
         title="General preferences"
       />
-      <GeneralPreferences initialPreferences={state.preferences} />
+      <GeneralPreferences initialState={state} />
     </AutomationSectionPanel>
   );
 }

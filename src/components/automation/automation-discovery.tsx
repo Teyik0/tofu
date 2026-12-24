@@ -48,8 +48,7 @@ export function AutomationDiscovery({ state, dashboard, target, onTarget }: Auto
   const destination = dashboard.destinations.find((item) => item.id === target);
   const sourceNames = Object.fromEntries(state.plugins.map((plugin) => [plugin.id, plugin.name]));
   const activeSources = state.plugins.filter(
-    (plugin): plugin is PluginState & { id: SourcePluginId } =>
-      plugin.enabled && plugin.id !== "anilist",
+    (plugin): plugin is PluginState & { id: SourcePluginId } => plugin.enabled && plugin.source,
   );
   const selectedSources = activeSources.filter((plugin) => !excludedSourceIds.has(plugin.id));
   return (

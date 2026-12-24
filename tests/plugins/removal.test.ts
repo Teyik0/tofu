@@ -19,7 +19,13 @@ test("removing Jev migrates saved rules and AniList tracking to local matching",
   await seedLegacyJev(app.directory);
   const { client } = await app.start();
   const state = success(await client.automation.get());
-  expect(state.plugins.map((plugin) => plugin.id)).toEqual(["anilist", "nyaa", "tsundere", "c411"]);
+  expect(state.plugins.map((plugin) => plugin.id)).toEqual([
+    "anilist",
+    "nyaa",
+    "tsundere",
+    "c411",
+    "transmission",
+  ]);
   expect((await client.plugins({ id: "jev" }).put({ enabled: true })).status).toBe(404);
   expect((await client.plugins({ id: "jev" }).test.post()).status).toBe(404);
   expect(state.automations).toContainEqual(

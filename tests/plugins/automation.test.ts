@@ -85,3 +85,45 @@ test("an automation downloads a new matching release into its destination exactl
     expect.objectContaining({ status: "added", torrentId: source.id }),
   );
 });
+
+test("disabled sources leave searches and never delay an automation", async () => {
+  await using source = await peer();
+  await using upstream = provider(source);
+  await using app = await application({
+    entry: "tests/helpers/servers/providers-server.ts",
+    provider: upstream.url,
+  });
+  const { client } = await app.start();
+  success(await client.plugins({ id: "nyaa" }).put({ enabled: true }));
+  const found = success(await client.discover.post({ query: "Example" }));
+  expect(found.releases.map((release) => release.sourceId)).toEqual(["nyaa"]);
+  const rule = success(
+    await client.automations.post({
+      ...defaultAutomationPreferences,
+      codecs: [],
+      destinationId: "default",
+      enabled: true,
+      includeExisting: true,
+      matchMode: "exact",
+      query: "Example",
+      season: null,
+      sources: ["tsundere", "nyaa"],
+      title: "Example",
+      waitMinutes: 60,
+    }),
+  );
+  const ran = success(await client.automations({ id: rule.id }).run.post({}));
+  expect(ran.decisions.map((decision) => decision.status)).toEqual(["added"]);
+
+  success(await client.plugins({ id: "nyaa" }).put({ enabled: false }));
+  expect(success(await client.discover.post({ query: "Example" })).releases).toEqual([]);
+  const refused = await client.discover.add.post({
+    destinationId: "default",
+    id: "episode-1",
+    paused: true,
+    sourceId: "nyaa",
+  });
+  expect(refused.error?.status).toBe(409);
+  const { automations } = success(await client.automation.get());
+  expect(automations.map((item) => item.status)).toEqual(["source-disabled"]);
+});

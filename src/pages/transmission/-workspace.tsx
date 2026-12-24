@@ -268,12 +268,12 @@ function WorkspaceUnconfigured() {
         <EmptyHeader>
           <EmptyTitle>No Transmission server configured</EmptyTitle>
           <EmptyDescription>
-            Add the RPC address of a transmission-daemon in Settings → Connections, then come back
-            here to manage its torrents.
+            Add the RPC address of a transmission-daemon in Settings → Plugins, then come back here
+            to manage its torrents.
           </EmptyDescription>
         </EmptyHeader>
-        <Button nativeButton={false} render={<Link to="/settings/connections" />} variant="outline">
-          Open Connections
+        <Button nativeButton={false} render={<Link to="/settings/plugins" />} variant="outline">
+          Open Plugins
         </Button>
       </Empty>
     </div>

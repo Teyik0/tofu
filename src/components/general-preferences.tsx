@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@teyik0/furin/client";
 import { CheckIcon, LoaderCircleIcon } from "lucide-react";
 import { useState } from "react";
 
-import type { AutomationPreferences } from "../api/modules/automation/model";
+import type { AutomationPreferences, AutomationState } from "../api/modules/automation/model";
 import { usePreferencesForm } from "../hooks/use-preferences-form";
 import { createAutomationMutations } from "../lib/automation-mutations";
 import { api } from "../lib/client";
@@ -15,15 +15,11 @@ import { FieldSet } from "./ui/field";
 
 const mutations = createAutomationMutations(api);
 
-export function GeneralPreferences({
-  initialPreferences,
-}: {
-  initialPreferences: AutomationPreferences;
-}) {
+export function GeneralPreferences({ initialState }: { initialState: AutomationState }) {
   const { data: live } = useQuery(api.automation.get.live());
   const savePreferences = useMutation(mutations.savePreferences);
   const [saved, setSaved] = useState(false);
-  const preferences = live && "preferences" in live ? live.preferences : initialPreferences;
+  const { plugins, preferences } = live && "preferences" in live ? live : initialState;
   const { form, value, setValue } = usePreferencesForm(preferences);
   const dirty = form.isDirty;
   const busy = form.isSubmitting;
@@ -67,7 +63,7 @@ export function GeneralPreferences({
             setValue(next);
             setSaved(false);
           }}
-          sources={live?.plugins.filter((plugin) => plugin.id !== "anilist")}
+          sources={plugins.filter((plugin) => plugin.source)}
           value={value}
         />
       </FieldSet>

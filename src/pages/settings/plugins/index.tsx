@@ -19,6 +19,7 @@ import type { PluginForms } from "../../../lib/plugin-forms";
 import { sessionAtom } from "../../../state/workspace";
 import { PluginCard } from "./-plugin-card";
 import { RssSources } from "./-rss-sources";
+import { TransmissionServers } from "./-transmission";
 
 export const route = defineRoute("/settings/plugins/")
   .config({ mode: "ssr" })
@@ -130,6 +131,10 @@ function PluginSections({ desktop, state }: { desktop: boolean; state: Automatio
       {group("Torrent sources", ["nyaa", "tsundere", "c411"])}
       <RssSources />
       {group("Account integrations", ["anilist"])}
+      {group("Torrent clients", ["transmission"])}
+      {state.plugins.some((plugin) => plugin.id === "transmission" && plugin.enabled) ? (
+        <TransmissionServers />
+      ) : null}
     </>
   );
 }
