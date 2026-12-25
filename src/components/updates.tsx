@@ -22,9 +22,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 function statusText(state: UpdateState) {
   const { status } = state;
   if (status === "downloading") {
-    return state.progress === null
-      ? "Preparing update…"
-      : `Downloading update… ${Math.round(state.progress)}%`;
+    return `Downloading version ${state.latestVersion}…`;
   }
   return status === "ready"
     ? `Version ${state.latestVersion} is ready. Restart to install; your downloads and settings are preserved.`
@@ -95,7 +93,7 @@ export function SidebarUpdateAction() {
               onClick={controls.activate}
               size="icon"
               type="button"
-              variant={available || ready ? "secondary" : "ghost"}
+              variant={available || ready || updating ? "secondary" : "ghost"}
             >
               <UpdateIcon controls={controls} sidebar />
             </Button>
@@ -149,7 +147,7 @@ export function UpdatesPanel({ disabled }: { disabled: boolean }) {
             onClick={() => (available || ready ? void download.download() : check.check())}
             size="sm"
             type="button"
-            variant={available || ready ? "default" : "outline"}
+            variant={available || ready || updating ? "default" : "outline"}
           >
             <UpdateIcon controls={controls} />
             {checkLabel}
@@ -215,7 +213,6 @@ function useUpdateControls() {
   const available = data?.status === "available";
   const ready = data?.status === "ready";
   const updating = data?.status === "downloading" || data?.status === "restarting";
-  const downloading = data?.status === "downloading" || (download.busy && !ready && !updating);
   const activate = () => {
     if (!data || checking || download.busy || updating) {
       return;
@@ -233,7 +230,6 @@ function useUpdateControls() {
     checking,
     data,
     download,
-    downloading,
     loadingError,
     ready,
     updating,
@@ -245,7 +241,9 @@ function sidebarLabel({ data, checking, available, ready, updating, download }: 
   return updating && data
     ? statusText(data)
     : download.busy
-      ? "Starting download…"
+      ? ready
+        ? "Restarting…"
+        : "Starting download…"
       : ready
         ? "Restart to Update"
         : checking
@@ -255,7 +253,7 @@ function sidebarLabel({ data, checking, available, ready, updating, download }: 
             : "Check for updates";
 }
 function panelLabel({ data, checking, available, ready, download }: UpdateControls) {
-  return data?.status === "restarting"
+  return data?.status === "restarting" || (download.busy && ready)
     ? "Restarting…"
     : download.busy || data?.status === "downloading"
       ? "Downloading…"
@@ -279,14 +277,9 @@ function UpdateIcon({
   controls: UpdateControls;
   sidebar?: boolean;
 }) {
-  const { data, download, downloading, updating, available, checking } = controls;
+  const { download, updating, available, checking } = controls;
   const icon = sidebar ? undefined : "inline-start";
-  return downloading ? (
-    <UpdateDownloadIcon
-      progress={data?.status === "downloading" ? data.progress : null}
-      sidebar={sidebar}
-    />
-  ) : updating || download.busy ? (
+  return updating || download.busy ? (
     <LoaderCircleIcon className="motion-safe:animate-spin" data-icon={icon} />
   ) : available && !(sidebar && checking) ? (
     sidebar ? (
@@ -302,41 +295,5 @@ function UpdateIcon({
     )
   ) : (
     <RefreshCwIcon className={checking ? "motion-safe:animate-spin" : undefined} data-icon={icon} />
-  );
-}
-
-function UpdateDownloadIcon({
-  progress,
-  sidebar = false,
-}: {
-  progress: number | null;
-  sidebar?: boolean;
-}) {
-  const value = progress === null ? null : Math.min(100, Math.max(0, progress));
-  return (
-    <span
-      aria-hidden="true"
-      className="group/download relative grid size-6 shrink-0 place-items-center text-(--inbound) data-[sidebar=true]:size-7"
-      data-icon="inline-start"
-      data-indeterminate={value === null}
-      data-sidebar={sidebar}
-    >
-      <span className="absolute inset-0 motion-safe:group-data-[indeterminate=true]/download:animate-spin [&_circle]:fill-none [&_circle]:stroke-[2.5]">
-        <svg aria-hidden="true" className="size-full" viewBox="0 0 32 32">
-          <circle className="stroke-(--progress-track)" cx="16" cy="16" r="14" />
-          <circle
-            className="stroke-current transition-[stroke-dashoffset] duration-600 ease-[ease] [stroke-linecap:round]"
-            cx="16"
-            cy="16"
-            pathLength="100"
-            r="14"
-            strokeDasharray="100"
-            strokeDashoffset={100 - (value ?? 25)}
-            transform="rotate(-90 16 16)"
-          />
-        </svg>
-      </span>
-      <DownloadIcon />
-    </span>
   );
 }
