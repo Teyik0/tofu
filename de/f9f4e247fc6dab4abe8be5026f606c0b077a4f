@@ -1,0 +1,23 @@
+src/api/modules/access/service.ts
+  s_fe27ec4022fa68::t_dacfd3ef84e7a9 281-287,297
+src/pages/settings/connections/-authorized-devices.tsx
+  s_fe27ec4022fa68::t_b43eb24a412204 999-1000
+tests/remote/assistants.test.ts
+  s_fe27ec4022fa68::t_e8e1e740ad703c 185-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "def9f4e247fc6dab4abe8be5026f606c0b077a4f",
+  "prompts": {},
+  "sessions": {
+    "s_fe27ec4022fa68": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "86796f30-2d22-4f92-95b5-70a1498f524f",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
