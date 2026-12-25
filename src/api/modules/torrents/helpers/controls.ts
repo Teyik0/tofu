@@ -223,6 +223,7 @@ export function torrentControls(
       }
       await stop(entry);
       entry.detail.trackers = valid.map(trackerStats);
+      entry.detail.error = entry.detail.storageIssue?.message ?? null;
       if (!entry.paused) {
         await startTorrent(entry);
       }

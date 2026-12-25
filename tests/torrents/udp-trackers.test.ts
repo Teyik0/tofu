@@ -234,3 +234,102 @@ test("replacing trackers on a live torrent announces to the new list without res
   expect(tracker.requests.some((request) => request.infoHash === source.id)).toBe(true);
   expect(success(await client.torrents({ id: source.id }).get()).status).toBe("seeding");
 });
+
+test("a torrent with more trackers than the engine accepts still downloads and accepts tracker edits", async () => {
+  await using source = await peer(128 * 1024);
+  const endpoint = new URLSearchParams(source.magnet.split("?")[1]).get("x.pe");
+  await using tracker = await udpTracker(Number(endpoint?.split(":").at(-1)));
+  await using replacement = await udpTracker(Number(endpoint?.split(":").at(-1)));
+  const unreachable = Array.from(
+    { length: 21 },
+    (_, index) => `udp://127.0.0.1:${index + 1}/announce`,
+  );
+  await using app = await application();
+  const { client } = await app.start();
+  success(await client.settings.patch({ network: localNetwork }));
+  success(
+    await client.torrents.file.post({
+      file: new File([new Uint8Array(source.torrentFile)], "many-trackers.torrent"),
+      paused: "false",
+      trackers: [tracker.url, ...unreachable].join("\n"),
+    }),
+  );
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+  expectBytes(
+    await client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+    source.bytes,
+  );
+  expect(success(await client.torrents({ id: source.id }).host.get()).trackers).toHaveLength(22);
+  success(
+    await client
+      .torrents({ id: source.id })
+      .trackers.put({ urls: [replacement.url, ...unreachable] }),
+  );
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).host.get()).trackers,
+    (trackers) => trackers.some((row) => row.url === replacement.url && row.status === "working"),
+  );
+});
+
+test("a torrent the engine refuses reports its error without blocking other torrents or startup", async () => {
+  await using refused = await peer(undefined, "Refused.mkv");
+  await using healthy = await peer(undefined, "Healthy.mkv");
+  await using app = await application();
+  let server = await app.start();
+  success(await server.client.settings.patch({ network: localNetwork }));
+  success(
+    await server.client.torrents.file.post({
+      file: new File([new Uint8Array(refused.torrentFile)], "refused.torrent"),
+      paused: "false",
+      trackers: "http://user@127.0.0.1:1/announce",
+    }),
+  );
+  const failed = success(await server.client.torrents({ id: refused.id }).get());
+  expect(failed.status).toBe("error");
+  expect(failed.error).toContain("could not start this torrent");
+  success(await server.client.torrents.post({ paused: false, source: healthy.magnet }));
+  await waitFor(
+    async () => success(await server.client.torrents({ id: healthy.id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+  await server.stop();
+  server = await app.start();
+  expect(success(await server.client.state.get()).torrents).toHaveLength(2);
+  expect(success(await server.client.torrents({ id: refused.id }).get()).error).toContain(
+    "could not start this torrent",
+  );
+  const endpoint = new URLSearchParams(refused.magnet.split("?")[1]).get("x.pe");
+  await using tracker = await udpTracker(Number(endpoint?.split(":").at(-1)));
+  success(await server.client.torrents({ id: refused.id }).trackers.put({ urls: [tracker.url] }));
+  await waitFor(
+    async () => success(await server.client.torrents({ id: refused.id }).get()),
+    (torrent) => torrent.status === "seeding" && torrent.error === null,
+  );
+});
+
+test("a refused torrent starts on resume once its trackers were replaced while paused", async () => {
+  await using source = await peer();
+  const endpoint = new URLSearchParams(source.magnet.split("?")[1]).get("x.pe");
+  await using tracker = await udpTracker(Number(endpoint?.split(":").at(-1)));
+  await using app = await application();
+  const { client } = await app.start();
+  success(await client.settings.patch({ network: localNetwork }));
+  success(
+    await client.torrents.file.post({
+      file: new File([new Uint8Array(source.torrentFile)], "refused.torrent"),
+      paused: "false",
+      trackers: "http://user@127.0.0.1:1/announce",
+    }),
+  );
+  expect(success(await client.torrents({ id: source.id }).get()).status).toBe("error");
+  success(await client.torrents({ id: source.id }).pause.post());
+  success(await client.torrents({ id: source.id }).trackers.put({ urls: [tracker.url] }));
+  success(await client.torrents({ id: source.id }).resume.post());
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.status === "seeding" && torrent.error === null,
+  );
+});

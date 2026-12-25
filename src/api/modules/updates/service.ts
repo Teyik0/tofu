@@ -124,7 +124,6 @@ const make = Effect.gen(function* () {
     downloadName: null,
     error: null,
     latestVersion: null,
-    progress: null,
     releaseUrl: null,
     status: "idle",
   };
@@ -478,7 +477,7 @@ const make = Effect.gen(function* () {
       if (pending || current.status !== "available") {
         return problem(409, { detail: "Check for updates before downloading an update" });
       }
-      Object.assign(current, { error: null, progress: null, status: "downloading" });
+      Object.assign(current, { error: null, status: "downloading" });
       const prepared = yield* Effect.cached(
         Effect.gen(function* () {
           const downloaded = yield* Effect.result(
@@ -512,7 +511,6 @@ const make = Effect.gen(function* () {
           Effect.uninterruptible,
           Effect.ensuring(
             Effect.sync(() => {
-              current.progress = null;
               if (preparation === prepared) {
                 preparation = null;
               }
@@ -557,7 +555,6 @@ export interface UpdateState {
   downloadName: string | null;
   error: string | null;
   latestVersion: string | null;
-  progress: number | null;
   releaseUrl: string | null;
   status:
     | "idle"

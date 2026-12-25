@@ -111,6 +111,13 @@ export interface SessionSnapshot {
 }
 
 const signaling = /^wss?:\/\//iu;
+const engineTrackersMax = 16;
+const nativeQueueBelowCapacity = {
+  active_downloads: -1,
+  active_limit: 28,
+  active_seeds: -1,
+  dont_count_slow_torrents: false,
+};
 const priorityValues = { high: 7, normal: 4, skip: 0 } as const;
 const errnoCodes: Record<string, string> = {
   AccessDenied: "EACCES",
@@ -269,6 +276,7 @@ export class NativeClient extends EventEmitter {
     const proxy = options.proxy?.type === "none" ? undefined : options.proxy;
     const socks = proxy?.type === "socks5";
     const settings = await this.engine.apply_settings({
+      ...nativeQueueBelowCapacity,
       // The default mask reports errors only; Tofu consumes lifecycle, storage and tracker events.
       alert_mask: alert_mask([
         "error",
@@ -710,7 +718,9 @@ export class NativeTorrent extends EventEmitter {
     // parse-torrent always writes an announce-list, which the engine rejects when it is empty.
     const text = (value: string | Buffer) =>
       Buffer.concat([Buffer.from(`${Buffer.byteLength(value)}:`), Buffer.from(value)]);
-    const trackers = (parsed?.announce ?? []).filter((url) => !signaling.test(url));
+    const trackers = (parsed?.announce ?? [])
+      .filter((url) => !signaling.test(url))
+      .slice(0, engineTrackersMax);
     await this.client.registerRtc(this.signaling);
     const torrent = parsed?.infoBuffer
       ? new Uint8Array(
@@ -1052,9 +1062,15 @@ export class NativeTorrent extends EventEmitter {
         }
       }
     }
+    const checkInterruptedByQueue =
+      this.seeding &&
+      !this.paused &&
+      current.paused &&
+      current.pieces_verified < current.num_pieces;
     if (
       this.admitted &&
       !this.ready &&
+      !checkInterruptedByQueue &&
       ["downloading", "finished", "seeding"].includes(current.state)
     ) {
       this.ready = true;
@@ -1304,7 +1320,10 @@ export class NativeTorrent extends EventEmitter {
       (async () => {
         const replaced = await engine.replace_trackers(
           handle,
-          urls.filter((url) => !signaling.test(url)).map((url) => ({ url })),
+          urls
+            .filter((url) => !signaling.test(url))
+            .slice(0, engineTrackersMax)
+            .map((url) => ({ url })),
         );
         if (replaced.error) {
           return replaced;
