@@ -21,6 +21,8 @@ export const invitationSchema = v.strictObject({
   role,
 });
 
+export const assistantSchema = v.strictObject({ canDeleteFiles: v.boolean(), label, role });
+
 export const deviceChangeSchema = v.strictObject({
   canDeleteFiles: v.optional(v.boolean()),
   label: v.optional(label),
@@ -31,13 +33,13 @@ export const deviceChangeSchema = v.strictObject({
 export type DeviceRole = v.InferOutput<typeof role>;
 
 /** server: another Tofu server using this one as a playback source for its own AniList. */
-export type DeviceKind = v.InferOutput<typeof pairSchema>["kind"];
+export type DeviceKind = v.InferOutput<typeof pairSchema>["kind"] | "assistant";
 
 /**
  * browser: cookie of a browser device; native: desktop bearer credential; window: desktop WebView
  * cookie; link: bearer credential of a linked server.
  */
-export type SessionKind = "browser" | "native" | "window" | "link";
+export type SessionKind = "browser" | "native" | "window" | "link" | "mcp";
 
 export const sessionTransferSchema = v.strictObject({
   secret: v.pipe(v.string(), v.minLength(43), v.maxLength(43)),

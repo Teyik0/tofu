@@ -50,6 +50,8 @@ export const NATIVE_PATHS = new Set([
   "/api/anilist/oauth/remote-callback",
 ]);
 
+export const MCP_PATHS = new Set(["/mcp"]);
+
 /** Session cookie of one server; names are scoped because cookies ignore ports. */
 export function cookieName(serverId: string, secure: boolean) {
   const suffix = serverId.replaceAll("-", "").slice(0, 16);

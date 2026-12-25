@@ -15,6 +15,7 @@ import { AniListNotifications } from "./api/modules/anilist/services/notificatio
 import { ReleaseAutomation } from "./api/modules/automation/services/release-automation";
 import { StateJournals } from "./api/modules/dashboard/service";
 import { Openings } from "./api/modules/desktop/service";
+import { mcpPlugin } from "./api/modules/mcp";
 import { TorrentFolders } from "./api/modules/torrents/services/folders";
 import { Updates } from "./api/modules/updates/service";
 import { sync } from "./sync";
@@ -80,6 +81,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
       },
     })),
   )
+  .use(mcpPlugin)
   // Background services start once the application listens and stop with it.
   .onStart(() => Effect.runPromise(Context.get(services, StateJournals).startWorkspace(sync)))
   .onStart(() => Effect.runPromise(Context.get(services, StateJournals).startRemote(sync)))

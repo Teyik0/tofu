@@ -15,6 +15,7 @@ Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn
 - **Full control**: queue, speed limits and schedules, file priorities, trackers, categories and tags, seeding limits, renames, and repair of missing data.
 - **Reuse existing files**: seed another torrent from data you already have, through hardlinks, without downloading again.
 - **Watch anywhere**: browse your library, play media, and sync AniList progress from another device.
+- **Control it from an AI assistant**: Tofu is an MCP server. **Settings → Connections → Add an assistant** creates a token with the access you choose and the command that connects Claude Code.
 - **Network options**: interface binding, HTTP CONNECT and SOCKS5 proxies, encryption, and IP filters.
 - **Follow releases**: Nyaa, Tsundere-Raws, C411, V3X and RSS/Torznab feeds, with optional AniList automation.
 - **Drive a Transmission daemon**: enable the Transmission plugin, connect a `transmission-daemon` RPC endpoint (both configured by administrators) and manage its torrents from the Transmission page, with session limits restricted to administrators.

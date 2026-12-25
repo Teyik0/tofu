@@ -24,6 +24,7 @@ const FAILED_CODE_BUCKET = 30;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const sessionKinds: { [Kind in DeviceKind]: SessionKind } = {
+  assistant: "mcp",
   browser: "browser",
   desktop: "native",
   server: "link",

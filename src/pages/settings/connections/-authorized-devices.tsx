@@ -1,5 +1,6 @@
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import {
+  BotIcon,
   CopyIcon,
   GlobeIcon,
   LaptopIcon,
@@ -14,7 +15,11 @@ import * as v from "valibot";
 
 import { holds } from "../../../api/modules/access/helpers/grants";
 import type { DeviceRole } from "../../../api/modules/access/model";
-import { deviceChangeSchema, invitationSchema } from "../../../api/modules/access/model";
+import {
+  assistantSchema,
+  deviceChangeSchema,
+  invitationSchema,
+} from "../../../api/modules/access/model";
 import { ActionTooltip } from "../../../components/action-tooltip";
 import { OptionSelect } from "../../../components/option-select";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
@@ -83,7 +88,12 @@ const expiries = [
   { label: "1 hour", value: "60" },
   { label: "24 hours", value: "1440" },
 ];
-const kindIcons = { browser: GlobeIcon, desktop: LaptopIcon, server: ServerIcon };
+const kindIcons = {
+  assistant: BotIcon,
+  browser: GlobeIcon,
+  desktop: LaptopIcon,
+  server: ServerIcon,
+};
 
 function lastActive(time: number) {
   const minutes = Math.round((Date.now() - time) / 60_000);
@@ -109,6 +119,7 @@ export function AuthorizedDevices({
   const [devices, setDevices] = useState<DeviceSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pairing, setPairing] = useState(false);
+  const [addingAssistant, setAddingAssistant] = useState(false);
   const [managing, setManaging] = useState<DeviceSummary | "others" | null>(null);
   const reload = useCallback(async () => {
     const { data, error: failure } = await api.access.devices.get();
@@ -132,10 +143,20 @@ export function AuthorizedDevices({
     <section aria-labelledby="devices-title" className="flex flex-col gap-2.5" ref={loadDevices}>
       <div className={header}>
         <h3 id="devices-title">Authorized devices</h3>
-        <Button onClick={() => setPairing(true)} variant="outline">
-          <PlusIcon data-icon="inline-start" />
-          Pair a device
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={state === null}
+            onClick={() => setAddingAssistant(true)}
+            variant="outline"
+          >
+            <BotIcon data-icon="inline-start" />
+            Add an assistant
+          </Button>
+          <Button onClick={() => setPairing(true)} variant="outline">
+            <PlusIcon data-icon="inline-start" />
+            Pair a device
+          </Button>
+        </div>
       </div>
       <div aria-busy={devices === null} className={list}>
         <div className={row}>
@@ -177,6 +198,7 @@ export function AuthorizedDevices({
                     <Badge variant="secondary">This session</Badge>
                   ) : null}
                   {device.kind === "server" ? <Badge variant="outline">Linked server</Badge> : null}
+                  {device.kind === "assistant" ? <Badge variant="outline">Assistant</Badge> : null}
                 </div>
                 <p>
                   {`${roles.find((item) => item.value === device.role)?.label}${device.role === "playback" ? "" : device.canDeleteFiles ? " · Can delete files" : " · Cannot delete files"}`}{" "}
@@ -215,6 +237,14 @@ export function AuthorizedDevices({
       {pairing ? (
         <PairDeviceDialog
           close={() => setPairing(false)}
+          onCreated={reload}
+          session={session}
+          state={state}
+        />
+      ) : null}
+      {addingAssistant && state ? (
+        <AssistantDialog
+          close={() => setAddingAssistant(false)}
           onCreated={reload}
           session={session}
           state={state}
@@ -418,47 +448,52 @@ function DeviceDialog({
         </DialogHeader>
         {revoking ? null : (
           <>
-            <Field>
-              <FieldTitle>Open on your device</FieldTitle>
-              {address ? (
-                <div className="flex flex-col gap-3">
-                  {addresses.length > 1 ? (
-                    <OptionSelect
-                      ariaLabel="Server address to open"
-                      disabled={false}
-                      onValueChange={setSelectedAddress}
-                      options={addresses.map((item) => ({
-                        label: `${item.label} · ${item.url}`,
-                        value: item.url,
-                      }))}
-                      value={address.url}
-                    />
-                  ) : null}
-                  {device?.kind === "browser" ? null : (
-                    <QrCode label={`QR code to open ${session.server.name}`} value={address.url} />
-                  )}
-                  <code className={originCode}>{address.url}</code>
+            {device?.kind === "assistant" ? null : (
+              <Field>
+                <FieldTitle>Open on your device</FieldTitle>
+                {address ? (
+                  <div className="flex flex-col gap-3">
+                    {addresses.length > 1 ? (
+                      <OptionSelect
+                        ariaLabel="Server address to open"
+                        disabled={false}
+                        onValueChange={setSelectedAddress}
+                        options={addresses.map((item) => ({
+                          label: `${item.label} · ${item.url}`,
+                          value: item.url,
+                        }))}
+                        value={address.url}
+                      />
+                    ) : null}
+                    {device?.kind === "browser" ? null : (
+                      <QrCode
+                        label={`QR code to open ${session.server.name}`}
+                        value={address.url}
+                      />
+                    )}
+                    <code className={originCode}>{address.url}</code>
+                    <p className={muted}>
+                      Open this address in a browser that is already connected. To connect another
+                      browser, request authorization below.
+                    </p>
+                    {device?.kind === "browser" ? (
+                      <BrowserReconnection
+                        device={device}
+                        key={address.url}
+                        onChanged={onChanged}
+                        origin={address.url}
+                      />
+                    ) : null}
+                  </div>
+                ) : (
                   <p className={muted}>
-                    Open this address in a browser that is already connected. To connect another
-                    browser, request authorization below.
+                    {state
+                      ? "Turn on remote access to show a QR code for this server."
+                      : "Server addresses are not available yet."}
                   </p>
-                  {device?.kind === "browser" ? (
-                    <BrowserReconnection
-                      device={device}
-                      key={address.url}
-                      onChanged={onChanged}
-                      origin={address.url}
-                    />
-                  ) : null}
-                </div>
-              ) : (
-                <p className={muted}>
-                  {state
-                    ? "Turn on remote access to show a QR code for this server."
-                    : "Server addresses are not available yet."}
-                </p>
-              )}
-            </Field>
+                )}
+              </Field>
+            )}
             <Form
               className="flex flex-col gap-4"
               id="device-access-form"
@@ -930,5 +965,143 @@ function BrowserReconnection({
         {request ? "Generate a new QR code" : "Authorize a browser connection"}
       </Button>
     </div>
+  );
+}
+
+function AssistantDialog({
+  session,
+  state,
+  close,
+  onCreated,
+}: {
+  session: ServerSession;
+  state: ConnectionsState;
+  close: () => void;
+  onCreated: () => Promise<void>;
+}) {
+  const form = useForm({
+    initialInput: { canDeleteFiles: false, label: "Claude Code", role: "management" },
+    schema: v.object({
+      canDeleteFiles: assistantSchema.entries.canDeleteFiles,
+      label: v.pipe(v.string(), v.trim(), assistantSchema.entries.label),
+      role: assistantSchema.entries.role,
+    }),
+  });
+  const labelField = useField(form, { path: ["label"] });
+  const roleField = useField(form, { path: ["role"] });
+  const deleteField = useField(form, { path: ["canDeleteFiles"] });
+  const [token, setToken] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const local = `http://${state.listening.hostname}:${state.listening.port}`;
+  const addresses = [{ label: `On ${session.server.name}`, url: local }, ...serverAddresses(state)];
+  const [address, setAddress] = useState(local);
+  const shellAddress = address.replaceAll(/[^\w.:/-]/gu, "\\$&");
+  const command = `claude mcp add --transport http tofu ${shellAddress}/mcp --header "Authorization: Bearer ${token}"`;
+
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+    } catch {
+      setError(`Clipboard unavailable. Select and copy the ${what} below.`);
+    }
+  };
+
+  return (
+    <Dialog onOpenChange={(open) => !open && close()} open>
+      <DialogContent className={dialogClass}>
+        <DialogHeader>
+          <DialogTitle>{token ? "Assistant ready" : "Add an assistant"}</DialogTitle>
+          <DialogDescription>
+            {token
+              ? "Run this command to connect Claude Code, or give the address and the token to another MCP client."
+              : `Let an AI assistant control the torrents of ${session.server.name} through MCP.`}
+          </DialogDescription>
+        </DialogHeader>
+        {token ? (
+          <div className="flex flex-col gap-3">
+            {addresses.length > 1 ? (
+              <OptionSelect
+                ariaLabel="Address the assistant connects to"
+                className="w-full"
+                disabled={false}
+                onValueChange={setAddress}
+                options={addresses.map((item) => ({
+                  label: `${item.label} · ${item.url}`,
+                  value: item.url,
+                }))}
+                value={address}
+              />
+            ) : null}
+            <code className={originCode}>{command}</code>
+            <p className={muted}>
+              Anyone with this token has the access you chose. It cannot be shown again after you
+              close this window, and it stops working after 30 days without use or when you revoke
+              the assistant.
+            </p>
+            {copied ? (
+              <p className={statusLine} role="status">
+                The {copied} is copied.
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <Form
+            className="flex flex-col gap-4"
+            id="assistant-form"
+            of={form}
+            onSubmit={async (input) => {
+              setError(null);
+              const { data, error: failure } = await api.access.assistants.post({
+                ...input,
+                canDeleteFiles: input.role !== "playback" && input.canDeleteFiles,
+              });
+              if (failure) {
+                setError(errorMessage(failure, "Unable to add the assistant"));
+                return;
+              }
+              setToken(data.token);
+              await onCreated();
+            }}
+          >
+            <TextField field={labelField} id="assistant-label" label="Name" maxLength={64} />
+            <GrantFields
+              canDeleteFiles={deleteField}
+              invitation
+              role={roleField}
+              session={session}
+            />
+          </Form>
+        )}
+        <ErrorAlert message={error ?? getDeepError(form)} />
+        <DialogFooter>
+          {token ? (
+            <>
+              <Button onClick={() => void copy(token, "token")} variant="ghost">
+                Copy token
+              </Button>
+              <Button onClick={() => void copy(command, "command")} variant="outline">
+                Copy command
+              </Button>
+              <Button onClick={close}>Done</Button>
+            </>
+          ) : (
+            <>
+              <Button onClick={close} variant="ghost">
+                Cancel
+              </Button>
+              <Button
+                disabled={form.isSubmitting || !labelField.input?.trim()}
+                form="assistant-form"
+                type="submit"
+              >
+                {form.isSubmitting ? "Adding…" : "Add assistant"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
