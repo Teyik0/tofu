@@ -28,6 +28,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Update to Elysia `2.0.0-rc.11`, `@teyik0/furin@0.9.0-alpha.18`, `@teyik0/furin-electrobun@0.5.0`, TypeBox `1.4.12`, evlog `2.41.0`, Base UI `1.10.0`, TypeScript `7.1.2` and Ultracite `8.4.1`, along with smaller dependency updates.
 - Update the player engine to `libvlc-wasm@0.2.1`, which bounds its HTTP cache, and remove Tofu's patch. Tofu now stops the engine worker itself when a player waiting for missing data does not close within 500 ms.
 - Require Bun 1.5.0 for development, CI and release builds. The desktop app keeps the Bun runtime that Electrobun 2.0.8 embeds.
+- Rework the light theme: neutral surfaces, a white workspace without the green tint and glow, a clearer green and orange, visible row hover, and measured text colors at a contrast of 4.5:1 or more. Library folder icons are gray in both themes instead of sharing the upload color.
 
 ### Fixed
 

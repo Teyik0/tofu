@@ -21,10 +21,9 @@ export const rowBody =
   "[&_p]:text-muted-foreground min-w-0 flex-1 [&_p]:mt-1 [&_p]:text-[11px] [&_p]:leading-[1.6] [&>strong]:text-[13px] [&>strong]:font-[550]";
 export const rowTitle =
   "flex flex-wrap items-center gap-[7px] [&_strong]:text-[13px] [&_strong]:font-[550]";
-export const oliveIcon = "size-[19px] shrink-0 text-[#78866e] dark:text-(--olive)";
+export const oliveIcon = "size-[19px] shrink-0 text-(--olive)";
 export const muted = "text-muted-foreground text-[11px] leading-[1.6]";
-export const originCode =
-  "mt-1.5 block font-mono text-[10px] wrap-anywhere text-[#3c5236] dark:text-(--olive)";
+export const originCode = "mt-1.5 block font-mono text-[10px] wrap-anywhere text-(--olive)";
 export const actions = "flex flex-wrap items-center gap-2.5 max-[620px]:[&_button]:min-h-11";
 export const dialogClass = "max-h-[85vh] overflow-y-auto sm:max-w-[440px]";
 export const statusLine =
