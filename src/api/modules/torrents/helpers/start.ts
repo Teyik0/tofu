@@ -441,17 +441,39 @@ export function torrentStart(
     // The expected bytes are read before the native client can report progress.
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
-    const torrent = await client.add(parsed, {
-      complete:
-        entry.detail.files.length > 0 && entry.detail.files.every((file) => file.progress === 1),
-      filePaths: entry.filePaths,
-      path: entry.detail.savePath,
-      paused: checking || entry.paused,
-      priorities: entry.detail.files.map((file) => file.priority),
-      readOnly: entry.readOnly === true,
-      strategy: entry.detail.strategy,
-      verify: checking,
-    });
+    const added = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+          try: () =>
+            client.add(parsed, {
+              complete:
+                entry.detail.files.length > 0 &&
+                entry.detail.files.every((file) => file.progress === 1),
+              filePaths: entry.filePaths,
+              path: entry.detail.savePath,
+              paused: checking || entry.paused,
+              priorities: entry.detail.files.map((file) => file.priority),
+              readOnly: entry.readOnly === true,
+              strategy: entry.detail.strategy,
+              verify: checking,
+            }),
+        }),
+      ),
+    );
+    if (Result.isFailure(added)) {
+      entry.detail.error = `The torrent engine could not start this torrent: ${added.failure.message}`;
+      logOperation("error", {
+        component: "torrent-engine",
+        context: { savePath: entry.detail.savePath, torrentId: entry.detail.id },
+        dataDir: engineOptions.dataDir,
+        error: added.failure,
+        operation: "start",
+      });
+      save(entry);
+      return;
+    }
+    const torrent = added.success;
     entry.torrent = torrent;
     applyRuntimeOptions(entry);
     watchTorrent(entry, torrent, checking, expected);

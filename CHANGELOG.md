@@ -31,6 +31,9 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Start torrents that list more than 16 trackers: the first 16 are announced and the full list is kept. Previously such a torrent made adding others fail and stopped the app from opening at the next launch.
+- Report a torrent the engine refuses as an error on that torrent instead of stopping startup, the queue and other additions.
+- Keep more than five completed torrents seeding, and stop reporting their intact files as missing or invalid after a restart. The engine's own queue parked them before their check finished.
 - Hide AniList and Transmission from the sidebar while their plugin is disabled, and update it live in every open window.
 - Hide disabled sources from the source order in preferences and automation rules, keeping their saved rank for when they are enabled again.
 - Stop making an automation wait for a better version from a disabled source.
