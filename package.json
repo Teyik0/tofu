@@ -1,6 +1,6 @@
 {
   "name": "tofu",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "private": true,
   "description": "Torrent client powered by Bun, Furin, Elysia and Electrobun",
   "bugs": {
