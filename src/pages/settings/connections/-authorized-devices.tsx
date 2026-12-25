@@ -996,7 +996,8 @@ function AssistantDialog({
   const local = `http://${state.listening.hostname}:${state.listening.port}`;
   const addresses = [{ label: `On ${session.server.name}`, url: local }, ...serverAddresses(state)];
   const [address, setAddress] = useState(local);
-  const command = `claude mcp add --transport http tofu ${address}/mcp --header "Authorization: Bearer ${token}"`;
+  const shellAddress = address.replaceAll(/[^\w.:/-]/gu, "\\$&");
+  const command = `claude mcp add --transport http tofu ${shellAddress}/mcp --header "Authorization: Bearer ${token}"`;
 
   const copy = async (text: string, what: string) => {
     try {

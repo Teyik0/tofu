@@ -278,10 +278,13 @@ const make = Effect.gen(function* () {
     const authorization = request.headers.get("authorization");
     const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
     if (!policy.enabled) {
-      const assistant =
-        loopback && bearer && MCP_PATHS.has(url.pathname)
-          ? serviceAuthenticate(bearer, ["mcp"])
-          : null;
+      const direct =
+        loopback &&
+        !["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"].some((name) =>
+          request.headers.has(name),
+        );
+      const mcp = MCP_PATHS.has(url.pathname);
+      const assistant = direct && mcp && bearer ? serviceAuthenticate(bearer, ["mcp"]) : null;
       if (assistant) {
         callers.set(request, {
           ...assistant,
@@ -291,13 +294,7 @@ const make = Effect.gen(function* () {
         });
         return;
       }
-      if (
-        !(context.desktopHost || instance.desktop) &&
-        loopback &&
-        !["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"].some((name) =>
-          request.headers.has(name),
-        )
-      ) {
+      if (direct && !(mcp || context.desktopHost || instance.desktop)) {
         const origin = request.headers.get("origin");
         if (
           request.method !== "GET" &&

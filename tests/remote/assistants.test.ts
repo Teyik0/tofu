@@ -182,3 +182,27 @@ test("an assistant token opens only the MCP endpoint of a shared server until it
     ).status,
   ).toBe(401);
 });
+
+test("a server without remote access refuses a revoked, missing or forwarded assistant token", async () => {
+  await using app = await application();
+  const { client, url } = await app.start();
+  const created = success(
+    await client.access.assistants.post({
+      canDeleteFiles: false,
+      label: "Claude Code",
+      role: "playback",
+    }),
+  );
+  const authorization = `Bearer ${created.token}`;
+  await assistant(url, created.token);
+  const forwarded = await fetch(`${url}/mcp`, {
+    headers: { authorization, "x-forwarded-for": "203.0.113.7" },
+    method: "POST",
+  });
+  expect(forwarded.status).toBe(403);
+  expect((await fetch(`${url}/mcp`, { method: "POST" })).status).toBe(403);
+
+  success(await client.access.devices({ id: created.device.id }).delete());
+  const revoked = await fetch(`${url}/mcp`, { headers: { authorization }, method: "POST" });
+  expect(revoked.status).toBe(403);
+});
