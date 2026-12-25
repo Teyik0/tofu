@@ -337,7 +337,7 @@ export function TorrentLibraryList({ model }: { model: ReturnType<typeof useTorr
           return (
             <li
               className={cn(
-                "group/row relative isolate flex items-center rounded-xl transition-[background-color,box-shadow] duration-150 ease-[ease] [--reveal:0] hover:bg-(--panel) hover:[--reveal:1] has-focus-visible:[--reveal:1]",
+                "group/row relative isolate flex items-center rounded-xl transition-[background-color,box-shadow] duration-150 ease-[ease] [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]",
                 selected &&
                   "bg-(--panel) shadow-(--raised-shadow) after:absolute after:inset-y-3.5 after:-left-1.5 after:w-[3px] after:rounded-[3px] after:bg-(--status)",
               )}
@@ -635,7 +635,7 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
           const RootIcon = open ? FolderOpenIcon : FolderIcon;
           return (
             <li key={root.id}>
-              <div className="group/row flex h-9 items-center gap-1.5 rounded-[10px] pr-2 pl-1 transition-colors duration-150 [--reveal:0] hover:bg-(--panel) hover:[--reveal:1] has-focus-visible:[--reveal:1]">
+              <div className="group/row flex h-9 items-center gap-1.5 rounded-[10px] pr-2 pl-1 transition-colors duration-150 [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]">
                 <button
                   aria-expanded={open}
                   aria-label={`${open ? "Collapse" : "Expand"} ${root.name}`}
@@ -663,7 +663,7 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
                       )
                     }
                   />
-                  <RootIcon className={cn("text-(--outbound)", iconClass)} />
+                  <RootIcon className={cn("text-muted-foreground", iconClass)} />
                 </span>
                 <span className="shrink-0 font-semibold">{root.name}</span>
                 <span
@@ -695,7 +695,7 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
                       <li data-status={torrent.status} key={torrent.id}>
                         <div
                           className={cn(
-                            "group/row relative flex h-9 items-center gap-1.5 rounded-[10px] pr-1.5 pl-1 transition-[background-color,box-shadow] duration-150 [--reveal:0] hover:bg-(--panel) hover:[--reveal:1] has-focus-visible:[--reveal:1]",
+                            "group/row relative flex h-9 items-center gap-1.5 rounded-[10px] pr-1.5 pl-1 transition-[background-color,box-shadow] duration-150 [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]",
                             selected &&
                               "bg-(--panel) shadow-(--raised-shadow) after:absolute after:inset-y-2 after:-left-1.5 after:w-[3px] after:rounded-[3px] after:bg-(--status)",
                           )}
