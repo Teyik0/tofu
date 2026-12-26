@@ -5,6 +5,7 @@ import { startTransition, useState } from "react";
 
 import type { HostState } from "../../api/modules/torrents/helpers/projection";
 import { AccessRequired, SettingsSkeleton } from "../../components/access-required";
+import { TelemetrySettings } from "../../components/telemetry";
 import { Alert, AlertDescription } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Switch } from "../../components/ui/switch";
@@ -174,6 +175,7 @@ function GeneralSettings({
           />
         )}
       </SettingsGroup>
+      <TelemetrySettings />
       <SettingsGroup legend="Diagnostics">
         <SettingsRow
           description={

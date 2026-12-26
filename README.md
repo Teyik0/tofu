@@ -23,6 +23,8 @@ Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn
 
 Logs are written locally to `logs/` in the data directory (**Settings → General → Open logs folder**) and are never uploaded.
 
+**Usage data** is off until you accept it. Tofu then sends one anonymous report per day to PostHog (EU): the Tofu version, operating system, architecture, whether the desktop app is used, and how often each error code occurred. A random installation ID, created when you accept and erased when you refuse, counts active installations. Reports never contain torrents, file names, paths, searches, trackers or accounts. **Settings → General → Privacy** previews the next report and changes your choice.
+
 ## 📦 Install
 
 Download an installer from [Releases](https://github.com/Teyik0/Tofu/releases) (macOS Apple Silicon, Windows x64, Linux x64/ARM64). macOS Apple Silicon is the validated platform.

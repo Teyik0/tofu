@@ -9,6 +9,7 @@ import { createTofuStore, dashboardAtom, sessionAtom } from "../state/workspace"
 import { DestinationSidebar } from "./destinations/destination-sidebar";
 import { GlobalSearch } from "./global-search";
 import { OpenedTorrents } from "./opened-torrents";
+import { TelemetryPrompt } from "./telemetry";
 import { TofuStateSync } from "./tofu-state-sync";
 import { TorrentDrop } from "./torrent-drop";
 import { SidebarInset, SidebarProvider } from "./ui/sidebar";
@@ -60,6 +61,7 @@ export function WorkspaceLayout({
               <WorkspaceDialogs activeDestination={activeDestination} dashboard={dashboard} />
               {capabilities?.hostNative ? <OpenedTorrents serverId={dashboard.server.id} /> : null}
               <GlobalSearch activeDestination={activeDestination} dashboard={dashboard} />
+              {capabilities?.owner && !path.startsWith("/player/") ? <TelemetryPrompt /> : null}
             </>
           )}
         </SidebarProvider>

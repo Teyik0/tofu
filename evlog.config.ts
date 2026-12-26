@@ -4,6 +4,7 @@ import { createFsDrain } from "evlog/fs";
 import { createDrainPipeline } from "evlog/pipeline";
 
 import { version } from "./package.json";
+import { countErrors } from "./src/api/lib/error-counts";
 import { instance } from "./src/api/lib/instance";
 
 const fileDrain = createFsDrain({
@@ -23,7 +24,12 @@ const pipeline = createDrainPipeline<DrainContext>({
 });
 
 export const config = defineEvlog({
-  drain: pipeline(async (batch) => await fileDrain.raw(batch)),
+  drain: pipeline(async (batch) => {
+    await fileDrain.raw(batch);
+    for (const { event } of batch) {
+      countErrors(event);
+    }
+  }),
   env: { version },
   include: ["/api/**"],
   redact: {

@@ -28,6 +28,7 @@ import { pluginsPlugin } from "./modules/plugins";
 import { pluginRegistryPlugin } from "./modules/plugins/plugin";
 import { remoteServersApiPlugin } from "./modules/remote-servers";
 import { remoteServersPlugin } from "./modules/remote-servers/plugin";
+import { telemetryPlugin } from "./modules/telemetry";
 import { torrentPlugin } from "./modules/torrents";
 import { torrentServicePlugin } from "./modules/torrents/plugin";
 import { transmissionPlugin } from "./modules/transmission";
@@ -69,7 +70,8 @@ export const apiPlugin = new Elysia({
       .use(playerPlugin)
       .use(desktopPlugin)
       .use(remoteServersApiPlugin)
-      .use(updatesPlugin),
+      .use(updatesPlugin)
+      .use(telemetryPlugin),
   );
 
 export type Api = typeof apiPlugin;
