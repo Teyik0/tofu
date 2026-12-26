@@ -1,0 +1,452 @@
+import { lstatSync } from "node:fs";
+import { isAbsolute } from "node:path";
+
+import { eq } from "drizzle-orm";
+import { Effect, Result } from "effect";
+import { ElysiaStatus, problem } from "elysia";
+import parseTorrent, { toMagnetURI } from "parse-torrent";
+
+import { operationReceipts } from "../../../../db/schema";
+import type { Destination } from "../../destinations/model";
+import type { EngineContext, Entry, TorrentAddOptions } from "./entries";
+import { canonicalPath, trackerStats, trackerUrls } from "./entries";
+import type { TorrentMoves } from "./moves";
+import type { NetworkSession } from "./network-session";
+import type { TorrentPersistence } from "./persistence";
+import type { TorrentQueue } from "./queue";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
+import { storageRoot } from "./storage";
+import type { StoragePaths } from "./storage-paths";
+import { missingPath, storagePath } from "./storage-paths";
+import type { TorrentDetail } from "./types";
+
+type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
+
+const torrentUrl = /^https?:\/\//u;
+
+/** The initial record of a torrent that has not started yet. */
+function newDetail(
+  parsed: ParsedTorrent,
+  destination: Destination,
+  savePath: string,
+  queuePosition: number,
+): TorrentDetail {
+  const id = parsed.infoHash;
+  return {
+    activeSeconds: 0,
+    addedAt: Date.now(),
+    autoManaged: false,
+    categoryId: null,
+    comment: "",
+    completedAt: null,
+    createdBy: "",
+    destinationId: destination.id,
+    downloaded: 0,
+    downloadLimit: -1,
+    downloadSpeed: 0,
+    error: null,
+    eta: null,
+    files: (parsed.files ?? []).map((file, index) => ({
+      downloaded: 0,
+      index,
+      length: file.length,
+      name: file.name,
+      path: canonicalPath(file.path),
+      priority: "normal",
+      progress: 0,
+    })),
+    firstLastPriority: false,
+    forceStart: false,
+    id,
+    lastTransferAt: null,
+    length: parsed.length ?? 0,
+    magnet: toMagnetURI(parsed),
+    name: parsed.name || id,
+    payloadUploaded: 0,
+    peerList: [],
+    peers: 0,
+    pieceLength: 0,
+    pieceMap: [],
+    pieces: 0,
+    private: parsed.private ?? false,
+    progress: 0,
+    queuePosition,
+    ratio: null,
+    received: 0,
+    savePath,
+    seedIdleSeconds: 0,
+    seeding: { inactiveMinutes: null, minutes: null, ratio: null },
+    seedLimitReached: null,
+    seedSeconds: 0,
+    seeds: 0,
+    status: "metadata",
+    storageIssue: null,
+    strategy: "sequential",
+    superSeeding: false,
+    swarmPeers: null,
+    swarmSeeds: null,
+    tags: [],
+    trackers: parsed.announce.map(trackerStats),
+    uploaded: 0,
+    uploadLimit: -1,
+    uploadSpeed: 0,
+    verifiedPieces: 0,
+  };
+}
+
+/** Adding torrents from magnets, files and URLs, with idempotent operation keys. */
+export function torrentAdd(
+  ctx: EngineContext,
+  parts: {
+    moves: TorrentMoves;
+    network: NetworkSession;
+    paths: StoragePaths;
+    persistence: TorrentPersistence;
+    queue: TorrentQueue;
+  },
+) {
+  const { db, settings: engineSettings, state } = ctx;
+  const { prepareDestination } = parts.moves;
+  const { fetchTorrentFile } = parts.network;
+  const { storageKey, storageReservations } = parts.paths;
+  const { destinationForPath, save } = parts.persistence;
+  const { reconcileQueue } = parts.queue;
+
+  function resolveDestination(options: { destinationId?: string; downloadPath?: string }) {
+    const chosen = state.destinations.get(options.destinationId ?? "");
+    if (options.destinationId && !chosen) {
+      return problem(404, { detail: "Tab not found" });
+    }
+    const downloadPath =
+      chosen?.downloadPath ?? (options.downloadPath || engineSettings.downloadPath);
+    if (!isAbsolute(downloadPath)) {
+      return problem(400, { detail: "The download folder must be an absolute path" });
+    }
+    const destination = chosen ?? destinationForPath(downloadPath);
+    if (state.movingDestinations.size > 0) {
+      return problem(409, { detail: "Wait for the move to finish before adding a torrent" });
+    }
+    return destination;
+  }
+
+  /** A completed or conflicting receipt for a keyed add, checked before any change. */
+  function addReceipt(operationKey: string, id: string, fingerprint: string) {
+    const receipt = db
+      .select()
+      .from(operationReceipts)
+      .where(eq(operationReceipts.id, operationKey))
+      .get();
+    if (
+      receipt &&
+      (receipt.target !== id || JSON.parse(receipt.result ?? "{}").fingerprint !== fingerprint)
+    ) {
+      return problem(409, {
+        detail: "This operation key was used for different torrent options",
+      });
+    }
+    if (receipt?.status === "done") {
+      return { id };
+    }
+    if (receipt?.status === "pending") {
+      return problem(409, {
+        detail: "This torrent operation is being reconciled. Try again shortly",
+      });
+    }
+  }
+
+  /** File identities retained when this torrent was removed from the same folder. */
+  function retainedStorage(id: string, savePath: string) {
+    const retainedKey = `retained:${id}:${new Bun.CryptoHasher("sha256").update(savePath).digest("hex")}`;
+    const retainedRow = db
+      .select()
+      .from(operationReceipts)
+      .where(eq(operationReceipts.id, retainedKey))
+      .get();
+    return retainedRow?.result
+      ? (JSON.parse(retainedRow.result) as {
+          files: StoredFileIdentity[];
+          root: StorageIdentity | null;
+        })
+      : null;
+  }
+
+  /** Accepts an existing file only when it is claimed, or is the retained file it was before. */
+  function admitExistingFile(
+    entry: Entry,
+    file: { length: number; path: string },
+    path: string,
+    options: TorrentAddOptions,
+    retained: ReturnType<typeof retainedStorage>,
+  ) {
+    // A missing file is admitted; other inspection failures make the path unusable.
+    const observed = Effect.runSync(
+      Effect.result(Effect.try({ catch: (cause) => cause, try: () => lstatSync(path) })),
+    );
+    if (Result.isFailure(observed)) {
+      if (!missingPath(observed.failure)) {
+        return problem(400, { detail: "The torrent contains an unsafe or inaccessible file path" });
+      }
+      if (options.claimExisting) {
+        return problem(409, {
+          detail: "A source file disappeared before it could be verified",
+        });
+      }
+      return;
+    }
+    const existing = observed.success;
+    if (options.claimExisting && existing.isFile() && existing.size === file.length) {
+      entry.storageFiles.push({
+        complete: false,
+        dev: existing.dev,
+        ino: existing.ino,
+        mtimeMs: existing.mtimeMs,
+        path: canonicalPath(file.path),
+        size: existing.size,
+      });
+      return;
+    }
+    const owned = retained?.files.find((item) => item.path === canonicalPath(file.path));
+    if (
+      owned &&
+      existing.dev === owned.dev &&
+      existing.ino === owned.ino &&
+      existing.size === owned.size &&
+      existing.mtimeMs === owned.mtimeMs
+    ) {
+      return;
+    }
+    return problem(409, {
+      detail:
+        "A file already exists in this folder. Choose another thread or explicitly locate existing data on the host",
+    });
+  }
+
+  /** The file's path inside the save path, refused when unsafe or claimed by another torrent. */
+  function admittedPath(savePath: string, filePath: string, reserved: Set<string> | null) {
+    // An unreadable path component makes the torrent's file layout unusable here.
+    const located = Effect.runSync(
+      Effect.result(Effect.try(() => storagePath(savePath, filePath))),
+    );
+    if (Result.isFailure(located)) {
+      return problem(400, { detail: "The torrent contains an unsafe or inaccessible file path" });
+    }
+    const path = located.success;
+    if (path instanceof ElysiaStatus || !reserved) {
+      return path;
+    }
+    const key = storageKey(savePath, filePath);
+    if (key instanceof ElysiaStatus) {
+      return key;
+    }
+    if (reserved.has(key)) {
+      return problem(409, { detail: "These files are already used by another torrent" });
+    }
+    return path;
+  }
+
+  /** Checks every torrent file path for safety, shared ownership and existing data. */
+  function admitFiles(
+    entry: Entry,
+    parsed: ParsedTorrent,
+    savePath: string,
+    options: TorrentAddOptions,
+    retained: ReturnType<typeof retainedStorage>,
+  ) {
+    const reserved = options.claimExisting ? storageReservations(new Set()) : null;
+    if (reserved instanceof ElysiaStatus) {
+      return reserved;
+    }
+    for (const file of parsed.files ?? []) {
+      const path = admittedPath(savePath, file.path, reserved);
+      if (path instanceof ElysiaStatus) {
+        return path;
+      }
+      const admitted = admitExistingFile(entry, file, path, options, retained);
+      if (admitted instanceof ElysiaStatus) {
+        return admitted;
+      }
+    }
+  }
+
+  /** Resolves a torrent URL and decodes the torrent, rejecting invalid input. */
+  async function decodeTorrent(input: string | Uint8Array, options: TorrentAddOptions) {
+    let source = input;
+    if (typeof source === "string" && torrentUrl.test(source)) {
+      const downloaded = await fetchTorrentFile(source, undefined, options.publicOnly);
+      if (downloaded instanceof ElysiaStatus) {
+        return downloaded;
+      }
+      source = downloaded;
+    }
+    const decoded = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: () => parseTorrent(source),
+        }),
+      ),
+    );
+    if (Result.isFailure(decoded)) {
+      return problem(400, {
+        detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
+      });
+    }
+    if (options.claimExisting && !decoded.success.info) {
+      return problem(400, { detail: "Existing files require complete torrent metadata" });
+    }
+    return { parsed: decoded.success, source };
+  }
+
+  /** Resolves the destination and prepares its folder, refusing a duplicate or a moving tab. */
+  async function addTarget(id: string, options: TorrentAddOptions) {
+    const destination = resolveDestination(options);
+    if (destination instanceof ElysiaStatus) {
+      return destination;
+    }
+    const savePath = options.reuseRoot ?? destination.downloadPath;
+    if (state.entries.has(id)) {
+      return problem(409, { detail: "This torrent is already in your library" });
+    }
+    const prepared = await prepareDestination(savePath);
+    if (prepared instanceof ElysiaStatus) {
+      return prepared;
+    }
+    const root = await storageRoot(savePath, null);
+    if (state.entries.has(id)) {
+      return problem(409, { detail: "This torrent is already in your library" });
+    }
+    if (!state.destinations.has(destination.id) || state.movingDestinations.size > 0) {
+      return problem(409, {
+        detail: "The destination changed while adding the torrent. Try again.",
+      });
+    }
+    return { destination, root, savePath };
+  }
+
+  /** The new entry, owning retained or claimed files of the same folder. */
+  function newEntry(
+    decoded: { parsed: ParsedTorrent; source: string | Uint8Array },
+    target: { destination: Destination; root: StorageIdentity; savePath: string },
+    options: TorrentAddOptions,
+    retained: ReturnType<typeof retainedStorage>,
+  ): Entry {
+    const { parsed, source } = decoded;
+    const { root } = target;
+    const detail = newDetail(
+      parsed,
+      target.destination,
+      target.savePath,
+      Math.max(-1, ...[...state.entries.values()].map((item) => item.detail.queuePosition)) + 1,
+    );
+    const claimExisting = options.claimExisting === true;
+    return {
+      detail,
+      filePaths: {},
+      metadata: parsed.info ? Buffer.from(source as Uint8Array).toString("base64") : null,
+      operation: Promise.resolve(),
+      paused: options.paused,
+      readOnly: options.reuseRoot !== undefined,
+      reuseOperationId: options.reuseOperationId,
+      source: detail.magnet,
+      storageClaimed: claimExisting || retained !== null,
+      storageFiles: claimExisting || !retained ? [] : retained.files,
+      storageRoot: claimExisting || !retained ? root : (retained.root ?? root),
+      torrent: null,
+      validateRetained: !claimExisting && retained !== null,
+    };
+  }
+
+  /** Registers the entry and admits it through the queue, completing a keyed operation. */
+  async function register(entry: Entry, options: TorrentAddOptions, fingerprint: string) {
+    if (state.reuseTransition && options.reuseOperationId !== state.reuseTransition.id) {
+      return problem(409, { detail: "Wait for shared data verification to finish" });
+    }
+    const { id } = entry.detail;
+    if (options.operationKey) {
+      db.insert(operationReceipts)
+        .values({
+          createdAt: Date.now(),
+          id: options.operationKey,
+          kind: "add",
+          result: JSON.stringify({ fingerprint, id }),
+          status: "pending",
+          target: id,
+        })
+        .onConflictDoUpdate({ set: { status: "pending" }, target: operationReceipts.id })
+        .run();
+    }
+    state.entries.set(id, entry);
+    // Persist identity and metadata before the native engine starts any file or network effect.
+    save(entry);
+    const queued = await reconcileQueue();
+    if (queued instanceof ElysiaStatus) {
+      return queued;
+    }
+    save(entry);
+    if (options.operationKey) {
+      db.update(operationReceipts)
+        .set({ completedAt: Date.now(), status: "done" })
+        .where(eq(operationReceipts.id, options.operationKey))
+        .run();
+    }
+    return { id };
+  }
+
+  function addFingerprint(id: string, options: TorrentAddOptions) {
+    return new Bun.CryptoHasher("sha256")
+      .update(
+        JSON.stringify({
+          destinationId: options.destinationId ?? null,
+          downloadPath: options.downloadPath ?? null,
+          id,
+          paused: options.paused,
+          trackers: options.trackers ?? [],
+        }),
+      )
+      .digest("hex");
+  }
+
+  async function add(input: string | Uint8Array, options: TorrentAddOptions) {
+    if (state.reuseTransition && options.reuseOperationId !== state.reuseTransition.id) {
+      return problem(409, { detail: "Wait for shared data verification to finish" });
+    }
+    if (options.claimExisting && (!options.paused || typeof input === "string")) {
+      return problem(400, {
+        detail: "Existing files can only be imported paused with complete torrent metadata",
+      });
+    }
+    const decoded = await decodeTorrent(input, options);
+    if (decoded instanceof ElysiaStatus) {
+      return decoded;
+    }
+    const { parsed } = decoded;
+    const id = parsed.infoHash;
+    const fingerprint = addFingerprint(id, options);
+    const receipt = options.operationKey
+      ? addReceipt(options.operationKey, id, fingerprint)
+      : undefined;
+    if (receipt) {
+      return receipt;
+    }
+    const trackers = trackerUrls([...parsed.announce, ...(options.trackers ?? [])]);
+    if (trackers instanceof ElysiaStatus) {
+      return trackers;
+    }
+    parsed.announce = trackers;
+    const target = await addTarget(id, options);
+    if (target instanceof ElysiaStatus) {
+      return target;
+    }
+    const retained = retainedStorage(id, target.savePath);
+    const entry = newEntry(decoded, target, options, retained);
+    const admitted = admitFiles(entry, parsed, target.savePath, options, retained);
+    if (admitted instanceof ElysiaStatus) {
+      return admitted;
+    }
+    return await register(entry, options, fingerprint);
+  }
+
+  return { add };
+}
+
+export type TorrentAdd = ReturnType<typeof torrentAdd>;

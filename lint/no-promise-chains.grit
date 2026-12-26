@@ -1,0 +1,10 @@
+language js
+
+or {
+  `$promise.then($args)`,
+  `$promise.catch($args)`,
+  `$promise.finally($args)`
+} as $call where {
+  $promise <: not `Effect`,
+  register_diagnostic(span=$call, message="Use async/await, not promise chains.")
+}

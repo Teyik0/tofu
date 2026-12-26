@@ -1,7 +1,9 @@
 import { treaty } from "@elysia/eden";
 import { createIsomorphicFn } from "@teyik0/furin";
 import { furinSync } from "@teyik0/furin/client";
-import { type Api, apiPlugin } from "@/api";
+
+import type { Api } from "@/api";
+import { apiPlugin } from "@/api";
 
 export const api = createIsomorphicFn()
   .server(() => treaty(apiPlugin).use(furinSync).api)
@@ -9,5 +11,5 @@ export const api = createIsomorphicFn()
     () =>
       treaty<Api>(window.location.origin, {
         fetch: { cache: "no-store", credentials: "include" },
-      }).use(furinSync).api
+      }).use(furinSync).api,
   )();

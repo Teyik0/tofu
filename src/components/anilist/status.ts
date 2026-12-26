@@ -1,4 +1,4 @@
-import type { AniListStatus } from "../../api/modules/anilist/types";
+import type { AniListStatus } from "../../api/modules/anilist/helpers/types";
 
 export const aniListStatusLabels: { value: AniListStatus; label: string }[] = [
   { label: "Watching", value: "CURRENT" },

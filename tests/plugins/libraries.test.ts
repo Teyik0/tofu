@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
+
 import { treaty } from "@elysia/eden";
+
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
 
 test("linked libraries pair, query availability and revoke their remote credential", async () => {
-  await using upstream = await application({ entry: "tests/helpers/providers-server.ts" });
-  await using downstream = await application({ entry: "tests/helpers/providers-server.ts" });
+  await using upstream = await application({ entry: "tests/helpers/servers/providers-server.ts" });
+  await using downstream = await application({
+    entry: "tests/helpers/servers/providers-server.ts",
+  });
   const remote = await upstream.start();
   let local = await downstream.start();
   const shared = await remote.client.connections.put({
@@ -24,18 +28,18 @@ test("linked libraries pair, query availability and revoke their remote credenti
       expiresInMinutes: 10,
       label: "Linked library",
       role: "playback",
-    })
+    }),
   );
   const link = success(
     await local.client["linked-libraries"].post({
       address: remote.url,
       label: "Downstream server",
       secret: invitation.secret,
-    })
+    }),
   );
   expect(link.state).toBe("active");
   expect(success(await owner.access.devices.get())).toContainEqual(
-    expect.objectContaining({ kind: "server", label: "Downstream server" })
+    expect.objectContaining({ kind: "server", label: "Downstream server" }),
   );
   expect(
     success(
@@ -45,8 +49,8 @@ test("linked libraries pair, query availability and revoke their remote credenti
         key: "example",
         season: null,
         titles: ["Example"],
-      })
-    )
+      }),
+    ),
   ).toContainEqual(expect.objectContaining({ sources: [], state: "none" }));
   expect(
     (
@@ -54,12 +58,12 @@ test("linked libraries pair, query availability and revoke their remote credenti
         fileIndex: 0,
         torrentId: "missing",
       })
-    ).status
+    ).status,
   ).toBe(404);
   await local.stop();
   local = await downstream.start();
   expect(success(await local.client["linked-libraries"].get())).toContainEqual(
-    expect.objectContaining({ id: link.id, state: "active" })
+    expect.objectContaining({ id: link.id, state: "active" }),
   );
   expect(success(await local.client["linked-libraries"]({ id: link.id }).delete())).toEqual({
     removed: true,

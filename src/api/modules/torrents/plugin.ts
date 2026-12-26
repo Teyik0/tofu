@@ -1,13 +1,22 @@
 import { Context } from "effect";
 import { Elysia } from "elysia";
-import { services, servicesRuntime } from "../../lib/services-runtime";
-import { TorrentFolders } from "./folders";
-import { TorrentClient } from "./layer";
 
-export const torrents = Context.get(services, TorrentClient);
+import { services } from "../../lib/services-runtime";
+import { TorrentClient } from "./service";
+import { TorrentCreation } from "./services/creation";
+import { TorrentFolders } from "./services/folders";
 
-export const torrentServicePlugin = new Elysia({ name: "tofu-torrent-service" }).decorate({
+export const torrentServicePlugin = new Elysia({
+  name: "tofu-torrent-service",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+}).decorate({
   torrentFolders: Context.get(services, TorrentFolders),
-  torrentFoldersRuntime: servicesRuntime,
-  torrents,
+  torrents: Context.get(services, TorrentClient),
 });
+
+export const torrentCreationServicePlugin = new Elysia({
+  name: "tofu-torrent-creation-service",
+  normalize: false,
+  allowUnsafeValidationDetails: true,
+}).decorate("torrentCreation", Context.get(services, TorrentCreation));

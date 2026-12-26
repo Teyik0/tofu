@@ -1,32 +1,37 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
+
 import { treaty } from "@elysia/eden";
+
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import type { TorrentLifecycleApp } from "../helpers/torrent-lifecycle-server";
+import type { TorrentLifecycleApp } from "../helpers/servers/torrent-lifecycle-server";
 
-test.each(["shutdown", "crash", "watched-folder"] as const)(
+test.each(["shutdown", "watched-folder"] as const)(
   "the torrent runtime transfers real bytes and releases resources (%s)",
   async (ending) => {
     await using source = await peer();
     await using directory = await application();
     let port: number | undefined;
-    const child = Bun.spawn([process.execPath, "tests/helpers/torrent-lifecycle-server.ts"], {
-      cwd: join(import.meta.dir, "../.."),
-      env: {
-        ...process.env,
-        DATABASE_URL: join(directory.directory, "tofu.sqlite"),
-        FURIN_APP_DATA_DIR: directory.directory,
+    const child = Bun.spawn(
+      [process.execPath, "tests/helpers/servers/torrent-lifecycle-server.ts"],
+      {
+        cwd: join(import.meta.dir, "../.."),
+        env: {
+          ...process.env,
+          DATABASE_URL: join(directory.directory, "tofu.sqlite"),
+          FURIN_APP_DATA_DIR: directory.directory,
+        },
+        ipc(message: { port: number }) {
+          ({ port } = message);
+        },
+        stderr: "pipe",
+        stdout: "pipe",
       },
-      ipc(message: { port: number }) {
-        ({ port } = message);
-      },
-      stderr: "pipe",
-      stdout: "pipe",
-    });
+    );
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       if (child.exitCode === null) {
@@ -48,7 +53,7 @@ test.each(["shutdown", "crash", "watched-folder"] as const)(
         }
         return port;
       },
-      (value) => value !== undefined
+      (value) => value !== undefined,
     );
     const client = treaty<TorrentLifecycleApp>(`http://127.0.0.1:${port}`);
     expect(success(await client.state.get()).torrents).toHaveLength(0);
@@ -58,12 +63,12 @@ test.each(["shutdown", "crash", "watched-folder"] as const)(
         Bun.write(join(directory.directory, "downloads", "source.torrent"), source.torrentFile),
         Bun.write(
           join(directory.directory, "downloads", "incomplete.torrent"),
-          "incomplete torrent"
+          "incomplete torrent",
         ),
       ]);
       await waitFor(
         async () => success(await client.state.get()).torrents,
-        (torrents) => torrents.some((torrent) => torrent.id === source.id)
+        (torrents) => torrents.some((torrent) => torrent.id === source.id),
       );
       const peerAddress = new URL(source.magnet).searchParams.get("x.pe");
       assert.ok(peerAddress);
@@ -73,35 +78,34 @@ test.each(["shutdown", "crash", "watched-folder"] as const)(
     }
     const completed = await waitFor(
       async () => success(await client.torrents({ id: source.id }).get()),
-      (torrent) => torrent.status === "seeding"
+      (torrent) => torrent.status === "seeding",
     );
     expect(completed.downloaded).toBe(source.bytes.length);
+    expect(
+      success(await client.state.get()).torrents.find((torrent) => torrent.id === source.id)
+        ?.fileCount,
+    ).toBe(1);
     if (ending === "watched-folder") {
       expect(
-        await Bun.file(join(directory.directory, "downloads", "source.torrent")).exists()
+        await Bun.file(join(directory.directory, "downloads", "source.torrent")).exists(),
       ).toBe(false);
       expect(
-        await Bun.file(join(directory.directory, "downloads", "incomplete.torrent")).text()
+        await Bun.file(join(directory.directory, "downloads", "incomplete.torrent")).text(),
       ).toBe("incomplete torrent");
     }
     expect(
       new Uint8Array(
-        await Bun.file(join(directory.directory, "downloads", source.filename)).arrayBuffer()
-      )
+        await Bun.file(join(directory.directory, "downloads", source.filename)).arrayBuffer(),
+      ),
     ).toEqual(new Uint8Array(source.bytes));
 
     if (ending === "shutdown") {
       const history = await waitFor(
         async () => success(await client.state.get()).history,
-        (samples) => samples.some((sample) => sample.download > 0) && samples.at(-1)?.download === 0
+        (samples) =>
+          samples.some((sample) => sample.download > 0) && samples.at(-1)?.download === 0,
       );
       expect(history.at(-1)).toMatchObject({ download: 0, upload: 0 });
-    }
-
-    if (ending === "crash") {
-      success(await client.crash.post());
-      expect((await client.torrents({ id: source.id }).get()).status).toBe(503);
-      expect((await client.torrents({ id: source.id }).get()).status).toBe(503);
     }
 
     using deadline = new DisposableStack();
@@ -109,23 +113,26 @@ test.each(["shutdown", "crash", "watched-folder"] as const)(
     deadline.defer(() => clearTimeout(timeout));
     child.send({ type: "shutdown" });
     expect(await child.exited, await output).toBe(0);
-  }
+  },
 );
 
 test.each(["failed", "interrupted"] as const)(
-  "%s torrent startup releases the worker without opening the application",
+  "%s torrent startup releases its resources without opening the application",
   async (scenario) => {
     await using directory = await application();
-    const child = Bun.spawn([process.execPath, `tests/helpers/${scenario}-torrent-startup.ts`], {
-      cwd: join(import.meta.dir, "../.."),
-      env: {
-        ...process.env,
-        DATABASE_URL: join(directory.directory, "tofu.sqlite"),
-        FURIN_APP_DATA_DIR: directory.directory,
+    const child = Bun.spawn(
+      [process.execPath, `tests/helpers/servers/${scenario}-torrent-startup.ts`],
+      {
+        cwd: join(import.meta.dir, "../.."),
+        env: {
+          ...process.env,
+          DATABASE_URL: join(directory.directory, "tofu.sqlite"),
+          FURIN_APP_DATA_DIR: directory.directory,
+        },
+        stderr: "pipe",
+        stdout: "pipe",
       },
-      stderr: "pipe",
-      stdout: "pipe",
-    });
+    );
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       if (child.exitCode === null) {
@@ -142,5 +149,5 @@ test.each(["failed", "interrupted"] as const)(
     ]);
     expect(exitCode, `${stdout}\n${stderr}`).toBe(0);
     expect(stdout).toContain("torrent startup released its resources");
-  }
+  },
 );

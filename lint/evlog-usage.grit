@@ -1,0 +1,15 @@
+language js
+
+or {
+  `useLogger()` as $call where {
+    register_diagnostic(span=$call, message="Only loggerPlugin calls useLogger(). Route plugins `.use(loggerPlugin)` and write to the typed `log`; services call logOperation(level, fields); work outside a request emits its own createLogger(...) event.")
+  },
+  JsCallExpression(callee=`log.$method`) as $call where {
+    $method <: or { `info`, `warn`, `error` },
+    register_diagnostic(span=$call, message="Do not use evlog's log.info/warn/error for application events. Set fields on the request `log`, call logOperation(level, fields) in services, or emit a createLogger(...) event outside a request.")
+  },
+  `$_.use(loggerPlugin)` as $use where {
+    $filename <: r".*src/api/index\.ts",
+    register_diagnostic(span=$use, message="Do not mount loggerPlugin on apiPlugin; the first route plugin in the /api group uses it so its hooks precede every API route.")
+  }
+}

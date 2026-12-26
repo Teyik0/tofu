@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { waitFor } from "../helpers/poll";
@@ -27,10 +28,10 @@ test("Tsundere partitions a catalogue beyond 250 entries and shares it across an
       metadata: { anilistId: 204_011 },
       quality: "720p",
       title: "PSYREN S01E04 VOSTFR 720p x264",
-    }
+    },
   );
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -69,13 +70,13 @@ test("Tsundere reports incomplete partitions and recovers without caching a fail
   }));
   upstream.state.tsundereIgnoreFilters = true;
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
   success(await client.plugins({ id: "tsundere" }).put({ enabled: true }));
   const incomplete = success(
-    await client.discover.post({ query: "PSYREN", sources: ["tsundere"] })
+    await client.discover.post({ query: "PSYREN", sources: ["tsundere"] }),
   );
   expect(incomplete.releases).toEqual([]);
   expect(incomplete.errors).toEqual([
@@ -101,7 +102,7 @@ test("disabling Tsundere cancels an in-flight catalogue and allows a fresh searc
   upstream.state.tsundereGate = gate.promise;
   upstream.state.entries = [{ id: "psyren", title: "PSYREN S01E04 VOSTFR 1080p x264" }];
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -109,7 +110,7 @@ test("disabling Tsundere cancels an in-flight catalogue and allows a fresh searc
   const pending = client.discover.post({ query: "PSYREN", sources: ["tsundere"] });
   await waitFor(
     () => upstream.state.requests.length,
-    (count) => count === 1
+    (count) => count === 1,
   );
   success(await client.plugins({ id: "tsundere" }).put({ enabled: false }));
   gate.resolve();

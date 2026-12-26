@@ -1,4 +1,30 @@
 # biome-ignore-all lint/style/useLoneExecutableDefinition: These operations share the media fragment and generate one SDK.
+
+fragment AniListListEntry on MediaList {
+  id
+  mediaId
+  status
+  progress
+  score
+  repeat
+  priority
+  private
+  notes
+  hiddenFromStatusLists
+  customLists
+  advancedScores
+  startedAt {
+    year
+    month
+    day
+  }
+  completedAt {
+    year
+    month
+    day
+  }
+}
+
 fragment AniListMedia on Media {
   id
   title {
@@ -61,39 +87,26 @@ fragment AniListMedia on Media {
   }
 }
 
-query Viewer {
-  Viewer {
-    id
-    name
-    avatar {
-      large
-    }
+fragment AniListNotificationMedia on Media {
+  id
+  type
+  title {
+    romaji
+    english
+    native
+    userPreferred
   }
-}
-
-query User($name: String!) {
-  User(name: $name) {
-    id
-    name
-    avatar {
-      large
-    }
+  synonyms
+  siteUrl
+  coverImage {
+    large
   }
-}
-
-query Library($userId: Int!, $chunk: Int!) {
-  MediaListCollection(userId: $userId, type: ANIME, chunk: $chunk, perChunk: 500) {
-    hasNextChunk
-    lists {
-      entries {
-        status
-        progress
-        media {
-          ...AniListMedia
-        }
-      }
-    }
-  }
+  bannerImage
+  episodes
+  format
+  genres
+  season
+  seasonYear
 }
 
 query Anime($mediaId: Int!) {
@@ -103,28 +116,28 @@ query Anime($mediaId: Int!) {
 }
 
 query Catalog(
-  $page: Int!
-  $sort: [MediaSort]
-  $search: String
-  $genre_in: [String]
-  $genre_not_in: [String]
-  $tag_in: [String]
-  $tag_not_in: [String]
-  $seasonYear: Int
-  $season: MediaSeason
+  $countryOfOrigin: CountryCode
+  $duration_greater: Int
+  $duration_lesser: Int
+  $episodes_greater: Int
+  $episodes_lesser: Int
   $format: MediaFormat
   $format_in: [MediaFormat]
-  $status: MediaStatus
+  $genre_in: [String]
+  $genre_not_in: [String]
+  $isLicensed: Boolean
   $licensedById: Int
-  $countryOfOrigin: CountryCode
+  $page: Int!
+  $search: String
+  $season: MediaSeason
+  $seasonYear: Int
+  $sort: [MediaSort]
   $source: MediaSource
   $startDate_greater: FuzzyDateInt
   $startDate_lesser: FuzzyDateInt
-  $episodes_greater: Int
-  $episodes_lesser: Int
-  $duration_greater: Int
-  $duration_lesser: Int
-  $isLicensed: Boolean
+  $status: MediaStatus
+  $tag_in: [String]
+  $tag_not_in: [String]
 ) {
   Page(page: $page, perPage: 30) {
     pageInfo {
@@ -132,29 +145,29 @@ query Catalog(
       hasNextPage
     }
     media(
-      type: ANIME
-      isAdult: false
-      sort: $sort
-      search: $search
-      genre_in: $genre_in
-      genre_not_in: $genre_not_in
-      tag_in: $tag_in
-      tag_not_in: $tag_not_in
-      seasonYear: $seasonYear
-      season: $season
+      countryOfOrigin: $countryOfOrigin
+      duration_greater: $duration_greater
+      duration_lesser: $duration_lesser
+      episodes_greater: $episodes_greater
+      episodes_lesser: $episodes_lesser
       format: $format
       format_in: $format_in
-      status: $status
+      genre_in: $genre_in
+      genre_not_in: $genre_not_in
+      isAdult: false
+      isLicensed: $isLicensed
       licensedById: $licensedById
-      countryOfOrigin: $countryOfOrigin
+      search: $search
+      season: $season
+      seasonYear: $seasonYear
+      sort: $sort
       source: $source
       startDate_greater: $startDate_greater
       startDate_lesser: $startDate_lesser
-      episodes_greater: $episodes_greater
-      episodes_lesser: $episodes_lesser
-      duration_greater: $duration_greater
-      duration_lesser: $duration_lesser
-      isLicensed: $isLicensed
+      status: $status
+      tag_in: $tag_in
+      tag_not_in: $tag_not_in
+      type: ANIME
     ) {
       ...AniListMedia
     }
@@ -168,7 +181,7 @@ query CatalogOptions {
     category
     isAdult
   }
-  ExternalLinkSourceCollection(type: STREAMING, mediaType: ANIME) {
+  ExternalLinkSourceCollection(mediaType: ANIME, type: STREAMING) {
     id
     site
     type
@@ -176,34 +189,9 @@ query CatalogOptions {
   }
 }
 
-mutation SaveProgress($mediaId: Int!, $progress: Int!) {
-  SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
-    progress
-  }
-}
-
-fragment AniListListEntry on MediaList {
-  id
-  mediaId
-  status
-  progress
-  score
-  repeat
-  priority
-  private
-  notes
-  hiddenFromStatusLists
-  customLists
-  advancedScores
-  startedAt {
-    year
-    month
-    day
-  }
-  completedAt {
-    year
-    month
-    day
+mutation DeleteEntry($id: Int!) {
+  DeleteMediaListEntry(id: $id) {
+    deleted
   }
 }
 
@@ -230,82 +218,22 @@ query Editor($mediaId: Int!) {
   }
 }
 
-mutation SaveEntry(
-  $mediaId: Int!
-  $status: MediaListStatus
-  $score: Float
-  $progress: Int
-  $repeat: Int
-  $priority: Int
-  $private: Boolean
-  $notes: String
-  $hiddenFromStatusLists: Boolean
-  $customLists: [String]
-  $advancedScores: [Float]
-  $startedAt: FuzzyDateInput
-  $completedAt: FuzzyDateInput
-) {
-  SaveMediaListEntry(
-    mediaId: $mediaId
-    status: $status
-    score: $score
-    progress: $progress
-    repeat: $repeat
-    priority: $priority
-    private: $private
-    notes: $notes
-    hiddenFromStatusLists: $hiddenFromStatusLists
-    customLists: $customLists
-    advancedScores: $advancedScores
-    startedAt: $startedAt
-    completedAt: $completedAt
-  ) {
-    ...AniListListEntry
-    media {
-      ...AniListMedia
-    }
-  }
-}
-
-mutation ToggleAnimeFavourite($mediaId: Int!) {
-  ToggleFavourite(animeId: $mediaId) {
-    anime(page: 1, perPage: 1) {
-      nodes {
-        id
+query Library($chunk: Int!, $userId: Int!) {
+  MediaListCollection(chunk: $chunk, perChunk: 500, type: ANIME, userId: $userId) {
+    hasNextChunk
+    lists {
+      entries {
+        status
+        progress
+        media {
+          ...AniListMedia
+        }
       }
     }
   }
 }
 
-mutation DeleteEntry($id: Int!) {
-  DeleteMediaListEntry(id: $id) {
-    deleted
-  }
-}
-
-fragment AniListNotificationMedia on Media {
-  id
-  type
-  title {
-    romaji
-    english
-    native
-    userPreferred
-  }
-  synonyms
-  siteUrl
-  coverImage {
-    large
-  }
-  bannerImage
-  episodes
-  format
-  genres
-  season
-  seasonYear
-}
-
-query Notifications($page: Int!, $types: [NotificationType!]!, $reset: Boolean!) {
+query Notifications($page: Int!, $reset: Boolean!, $types: [NotificationType!]!) {
   Viewer {
     id
     unreadNotificationCount
@@ -315,7 +243,7 @@ query Notifications($page: Int!, $types: [NotificationType!]!, $reset: Boolean!)
       currentPage
       hasNextPage
     }
-    notifications(type_in: $types, resetNotificationCount: $reset) {
+    notifications(resetNotificationCount: $reset, type_in: $types) {
       __typename
       ... on AiringNotification {
         id
@@ -363,6 +291,79 @@ query Notifications($page: Int!, $types: [NotificationType!]!, $reset: Boolean!)
           ...AniListNotificationMedia
         }
       }
+    }
+  }
+}
+
+mutation SaveEntry(
+  $advancedScores: [Float]
+  $completedAt: FuzzyDateInput
+  $customLists: [String]
+  $hiddenFromStatusLists: Boolean
+  $mediaId: Int!
+  $notes: String
+  $priority: Int
+  $private: Boolean
+  $progress: Int
+  $repeat: Int
+  $score: Float
+  $startedAt: FuzzyDateInput
+  $status: MediaListStatus
+) {
+  SaveMediaListEntry(
+    advancedScores: $advancedScores
+    completedAt: $completedAt
+    customLists: $customLists
+    hiddenFromStatusLists: $hiddenFromStatusLists
+    mediaId: $mediaId
+    notes: $notes
+    priority: $priority
+    private: $private
+    progress: $progress
+    repeat: $repeat
+    score: $score
+    startedAt: $startedAt
+    status: $status
+  ) {
+    ...AniListListEntry
+    media {
+      ...AniListMedia
+    }
+  }
+}
+
+mutation SaveProgress($mediaId: Int!, $progress: Int!) {
+  SaveMediaListEntry(mediaId: $mediaId, progress: $progress) {
+    progress
+  }
+}
+
+mutation ToggleAnimeFavourite($mediaId: Int!) {
+  ToggleFavourite(animeId: $mediaId) {
+    anime(page: 1, perPage: 1) {
+      nodes {
+        id
+      }
+    }
+  }
+}
+
+query User($name: String!) {
+  User(name: $name) {
+    id
+    name
+    avatar {
+      large
+    }
+  }
+}
+
+query Viewer {
+  Viewer {
+    id
+    name
+    avatar {
+      large
     }
   }
 }

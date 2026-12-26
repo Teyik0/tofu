@@ -1,0 +1,278 @@
+import type { Engine } from "@zigtorrent/sdk";
+import { problem } from "elysia";
+
+import type { DatabaseInstance as Database } from "../../../lib/db";
+import type { Destination } from "../../destinations/model";
+import type {
+  NativeClient,
+  NativeTorrent as Torrent,
+  OpenOptions as TorrentNetworkOptions,
+} from "./native";
+import type { TorrentTransport } from "./network";
+import type { Settings } from "./settings-model";
+import { peers } from "./stats";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
+import { verifiedFileBytes } from "./storage";
+import type { EngineChange, SpeedSample, TorrentDetail, TrackerStats } from "./types";
+
+export interface Entry {
+  detail: TorrentDetail;
+  filePaths: Record<string, string>;
+  metadata: string | null;
+  moving?: boolean;
+  operation: Promise<void>;
+  paused: boolean;
+  queued?: boolean;
+  readOnly?: boolean;
+  reuseOperationId?: string;
+  source: string;
+  storageClaimed: boolean;
+  storageFiles: StoredFileIdentity[];
+  storageRoot: StorageIdentity | null;
+  torrent: Torrent | null;
+  unwatch?: () => void;
+  validateRetained?: boolean;
+  verifying?: boolean;
+}
+
+export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
+  readOnly?: boolean;
+  reuseOperationId?: string;
+  filePaths?: Record<string, string>;
+  storageClaimed?: boolean;
+  storageRoot?: StorageIdentity | null;
+  storageFiles?: StoredFileIdentity[];
+};
+
+export interface EngineOpenOptions {
+  dataDir: string;
+  downloadPath: string;
+  mode: "desktop" | "server";
+  network: TorrentNetworkOptions;
+}
+
+export interface TorrentAddOptions {
+  /** Internal creation import: register existing data paused; verify it before allowing transfer. */
+  claimExisting?: boolean;
+  destinationId?: string;
+  downloadPath?: string;
+  operationKey?: string;
+  paused: boolean;
+  /** Remote callers may download torrent files from public addresses only, without redirects. */
+  publicOnly?: boolean;
+  reuseOperationId?: string;
+  reuseRoot?: string;
+  trackers?: string[];
+}
+
+/** Mutable engine state, owned by the engine and shared with each of its parts. */
+export interface EngineState {
+  alternateActive: boolean | null;
+  appliedDownloadLimit: number | null;
+  appliedUploadLimit: number | null;
+  client: NativeClient | null;
+  /** Entries whose only change is their activity clock, persisted less often. */
+  clockedEntries: Set<Entry>;
+  closed: boolean;
+  /** The running destination move or rename; other storage operations wait for it. */
+  destinationOperation: Promise<unknown> | null;
+  destinations: Map<string, Destination>;
+  dirtyEntries: Set<Entry>;
+  diskCheck: Promise<void> | null;
+  entries: Map<string, Entry>;
+  entryStructures: Map<Entry, string>;
+  freeSpace: number | null;
+  history: SpeedSample[];
+  lastClockPersistAt: number;
+  lastDiskAt: number;
+  lastNetworkAttempt: number;
+  lastPersistAt: number;
+  lastStorageAt: number;
+  lastTelemetryAt: number;
+  lastTick: number;
+  listeners: Set<(change: EngineChange) => void>;
+  movingDestinations: Set<string>;
+  networkError: string | null;
+  networkOperation: Promise<void> | null;
+  networkRequests: Map<string, AbortController>;
+  persistedEntries: Map<Entry, string>;
+  persistedMetadata: Map<Entry, string | null>;
+  queueOperation: Promise<void> | null;
+  ranges: Map<string, { id: string; controller: AbortController }>;
+  readAhead: Map<string, { id: string; release: () => void; timer: ReturnType<typeof setTimeout> }>;
+  ready: boolean;
+  received: number;
+  /** The running shared data operation; it blocks other storage and network changes. */
+  reuseTransition: {
+    id: string;
+    controller: AbortController;
+    done: Promise<void>;
+    phase: "draining" | "verifying";
+  } | null;
+  sampledReceived: number;
+  sampledUploaded: number;
+  startedAt: number;
+  stateRevision: number;
+  storageCheck: Promise<void> | null;
+  telemetryRevision: number;
+  telemetryTimer: ReturnType<typeof setTimeout> | null;
+  telemetryValues: number[];
+  timer: ReturnType<typeof setInterval>;
+  trafficDirty: boolean;
+  transport: TorrentTransport | null;
+  uploaded: number;
+}
+
+/** Dependencies and state handed explicitly to every engine part. */
+export interface EngineContext {
+  readonly db: Database;
+  readonly engine: Engine;
+  readonly options: EngineOpenOptions;
+  readonly settings: Settings;
+  readonly state: EngineState;
+}
+
+export const databaseFullMessage =
+  "The application database is full. Free space on its volume, then resume the download.";
+
+export function canonicalPath(filePath: string) {
+  return filePath.replaceAll("\\", "/");
+}
+
+const trackerProtocols = new Set(["http:", "https:", "udp:", "ws:", "wss:"]);
+export function trackerUrls(urls: string[]) {
+  const values = [...new Set(urls.map((value) => value.trim()).filter(Boolean))];
+  for (const value of values) {
+    const url = URL.parse(value);
+    if (!(url && trackerProtocols.has(url.protocol))) {
+      return problem(400, {
+        detail: "Trackers must use valid HTTP, HTTPS, UDP, or WebSocket URLs",
+      });
+    }
+  }
+  return values;
+}
+
+export function trackerStats(url: string): TrackerStats {
+  return {
+    interval: null,
+    lastAnnounce: null,
+    leeches: null,
+    message: null,
+    seeds: null,
+    status: "waiting",
+    url,
+  };
+}
+
+export function entryStatus(entry: Entry): TorrentDetail["status"] {
+  if (entry.moving) {
+    return "moving";
+  }
+  if (entry.verifying) {
+    return "checking";
+  }
+  if (entry.paused) {
+    return "paused";
+  }
+  if (entry.detail.error) {
+    return "error";
+  }
+  if (entry.queued) {
+    return "queued";
+  }
+  if (!entry.torrent?.ready) {
+    return entry.torrent?.metadata ? "checking" : "metadata";
+  }
+  // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
+  if (entry.torrent.done) {
+    return "seeding";
+  }
+  return entry.torrent.downloadSpeed > 0 ? "downloading" : "idle";
+}
+
+function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
+  detail.name = torrent.name;
+  detail.length = torrent.length;
+  detail.downloaded = torrent.downloaded;
+  detail.progress = detail.length > 0 ? detail.downloaded / detail.length : 0;
+  detail.eta =
+    detail.downloadSpeed > 0 ? (detail.length - detail.downloaded) / detail.downloadSpeed : null;
+  detail.seeds = torrent.peers.filter((peer) => peer.progress === 1).length;
+}
+
+export function summarizeTorrent(entry: Entry): TorrentDetail {
+  const { torrent, detail } = entry;
+  detail.sharedData = entry.readOnly === true;
+  detail.status = entryStatus(entry);
+  detail.downloadSpeed = torrent?.downloadSpeed ?? 0;
+  detail.uploadSpeed = torrent?.uploadSpeed ?? 0;
+  detail.peers = torrent?.numPeers ?? 0;
+  if (torrent?.ready) {
+    summarizeTransfer(detail, torrent);
+  } else if (torrent && detail.status === "checking") {
+    // While the engine hashes existing data, its progress counts the bytes verified so far.
+    detail.progress = torrent.progress;
+  }
+  const seeds = detail.trackers.flatMap((row) => (row.seeds === null ? [] : [row.seeds]));
+  const leeches = detail.trackers.flatMap((row) => (row.leeches === null ? [] : [row.leeches]));
+  detail.swarmSeeds = seeds.length ? Math.max(...seeds) : null;
+  detail.swarmPeers = leeches.length ? Math.max(...leeches) : null;
+  if (!torrent) {
+    detail.peerList = [];
+    detail.seeds = 0;
+    detail.eta = null;
+  }
+  if (entry.paused) {
+    for (const row of detail.trackers) {
+      row.status = "paused";
+    }
+  }
+  detail.ratio =
+    detail.downloaded !== null && detail.downloaded > 0
+      ? detail.payloadUploaded / detail.downloaded
+      : null;
+  return detail;
+}
+
+export function refreshFiles(entry: Entry, torrent: Torrent) {
+  const { detail } = entry;
+  const priorities = new Map(detail.files.map((file) => [canonicalPath(file.path), file.priority]));
+  detail.files = torrent.files.map((file, index) => {
+    const downloaded = verifiedFileBytes(torrent, file);
+    return {
+      downloaded,
+      index,
+      length: file.length,
+      name: file.name,
+      path: canonicalPath(file.path),
+      priority: priorities.get(canonicalPath(file.path)) ?? "normal",
+      progress: file.length ? downloaded / file.length : 1,
+    };
+  });
+}
+
+export function buildDetail(entry: Entry): TorrentDetail {
+  const detail = summarizeTorrent(entry);
+  const { torrent } = entry;
+  if (torrent?.ready) {
+    // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
+    detail.comment = torrent.comment || "";
+    // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
+    detail.createdBy = torrent.createdBy || "";
+    detail.pieceLength = torrent.pieceLength;
+    const { pieces } = torrent;
+    const bins = Math.min(100, pieces.length);
+    detail.pieces = pieces.length;
+    detail.verifiedPieces = pieces.filter((piece) => piece === null).length;
+    detail.pieceMap = Array.from({ length: bins }, (_, bin) => {
+      const from = Math.floor((bin * pieces.length) / bins);
+      const to = Math.floor(((bin + 1) * pieces.length) / bins);
+      return pieces.slice(from, to).filter((piece) => piece === null).length / (to - from);
+    });
+    refreshFiles(entry, torrent);
+    detail.peerList = peers(torrent);
+    detail.seeds = detail.peerList.filter((peer) => peer.progress === 1).length;
+  }
+  return detail;
+}

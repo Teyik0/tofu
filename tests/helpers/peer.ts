@@ -1,50 +1,112 @@
 import { randomBytes } from "node:crypto";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import WebTorrent, { type Torrent } from "webtorrent";
 
-export async function peer(length?: number, filename?: string) {
-  const directory = await mkdtemp(join(tmpdir(), "tofu-peer-"));
-  const resources = new AsyncDisposableStack();
-  resources.defer(() => rm(directory, { force: true, recursive: true }));
-  try {
-    const bytes = randomBytes(length ?? 65_536);
-    const name = filename ?? "Example - 01.mkv";
-    const source = join(directory, name);
-    await Bun.write(source, bytes);
-    const client = new WebTorrent({
-      dht: false,
-      lsd: false,
-      natPmp: false,
-      natUpnp: false,
-      tracker: false,
-      utp: false,
-    });
-    resources.defer(
-      () =>
-        new Promise<void>((resolve, reject) =>
-          client.destroy((error) => (error ? reject(error) : resolve()))
-        )
-    );
-    const torrent = await new Promise<Torrent>((resolve, reject) => {
-      client.once("error", reject);
-      client.seed(source, { announce: [] }, resolve);
-    });
-    if (!client.listening) {
-      await once(client, "listening");
-    }
-    return {
-      bytes,
-      filename: name,
-      id: torrent.infoHash,
-      magnet: `${torrent.magnetURI}&x.pe=127.0.0.1:${client.torrentPort}`,
-      torrentFile: torrent.torrentFile,
-      [Symbol.asyncDispose]: resources.disposeAsync.bind(resources),
-    };
-  } catch (error) {
-    await resources.disposeAsync();
-    throw error;
+import { create_engine } from "@zigtorrent/sdk";
+import type { Engine } from "@zigtorrent/sdk";
+import parseTorrent, { toMagnetURI } from "parse-torrent";
+
+import { waitFor } from "./poll";
+
+let shared: { engine: Promise<Engine>; users: number } | undefined;
+let closing: Promise<unknown> = Promise.resolve();
+
+async function openEngine() {
+  await Promise.allSettled([closing]);
+  const opened = await create_engine({ network_autostart: false, transfers_limit: 5 });
+  if (opened.error) {
+    throw opened.error;
   }
+  return opened.data;
+}
+
+export async function fixtureEngine() {
+  shared ??= { engine: openEngine(), users: 0 };
+  const current = shared;
+  current.users += 1;
+  const lease = new AsyncDisposableStack();
+  lease.defer(async () => {
+    current.users -= 1;
+    if (current.users > 0) {
+      return;
+    }
+    if (shared === current) {
+      shared = undefined;
+    }
+    closing = (async () => {
+      const [settled] = await Promise.allSettled([current.engine]);
+      if (settled.status === "fulfilled") {
+        await settled.value.close();
+      }
+    })();
+    await closing;
+  });
+  const [opened] = await Promise.allSettled([current.engine]);
+  if (opened.status === "rejected") {
+    await lease.disposeAsync();
+    throw opened.reason;
+  }
+  return { engine: opened.value, lease };
+}
+
+export async function peer(
+  length?: number,
+  filename?: string,
+  options: { bindAddress?: string } = {},
+) {
+  const directory = await mkdtemp(join(tmpdir(), "tofu-peer-"));
+  await using startup = new AsyncDisposableStack();
+  startup.defer(() => rm(directory, { force: true, recursive: true }));
+  const bytes = randomBytes(length ?? 65_536);
+  const name = filename ?? "Example - 01.mkv";
+  const source = join(directory, name);
+  await Bun.write(source, bytes);
+  const { engine, lease } = await fixtureEngine();
+  startup.use(lease);
+  const created = await engine.create_torrent({
+    created_by: "Tofu integration fixture",
+    path: source,
+    piece_length_bytes: 16_384,
+  });
+  if (created.error) {
+    throw created.error;
+  }
+  const torrentFile = created.data;
+  const parsed = await parseTorrent(torrentFile);
+  const host = options.bindAddress ?? "127.0.0.1";
+  const endpoint = host.includes(":") ? `[${host}]` : host;
+  const started = await engine.start_seed({
+    listen_address: `${endpoint}:0`,
+    source_path: source,
+    torrent: torrentFile,
+  });
+  if (started.error) {
+    throw started.error;
+  }
+  startup.defer(async () => {
+    await engine.remove(started.data);
+  });
+  const snapshot = await waitFor(
+    async () => {
+      const result = await engine.snapshot(started.data);
+      if (result.error) {
+        throw result.error;
+      }
+      if (result.data.error) {
+        throw result.data.error;
+      }
+      return result.data;
+    },
+    (current) => current.listening && current.phase === "seeding",
+  );
+  const resources = startup.move();
+  return {
+    bytes,
+    filename: name,
+    id: parsed.infoHash,
+    magnet: `${toMagnetURI(parsed)}&x.pe=${endpoint}:${snapshot.bound_address?.split(":").pop()}`,
+    torrentFile,
+    [Symbol.asyncDispose]: resources.disposeAsync.bind(resources),
+  };
 }

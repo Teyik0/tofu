@@ -1,47 +1,61 @@
-import type { InferOutput } from "valibot";
-import {
-  boolean,
-  integer,
-  maxLength,
-  maxValue,
-  minValue,
-  nonEmpty,
-  number,
-  object,
-  optional,
-  pipe,
-  string,
-  toNumber,
-} from "valibot";
+import * as v from "valibot";
 
 import { integerInput } from "../../lib/validation";
 
-const dailyLimit = pipe(number(), integer(), minValue(1), maxValue(100_000));
+const dailyLimit = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100_000));
 
-export const pluginConfigurationSchema = object({
-  apiKey: optional(pipe(string(), maxLength(4096))),
-  dailyLimit: optional(pipe(integerInput, dailyLimit)),
-  enabled: boolean(),
+export const pluginConfigurationSchema = v.strictObject({
+  apiKey: v.optional(v.pipe(v.string(), v.maxLength(4096))),
+  dailyLimit: v.optional(v.pipe(integerInput, dailyLimit)),
+  enabled: v.boolean(),
 });
 
-export const pluginFormSchema = object({
+export const pluginFormSchema = v.strictObject({
   apiKey: pluginConfigurationSchema.entries.apiKey.wrapped,
-  dailyLimit: pipe(string(), nonEmpty("Enter a daily call limit"), toNumber(), dailyLimit),
+  dailyLimit: v.pipe(v.string(), v.nonEmpty("Enter a daily call limit"), v.toNumber(), dailyLimit),
 });
 
-export const pluginCredentialPages: Record<CredentialPluginId, string> = {
+export const rssSourceSchema = v.strictObject({
+  enabled: v.boolean(),
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+  url: v.pipe(
+    v.string(),
+    v.trim(),
+    v.maxLength(4096),
+    v.check((value) => {
+      const parsed = URL.parse(value);
+      return Boolean(
+        parsed &&
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        !parsed.username &&
+        !parsed.password,
+      );
+    }, "Enter an HTTP or HTTPS feed URL without username/password credentials"),
+  ),
+});
+
+export type RssSourceInput = v.InferOutput<typeof rssSourceSchema>;
+
+export const pluginCredentialPages = {
   c411: "https://c411.org/user/integrations",
+  v3x: "https://v3x.club/settings?tab=integrations",
 };
+
+export function isCredentialPlugin(id: string): id is CredentialPluginId {
+  return Object.hasOwn(pluginCredentialPages, id);
+}
 
 export type SourcePluginId = string;
 
-export type PluginId = SourcePluginId | "anilist";
+export type PluginId = SourcePluginId | "anilist" | "transmission";
 
-export type CredentialPluginId = "c411";
+export type CredentialPluginId = keyof typeof pluginCredentialPages;
 
-export interface StoredPlugin extends PluginState {
+export interface StoredPlugin extends Omit<PluginState, "source"> {
   apiKey: string;
   callsDay: string;
+  removed?: boolean;
+  rssUrl?: string;
 }
 
 export interface PluginState {
@@ -54,6 +68,7 @@ export interface PluginState {
   hasApiKey: boolean;
   id: PluginId;
   name: string;
+  source: boolean;
 }
 
-export type PluginConfiguration = InferOutput<typeof pluginConfigurationSchema>;
+export type PluginConfiguration = v.InferOutput<typeof pluginConfigurationSchema>;

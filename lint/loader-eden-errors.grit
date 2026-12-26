@@ -1,0 +1,8 @@
+language js
+
+`await $call` as $read where {
+  $call <: r"api[.\[][\s\S]*",
+  $read <: within `$_.loader($_)`,
+  $read <: not within JsVariableDeclarator(id = $binding) where { $binding <: JsObjectBindingPattern(), $binding <: contains `error` },
+  register_diagnostic(span=$read, message="Destructure { data, error } from each Eden read in a loader and throw error before using data")
+}

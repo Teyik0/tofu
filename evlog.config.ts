@@ -1,6 +1,8 @@
-import { type DrainContext, defineEvlog } from "evlog";
+import type { DrainContext } from "evlog";
+import { defineEvlog } from "evlog";
 import { createFsDrain } from "evlog/fs";
 import { createDrainPipeline } from "evlog/pipeline";
+
 import { version } from "./package.json";
 import { instance } from "./src/api/lib/instance";
 
@@ -38,12 +40,12 @@ export const config = defineEvlog({
       "**.*credential*",
     ],
     patterns: [
-      /\/media\/x\/[^/\s?#]+/g,
-      /[#&](?:i|transfer|reconnect)=[A-Za-z0-9_-]+/g,
-      /https?:\/\/[^\s/@]+:[^\s/@]+@/gi,
-      /[?&][^\s=&#]*(?:token|key|secret|password|cookie)[^\s=&#]*=[^\s&#]*/gi,
-      /\b(?:authorization|(?:set-)?cookie)\s*:\s*[^\r\n]*/gi,
-      /(?:password|secret|token|api[-_]?key)\s*[=:]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      /\/media\/x\/[^/\s?#]+/gu,
+      /[#&](?:i|transfer|reconnect)=[A-Za-z0-9_-]+/gu,
+      /https?:\/\/[^\s/@]+:[^\s/@]+@/giu,
+      /[?&][^\s=&#]*(?:token|key|secret|password|cookie)[^\s=&#]*=[^\s&#]*/giu,
+      /\b(?:authorization|(?:set-)?cookie)\s*:\s*[^\r\n]*/giu,
+      /(?:password|secret|token|api[-_]?key)\s*[=:]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/giu,
     ],
     transform(event) {
       event.pid = process.pid;

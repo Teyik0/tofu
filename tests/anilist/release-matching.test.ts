@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+
+import { ruleDraft } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { releaseProvider } from "../helpers/release-provider";
@@ -25,7 +27,7 @@ const fixtures = [
   },
 ] as const;
 
-for (const source of ["nyaa", "tsundere", "c411"] as const) {
+for (const source of ["nyaa", "tsundere", "c411", "v3x"] as const) {
   test(`${source} preserves airing and finished anime matches, including continuous provider seasons`, async () => {
     await using upstream = releaseProvider();
     upstream.state.entries = [
@@ -37,21 +39,26 @@ for (const source of ["nyaa", "tsundere", "c411"] as const) {
       { id: "bleach-50", title: "Bleach S17E50 VOSTFR 1080p x264" },
     ];
     await using app = await application({
-      entry: "tests/helpers/providers-server.ts",
+      entry: "tests/helpers/servers/providers-server.ts",
       provider: upstream.url,
     });
     const { client } = await app.start();
     success(
       await client
         .plugins({ id: source })
-        .put(source === "c411" ? { apiKey: "test-c411-key", enabled: true } : { enabled: true })
+        .put(
+          source === "c411" || source === "v3x"
+            ? { apiKey: "test-private-key", enabled: true }
+            : { enabled: true },
+        ),
     );
     for (const fixture of fixtures) {
       const result = success(
         // biome-ignore lint/performance/noAwaitInLoops: C411 queries share a rate-limited request queue.
-        await client.anilist.entries({ mediaId: fixture.mediaId }).releases.post({})
+        await client.anilist.entries({ mediaId: fixture.mediaId }).releases.post({}),
       );
       expect(result.errors).toEqual([]);
+      expect(JSON.stringify(result)).not.toContain("test-private-key");
       expect(result.releases).toHaveLength(1);
       expect(result.releases[0]).toMatchObject({
         episode: fixture.episode,
@@ -78,7 +85,7 @@ for (const source of ["nyaa", "tsundere", "c411"] as const) {
     expect(
       bleach.releases
         .map((release) => ({ episode: release.episode, sourceEpisode: release.sourceEpisode }))
-        .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0))
+        .sort((a, b) => (a.episode ?? 0) - (b.episode ?? 0)),
     ).toEqual([
       { episode: 9, sourceEpisode: 49 },
       { episode: 10, sourceEpisode: 50 },
@@ -151,7 +158,7 @@ test("Tsundere keeps nullable entries and uses AniList identity without bypassin
     },
   ];
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   let server = await app.start();
@@ -173,7 +180,7 @@ test("Tsundere keeps nullable entries and uses AniList identity without bypassin
   upstream.state.entries = [];
   server = await app.start();
   const cached = success(
-    await server.client.anilist.entries({ mediaId: 154_587 }).releases.post({})
+    await server.client.anilist.entries({ mediaId: 154_587 }).releases.post({}),
   );
   expect(cached.releases).toHaveLength(1);
   expect(cached.releases[0]).toMatchObject({ anilistId: 154_587, id: "different-name" });
@@ -186,7 +193,7 @@ test("Nyaa falls back from RSS to HTML while retaining the local anime identity 
   upstream.state.nyaaRssStatus = 503;
   upstream.state.entries = [fixtures[0], fixtures[2]];
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -222,14 +229,14 @@ test("AniList automation rejects contradictory provider IDs in preview and execu
     },
   ];
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   let server = await app.start();
   success(
     await server.client
       .plugins({ id: "anilist" })
-      .put({ apiKey: "test-anilist-token", enabled: true })
+      .put({ apiKey: "test-anilist-token", enabled: true }),
   );
   success(await server.client.plugins({ id: "tsundere" }).put({ enabled: true }));
   success(await server.client.anilist.list.post({}));
@@ -237,7 +244,7 @@ test("AniList automation rejects contradictory provider IDs in preview and execu
     await server.client.automations.interpret.post({
       destinationId: "default",
       query: `Download "${title}"`,
-    })
+    }),
   );
   const rule = success(
     await server.client.anilist.entries({ mediaId: 154_587 }).automation.put({
@@ -246,10 +253,10 @@ test("AniList automation rejects contradictory provider IDs in preview and execu
       automatic: false,
       includeExisting: true,
       sources: ["tsundere"],
-    })
+    }),
   );
   expect(rule.anilistId).toBe(154_587);
-  const preview = success(await server.client.automations.preview.post(rule));
+  const preview = success(await server.client.automations.preview.post(ruleDraft(rule)));
   expect(preview.releases.map((release) => release.id)).toEqual(["correct"]);
   const run = success(await server.client.automations({ id: rule.id }).run.post());
   expect(run.decisions).toHaveLength(1);
@@ -276,7 +283,7 @@ test("AniList automation rejects contradictory provider IDs in preview and execu
   expect(legacyRule?.anilistId).toBe(154_587);
   expect(legacy.decisions[0]?.release.anilistId).toBeUndefined();
   const updated = success(
-    await server.client.anilist.entries({ mediaId: 154_587 }).automation.put(rule)
+    await server.client.anilist.entries({ mediaId: 154_587 }).automation.put(ruleDraft(rule)),
   );
   expect(updated.anilistId).toBe(154_587);
 });
@@ -284,7 +291,7 @@ test("AniList automation rejects contradictory provider IDs in preview and execu
 test("Tsundere rejects invalid AniList IDs at its HTTP boundary", async () => {
   await using upstream = releaseProvider();
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -312,7 +319,7 @@ test("real season packs match the first MHA season without including sequels or 
     { id: "spinoff", title: "My Hero Academia Vigilantes S01E01 MULTi 1080p x264" },
   ];
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -345,24 +352,24 @@ test("Bleach automation uses recorded episode coordinates and excludes episodes 
     { id: "previous-part", title: "Bleach S17E39 SUBFRENCH 1080p x264" },
   ];
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   success(await client.plugins({ id: "tsundere" }).put({ enabled: true }));
   success(await client.anilist.list.post({}));
   const draft = success(
-    await client.automations.interpret.post({ destinationId: "default", query: "Bleach" })
+    await client.automations.interpret.post({ destinationId: "default", query: "Bleach" }),
   );
   const rule = success(
     await client.anilist
       .entries({ mediaId: 185_874 })
-      .automation.put({ ...draft, automatic: false, includeExisting: true, sources: ["tsundere"] })
+      .automation.put({ ...draft, automatic: false, includeExisting: true, sources: ["tsundere"] }),
   );
-  const preview = success(await client.automations.preview.post(rule));
+  const preview = success(await client.automations.preview.post(ruleDraft(rule)));
   expect(preview.releases.map((release) => release.episode).sort()).toEqual([10, 9]);
   const run = success(await client.automations({ id: rule.id }).run.post());
   expect(run.decisions).toHaveLength(2);
@@ -374,7 +381,7 @@ test("unavailable episode mappings produce an explicit error instead of unverifi
   await using upstream = releaseProvider();
   upstream.state.mappingStatus = 503;
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -383,7 +390,7 @@ test("unavailable episode mappings produce an explicit error instead of unverifi
   expect(result.status).toBe(502);
   expect(result.error?.value).toMatchObject({ detail: "Episode mapping unavailable" });
   const draft = success(
-    await client.automations.interpret.post({ destinationId: "default", query: "Frieren" })
+    await client.automations.interpret.post({ destinationId: "default", query: "Frieren" }),
   );
   const preview = await client.automations.preview.post({ ...draft, anilistId: 154_587 });
   expect(preview.status).toBe(502);

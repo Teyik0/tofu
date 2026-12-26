@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@teyik0/furin/client";
 import { DownloadIcon, LoaderCircleIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+
 import type { UpdateState } from "../api/modules/updates/service";
 import { useAsyncAction } from "../hooks/use-async-action";
 import { api } from "../lib/client";
@@ -18,88 +19,34 @@ import {
 } from "./ui/field";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
-function useUpdateAction(state: UpdateState | undefined) {
-  const prepare = useMutation(api.updates.prepare.post);
-  const install = useMutation(api.updates.install.post);
-  const openDownload = useMutation(api.updates["open-download"].post);
-  const { busy, error, run } = useAsyncAction("Unable to download");
-  const download = () =>
-    run(async () => {
-      if (state?.automatic) {
-        await (state.status === "ready" ? install.mutateAsync() : prepare.mutateAsync());
-        const { error: refreshError } = await api.updates.get();
-        if (refreshError) {
-          throw refreshError;
-        }
-        return;
-      }
-      const result = await openDownload.mutateAsync();
-      if (result && "opened" in result && !result.opened) {
-        window.location.assign("/api/updates/download");
-      }
-    });
-  return { busy, download, error };
-}
-
 function statusText(state: UpdateState) {
-  if (state.status === "downloading") {
-    return state.progress === null
-      ? "Preparing update…"
-      : `Downloading update… ${Math.round(state.progress)}%`;
+  const { status } = state;
+  if (status === "downloading") {
+    return `Downloading version ${state.latestVersion}…`;
   }
-  if (state.status === "ready") {
-    return `Version ${state.latestVersion} is ready. Restart to install; your downloads and settings are preserved.`;
-  }
-  if (state.status === "restarting") {
-    return "Saving downloads and restarting to install the update…";
-  }
-  if (state.status === "available") {
-    return `Version ${state.latestVersion} is available.`;
-  }
-  if (state.status === "current") {
-    return "Current version of the application.";
-  }
-  if (state.status === "no-release") {
-    return "No release has been published yet.";
-  }
-  if (state.status === "checking") {
-    return "Checking releases…";
-  }
-  if (state.status === "error") {
-    return state.error ?? "Unable to check for updates.";
-  }
-  return "Updates are checked at startup and every six hours.";
-}
-
-function useUpdateCheck() {
-  const mutation = useMutation(api.updates.check.post);
-  const { busy, error, action } = useAsyncAction("Unable to verify");
-  return {
-    busy,
-    check: () =>
-      action(async () => {
-        // Visible feedback must finish even when reduced motion disables animation events.
-        const feedback = new Promise<void>((resolve) => setTimeout(resolve, 500));
-        try {
-          await mutation.mutateAsync();
-          const { error: refreshError } = await api.updates.get();
-          if (refreshError) {
-            throw refreshError;
-          }
-        } finally {
-          await feedback;
-        }
-      }),
-    error,
-  };
+  return status === "ready"
+    ? `Version ${state.latestVersion} is ready. Restart to install; your downloads and settings are preserved.`
+    : status === "restarting"
+      ? "Saving downloads and restarting to install the update…"
+      : status === "available"
+        ? `Version ${state.latestVersion} is available.`
+        : status === "current"
+          ? "Current version of the application."
+          : status === "no-release"
+            ? "No release has been published yet."
+            : status === "checking"
+              ? "Checking releases…"
+              : status === "error"
+                ? (state.error ?? "Unable to check for updates.")
+                : "Updates are checked at startup and every six hours.";
 }
 
 export function SidebarUpdateAction() {
   const controls = useUpdateControls();
   const [progressError, setProgressError] = useState<string | null>(null);
-  const { data, loadingError, check, download, checking, available, ready, updating, activate } =
-    controls;
-  useEffect(() => {
+  const { data, loadingError, check, download, checking, available, ready, updating } = controls;
+  // Hidden ref host: polls progress while updating and stops in its cleanup.
+  const pollProgress = useCallback(() => {
     if (!updating) {
       return;
     }
@@ -107,7 +54,7 @@ export function SidebarUpdateAction() {
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const { error: refreshError } = await api.updates.get();
+        const { error: refreshError } = await api.updates.get.live();
         if (refreshError) {
           throw refreshError;
         }
@@ -133,7 +80,8 @@ export function SidebarUpdateAction() {
   const label = sidebarLabel(controls);
   const error = download.error ?? check.error ?? data?.error ?? (updating ? progressError : null);
   return (
-    <div className="sidebar-update">
+    <div className="flex">
+      <span aria-hidden="true" className="hidden" ref={pollProgress} />
       <Tooltip>
         <TooltipTrigger
           render={
@@ -142,16 +90,16 @@ export function SidebarUpdateAction() {
               aria-label={label}
               className="rounded-full"
               disabled={!data || checking || download.busy || updating}
-              onClick={activate}
+              onClick={controls.activate}
               size="icon"
               type="button"
-              variant={available || ready ? "secondary" : "ghost"}
+              variant={available || ready || updating ? "secondary" : "ghost"}
             >
-              <SidebarUpdateIcon controls={controls} />
+              <UpdateIcon controls={controls} sidebar />
             </Button>
           }
         />
-        <TooltipContent side="top">{label}</TooltipContent>
+        <TooltipContent side="top">{error ?? label}</TooltipContent>
       </Tooltip>
       <span className="sr-only" role="status">
         {label}
@@ -177,12 +125,15 @@ export function UpdatesPanel({ disabled }: { disabled: boolean }) {
   return (
     <FieldSet>
       <FieldLegend>About</FieldLegend>
-      <FieldGroup className="settings-group">
-        <Field className="settings-row" orientation="horizontal">
+      <FieldGroup className="border-border gap-0 overflow-hidden rounded-[14px] border">
+        <Field
+          className="border-border items-center gap-6 px-5 py-[22px] not-first:border-t has-[>[data-slot=field-content]]:items-center max-[760px]:flex-wrap max-[760px]:gap-4 max-[760px]:px-4 max-[760px]:py-[18px] [&_[data-slot=field-content]]:min-w-0 [&_[data-slot=field-content]]:gap-2 max-[760px]:[&_[data-slot=field-content]]:basis-full [&>input]:w-[150px] [&>input]:shrink-0"
+          orientation="horizontal"
+        >
           <FieldContent>
             <FieldLabel>
               Version
-              <span className="font-normal text-muted-foreground">
+              <span className="text-muted-foreground font-normal">
                 {data ? `v${data.currentVersion}` : "—"}
               </span>
             </FieldLabel>
@@ -196,9 +147,9 @@ export function UpdatesPanel({ disabled }: { disabled: boolean }) {
             onClick={() => (available || ready ? void download.download() : check.check())}
             size="sm"
             type="button"
-            variant={available || ready ? "default" : "outline"}
+            variant={available || ready || updating ? "default" : "outline"}
           >
-            <PanelUpdateIcon controls={controls} />
+            <UpdateIcon controls={controls} />
             {checkLabel}
           </Button>
         </Field>
@@ -215,13 +166,53 @@ export function UpdatesPanel({ disabled }: { disabled: boolean }) {
 function useUpdateControls() {
   const { data: live, error: loadingError } = useQuery(api.updates.get.live());
   const data = live && "status" in live ? live : undefined;
-  const check = useUpdateCheck();
-  const download = useUpdateAction(data);
+  const checkMutation = useMutation(api.updates.check.post);
+  const prepare = useMutation(api.updates.prepare.post);
+  const install = useMutation(api.updates.install.post);
+  const openDownload = useMutation(api.updates["open-download"].post);
+  const checkAction = useAsyncAction("Unable to verify");
+  const downloadAction = useAsyncAction("Unable to download");
+  const check = {
+    busy: checkAction.busy,
+    check: () =>
+      checkAction.action(async () => {
+        // Visible feedback must finish even when reduced motion disables animation events.
+        const feedback = new Promise<void>((resolve) => setTimeout(resolve, 500));
+        try {
+          await checkMutation.mutateAsync();
+          const { error: refreshError } = await api.updates.get.live();
+          if (refreshError) {
+            throw refreshError;
+          }
+        } finally {
+          await feedback;
+        }
+      }),
+    error: checkAction.error,
+  };
+  const download = {
+    busy: downloadAction.busy,
+    download: () =>
+      downloadAction.run(async () => {
+        if (data?.automatic) {
+          await (data.status === "ready" ? install.mutateAsync() : prepare.mutateAsync());
+          const { error: refreshError } = await api.updates.get.live();
+          if (refreshError) {
+            throw refreshError;
+          }
+          return;
+        }
+        const result = await openDownload.mutateAsync();
+        if (result && "opened" in result && !result.opened) {
+          window.location.assign("/api/updates/download");
+        }
+      }),
+    error: downloadAction.error,
+  };
   const checking = check.busy || data?.status === "checking";
   const available = data?.status === "available";
   const ready = data?.status === "ready";
   const updating = data?.status === "downloading" || data?.status === "restarting";
-  const downloading = data?.status === "downloading" || (download.busy && !ready && !updating);
   const activate = () => {
     if (!data || checking || download.busy || updating) {
       return;
@@ -239,7 +230,6 @@ function useUpdateControls() {
     checking,
     data,
     download,
-    downloading,
     loadingError,
     ready,
     updating,
@@ -248,104 +238,62 @@ function useUpdateControls() {
 
 type UpdateControls = ReturnType<typeof useUpdateControls>;
 function sidebarLabel({ data, checking, available, ready, updating, download }: UpdateControls) {
-  let label = "Check for updates";
-  if (updating && data) {
-    label = statusText(data);
-  } else if (download.busy) {
-    label = "Starting download…";
-  } else if (ready) {
-    label = "Restart to Update";
-  } else if (checking) {
-    label = "Checking for updates…";
-  } else if (available && data) {
-    label = `Update ${data.latestVersion} ready to download`;
-  }
-  return label;
+  return updating && data
+    ? statusText(data)
+    : download.busy
+      ? ready
+        ? "Restarting…"
+        : "Starting download…"
+      : ready
+        ? "Restart to Update"
+        : checking
+          ? "Checking for updates…"
+          : available && data
+            ? `Update ${data.latestVersion} ready to download`
+            : "Check for updates";
 }
 function panelLabel({ data, checking, available, ready, download }: UpdateControls) {
-  let checkLabel = "Check for Updates";
-  if (data?.status === "restarting") {
-    checkLabel = "Restarting…";
-  } else if (download.busy || data?.status === "downloading") {
-    checkLabel = "Downloading…";
-  } else if (ready) {
-    checkLabel = "Restart to Update";
-  } else if (available && data) {
-    checkLabel = data.automatic ? "Download Update" : "Download";
-  } else if (checking) {
-    checkLabel = "Checking…";
-  } else if (data?.status === "current") {
-    checkLabel = "Up to Date";
-  }
-  return checkLabel;
+  return data?.status === "restarting" || (download.busy && ready)
+    ? "Restarting…"
+    : download.busy || data?.status === "downloading"
+      ? "Downloading…"
+      : ready
+        ? "Restart to Update"
+        : available && data
+          ? data.automatic
+            ? "Download Update"
+            : "Download"
+          : checking
+            ? "Checking…"
+            : data?.status === "current"
+              ? "Up to Date"
+              : "Check for Updates";
 }
 
-function SidebarUpdateIcon({ controls }: { controls: UpdateControls }) {
-  const { data, download, downloading, updating, available, checking } = controls;
-  return downloading ? (
-    <UpdateDownloadIcon progress={data?.status === "downloading" ? data.progress : null} sidebar />
-  ) : updating || download.busy ? (
-    <LoaderCircleIcon className="motion-safe:animate-spin" />
-  ) : available && !checking ? (
-    <span className="relative flex">
-      <DownloadIcon aria-hidden="true" />
-      <span
-        aria-hidden="true"
-        className="absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-current ring-2 ring-secondary"
-      />
-    </span>
-  ) : (
-    <RefreshCwIcon className={checking ? "motion-safe:animate-spin" : undefined} />
-  );
-}
-function PanelUpdateIcon({ controls }: { controls: UpdateControls }) {
-  const { data, download, downloading, updating, available, checking } = controls;
-  return downloading ? (
-    <UpdateDownloadIcon progress={data?.status === "downloading" ? data.progress : null} />
-  ) : updating || download.busy ? (
-    <LoaderCircleIcon className="motion-safe:animate-spin" data-icon="inline-start" />
-  ) : available ? (
-    <DownloadIcon data-icon="inline-start" />
-  ) : (
-    <RefreshCwIcon
-      className={checking ? "motion-safe:animate-spin" : undefined}
-      data-icon="inline-start"
-    />
-  );
-}
-
-function UpdateDownloadIcon({
-  progress,
+function UpdateIcon({
+  controls,
   sidebar = false,
 }: {
-  progress: number | null;
+  controls: UpdateControls;
   sidebar?: boolean;
 }) {
-  const value = progress === null ? null : Math.min(100, Math.max(0, progress));
-  return (
-    <span
-      aria-hidden="true"
-      className="update-download-icon"
-      data-icon="inline-start"
-      data-indeterminate={value === null}
-      data-sidebar={sidebar}
-    >
-      <span className="update-download-ring">
-        <svg aria-hidden="true" className="size-full" viewBox="0 0 32 32">
-          <circle className="update-download-track" cx="16" cy="16" r="14" />
-          <circle
-            className="update-download-value"
-            cx="16"
-            cy="16"
-            pathLength="100"
-            r="14"
-            strokeDasharray="100"
-            strokeDashoffset={100 - (value ?? 25)}
-            transform="rotate(-90 16 16)"
-          />
-        </svg>
+  const { download, updating, available, checking } = controls;
+  const icon = sidebar ? undefined : "inline-start";
+  return updating || download.busy ? (
+    <LoaderCircleIcon className="motion-safe:animate-spin" data-icon={icon} />
+  ) : available && !(sidebar && checking) ? (
+    sidebar ? (
+      <span className="relative flex">
+        <DownloadIcon aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className="ring-secondary absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-current ring-2"
+        />
       </span>
-      <DownloadIcon />
-    </span>
+    ) : (
+      <DownloadIcon data-icon="inline-start" />
+    )
+  ) : (
+    <RefreshCwIcon className={checking ? "motion-safe:animate-spin" : undefined} data-icon={icon} />
   );
 }

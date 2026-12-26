@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+
 import { treaty } from "@elysia/eden";
 import { createSyncClient, furinSync } from "@teyik0/furin/sync/client";
+
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
@@ -15,7 +17,7 @@ test.each(["browser", "desktop"] as const)(
   "%s live queries follow transfers, changed grants and revocation",
   async (kind) => {
     await using source = await peer();
-    await using app = await application({ entry: "tests/helpers/migrated-server.ts" });
+    await using app = await application({ entry: "tests/helpers/servers/migrated-server.ts" });
     const { client, url } = await app.start();
     const invitation = success(
       await client.access.invitations.post({
@@ -23,7 +25,7 @@ test.each(["browser", "desktop"] as const)(
         expiresInMinutes: 10,
         label: "Live query reader",
         role: "administration",
-      })
+      }),
     );
     const sharing = await client.connections.put({
       enabled: true,
@@ -41,7 +43,7 @@ test.each(["browser", "desktop"] as const)(
         nonce: crypto.randomUUID().replaceAll("-", ""),
         secret: invitation.secret,
       },
-      kind === "browser" ? { headers: { origin: url } } : undefined
+      kind === "browser" ? { headers: { origin: url } } : undefined,
     );
     const pairing = success(paired);
     if (!("device" in pairing)) {
@@ -71,31 +73,31 @@ test.each(["browser", "desktop"] as const)(
     cleanup.defer(
       live.subscribe(phone.state.get.live({ query: { detail: "false" } }), ({ data }) => {
         state = data;
-      })
+      }),
     );
     await waitFor(
       () => state,
-      (value) => value?.host !== null && value?.viewer?.capabilities.manage === true
+      (value) => value?.host !== null && value?.viewer?.capabilities.manage === true,
     );
     success(await owner.torrents.post({ paused: false, source: source.magnet }));
     await waitFor(
       () => state,
       (value) =>
         value?.torrents.some((torrent) => torrent.id === source.id && torrent.progress === 1) ===
-        true
+        true,
     );
     success(await owner.access.devices({ id: pairing.device.id }).patch({ role: "playback" }));
     await waitFor(
       () => state,
-      (value) => value?.host === null && value.viewer?.capabilities.manage === false
+      (value) => value?.host === null && value.viewer?.capabilities.manage === false,
     );
     expect(live.getConnectionState().status).toBe("connected");
     success(await owner.access.devices({ id: pairing.device.id }).delete());
     await waitFor(
       () => live.getConnectionState(),
-      (value) => value.status === "unauthorized"
+      (value) => value.status === "unauthorized",
     );
     expect(state).toBeUndefined();
     expect((await phone.state.get()).status).toBe(401);
-  }
+  },
 );

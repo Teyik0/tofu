@@ -4,13 +4,47 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ## [Unreleased]
 
+### Added
+
+- Search and follow releases from the private tracker V3X with a personal API key that has the Torznab scope. Saved automation preferences and existing rules keep their sources; select V3X there to follow its releases automatically.
+- Control transmission-daemon torrents over RPC from a dedicated Transmission page: list, add magnet links and torrent URLs, pause, resume, remove, choose files, request more peers, and adjust session speed, peer, share-ratio and idle-seeding limits. A detail panel shows files, trackers, peers, magnet links, dates and per-torrent limits. RPC servers and optional credentials are configured in Settings → Plugins, where Transmission is a plugin that can be turned off; installations with a configured server start with it enabled.
+- Control torrents from an AI assistant through an MCP server at `/mcp` (protocol `2026-07-28` only): list, inspect, add, pause, resume and remove torrents, search releases and download one. Routes marked with the `mcp` macro become tools and keep their own validation and access checks. Settings → Connections creates a revocable token per assistant, limited to the access of its role; it also works on this computer while remote access is off.
+
 ### Changed
 
+- Replace the libtorrent engine with the vendored zigtorrent SDK (`20261206n`): DHT discovery, per-piece progress while verifying data, and µTP, WebRTC tracker and web seed transfers on Windows.
+- Replace the vendored Furin archives with the published `@teyik0/furin@0.9.0-alpha.2` and `@teyik0/furin-electrobun@0.4.0` packages, and move to Elysia `2.0.0-rc.4`, `@elysia/eden@2.0.0-rc.1`, TypeBox `1.4.7` and Exact Mirror `1.2.7`. Electrobun is aligned on 2.0.6, the SDK the desktop integration pins. Desktop API routes await the asynchronous `desktop` context.
+- Use local zigtorrent seeds for transfer test peers, remove the libtorrent test peer binding and its native build, and remove the legacy JavaScript torrent engine and its types from development dependencies.
 - Remove the Jev/TypeSafe plugin and its settings, remote evaluations, and cache; migrate existing rules to local exact matching.
-
 - Rebuild the integration suite around 15 essential API scenarios with real server processes, local peers, HTTP provider fixtures, and shared resource cleanup; cover missing-file recovery across restarts and remote permissions.
-- Update the vendored Furin core and Electrobun packages to PR #163 revision `f272df9`, isolating route discovery imports before AOT while retaining the local AOT process-isolation patch.
 - Move stable release builds, signing, artifact preparation, and publication into GitHub Actions; use `bun run build` for local desktop builds.
+- Update to Elysia `2.0.0-rc.7`, Drizzle `1.0.0-rc.6`, `@teyik0/furin@0.9.0-alpha.8`, Effect `4.2.1` and Electrobun 2.0.8. Elysia instances set `normalize: false`, and routes reject unknown input keys.
+- Enforce project rules with Biome GritQL plugins and a check against new comments; `bun check` replaces `bun tscheck`.
+- Log each API request as one evlog wide event through a project logger plugin: the level follows the response status, returned problems are recorded, closed streams report 499, and service failures during a request enrich its event instead of emitting a separate one. Update `@elysia/eden` to `2.0.0-rc.2`.
+- Keep only `index.ts`, `service.ts`, `plugin.ts`, `model.ts` and `errors.ts` at the root of each API module, export the service first in `service.ts`, and enforce both with GritQL rules.
+- Reject unknown input keys: API models use `v.strictObject`, TypeBox objects set `additionalProperties: false`, arrays are bounded, and every Elysia instance sets `allowUnsafeValidationDetails: true`. Replace prose project rules with GritQL lints (no try/catch in the API, named `Effect.fn` operations, Formisch forms, no plugin factories, no thrown route failures, Eden loader errors, integration-only tests).
+- Reduce `AGENTS.md` to its verification line and remove the `tofu-verify` skill after a blinded ablation showed no quality difference; `bun check` now runs AniList codegen first, and a pre-commit job blocks changes to `src/lib/client.ts` and `patches/` without the owner's approval, and an evlog GritQL rule replaces the logging prose. Shorten the README to features, install, plugins and development commands.
+- Install the zigtorrent SDK from npm (`@zigtorrent/sdk@0.1.2`) and remove the vendored archive. The engine refuses web seeds on local network addresses when a magnet link advertises them, and a started download reports `checking_files` until its existing files are scanned.
+- Update to Elysia `2.0.0-rc.11`, `@teyik0/furin@0.9.0-alpha.18`, `@teyik0/furin-electrobun@0.5.0`, TypeBox `1.4.12`, evlog `2.41.0`, Base UI `1.10.0`, TypeScript `7.1.2` and Ultracite `8.4.1`, along with smaller dependency updates.
+- Update the player engine to `libvlc-wasm@0.2.1`, which bounds its HTTP cache, and remove Tofu's patch. Tofu now stops the engine worker itself when a player waiting for missing data does not close within 500 ms.
+- Require Bun 1.5.0 for development, CI and release builds. The desktop app keeps the Bun runtime that Electrobun 2.0.8 embeds.
+- Rework the light theme: neutral surfaces, a white workspace without the green tint and glow, a clearer green and orange, visible row hover, and measured text colors at a contrast of 4.5:1 or more. Library folder icons are gray in both themes instead of sharing the upload color.
+
+### Fixed
+
+- Start torrents that list more than 16 trackers: the first 16 are announced and the full list is kept. Previously such a torrent made adding others fail and stopped the app from opening at the next launch.
+- Report a torrent the engine refuses as an error on that torrent instead of stopping startup, the queue and other additions.
+- Show the app's standard spinner and one consistent label while an update downloads, and keep the button's color. The previous ring suggested a progress that the updater does not report.
+- Keep more than five completed torrents seeding, and stop reporting their intact files as missing or invalid after a restart. The engine's own queue parked them before their check finished.
+- Hide AniList and Transmission from the sidebar while their plugin is disabled, and update it live in every open window.
+- Hide disabled sources from the source order in preferences and automation rules, keeping their saved rank for when they are enabled again.
+- Stop making an automation wait for a better version from a disabled source.
+- Keep the torrent worker available when an HTTPS source closes TCP without completing TLS shutdown in the embedded desktop runtime.
+- Keep a download running when one peer sends corrupt data, or answers too slowly while a magnet link resolves, and stop losing UDP packets on Windows.
+- Refuse local and private addresses for the `xs` metadata sources of magnet links, including after a redirect or a DNS answer. Behind a proxy, which resolves names itself, only literal addresses are checked.
+- Update the zigtorrent SDK to `0.1.3`: a peer is no longer dropped when verifying and writing a piece to a slow disk takes longer than its timeout, and picking a system-reserved port on Windows no longer writes a stack trace to stderr.
+- Publish the result of background update checks to open windows, so the update button no longer spins indefinitely when the interface loads during the startup check.
+- Show the state of an in-app update after each step: the update button now follows the download and offers the restart, and a failed download is logged and shown in its tooltip.
 
 ## [0.2.7] - 2026-10-19
 

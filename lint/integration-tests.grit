@@ -1,0 +1,10 @@
+language js
+
+JsCallExpression(
+  callee = or { `test`, `it`, `test.$_`, `it.$_`, `test.$_($_)`, `it.$_($_)`, `test.$_.$_($_)`, `it.$_.$_($_)` },
+  arguments = JsCallArguments(args = [$name, $body, ...])
+) where {
+  $body <: not contains `application($_)`,
+  $body <: not contains `application()`,
+  register_diagnostic(span=$name, message="Integration tests start the real application with application() and call its Eden endpoints")
+}

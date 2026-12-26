@@ -6,3 +6,13 @@ bun = true
 [serve.static]
 plugins = ["bun-plugin-tailwind", "@teyik0/furin/strip-plugin"]
 env = "FURIN_PUBLIC_*"
+
+[fmt]
+printWidth = 100
+sortImports = true
+ignorePatterns = [
+  "src/db/drizzle/**/snapshot.json",
+  "src/api/modules/anilist/graphql/schema.graphql",
+  "src/api/modules/anilist/graphql/generated.ts",
+  "docs/remote-servers/design/ui-prototype.html",
+]

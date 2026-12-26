@@ -1,0 +1,11 @@
+language js
+
+or {
+  `treaty($_)`,
+  `treaty($_, $_)`,
+  `$_.handle($_)`,
+  `AsyncLocalStorage`,
+  JsPropertyObjectMember(name = `fetcher`)
+} as $bypass where {
+  register_diagnostic(span=$bypass, message="Use the shared Eden client from src/lib/client.ts; do not create another client, dispatch app.handle() or forward request state")
+}

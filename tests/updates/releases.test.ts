@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+
 import { treaty } from "@elysia/eden";
+
 import { version } from "../../package.json";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
@@ -10,7 +12,7 @@ import { updatesProvider } from "../helpers/updates-provider";
 test("update checks publish releases, download installers and reject untrusted redirects", async () => {
   await using upstream = updatesProvider();
   await using app = await application({
-    entry: "tests/helpers/updates-server.ts",
+    entry: "tests/helpers/servers/updates-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
@@ -46,7 +48,7 @@ test("update checks publish releases, download installers and reject untrusted r
 test("installer streams release their upstream connection on cancellation and shutdown", async () => {
   await using upstream = updatesProvider();
   await using app = await application({
-    entry: "tests/helpers/updates-server.ts",
+    entry: "tests/helpers/servers/updates-server.ts",
     provider: upstream.url,
   });
   const { url, stop } = await app.start();
@@ -78,7 +80,7 @@ test("installer streams release their upstream connection on cancellation and sh
 test("update checks report invalid provider data and recover on a valid release", async () => {
   await using upstream = updatesProvider();
   await using app = await application({
-    entry: "tests/helpers/updates-server.ts",
+    entry: "tests/helpers/servers/updates-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();

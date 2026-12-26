@@ -17,15 +17,9 @@
     "noUnusedParameters": true,
     "paths": {
       "@/*": ["./src/*"],
-      "electrobun": [
-        "./.furin/electrobun/.hutch/devkit/api/sdks/main/index.ts"
-      ],
-      "electrobun/main/rpc": [
-        "./.furin/electrobun/.hutch/devkit/api/sdks/main/entries/rpc.ts"
-      ],
-      "electrobun/main": [
-        "./.furin/electrobun/.hutch/devkit/api/sdks/main/index.ts"
-      ]
+      "electrobun": ["./.furin/electrobun/.hutch/devkit/api/sdks/main/index.ts"],
+      "electrobun/main/rpc": ["./.furin/electrobun/.hutch/devkit/api/sdks/main/entries/rpc.ts"],
+      "electrobun/main": ["./.furin/electrobun/.hutch/devkit/api/sdks/main/index.ts"]
     }
   },
   "include": [
@@ -34,6 +28,7 @@
     "src/**/*.tsx",
     "scripts/**/*.ts",
     ".github/scripts/**/*.ts",
+    "lint/**/*.ts",
     "tests/**/*.ts",
     "furin-env.d.ts"
   ],

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
@@ -9,12 +10,12 @@ test("an anime episode downloads from a real peer and its watched progress syncs
   await using source = await peer();
   await using upstream = provider(source);
   await using app = await application({
-    entry: "tests/helpers/providers-server.ts",
+    entry: "tests/helpers/servers/providers-server.ts",
     provider: upstream.url,
   });
   const { client } = await app.start();
   success(
-    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true })
+    await client.plugins({ id: "anilist" }).put({ apiKey: "test-anilist-token", enabled: true }),
   );
   success(await client.plugins({ id: "nyaa" }).put({ enabled: true }));
   success(await client.anilist.list.post({}));
@@ -37,15 +38,15 @@ test("an anime episode downloads from a real peer and its watched progress syncs
       id: "episode-1",
       paused: false,
       sourceId: "nyaa",
-    })
+    }),
   );
   await waitFor(
     async () => success(await client.torrents({ id: source.id }).get()),
-    (torrent) => torrent.status === "seeding"
+    (torrent) => torrent.status === "seeding",
   );
   expectBytes(
     await client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-    source.bytes
+    source.bytes,
   );
   const downloaded = success(await client.anilist.entries({ mediaId: "10" }).releases.post({}));
   expect(downloaded.torrents[0]?.id).toBe(source.id);
@@ -77,7 +78,7 @@ test("an anime episode downloads from a real peer and its watched progress syncs
     await client.anilist
       .entries({ mediaId: "10" })
       .episodes({ episode: 1 })
-      .put({ completed: true })
+      .put({ completed: true }),
   );
   expect(upstream.state.writes).toEqual([
     {

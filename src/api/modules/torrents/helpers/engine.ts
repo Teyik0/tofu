@@ -1,0 +1,518 @@
+import { mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+
+import type { Engine } from "@zigtorrent/sdk";
+import { eq, sql } from "drizzle-orm";
+import { Effect, Result } from "effect";
+import { ElysiaStatus, problem } from "elysia";
+import { createLogger } from "evlog";
+
+import {
+  operationReceipts,
+  torrentConfig,
+  torrentDestinations,
+  torrentRecords,
+} from "../../../../db/schema";
+import type { DatabaseInstance as Database } from "../../../lib/db";
+import { torrentAdd } from "./add";
+import { torrentControls } from "./controls";
+import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
+import { buildDetail, summarizeTorrent } from "./entries";
+import { fileReads } from "./file-reads";
+import { torrentMoves } from "./moves";
+import { resolveTorrentNetwork } from "./network";
+import { defaultTorrentNetwork } from "./network-model";
+import { networkSession } from "./network-session";
+import type { TorrentPersistence } from "./persistence";
+import { torrentPersistence } from "./persistence";
+import { torrentQueue } from "./queue";
+import { reuseOperations } from "./reuse-operations";
+import { engineSettingsUpdate } from "./settings";
+import type { Settings } from "./settings-model";
+import { torrentStart } from "./start";
+import { storageInspection } from "./storage-inspection";
+import { storagePaths } from "./storage-paths";
+import { engineTelemetry } from "./telemetry";
+import { torrentTransfers } from "./transfers";
+import { torrentVerification } from "./verification";
+
+/** Stored settings merged with their defaults, so fields added later exist for older rows. */
+function loadSettings(db: Database, downloadPath: string): Settings {
+  const defaults: Settings = {
+    alternateSpeed: {
+      days: [0, 1, 2, 3, 4, 5, 6],
+      downloadLimit: 1024 * 1024,
+      enabled: false,
+      end: "20:00",
+      scheduleEnabled: false,
+      start: "08:00",
+      uploadLimit: 256 * 1024,
+    },
+    deleteTorrentFileAfterAdd: false,
+    downloadLimit: -1,
+    downloadPath,
+    network: structuredClone(defaultTorrentNetwork),
+    queue: { enabled: false, maxActive: 5, maxDownloads: 3, maxSeeds: 3 },
+    runInBackground: false,
+    seeding: { inactiveMinutes: -1, minutes: -1, ratio: -1 },
+    seedingConnectionMode: "balanced",
+    theme: "system",
+    uploadLimit: -1,
+  };
+  const stored = db.select().from(torrentConfig).where(eq(torrentConfig.key, "settings")).get();
+  const saved: Partial<Settings> = stored ? JSON.parse(stored.value) : {};
+  const settings: Settings = {
+    ...defaults,
+    ...saved,
+    alternateSpeed: { ...defaults.alternateSpeed, ...saved.alternateSpeed },
+    queue: { ...defaults.queue, ...saved.queue },
+    seeding: { ...defaults.seeding, ...saved.seeding },
+  };
+  settings.network = {
+    ...defaultTorrentNetwork,
+    ...settings.network,
+    proxy: { ...defaultTorrentNetwork.proxy, ...settings.network?.proxy },
+  };
+  return settings;
+}
+
+/** A persisted torrent record, with fields added in later versions filled with their defaults. */
+function restoredEntry(
+  stored: StoredEntry,
+  metadata: string | null,
+  queuePosition: number,
+  destinationId: () => string,
+): Entry {
+  const { detail } = stored;
+  detail.destinationId ??= destinationId();
+  detail.storageIssue ??= null;
+  detail.forceStart ??= false;
+  detail.queuePosition ??= queuePosition;
+  detail.seeding ??= { inactiveMinutes: null, minutes: null, ratio: null };
+  detail.seedIdleSeconds ??= 0;
+  detail.payloadUploaded ??= 0;
+  detail.seedLimitReached ??= null;
+  detail.autoManaged ??= false;
+  detail.categoryId ??= null;
+  detail.tags ??= [];
+  detail.downloadLimit ??= -1;
+  detail.uploadLimit ??= -1;
+  detail.strategy ??= "sequential";
+  detail.firstLastPriority ??= false;
+  detail.superSeeding ??= false;
+  return {
+    ...stored,
+    filePaths: stored.filePaths ?? {},
+    metadata,
+    operation: Promise.resolve(),
+    storageClaimed: stored.storageClaimed ?? detail.error === null,
+    storageFiles: stored.storageFiles ?? [],
+    storageRoot: stored.storageRoot ?? null,
+    torrent: null,
+  };
+}
+
+/** Loads the destination tabs, creating the default one, and the session traffic totals. */
+function restoreDestinations(ctx: EngineContext, persistence: TorrentPersistence) {
+  const { db, settings, state } = ctx;
+  for (const destination of db
+    .select()
+    .from(torrentDestinations)
+    .orderBy(sql`rowid`)
+    .all()) {
+    state.destinations.set(destination.id, destination);
+  }
+  if (!state.destinations.has("default")) {
+    persistence.storeDestination({
+      autoAddTorrentFilesSince: null,
+      deleteTorrentFileAfterAdd: null,
+      downloadPath: settings.downloadPath,
+      icon: "folder",
+      id: "default",
+      name: "Downloads",
+      pinned: false,
+    });
+  }
+  const totals = db.select().from(torrentConfig).where(eq(torrentConfig.key, "traffic")).get();
+  if (totals) {
+    const parsed: { received: number; uploaded: number } = JSON.parse(totals.value);
+    state.received = parsed.received;
+    state.uploaded = parsed.uploaded;
+  }
+  state.sampledReceived = state.received;
+  state.sampledUploaded = state.uploaded;
+}
+
+/**
+ * Opens the torrent engine: it restores settings, destinations and torrents, opens the network,
+ * reconciles interrupted operations and inspects storage before any torrent may start.
+ */
+export async function openTorrentEngine(
+  engineOptions: EngineOpenOptions,
+  db: Database,
+  engine: Engine,
+) {
+  await mkdir(engineOptions.dataDir, { recursive: true });
+  await using startup = new AsyncDisposableStack();
+
+  const now = Date.now();
+  const state: EngineState = {
+    alternateActive: null,
+    appliedDownloadLimit: null,
+    appliedUploadLimit: null,
+    client: null,
+    clockedEntries: new Set(),
+    closed: false,
+    destinationOperation: null,
+    destinations: new Map(),
+    dirtyEntries: new Set(),
+    diskCheck: null,
+    entries: new Map(),
+    entryStructures: new Map(),
+    freeSpace: null,
+    history: [],
+    lastClockPersistAt: 0,
+    lastDiskAt: 0,
+    lastNetworkAttempt: 0,
+    lastPersistAt: 0,
+    lastStorageAt: 0,
+    lastTelemetryAt: now,
+    lastTick: now,
+    listeners: new Set(),
+    movingDestinations: new Set(),
+    networkError: null,
+    networkOperation: null,
+    networkRequests: new Map(),
+    persistedEntries: new Map(),
+    persistedMetadata: new Map(),
+    queueOperation: null,
+    ranges: new Map(),
+    readAhead: new Map(),
+    ready: false,
+    received: 0,
+    reuseTransition: null,
+    sampledReceived: 0,
+    sampledUploaded: 0,
+    startedAt: now,
+    stateRevision: 0,
+    storageCheck: null,
+    telemetryRevision: 0,
+    telemetryTimer: null,
+    telemetryValues: [],
+    timer: setInterval(tick, 1000),
+    trafficDirty: false,
+    transport: null,
+    uploaded: 0,
+  };
+  startup.defer(() => clearInterval(state.timer));
+  const engineSettings = loadSettings(db, engineOptions.downloadPath);
+  const ctx: EngineContext = {
+    db,
+    engine,
+    options: engineOptions,
+    settings: engineSettings,
+    state,
+  };
+
+  // Each part receives the context and the parts it builds on; none is a dependency cycle.
+  const telemetry = engineTelemetry(ctx);
+  const persistence = torrentPersistence(ctx, telemetry);
+  const paths = storagePaths(ctx);
+  const transfers = torrentTransfers(ctx, persistence);
+  const start = torrentStart(ctx, { paths, persistence, telemetry, transfers });
+  const storage = storageInspection(ctx, { persistence, start, transfers });
+  const queue = torrentQueue(ctx, { persistence, start, storage, telemetry, transfers });
+  const storageParts = { paths, persistence, queue, storage, telemetry, transfers };
+  const moves = torrentMoves(ctx, storageParts);
+  const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
+  const controls = torrentControls(ctx, storageParts);
+  const verification = torrentVerification(ctx, storageParts);
+  const reads = fileReads(ctx, { persistence, storage, transfers });
+  const adding = torrentAdd(ctx, { moves, network, paths, persistence, queue });
+  const reuse = reuseOperations(ctx, { add: adding, persistence, queue, transfers });
+  const { updateSettings } = engineSettingsUpdate(ctx, {
+    moves,
+    network,
+    persistence,
+    queue,
+    telemetry,
+  });
+
+  restoreDestinations(ctx, persistence);
+  startup.defer(network.closeNetwork);
+
+  const initialNetwork = resolveTorrentNetwork(engineSettings.network ?? defaultTorrentNetwork);
+  if (initialNetwork instanceof ElysiaStatus) {
+    state.networkError = initialNetwork.response.detail;
+  } else {
+    const opened = await network.openNetwork(initialNetwork);
+    if (opened instanceof ElysiaStatus) {
+      throw new Error(opened.response.detail);
+    }
+    network.connect(opened);
+    queue.applyBandwidth(Date.now());
+  }
+  for (const row of db
+    .select()
+    .from(torrentRecords)
+    .orderBy(sql`rowid`)
+    .all()) {
+    const stored: StoredEntry = JSON.parse(row.value);
+    state.entries.set(
+      stored.detail.id,
+      restoredEntry(
+        stored,
+        row.metadata,
+        state.entries.size,
+        () => persistence.destinationForPath(dirname(stored.detail.savePath)).id,
+      ),
+    );
+  }
+  state.timer.unref();
+
+  /** Reconciles the queue in the background, reporting failures that have no awaiting caller. */
+  function manageQueue() {
+    if (
+      state.queueOperation ||
+      state.closed ||
+      state.networkOperation ||
+      state.networkError ||
+      !state.ready
+    ) {
+      return;
+    }
+    const managed = async () => {
+      const result = await Effect.runPromise(
+        Effect.result(
+          Effect.tryPromise({
+            catch: (error) => error,
+            try: queue.reconcileQueue,
+          }),
+        ),
+      );
+      if (Result.isFailure(result) || result.success instanceof ElysiaStatus) {
+        const log = createLogger({
+          component: "torrent-queue",
+          error: Result.isFailure(result) ? result.failure : result.success,
+          operation: "reconcile",
+        });
+        log.setLevel("error");
+        log.emit();
+      }
+    };
+    void managed();
+  }
+
+  /** Records the session speed history from the traffic counters since the previous tick. */
+  function sampleSpeeds(at: number, seconds: number) {
+    const download = Math.max(0, state.received - state.sampledReceived) / Math.max(seconds, 0.001);
+    const upload = Math.max(0, state.uploaded - state.sampledUploaded) / Math.max(seconds, 0.001);
+    state.sampledReceived = state.received;
+    state.sampledUploaded = state.uploaded;
+    const previous = state.history.at(-1);
+    if (download > 0 || upload > 0 || previous?.download || previous?.upload) {
+      state.history.push({ download, time: at, upload });
+      if (state.history.length > 120) {
+        state.history.shift();
+      }
+    }
+  }
+
+  function tick() {
+    const at = Date.now();
+    const seconds = (at - state.lastTick) / 1000;
+    state.lastTick = at;
+    for (const entry of state.entries.values()) {
+      if (!entry.paused && entry.torrent) {
+        state.clockedEntries.add(entry);
+        entry.detail.activeSeconds += seconds;
+        // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
+        if (entry.torrent.done) {
+          entry.detail.seedSeconds += seconds;
+          entry.detail.seedIdleSeconds += seconds;
+        }
+      }
+      summarizeTorrent(entry);
+    }
+    queue.applyBandwidth(at);
+    network.monitorNetwork(at);
+    manageQueue();
+    if (at - state.lastPersistAt >= 5000) {
+      persistence.checkpoint();
+      state.lastPersistAt = at;
+    }
+    sampleSpeeds(at, seconds);
+    // Speeds decay with time even when no transfer event arrives.
+    telemetry.publishTelemetry(at);
+    if (at - state.lastDiskAt >= 60_000) {
+      telemetry.diskSpace();
+    }
+    storage.sweepStorage(at);
+  }
+
+  async function close() {
+    if (state.closed) {
+      return;
+    }
+    state.closed = true;
+    if (state.reuseTransition) {
+      state.reuseTransition.controller.abort();
+      await state.reuseTransition.done;
+    }
+    transfers.cancelRanges();
+    await using lifetime = new AsyncDisposableStack();
+    lifetime.defer(network.closeNetwork);
+    clearInterval(state.timer);
+    if (state.telemetryTimer) {
+      clearTimeout(state.telemetryTimer);
+    }
+    state.listeners.clear();
+    await state.diskCheck;
+    await state.storageCheck;
+    await state.queueOperation;
+    await state.networkOperation;
+    await Promise.allSettled(state.destinationOperation ? [state.destinationOperation] : []);
+    await Promise.allSettled([...state.entries.values()].map((entry) => entry.operation));
+    // Drain torrent stores before bounding cleanup of remote router mappings.
+    const stopped = await Promise.allSettled(
+      [...state.entries.values()].map((entry) => transfers.stop(entry)),
+    );
+    const failed = stopped.find((result) => result.status === "rejected");
+    if (failed?.status === "rejected") {
+      throw failed.reason;
+    }
+    for (const entry of state.entries.values()) {
+      persistence.save(entry);
+    }
+    persistence.config("traffic", { received: state.received, uploaded: state.uploaded });
+  }
+
+  /** Finishes a removal that was interrupted, or records it as done when the torrent is gone. */
+  async function recoverRemoval(receipt: typeof operationReceipts.$inferSelect) {
+    const deleteFiles = JSON.parse(receipt.result ?? "{}").deleteFiles === true;
+    if (state.entries.has(receipt.target)) {
+      return await controls.remove(receipt.target, deleteFiles, receipt.id);
+    }
+    db.update(operationReceipts)
+      .set({
+        completedAt: Date.now(),
+        result: JSON.stringify({ deleteFiles, ok: true }),
+        status: "done",
+      })
+      .where(eq(operationReceipts.id, receipt.id))
+      .run();
+  }
+
+  /** Reconciles one durable operation receipt left pending by an interrupted run. */
+  async function recoverReceipt(receipt: typeof operationReceipts.$inferSelect) {
+    if (receipt.kind === "reuse") {
+      return await reuse.finishReuseJournal(receipt.id);
+    }
+    if (receipt.kind === "detach") {
+      return await verification.finishDetachJournal(receipt.id);
+    }
+    if (receipt.kind === "move") {
+      return await moves.finishMoveJournal(receipt.id);
+    }
+    if (receipt.kind === "add") {
+      db.update(operationReceipts)
+        .set({
+          completedAt: Date.now(),
+          status: state.entries.has(receipt.target) ? "done" : "failed",
+        })
+        .where(eq(operationReceipts.id, receipt.id))
+        .run();
+      return;
+    }
+    if (receipt.kind === "remove") {
+      return await recoverRemoval(receipt);
+    }
+  }
+
+  startup.move();
+  await using recovery = new AsyncDisposableStack();
+  recovery.defer(close);
+  // Reconcile receipts before a restored torrent may resume writing to storage.
+  for (const receipt of db
+    .select()
+    .from(operationReceipts)
+    .where(eq(operationReceipts.status, "pending"))
+    .all()) {
+    // biome-ignore lint/performance/noAwaitInLoops: Recover each durable operation before starting any torrent.
+    const recovered = await recoverReceipt(receipt);
+    if (recovered instanceof ElysiaStatus) {
+      throw new Error(recovered.response.detail);
+    }
+  }
+  if (state.entries.size === 0) {
+    await mkdir(engineSettings.downloadPath, { recursive: true });
+  }
+  await telemetry.diskSpace();
+  await Promise.all([...state.entries.values()].map((entry) => storage.inspectStorage(entry)));
+  const queued = await queue.reconcileQueue();
+  if (queued instanceof ElysiaStatus) {
+    throw new Error(queued.response.detail);
+  }
+  state.telemetryValues = telemetry.measureTelemetry();
+  state.ready = true;
+
+  function assertReady() {
+    if (!state.networkError && (!state.client || state.client.destroyed)) {
+      return problem(503, { detail: "The torrent engine has stopped" });
+    }
+    db.run(sql`SELECT 1 FROM config, torrents, destinations LIMIT 0`);
+  }
+
+  function readDetail(id: string) {
+    const entry = persistence.get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    return buildDetail(entry);
+  }
+
+  recovery.move();
+  return {
+    add: adding.add,
+    addPeer: controls.addPeer,
+    assertReady,
+    banPeer: network.banPeer,
+    cancelRange: transfers.cancelRange,
+    cancelRanges: transfers.cancelRanges,
+    cancelReuse: reuse.cancelReuse,
+    cancelTorrentFetch: network.cancelTorrentFetch,
+    close,
+    connectionDiagnostics: telemetry.connectionDiagnostics,
+    detail: readDetail,
+    fetchTorrentFile: network.fetchTorrentFile,
+    file: reads.readFile,
+    get: persistence.get,
+    locate: verification.locate,
+    moveQueue: queue.moveQueue,
+    pause: controls.pause,
+    previewReuse: reuse.previewReuse,
+    priority: controls.setFilePriority,
+    reannounce: controls.reannounce,
+    refreshSnapshot: telemetry.refreshSnapshot,
+    remove: controls.remove,
+    removeDestination: moves.removeDestination,
+    rename: moves.rename,
+    repair: verification.repair,
+    replaceTrackers: controls.replaceTrackers,
+    resume: controls.resume,
+    reuseProgress: reuse.reuseProgress,
+    saveDestination: moves.saveDestination,
+    settings: telemetry.publicSettings,
+    snapshot: telemetry.snapshot,
+    startReuse: reuse.startReuse,
+    stateRevision: telemetry.stateRevision,
+    subscribeChanges: telemetry.subscribeChanges,
+    telemetryRevision: telemetry.telemetryRevision,
+    updateDestinationPresentation: moves.updateDestinationPresentation,
+    updateOptions: controls.updateOptions,
+    updateOrganization: moves.updateOrganization,
+    updateSettings,
+    verify: verification.verify,
+    waitForRange: reads.waitForRange,
+  };
+}

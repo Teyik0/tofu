@@ -1,7 +1,8 @@
 import { defineRoute } from "@teyik0/furin";
 import { t } from "elysia";
 import { LockKeyholeIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+
 import { Button } from "../../../components/ui/button";
 import {
   Empty,
@@ -13,8 +14,11 @@ import {
 } from "../../../components/ui/empty";
 import { api } from "../../../lib/client";
 
-export const route = defineRoute("/(login)/signed-out")
-  .config({ mode: "ssr", query: t.Object({ reason: t.Optional(t.String()) }) })
+export const route = defineRoute("/(login)/signed-out/")
+  .config({
+    mode: "ssr",
+    query: t.Object({ reason: t.Optional(t.String()) }, { additionalProperties: false }),
+  })
   .head(() => ({
     meta: [
       { title: "Signed out — Tofu" },
@@ -25,7 +29,10 @@ export const route = defineRoute("/(login)/signed-out")
   .page(({ query }) => {
     const [checking, setChecking] = useState(true);
     const [unavailable, setUnavailable] = useState(false);
-    useEffect(() => {
+    const bootstrap = useCallback((element: HTMLDivElement | null) => {
+      if (!element) {
+        return;
+      }
       let active = true;
       const controller = new AbortController();
       const deadline = setTimeout(() => controller.abort(), 10_000);
@@ -59,7 +66,7 @@ export const route = defineRoute("/(login)/signed-out")
       };
     }, []);
     return (
-      <Empty>
+      <Empty ref={bootstrap}>
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <LockKeyholeIcon />

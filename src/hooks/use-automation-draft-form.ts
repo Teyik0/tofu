@@ -1,9 +1,10 @@
 import { getDeepError, useField, useForm, validate } from "@formisch/react";
-import { nullable, object } from "valibot";
+import * as v from "valibot";
+
 import type { AutomationDraft } from "../api/modules/automation/model";
 import { draft as draftSchema } from "../api/modules/automation/model";
 
-const schema = object({ draft: nullable(draftSchema) });
+const schema = v.object({ draft: v.nullable(draftSchema) });
 
 export function useAutomationDraftForm(initialDraft: AutomationDraft | null) {
   const form = useForm({ initialInput: { draft: initialDraft }, schema });
@@ -15,5 +16,5 @@ export function useAutomationDraftForm(initialDraft: AutomationDraft | null) {
     const result = await validate(form, { shouldFocus: true });
     return result.success ? result.output.draft : null;
   };
-  return { draft, error: getDeepError(form), setDraft, validatedDraft };
+  return { draft, error: getDeepError(form), form, setDraft, validatedDraft };
 }

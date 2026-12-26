@@ -1,6 +1,8 @@
 import { defineRoute } from "@teyik0/furin";
 
-export const route = defineRoute("/plugins")
+export const route = defineRoute("/plugins/")
   .config({ mode: "ssr" })
-  .head(() => ({ meta: [{ title: "Installed plugins — Tofu" }] }))
+  .loader(({ redirect }) => {
+    throw redirect("/settings/plugins");
+  })
   .page(() => null);

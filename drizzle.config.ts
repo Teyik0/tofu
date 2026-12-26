@@ -1,9 +1,11 @@
 import { join, resolve } from "node:path";
+
 import { defineConfig } from "drizzle-kit";
+
 import { instance } from "@/api/lib/instance";
 
 export const databasePath = resolve(
-  process.env.DATABASE_URL ?? join(instance.dataDir, "tofu.sqlite")
+  process.env.DATABASE_URL ?? join(instance.dataDir, "tofu.sqlite"),
 );
 
 export default defineConfig({

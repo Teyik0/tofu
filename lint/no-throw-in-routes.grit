@@ -1,0 +1,5 @@
+language js
+
+JsThrowStatement() as $throw where {
+  register_diagnostic(span=$throw, message="Route handlers return problem(...) or status(...) so Eden infers the failure; never throw")
+}

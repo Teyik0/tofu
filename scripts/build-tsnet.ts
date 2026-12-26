@@ -5,7 +5,7 @@ const root = join(import.meta.dir, "..");
 const output = join(
   root,
   "runtime",
-  process.platform === "win32" ? "tofu-tsnet.exe" : "tofu-tsnet"
+  process.platform === "win32" ? "tofu-tsnet.exe" : "tofu-tsnet",
 );
 await mkdir(join(root, "runtime"), { recursive: true });
 const build = Bun.spawn(
@@ -15,7 +15,7 @@ const build = Bun.spawn(
     env: { ...process.env, CGO_ENABLED: "0" },
     stderr: "inherit",
     stdout: "inherit",
-  }
+  },
 );
 if ((await build.exited) !== 0) {
   throw new Error("Embedded Tailscale build failed");
@@ -34,7 +34,7 @@ if (process.platform === "darwin") {
       ...(identity === "-" ? [] : ["--timestamp"]),
       output,
     ],
-    { stderr: "inherit", stdout: "inherit" }
+    { stderr: "inherit", stdout: "inherit" },
   );
   if ((await signing.exited) !== 0) {
     throw new Error("Embedded Tailscale signing failed");
@@ -60,7 +60,7 @@ const [modulesExit, moduleList] = await Promise.all([
 if (modulesExit !== 0) {
   throw new Error("Embedded Tailscale license inventory failed");
 }
-const licenseFiles = /^(?:licen[cs]e|copying|notice)(?:[._-].*)?$/i;
+const licenseFiles = /^(?:licen[cs]e|copying|notice)(?:[._-].*)?$/iu;
 const notices = await Promise.all(
   moduleList
     .trim()
@@ -73,15 +73,15 @@ const notices = await Promise.all(
       const names = (await readdir(directory)).filter((file) => licenseFiles.test(file)).sort();
       const texts = await Promise.all(
         names.map(
-          async (filename) => `${filename}\n${await Bun.file(join(directory, filename)).text()}`
-        )
+          async (filename) => `${filename}\n${await Bun.file(join(directory, filename)).text()}`,
+        ),
       );
       return `${name} ${version}\n${texts.join("\n")}\n`;
-    })
+    }),
 );
 await Bun.write(
   join(root, "runtime/tofu-tsnet.licenses.txt"),
-  notices.filter(Boolean).join("\n---\n\n")
+  notices.filter(Boolean).join("\n---\n\n"),
 );
 await Bun.write(
   join(root, "runtime/tofu-tsnet.manifest.json"),
@@ -95,6 +95,6 @@ await Bun.write(
       version: "v1.104.1",
     },
     null,
-    2
-  )
+    2,
+  ),
 );

@@ -1,7 +1,7 @@
 import { useMutation } from "@teyik0/furin/client";
 import { useSetAtom } from "jotai";
 import { startTransition, useActionState, useState } from "react";
-import { request } from "../components/api";
+
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
 import { useRefresh } from "../lib/navigation";
@@ -17,6 +17,8 @@ type SettingsCommand =
 export function useSettingsAction() {
   const updateSettings = useMutation(api.settings.patch);
   const setDefaultTorrentApp = useMutation(api.desktop.associations.torrent.post);
+  const runInBackground = useMutation(api.desktop.background.post);
+  const chooseDirectory = useMutation(api.directory.post);
   const [feedback, setFeedback] = useState<string | null>(null);
   const refresh = useRefresh();
   const setTheme = useSetAtom(themeAtom);
@@ -25,7 +27,7 @@ export function useSettingsAction() {
     if (!settings) {
       throw new Error("Unable to update settings");
     }
-    if (patch.theme !== undefined && settings && "theme" in settings) {
+    if (patch.theme !== undefined && "theme" in settings) {
       startTransition(() => setTheme(settings.theme));
     }
     await refresh();
@@ -56,11 +58,11 @@ export function useSettingsAction() {
             return null;
           }
           case "background":
-            await request("/desktop/background", "POST", {});
+            await runInBackground.mutateAsync();
             return null;
           case "browse": {
-            const result = await request<{ path: string | null }>("/directory", "POST", undefined);
-            if (!result.path) {
+            const result = await chooseDirectory.mutateAsync();
+            if (!result?.path) {
               return null;
             }
             patch = { downloadPath: result.path, moveFiles: command.moveFiles };
@@ -78,7 +80,7 @@ export function useSettingsAction() {
         return errorMessage(cause, "Unable to update settings");
       }
     },
-    null
+    null,
   );
   return {
     busy: busy || updateSettings.isPending,

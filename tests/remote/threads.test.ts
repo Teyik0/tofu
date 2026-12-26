@@ -1,7 +1,9 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+
 import { treaty } from "@elysia/eden";
+
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
@@ -17,6 +19,9 @@ test("saved servers keep their threads and permissions independent when one goes
 
   const [first, second] = await Promise.all([firstApp.start(), secondApp.start()]);
   await using relay = remoteRelay(first.url);
+  await using unreachable = remoteRelay(first.url);
+  await using desktopApp = await application();
+  const desktop = await desktopApp.start();
 
   const targets = [
     {
@@ -39,13 +44,13 @@ test("saved servers keep their threads and permissions independent when one goes
         await remote.client["storage-roots"].post({
           name: "Library",
           path: app.directory,
-        })
+        }),
       );
       const thread = success(
         await remote.client.destinations({ id: "default" }).put({
           downloadPath: join(app.directory, "anime"),
           name,
-        })
+        }),
       );
 
       const invitation = success(
@@ -54,7 +59,7 @@ test("saved servers keep their threads and permissions independent when one goes
           expiresInMinutes: 10,
           label: "Desktop",
           role,
-        })
+        }),
       );
 
       const sharing = await remote.client.connections.put({
@@ -64,62 +69,47 @@ test("saved servers keep their threads and permissions independent when one goes
       });
       success(sharing);
 
-      const pairing = success(
-        await remote.client.auth.pair.post({
-          kind: "desktop",
+      // Pair through a relay that records the issued credential, then save the real routes.
+      await using pairing = remoteRelay(remote.url);
+      const paired = success(
+        await desktop.client.desktop.servers.post({
+          action: "pair",
+          address: `${pairing.url}#i=${invitation.secret}`,
           label: "Desktop",
-          nonce: crypto.randomUUID().replaceAll("-", ""),
-          secret: invitation.secret,
-        })
+          temporary: true,
+        }),
+      );
+      const [token] = pairing.control.tokens;
+      const server = paired.servers.find((candidate) => candidate.origins.includes(pairing.url));
+      if (!(token && server)) {
+        throw new Error("The desktop did not pair with the server");
+      }
+      success(
+        await desktop.client.desktop.servers.post({
+          action: "save-server",
+          id: server.serverId,
+          origins: (index === 0 ? [unreachable.url, remote.url] : [remote.url]).join(" "),
+        }),
       );
 
-      if (!("token" in pairing) || typeof pairing.token !== "string") {
-        throw new Error("The server did not issue a desktop credential");
-      }
-
       return {
-        connection: {
-          server: {
-            alias: "",
-            deviceId: pairing.device.id,
-            name: pairing.server.name,
-            origins: index === 0 ? ["http://127.0.0.1:0", remote.url] : [remote.url],
-            serverId: pairing.server.id,
-            temporary: true,
-          },
-          token: pairing.token,
-        },
-        identity: pairing.server,
+        connection: { server, token },
+        identity: { id: server.serverId, name: server.name },
         owner: treaty<Api>(remote.url, {
           headers: { cookie: sessionCookie(sharing.response), origin: remote.url },
         }).api,
         root,
         thread,
       };
-    })
+    }),
   );
+  // The first server's first saved route stops answering.
+  await unreachable[Symbol.asyncDispose]();
 
   const [firstFixture, secondFixture] = fixtures;
   if (!(firstFixture && secondFixture)) {
     throw new Error("Both remote server fixtures are required");
   }
-
-  await using desktopApp = await application({
-    remoteServers: fixtures.map((fixture) => fixture.connection),
-  });
-  let changed = Promise.withResolvers<void>();
-  const desktop = await desktopApp.start({
-    onMessage(message) {
-      if (
-        typeof message === "object" &&
-        message !== null &&
-        "changed" in message &&
-        message.changed === firstFixture.identity.id
-      ) {
-        changed.resolve();
-      }
-    },
-  });
 
   const page = await fetch(`${desktop.url}/thread/${firstFixture.identity.id}/default`);
   expect(page.status).toBe(200);
@@ -135,8 +125,9 @@ test("saved servers keep their threads and permissions independent when one goes
   const localPage = await fetch(`${desktop.url}${localPath}`);
   expect(localPage.status).toBe(200);
   const localHtml = await localPage.text();
-  expect(localHtml).toContain(`<h1>${localThread.name}</h1>`);
-  expect(remoteHtml).not.toContain(`<h1>${localThread.name}</h1>`);
+  const localHeading = new RegExp(`<h1[^>]*>${RegExp.escape(localThread.name)}</h1>`, "u");
+  expect(localHtml).toMatch(localHeading);
+  expect(remoteHtml).not.toMatch(localHeading);
   expect(localHtml).toContain(`href="${localPath}"`);
   expect(localHtml).not.toContain("Confirming desktop access");
   const missing = await fetch(`${desktop.url}/thread/${local.server.id}/missing-thread`);
@@ -145,7 +136,7 @@ test("saved servers keep their threads and permissions independent when one goes
   const initial = await waitFor(
     async () =>
       success(await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get()),
-    (state) => state.connection === "ready"
+    (state) => state.connection === "ready",
   );
 
   expect(initial.snapshot?.server).toEqual(firstFixture.identity);
@@ -170,10 +161,10 @@ test("saved servers keep their threads and permissions independent when one goes
       expect.objectContaining({
         id: fixture.thread.id,
         name: fixture.thread.name,
-      })
+      }),
     );
     expect(result.threads).not.toContainEqual(
-      expect.objectContaining({ id: other.thread.id, name: other.thread.name })
+      expect.objectContaining({ id: other.thread.id, name: other.thread.name }),
     );
     expect(result.capabilities).toMatchObject({
       administer: false,
@@ -191,13 +182,13 @@ test("saved servers keep their threads and permissions independent when one goes
   }
 
   const connected = success(
-    await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get()
+    await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get(),
   );
 
   expect(connected.connection).toBe("ready");
   expect(connected.snapshot?.server).toEqual(firstFixture.identity);
   expect(connected.snapshot?.threads).toContainEqual(
-    expect.objectContaining({ id: firstFixture.thread.id })
+    expect.objectContaining({ id: firstFixture.thread.id }),
   );
   expect(connected.failure).toBeNull();
 
@@ -206,12 +197,12 @@ test("saved servers keep their threads and permissions independent when one goes
       folder: "live-anime",
       name: "Live anime",
       rootId: firstFixture.root.id,
-    })
+    }),
   );
   await waitFor(
     async () =>
       success(await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get()),
-    (state) => state.snapshot?.threads.some((thread) => thread.id === added.id) === true
+    (state) => state.snapshot?.threads.some((thread) => thread.id === added.id) === true,
   );
 
   success(
@@ -219,7 +210,7 @@ test("saved servers keep their threads and permissions independent when one goes
       destinationId: added.id,
       paused: false,
       source: source.magnet,
-    })
+    }),
   );
   const updated = await waitFor(
     async () =>
@@ -227,7 +218,7 @@ test("saved servers keep their threads and permissions independent when one goes
     (state) => {
       const torrent = state.snapshot?.torrents.find((item) => item.id === source.id);
       return torrent?.name === source.filename && torrent.length === source.bytes.byteLength;
-    }
+    },
   );
   expect(updated.snapshot?.torrents).toContainEqual(
     expect.objectContaining({
@@ -235,7 +226,7 @@ test("saved servers keep their threads and permissions independent when one goes
       id: source.id,
       length: source.bytes.byteLength,
       name: source.filename,
-    })
+    }),
   );
   const serialized = JSON.stringify(updated.snapshot);
   expect(serialized).not.toContain(firstApp.directory);
@@ -246,11 +237,11 @@ test("saved servers keep their threads and permissions independent when one goes
       destinationId: secondFixture.thread.id,
       paused: false,
       source: source.magnet,
-    })
+    }),
   );
   await waitFor(
     async () => success(await secondFixture.owner.torrents({ id: source.id }).get()),
-    (torrent) => torrent.files.length > 0
+    (torrent) => torrent.files.length > 0,
   );
 
   const firstDetail = success(
@@ -258,21 +249,21 @@ test("saved servers keep their threads and permissions independent when one goes
       .servers({ id: firstFixture.identity.id })
       .threads({ threadId: added.id })
       .torrents({ torrentId: source.id })
-      .get()
+      .get(),
   );
   const secondDetail = success(
     await desktop.client.desktop
       .servers({ id: secondFixture.identity.id })
       .threads({ threadId: secondFixture.thread.id })
       .torrents({ torrentId: source.id })
-      .get()
+      .get(),
   );
   expect(firstDetail.server.id).toBe(firstFixture.identity.id);
   expect(firstDetail.torrent.destinationId).toBe(added.id);
   expect(secondDetail.server.id).toBe(secondFixture.identity.id);
   expect(secondDetail.torrent.destinationId).toBe(secondFixture.thread.id);
   expect(firstDetail.torrent.files).toContainEqual(
-    expect.objectContaining({ length: source.bytes.byteLength, name: source.filename })
+    expect.objectContaining({ length: source.bytes.byteLength, name: source.filename }),
   );
   expect(
     (
@@ -281,7 +272,7 @@ test("saved servers keep their threads and permissions independent when one goes
         .threads({ threadId: firstFixture.thread.id })
         .torrents({ torrentId: source.id })
         .get()
-    ).status
+    ).status,
   ).toBe(404);
   for (const detail of [firstDetail, secondDetail]) {
     const encoded = JSON.stringify(detail);
@@ -297,24 +288,24 @@ test("saved servers keep their threads and permissions independent when one goes
       .devices({
         id: firstFixture.connection.server.deviceId,
       })
-      .patch({ role: "management" })
+      .patch({ role: "management" }),
   );
   await waitFor(
     async () =>
       success(await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get()),
-    (state) => state.snapshot?.capabilities.manage === true
+    (state) => state.snapshot?.capabilities.manage === true,
   );
   success(
     await firstFixture.owner.access
       .devices({
         id: firstFixture.connection.server.deviceId,
       })
-      .patch({ role: "playback" })
+      .patch({ role: "playback" }),
   );
   await waitFor(
     async () =>
       success(await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get()),
-    (state) => state.connection === "ready" && state.snapshot.capabilities.manage === false
+    (state) => state.connection === "ready" && state.snapshot.capabilities.manage === false,
   );
 
   await first.stop();
@@ -322,7 +313,7 @@ test("saved servers keep their threads and permissions independent when one goes
   const offline = await waitFor(
     async () =>
       success(await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get()),
-    (state) => state.connection === "offline"
+    (state) => state.connection === "offline",
   );
 
   expect(offline.connection).toBe("offline");
@@ -330,7 +321,7 @@ test("saved servers keep their threads and permissions independent when one goes
   expect(offline.failure).not.toBeNull();
 
   const stillConnected = success(
-    await desktop.client.desktop.servers({ id: secondFixture.identity.id }).state.get()
+    await desktop.client.desktop.servers({ id: secondFixture.identity.id }).state.get(),
   );
 
   expect(stillConnected.connection).toBe("ready");
@@ -340,7 +331,7 @@ test("saved servers keep their threads and permissions independent when one goes
     expect.objectContaining({
       id: secondFixture.thread.id,
       name: secondFixture.thread.name,
-    })
+    }),
   );
   expect(stillConnected.snapshot?.capabilities.manage).toBe(true);
 
@@ -348,21 +339,22 @@ test("saved servers keep their threads and permissions independent when one goes
   const recovered = await waitFor(
     async () =>
       success(await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get()),
-    (state) => state.connection === "ready"
+    (state) => state.connection === "ready",
   );
   expect(recovered.snapshot?.threads).toContainEqual(expect.objectContaining({ id: added.id }));
 
   await using stalled = remoteRelay(first.url);
+  success(
+    await desktop.client.desktop.servers.post({
+      action: "save-server",
+      id: firstFixture.identity.id,
+      origins: `${stalled.url} ${first.url}`,
+    }),
+  );
   stalled.control.identityHold = Promise.withResolvers<void>();
-  desktop.child.send({
-    origins: [stalled.url, first.url],
-    serverId: firstFixture.identity.id,
-    type: "remote-catalog",
-  });
-  await changed.promise;
 
   const fallbackThreads = success(
-    await desktop.client.desktop.servers({ id: firstFixture.identity.id }).threads.get()
+    await desktop.client.desktop.servers({ id: firstFixture.identity.id }).threads.get(),
   );
   expect(fallbackThreads.server.id).toBe(firstFixture.identity.id);
   expect(fallbackThreads.threads).toContainEqual(expect.objectContaining({ id: added.id }));
@@ -372,18 +364,18 @@ test("saved servers keep their threads and permissions independent when one goes
       .servers({ id: firstFixture.identity.id })
       .threads({ threadId: added.id })
       .torrents({ torrentId: source.id })
-      .get()
+      .get(),
   );
   expect(fallbackDetail.server.id).toBe(firstFixture.identity.id);
   expect(fallbackDetail.torrent.id).toBe(source.id);
 
-  changed = Promise.withResolvers<void>();
-  desktop.child.send({
-    origins: [relay.url],
-    serverId: firstFixture.identity.id,
-    type: "remote-catalog",
-  });
-  await changed.promise;
+  success(
+    await desktop.client.desktop.servers.post({
+      action: "save-server",
+      id: firstFixture.identity.id,
+      origins: relay.url,
+    }),
+  );
 
   for (const origins of [[relay.url, first.url], undefined]) {
     const gate = {
@@ -391,24 +383,24 @@ test("saved servers keep their threads and permissions independent when one goes
       release: Promise.withResolvers<void>(),
     };
     relay.control.gate = gate;
-    changed = Promise.withResolvers<void>();
 
     const reading = desktop.client.desktop.servers({ id: firstFixture.identity.id }).threads.get();
     // biome-ignore lint/performance/noAwaitInLoops: Each catalog change must finish before the next delayed read starts.
     await gate.entered.promise;
-    desktop.child.send({
-      origins,
-      serverId: firstFixture.identity.id,
-      type: "remote-catalog",
-    });
-    await changed.promise;
+    success(
+      await desktop.client.desktop.servers.post(
+        origins
+          ? { action: "save-server", id: firstFixture.identity.id, origins: origins.join(" ") }
+          : { action: "forget", id: firstFixture.identity.id },
+      ),
+    );
     gate.release.resolve();
     const result = await reading;
     expect(result.status).toBe(409);
     expect(result.data).toBeNull();
     expect(
       success(await desktop.client.desktop.servers({ id: secondFixture.identity.id }).state.get())
-        .connection
+        .connection,
     ).toBe("ready");
   }
 
@@ -424,17 +416,17 @@ test("saved servers keep their threads and permissions independent when one goes
     success(
       await secondFixture.owner.access
         .devices({ id: secondFixture.connection.server.deviceId })
-        .delete()
+        .delete(),
     );
     const blocked = await waitFor(
       async () =>
         success(
           await desktop.client.desktop.servers({ id: secondFixture.identity.id }).state.get({
             fetch: { signal: AbortSignal.timeout(20_000) },
-          })
+          }),
         ),
       (state) => state.connection === "unauthorized",
-      20_000
+      20_000,
     );
     expect(blocked.snapshot).toBeNull();
     expect(blocked.failure?.status).toBe(401);
@@ -451,12 +443,12 @@ test("saved servers keep their threads and permissions independent when one goes
       expect(response.status).toBe(200);
       return (await response.json()) as { cursor: string };
     },
-    (updates) => updates.cursor !== before.cursor
+    (updates) => updates.cursor !== before.cursor,
   );
   const revoked = await waitFor(
     async () =>
       success(await desktop.client.desktop.servers({ id: secondFixture.identity.id }).state.get()),
-    (state) => state.connection === "unauthorized"
+    (state) => state.connection === "unauthorized",
   );
   expect(revoked.snapshot).toBeNull();
   expect(revoked.failure?.status).toBe(401);
@@ -467,7 +459,23 @@ test("saved servers keep their threads and permissions independent when one goes
         .threads({ threadId: secondFixture.thread.id })
         .torrents({ torrentId: source.id })
         .get()
-    ).status
+    ).status,
   ).toBe(401);
   await desktop.stop();
 }, 120_000);
+
+test("pairing with an unusable server address is refused with a 400", async () => {
+  await using app = await application();
+  const { client } = await app.start();
+  for (const address of ["http://tofu.example.test", "https://user:secret@tofu.example.test"]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each refused address is checked on its own.
+    const refused = await client.desktop.servers.post({
+      action: "pair",
+      address,
+      label: "Desktop",
+      temporary: true,
+    });
+    expect(refused.status).toBe(400);
+    expect(refused.data).toBeNull();
+  }
+});

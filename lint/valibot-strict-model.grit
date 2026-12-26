@@ -1,0 +1,20 @@
+language js
+
+or {
+  `import { $_ } from "valibot"` as $import where {
+    register_diagnostic(span=$import, message="Import valibot as * as v so the API schema rules apply")
+  },
+  or { `v.looseObject($_)`, `v.objectWithRest($_, $_)`, `v.record($_, $_)` } as $loose where {
+    register_diagnostic(span=$loose, message="API models use v.strictObject so unknown keys are rejected")
+  },
+  `v.object($_)` as $object where {
+    register_diagnostic(span=$object, message="API models use v.strictObject so unknown keys are rejected")
+  },
+  JsCallExpression(callee = `v.array`) as $array where {
+    $array <: not within JsCallExpression(callee = `v.pipe`, arguments = JsCallArguments(args = $checks)) where {
+      $checks <: [$array, ...],
+      $checks <: some `v.maxLength($_)`
+    },
+    register_diagnostic(span=$array, message="Bound v.array: v.pipe(v.array(...), v.maxLength(n))")
+  }
+}

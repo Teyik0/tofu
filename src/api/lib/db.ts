@@ -2,11 +2,13 @@ import "@teyik0/furin/server-only";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
 import { migrateSqliteSync } from "@teyik0/furin/sync/sqlite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { Context, Effect, Layer } from "effect";
+
 import { databasePath } from "../../../drizzle.config";
 import { furinSyncSchema } from "../../db/furin.schema";
 import { schema } from "../../db/schema";
@@ -24,7 +26,7 @@ export const databaseLayer = Layer.effect(
 
     const db = yield* Effect.acquireRelease(
       Effect.try(() => drizzle(databasePath)),
-      (connection) => Effect.sync(() => connection.$client.close())
+      (connection) => Effect.sync(() => connection.$client.close()),
     );
 
     yield* Effect.try(() => {
@@ -47,5 +49,5 @@ export const databaseLayer = Layer.effect(
     });
 
     return db;
-  })
+  }),
 );

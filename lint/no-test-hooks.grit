@@ -1,0 +1,6 @@
+language js
+
+or { `process.env.$name`, `Bun.env.$name` } as $read where {
+  $name <: r"TOFU_TEST.*",
+  register_diagnostic(span=$read, message="Keep test-only configuration out of runtime code: simulate at the HTTP or native SDK boundary")
+}

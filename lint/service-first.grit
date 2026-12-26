@@ -1,0 +1,7 @@
+language js
+
+`export class $name extends $base {}` as $service where {
+  $base <: contains `Context.Service`,
+  $service <: not after JsImport(),
+  register_diagnostic(span=$service, message="Put export class <Service> extends Context.Service right after the imports")
+}

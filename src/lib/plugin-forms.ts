@@ -1,10 +1,11 @@
 import type { FormStore } from "@formisch/react";
 import { getInput, reset } from "@formisch/react";
-import type { PluginId, pluginFormSchema } from "../api/modules/plugins/model";
+
+import type { pluginFormSchema, PluginId } from "../api/modules/plugins/model";
 
 export function confirmPluginConfiguration(
   form: PluginForm,
-  configuration: { apiKey?: string; dailyLimit: number }
+  configuration: { apiKey?: string; dailyLimit: number },
 ) {
   if ((getInput(form, { path: ["apiKey"] }) ?? "").trim() === configuration.apiKey) {
     reset(form, { initialInput: "", path: ["apiKey"] });

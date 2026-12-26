@@ -1,0 +1,6 @@
+language js
+
+JsCallExpression(callee = `Effect.fn`, arguments = JsCallArguments(args = [$first, ...])) as $operation where {
+  $first <: not JsStringLiteralExpression(),
+  register_diagnostic(span=$operation, message="Name Effect operations: Effect.fn(\"Service.operation\")(function* ...)")
+}

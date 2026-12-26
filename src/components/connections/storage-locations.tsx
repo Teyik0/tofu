@@ -1,5 +1,9 @@
-import { useEffect, useState } from "react";
+import { Form, getDeepError, useField, useForm } from "@formisch/react";
+import { useCallback, useState } from "react";
+import * as v from "valibot";
+
 import type { Destination } from "../../api/modules/destinations/model";
+import { destinationWithinRootSchema } from "../../api/modules/destinations/model";
 import { api } from "../../lib/client";
 import { errorMessage } from "../../lib/errors";
 import { OptionSelect } from "../option-select";
@@ -26,15 +30,20 @@ export function BoundedDestination({
   close: () => void;
   done: (id: string | null, destinationId: string | null) => Promise<void>;
 }) {
+  const form = useForm({
+    initialInput: { folder: "", name: destination?.name ?? "", rootId: "" },
+    schema: v.pick(destinationWithinRootSchema, ["rootId", "name", "folder"]),
+  });
+  const { input: rootId = "", onChange: setRootId } = useField(form, { path: ["rootId"] });
+  const nameField = useField(form, { path: ["name"] });
+  const folderField = useField(form, { path: ["folder"] });
   const [roots, setRoots] = useState<
     NonNullable<Awaited<ReturnType<(typeof api)["storage-roots"]["get"]>>["data"]>
   >([]);
-  const [rootId, setRootId] = useState("");
-  const [name, setName] = useState(destination?.name ?? "");
-  const [folder, setFolder] = useState("");
-  const [busy, setBusy] = useState(false);
+  const busy = form.isSubmitting;
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
+  // The thread-name input anchors the load; the ref callback re-runs when the rootId setter changes.
+  const loadRoots = useCallback(() => {
     let disposed = false;
     const load = async () => {
       const { data, error: failure } = await api["storage-roots"].get();
@@ -52,7 +61,7 @@ export function BoundedDestination({
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [setRootId]);
   return (
     <Dialog
       onOpenChange={(open) => {
@@ -70,38 +79,36 @@ export function BoundedDestination({
             configured on the server itself.
           </DialogDescription>
         </DialogHeader>
-        <form
+        <Form
           className="flex flex-col gap-4"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            setBusy(true);
+          of={form}
+          onSubmit={async (input) => {
             setError(null);
-            try {
-              const { data, error: failure } = await api.destinations["within-root"].post({
-                folder,
-                id: destination?.id,
-                name,
-                rootId,
-              });
-              if (failure) {
-                setError(errorMessage(failure, "Unable to save this thread"));
-                return;
-              }
-              await done(null, data.id);
-              close();
-            } finally {
-              setBusy(false);
+            const { data, error: failure } = await api.destinations["within-root"].post({
+              folder: input.folder,
+              id: destination?.id,
+              name: input.name,
+              rootId: input.rootId,
+            });
+            if (failure) {
+              setError(errorMessage(failure, "Unable to save this thread"));
+              return;
             }
+            await done(null, data.id);
+            close();
           }}
         >
-          <Field>
+          <Field data-invalid={Boolean(nameField.errors)}>
             <FieldLabel htmlFor="bounded-name">Thread name</FieldLabel>
             <Input
+              {...nameField.props}
+              aria-invalid={Boolean(nameField.errors)}
               disabled={busy}
               id="bounded-name"
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => nameField.onChange(event.target.value)}
+              ref={loadRoots}
               required
-              value={name}
+              value={nameField.input ?? ""}
             />
           </Field>
           <Field>
@@ -114,33 +121,36 @@ export function BoundedDestination({
               value={rootId}
             />
           </Field>
-          <Field>
+          <Field data-invalid={Boolean(folderField.errors)}>
             <FieldLabel htmlFor="bounded-folder">Folder within this location</FieldLabel>
             <Input
+              {...folderField.props}
+              aria-invalid={Boolean(folderField.errors)}
               disabled={busy}
               id="bounded-folder"
-              onChange={(event) => setFolder(event.target.value)}
+              onChange={(event) => folderField.onChange(event.target.value)}
               placeholder="Anime / Summer"
-              value={folder}
+              value={folderField.input ?? ""}
             />
             <FieldDescription>
-              Existing files are preserved. Moving existing downloads remains a separate operation.
+              Automatically managed torrents follow this category's folder. Manually managed
+              downloads stay in their current folders.
             </FieldDescription>
           </Field>
-          {error ? (
+          {error || getDeepError(form) ? (
             <Alert variant="destructive">
-              <AlertDescription>{error}</AlertDescription>
+              <AlertDescription>{error ?? getDeepError(form)}</AlertDescription>
             </Alert>
           ) : null}
           <DialogFooter>
             <Button disabled={busy} onClick={close} type="button" variant="outline">
               Cancel
             </Button>
-            <Button disabled={busy || !rootId || !name.trim()} type="submit">
+            <Button disabled={busy || !rootId || !nameField.input?.trim()} type="submit">
               {busy ? "Saving…" : "Save thread"}
             </Button>
           </DialogFooter>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

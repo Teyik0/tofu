@@ -1,0 +1,6 @@
+language js
+
+`new Elysia($_)` as $plugin where {
+  $plugin <: within or { JsFunctionBody(), JsArrowFunctionExpression() },
+  register_diagnostic(span=$plugin, message="Declare Elysia plugins as top-level constants, not inside a factory function")
+}

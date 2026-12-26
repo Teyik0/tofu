@@ -1,13 +1,12 @@
 import { defineRoute } from "@teyik0/furin";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
-type Redemption = ReturnType<(typeof api.auth)["session-transfers"]["redeem"]["post"]>;
-
-export const route = defineRoute("/(login)/session-transfer")
+export const route = defineRoute("/(login)/session-transfer/")
   .config({ mode: "ssr" })
   .head(() => ({
     meta: [
@@ -26,7 +25,10 @@ export const route = defineRoute("/(login)/session-transfer")
     const incoming = useRef<{ secret: string | null } | null>(null);
     const redemption = useRef<Redemption | null>(null);
 
-    useEffect(() => {
+    const bootstrap = useCallback((element: HTMLDivElement | null) => {
+      if (!element) {
+        return;
+      }
       let active = true;
       if (!incoming.current) {
         incoming.current = {
@@ -41,10 +43,10 @@ export const route = defineRoute("/(login)/session-transfer")
       const load = async () => {
         try {
           if (secret) {
-            // Reserve once before awaiting: React effect replay must not redeem a one-time link twice.
+            // Reserve once before awaiting: React callback-ref replay must not redeem a one-time link twice.
             redemption.current ??= api.auth["session-transfers"].redeem.post(
               { secret },
-              { fetch: { signal: AbortSignal.timeout(10_000) } }
+              { fetch: { signal: AbortSignal.timeout(10_000) } },
             );
             const { error: failure } = await redemption.current;
             if (!active) {
@@ -61,14 +63,14 @@ export const route = defineRoute("/(login)/session-transfer")
             });
             if (active) {
               setConnected(
-                !failure && data.caller.kind === "device" && data.caller.deviceKind === "browser"
+                !failure && data.caller.kind === "device" && data.caller.deviceKind === "browser",
               );
             }
           }
         } catch {
           if (active) {
             setError(
-              "The server could not be reached. Prepare a new link in the connected browser if this transfer cannot be completed."
+              "The server could not be reached. Prepare a new link in the connected browser if this transfer cannot be completed.",
             );
           }
         } finally {
@@ -83,26 +85,31 @@ export const route = defineRoute("/(login)/session-transfer")
       };
     }, []);
 
-    useEffect(() => {
-      if (!handoff) {
-        return;
-      }
-      const timer = setTimeout(
-        () => {
-          setHandoff(null);
-          setNotice("The transfer link expired. Prepare a new one when you are ready.");
-          window.history.replaceState(null, "", window.location.pathname);
-        },
-        Math.max(0, handoff.expiresAt - Date.now())
-      );
-      return () => clearTimeout(timer);
-    }, [handoff]);
+    const expireHandoff = useCallback(
+      (element: HTMLDivElement | null) => {
+        if (!(element && handoff)) {
+          return;
+        }
+        const timer = setTimeout(
+          () => {
+            setHandoff(null);
+            setNotice("The transfer link expired. Prepare a new one when you are ready.");
+            window.history.replaceState(null, "", window.location.pathname);
+          },
+          Math.max(0, handoff.expiresAt - Date.now()),
+        );
+        return () => {
+          clearTimeout(timer);
+        };
+      },
+      [handoff],
+    );
 
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-5" ref={bootstrap}>
         <div>
-          <h1 className="font-semibold text-2xl tracking-tight">Keep your connection in Safari</h1>
-          <p className="mt-2 text-muted-foreground text-sm">
+          <h1 className="text-2xl font-semibold tracking-tight">Keep your connection in Safari</h1>
+          <p className="text-muted-foreground mt-2 text-sm">
             The QR scanner's browser may forget your connection when it closes. Move this connection
             to Safari, or another browser you use regularly, without another invitation code.
           </p>
@@ -116,7 +123,7 @@ export const route = defineRoute("/(login)/session-transfer")
         {connected ? (
           <>
             {handoff ? (
-              <Alert>
+              <Alert ref={expireHandoff}>
                 <AlertDescription className="flex flex-col gap-3">
                   <p>
                     The transfer link is ready in the address bar. Use this window's menu to open it
@@ -144,7 +151,7 @@ export const route = defineRoute("/(login)/session-transfer")
                     undefined,
                     {
                       fetch: { signal: AbortSignal.timeout(10_000) },
-                    }
+                    },
                   );
                   if (failure) {
                     setError(errorMessage(failure, "Unable to prepare the transfer."));
@@ -156,7 +163,7 @@ export const route = defineRoute("/(login)/session-transfer")
                   window.history.replaceState(null, "", target.href);
                 } catch {
                   setError(
-                    "The server could not be reached. Your current connection is still available."
+                    "The server could not be reached. Your current connection is still available.",
                   );
                 } finally {
                   setBusy(false);
@@ -173,7 +180,7 @@ export const route = defineRoute("/(login)/session-transfer")
                     setNotice("Transfer link copied. Paste it into Safari within one minute.");
                   } catch {
                     setError(
-                      "Clipboard unavailable. Copy the link from the address bar, or use Open in Safari from this window's menu."
+                      "Clipboard unavailable. Copy the link from the address bar, or use Open in Safari from this window's menu.",
                     );
                   }
                 }}
@@ -205,3 +212,5 @@ export const route = defineRoute("/(login)/session-transfer")
       </div>
     );
   });
+
+type Redemption = ReturnType<(typeof api.auth)["session-transfers"]["redeem"]["post"]>;
