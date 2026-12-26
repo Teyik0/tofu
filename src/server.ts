@@ -16,6 +16,7 @@ import { ReleaseAutomation } from "./api/modules/automation/services/release-aut
 import { StateJournals } from "./api/modules/dashboard/service";
 import { Openings } from "./api/modules/desktop/service";
 import { mcpPlugin } from "./api/modules/mcp";
+import { Telemetry } from "./api/modules/telemetry/service";
 import { TorrentFolders } from "./api/modules/torrents/services/folders";
 import { Updates } from "./api/modules/updates/service";
 import { sync } from "./sync";
@@ -88,6 +89,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
   .onStart(() =>
     Effect.runPromise(Context.get(services, AniListNotifications).startNotifications(sync)),
   )
+  .onStart(() => Effect.runPromise(Context.get(services, Telemetry).start()))
   // The first sync reaches the network, so schedulers start in the background.
   .onStart(() => {
     for (const [component, start] of [

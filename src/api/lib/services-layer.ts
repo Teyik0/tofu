@@ -20,6 +20,7 @@ import { mediaLinksLayer } from "../modules/player/services/links";
 import { playbackPositionsLayer } from "../modules/player/services/positions";
 import { pluginsLayer } from "../modules/plugins/service";
 import { remoteServersLayer } from "../modules/remote-servers/service";
+import { telemetryLayer } from "../modules/telemetry/service";
 import { torrentClientLayer } from "../modules/torrents/service";
 import { torrentCreationLayer } from "../modules/torrents/services/creation";
 import { torrentFoldersLayer } from "../modules/torrents/services/folders";
@@ -66,5 +67,6 @@ export const servicesLayer = Layer.mergeAll(
   mediaLinksLayer.pipe(Layer.provideMerge(torrents)),
   remoteServersLayer,
   stateJournalsLayer.pipe(Layer.provide(Layer.mergeAll(plugins, torrents, remoteServersLayer))),
+  telemetryLayer.pipe(Layer.provide(databaseLayer)),
   transmissionLayer.pipe(Layer.provideMerge(plugins)),
 ).pipe(Layer.provide(FetchHttpClient.layer));

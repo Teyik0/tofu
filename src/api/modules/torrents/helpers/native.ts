@@ -139,7 +139,10 @@ function engineError(error: SdkError | string) {
   const name = typeof error === "string" ? error : error.code;
   const message = typeof error === "string" ? error : error.message || error.code;
   const code = errnoCodes[name];
-  return Object.assign(new Error(code ? `${code}: ${message}` : message), code ? { code } : {});
+  return Object.assign(
+    new Error(code ? `${code}: ${message}` : message, { cause: { code: name } }),
+    code ? { code } : {},
+  );
 }
 
 function endpoint(host: string, port: number) {

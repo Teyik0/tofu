@@ -10,6 +10,7 @@ export const providers = {
     "https://objects.githubusercontent.com",
   ],
   nyaa: "https://nyaa.si/",
+  postHog: "https://eu.i.posthog.com",
   tsundere: "https://tsundere.to/api/v1/feed.json",
   v3x: "https://api.v3x.club/torznab/api",
 };

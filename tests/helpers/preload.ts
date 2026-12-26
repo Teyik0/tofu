@@ -45,6 +45,7 @@ if (provider) {
     gitHub: new URL("/github", provider).href,
     gitHubAssetOrigins: [new URL(provider).origin],
     nyaa: new URL("/nyaa", provider).href,
+    postHog: new URL("/posthog", provider).href,
     tsundere: new URL("/tsundere", provider).href,
     v3x: new URL("/v3x", provider).href,
   });
