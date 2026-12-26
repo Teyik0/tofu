@@ -4,7 +4,9 @@
 
 A desktop torrent client with a clean interface, real transfer stats, and built-in anime tracking.
 
-[![Watch the Tofu demo — plugins, AniList, and dark theme](.github/assets/tofu-demo.jpg)](.github/assets/tofu-demo.mp4)
+![All torrents, with live transfer details for the selected download](.github/assets/tofu-torrents.webp)
+
+![Browsing anime with the AniList plugin](.github/assets/tofu-anilist.webp)
 
 Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn + Base UI**.
 
