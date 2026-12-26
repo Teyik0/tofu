@@ -1,0 +1,55 @@
+CHANGELOG.md
+  s_f8be1ec148dda3::t_7a49804a068306 9
+README.md
+  s_f8be1ec148dda3::t_c34a8750d27325 26-27
+evlog.config.ts
+  s_f8be1ec148dda3::t_48deca9678d0b7 7,27-32
+src/api/index.ts
+  s_f8be1ec148dda3::t_d9bf73ae4ea29b 31,73-74
+src/api/lib/error-counts.ts
+  s_f8be1ec148dda3::t_110afd7d7c13f7 1-19
+src/api/lib/providers.ts
+  s_f8be1ec148dda3::t_78c9019be6d0c4 13
+src/api/lib/services-layer.ts
+  s_f8be1ec148dda3::t_15bfe55844abab 23,70
+src/api/modules/telemetry/index.ts
+  s_f8be1ec148dda3::t_97303d0ba61a3f 1-21
+src/api/modules/telemetry/model.ts
+  s_f8be1ec148dda3::t_7ad9f179c583c8 1-3
+src/api/modules/telemetry/plugin.ts
+  s_f8be1ec148dda3::t_8306228af2a643 1-11
+src/api/modules/telemetry/service.ts
+  s_f8be1ec148dda3::t_9dcc421e1fe9a2 1-140
+src/api/modules/torrents/helpers/native.ts
+  s_f8be1ec148dda3::t_787487cc0a96c9 142-145
+src/components/telemetry.tsx
+  s_f8be1ec148dda3::t_0ab3051c8349a6 1-93
+src/components/workspace-layout.tsx
+  s_f8be1ec148dda3::t_220491e69e83aa 12,64
+src/pages/settings/index.tsx
+  s_f8be1ec148dda3::t_042d06cafb8297 8,178
+src/server.ts
+  s_f8be1ec148dda3::t_68749162471e69 19,92
+tests/helpers/preload.ts
+  s_f8be1ec148dda3::t_7f6225494a2e40 48
+tests/helpers/servers/telemetry-server.ts
+  s_f8be1ec148dda3::t_bdb05af2cc58b1 1-26
+tests/telemetry/reports.test.ts
+  s_f8be1ec148dda3::t_1fb331f2b2c4f4 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "88b535fee31f23f77d9758981bb82774f89386e9",
+  "prompts": {},
+  "sessions": {
+    "s_f8be1ec148dda3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1132e606-e002-45c2-a553-973f6c650bc7",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
