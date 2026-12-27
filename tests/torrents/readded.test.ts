@@ -1,0 +1,97 @@
+import { expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+
+import parseTorrent from "parse-torrent";
+
+import { application } from "../helpers/app";
+import { success } from "../helpers/assert";
+import { waitFor } from "../helpers/poll";
+
+type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
+
+function settled(client: Client, id: string) {
+  return waitFor(
+    async () => success(await client.torrents({ id }).get()),
+    (torrent) => torrent.error !== null || torrent.status === "seeding",
+  );
+}
+
+async function seedFile(client: Client, path: string, pieceSize: "16384" | "65536") {
+  const created = success(
+    await client["torrent-creation"].post({
+      comment: "",
+      path,
+      pieceSize,
+      private: false,
+      startSeeding: true,
+      trackers: [],
+    }),
+  );
+  const bytes = await created.torrent.arrayBuffer();
+  const { infoHash } = await parseTorrent(new Uint8Array(bytes));
+  expect((await settled(client, infoHash)).status).toBe("seeding");
+  return { file: new File([bytes], "Shared.torrent"), id: infoHash };
+}
+
+test.each([
+  { held: "paused", paused: "true" as const },
+  { held: "waiting in the queue", paused: "false" as const },
+])(
+  "a removed torrent added again $held cannot take a file that another torrent has claimed since",
+  async ({ paused }) => {
+    await using app = await application();
+    let server = await app.start();
+    const path = join(app.downloadPath, "Shared.bin");
+    const data = new Uint8Array(randomBytes(64 * 1024));
+    await Bun.write(path, data);
+    const removed = await seedFile(server.client, path, "16384");
+    success(await server.client.torrents({ id: removed.id }).delete({ deleteFiles: false }));
+    const owner = await seedFile(server.client, path, "65536");
+    success(
+      await server.client.settings.patch({
+        queue: { enabled: true, maxActive: 1, maxDownloads: 1, maxSeeds: 1 },
+      }),
+    );
+    const again = await server.client.torrents.file.post({ file: removed.file, paused });
+    await server.stop();
+    server = await app.start();
+    const restarted = await settled(server.client, owner.id);
+    const deleted = await server.client.torrents({ id: removed.id }).delete({ deleteFiles: true });
+    expect({
+      addedAgain: again.error,
+      deleted: deleted.status,
+      fileKept: await Bun.file(path).exists(),
+      owner: { error: restarted.error, status: restarted.status },
+    }).toMatchObject({
+      addedAgain: {
+        status: 409,
+        value: { detail: "These files are already used by another torrent" },
+      },
+      deleted: 404,
+      fileKept: true,
+      owner: { error: null, status: "seeding" },
+    });
+    expect(await Bun.file(path).bytes()).toEqual(data);
+  },
+  60_000,
+);
+
+test("a removed torrent added again takes back its kept file when no other torrent uses it", async () => {
+  await using app = await application();
+  let server = await app.start();
+  const path = join(app.downloadPath, "Shared.bin");
+  const data = new Uint8Array(randomBytes(64 * 1024));
+  await Bun.write(path, data);
+  const removed = await seedFile(server.client, path, "16384");
+  success(await server.client.torrents({ id: removed.id }).delete({ deleteFiles: false }));
+  success(await server.client.torrents.file.post({ file: removed.file, paused: "true" }));
+  await server.stop();
+  server = await app.start();
+  success(await server.client.torrents({ id: removed.id }).resume.post());
+  expect(await settled(server.client, removed.id)).toMatchObject({
+    error: null,
+    status: "seeding",
+  });
+  expect(await Bun.file(path).bytes()).toEqual(data);
+}, 60_000);
