@@ -1,0 +1,19 @@
+verify/lib.mjs
+  s_906fc6c77664fb::t_d1af622f0cd766 237,239-268,272,274
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8cd2cb2570342cf06c476c4e0c775cd726b0954d",
+  "prompts": {},
+  "sessions": {
+    "s_906fc6c77664fb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d43bf667-d7fa-4c5f-aa54-3a9df5d82689",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
