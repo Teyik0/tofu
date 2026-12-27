@@ -364,9 +364,10 @@ test("a finished download moves while the network is down, and reconnecting does
   await Bun.sleep(7000);
   await controlMoves(app, ["copy"]);
   await waitFor(
-    async () => success(await client.torrents({ id: source.id }).host.get()),
-    (host) => host.finalPath === null,
+    () => journalStatuses(app.directory),
+    (statuses) => statuses.at(-1) === "done",
   );
+  expect(success(await client.torrents({ id: source.id }).host.get()).finalPath).toBeNull();
   expect(success(await client.host.get()).session.networkError).not.toBeNull();
   await expectContent(target, source.bytes);
   expect(existsSync(original)).toBe(false);
