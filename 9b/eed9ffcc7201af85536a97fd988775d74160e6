@@ -1,0 +1,20 @@
+tests/torrents/renames.test.ts
+  s_a0bba9a6ed8763::t_58c740ca1c878c 312-361
+  s_a0bba9a6ed8763::t_34ce22a667fbec 362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9beed9ffcc7201af85536a97fd988775d74160e6",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
