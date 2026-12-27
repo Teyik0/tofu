@@ -31,7 +31,8 @@ async function seedFile(client: Client, path: string, pieceSize: "16384" | "6553
   const bytes = await created.torrent.arrayBuffer();
   const { infoHash } = await parseTorrent(new Uint8Array(bytes));
   expect((await settled(client, infoHash)).status).toBe("seeding");
-  return { file: new File([bytes], "Shared.torrent"), id: infoHash };
+  const { savePath } = success(await client.torrents({ id: infoHash }).host.get());
+  return { file: new File([bytes], "Shared.torrent"), id: infoHash, savePath };
 }
 
 test.each([
@@ -53,7 +54,11 @@ test.each([
         queue: { enabled: true, maxActive: 1, maxDownloads: 1, maxSeeds: 1 },
       }),
     );
-    const again = await server.client.torrents.file.post({ file: removed.file, paused });
+    const again = await server.client.torrents.file.post({
+      downloadPath: removed.savePath,
+      file: removed.file,
+      paused,
+    });
     await server.stop();
     server = await app.start();
     const restarted = await settled(server.client, owner.id);
@@ -85,7 +90,13 @@ test("a removed torrent added again takes back its kept file when no other torre
   await Bun.write(path, data);
   const removed = await seedFile(server.client, path, "16384");
   success(await server.client.torrents({ id: removed.id }).delete({ deleteFiles: false }));
-  success(await server.client.torrents.file.post({ file: removed.file, paused: "true" }));
+  success(
+    await server.client.torrents.file.post({
+      downloadPath: removed.savePath,
+      file: removed.file,
+      paused: "true",
+    }),
+  );
   await server.stop();
   server = await app.start();
   success(await server.client.torrents({ id: removed.id }).resume.post());
