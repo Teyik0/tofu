@@ -577,7 +577,7 @@ export function torrentMoves(
     });
   }
 
-  function refreshSharing(entries: Entry[]) {
+  function refreshSharing(entries: Set<Entry>) {
     for (const entry of entries) {
       if (entry.readOnly) {
         entry.readOnly = sharesFiles(entry);
@@ -624,9 +624,9 @@ export function torrentMoves(
       }),
     );
     refreshSharing(
-      journal.files
-        .flatMap((file) => library.get(file[current]) ?? [])
-        .filter((entry) => !unfinished.has(entry)),
+      new Set(journal.files.flatMap((file) => library.get(file[current]) ?? [])).difference(
+        unfinished,
+      ),
     );
     const failure = results.find((result) => result.status === "rejected");
     if (failure) {
