@@ -1,0 +1,178 @@
+name: Benchmark
+
+# Never part of the normal checks. A manual run needs this file on the default branch; until then,
+# pushes to bench/** run the smoke profile, or the full one when the commit message says [bench full].
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Measurement profile
+        type: choice
+        options: [full, smoke]
+        default: full
+  push:
+    branches: ["bench/**"]
+    paths: ["bench/*.py", ".github/workflows/bench.yml", "package.json", "bun.lock", "src/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench-${{ github.sha }}
+
+env:
+  # Static build with its dependency versions published beside it.
+  QBITTORRENT_RELEASE: release-5.3.2_v2.0.16
+  QBITTORRENT_SHA256: 064db6d7cd804e353af5cc91d46a3fdbfe4ddedf94a78d1c57b919c411c85bab
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      profile: ${{ steps.plan.outputs.profile }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Choose the profile
+        id: plan
+        env:
+          MESSAGE: ${{ github.event.head_commit.message }}
+          REQUESTED: ${{ inputs.profile }}
+        run: |
+          profile="${REQUESTED:-smoke}"
+          if [[ "$MESSAGE" == *"[bench full]"* ]]; then profile=full; fi
+          if [[ "$profile" == full ]]; then
+            matrix='[
+              {"name":"seeding-100","cases":"seeding-100"},
+              {"name":"seeding-300","cases":"seeding-300"},
+              {"name":"seeding-500","cases":"seeding-500"},
+              {"name":"seeding-1000","cases":"seeding-1000"},
+              {"name":"download-1","cases":"download-1-*"},
+              {"name":"download-50","cases":"download-50-*"},
+              {"name":"download-200","cases":"download-200-*"},
+              {"name":"upload-1","cases":"upload-1-*"},
+              {"name":"upload-50","cases":"upload-50-*"},
+              {"name":"upload-200","cases":"upload-200-*"}
+            ]'
+          else
+            matrix='[
+              {"name":"seeding","cases":"seeding-*"},
+              {"name":"download","cases":"download-*"},
+              {"name":"upload","cases":"upload-*"}
+            ]'
+          fi
+          echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -c . <<< "$matrix")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build the production server without its desktop shell
+        env:
+          NODE_ENV: production
+        run: |
+          bun run setup
+          bun run codegen
+          bun --bun furin build --target bun
+
+      - name: Keep only what the server needs at run time
+        run: |
+          rm -rf node_modules
+          bun install --frozen-lockfile --production --ignore-scripts
+          tar --zstd -cf "$RUNNER_TEMP/tofu-server.tar.zst" package.json .furin/build node_modules
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tofu-server
+          path: ${{ runner.temp }}/tofu-server.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  measure:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.build.outputs.matrix) }}
+    name: measure (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tofu-server
+          path: ${{ runner.temp }}
+
+      - name: Install the neutral peer and tracker, and qBittorrent-nox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends opentracker python3-libtorrent
+          sudo systemctl disable --now opentracker 2> /dev/null || true
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/qbittorrent-nox" \
+            "https://github.com/userdocs/qbittorrent-nox-static/releases/download/$QBITTORRENT_RELEASE/x86_64-qbittorrent-nox"
+          echo "$QBITTORRENT_SHA256  $RUNNER_TEMP/qbittorrent-nox" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/qbittorrent-nox"
+          mkdir "$RUNNER_TEMP/tofu"
+          tar --zstd -xf "$RUNNER_TEMP/tofu-server.tar.zst" -C "$RUNNER_TEMP/tofu"
+
+      - name: Measure
+        env:
+          BENCH_CASES: ${{ matrix.cases }}
+          BENCH_NAME: ${{ matrix.name }}
+          BENCH_PROFILE: ${{ needs.build.outputs.profile }}
+        run: |
+          export BENCH_BUN="$(command -v bun)"
+          export BENCH_QBITTORRENT="$RUNNER_TEMP/qbittorrent-nox"
+          export BENCH_TOFU_ROOT="$RUNNER_TEMP/tofu"
+          mkdir -p bench-results
+          sudo /usr/bin/python3 bench/system.py
+          sudo --preserve-env=BENCH_BUN,BENCH_QBITTORRENT,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \
+            bash -c 'ulimit -n 65536; exec nsenter --net=/run/netns/bench-client /usr/bin/python3 -u bench/run.py "$@"' bench \
+            --profile "$BENCH_PROFILE" --cases "$BENCH_CASES" --output "bench-results/results-$BENCH_NAME.json"
+
+      - name: Summarize
+        if: always()
+        run: python3 bench/report.py bench-results | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bench-results-${{ matrix.name }}
+          path: bench-results
+          if-no-files-found: error
+
+  report:
+    needs: measure
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bench-results-*
+          merge-multiple: true
+          path: results
+      - run: python3 bench/report.py results | tee results/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-report
+          path: results
+          if-no-files-found: error
