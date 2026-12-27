@@ -226,7 +226,7 @@ export function torrentVerification(
       return denied;
     }
     if (entry.hold) {
-      return heldProblem(entry);
+      return heldProblem();
     }
     if (awaitingVerification.has(entry)) {
       return problem(409, { detail: "Verification is already waiting for this torrent" });
@@ -514,7 +514,7 @@ export function torrentVerification(
           return separated;
         }
         if (entry.hold) {
-          return heldProblem(entry);
+          return heldProblem();
         }
       }
       const verified = await verifyData(entry);

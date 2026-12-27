@@ -471,7 +471,7 @@ export function torrentControls(
       entry,
       async () => {
         if (deleteFiles && entry.hold) {
-          return heldProblem(entry);
+          return heldProblem();
         }
         await stop(entry);
         if (deleteFiles && entry.storageClaimed) {

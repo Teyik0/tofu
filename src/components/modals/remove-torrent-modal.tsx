@@ -22,8 +22,7 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
   const count = torrentCount(torrents.length);
   const several = modal.torrents.length > 1;
   const deleteFiles = field.input === true;
-  const held =
-    !several && torrents[0]?.storageIssue?.kind === "unfinished-operation" ? torrents[0] : null;
+  const held = !several && torrents[0]?.storageIssue?.kind === "unfinished-operation";
   const submit = submission.submit(
     () => ({
       action: "remove",
@@ -53,10 +52,10 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
         </p>
       )}
       {held ? (
-        <>
-          <p>A file operation is not finished for this torrent, so all of its files are kept.</p>
-          <p>{held.error}</p>
-        </>
+        <p>
+          An interrupted file operation is not finished for this torrent, so all of its files are
+          kept. Its details list the files to check.
+        </p>
       ) : (
         <Field data-disabled={!mayDelete} orientation="horizontal">
           <Checkbox

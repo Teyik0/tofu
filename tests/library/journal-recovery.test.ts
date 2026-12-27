@@ -131,7 +131,7 @@ test("bulk actions refuse a held torrent with its reason, keep its files and cha
     throw new Error("Both torrents must be in the library");
   }
   const refused = {
-    detail: expect.stringContaining(held.error ?? "no reason"),
+    detail: expect.stringContaining("Its details explain what to do"),
     id: blocked.id,
     outcome: "failed" as const,
     status: 409,

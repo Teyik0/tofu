@@ -470,7 +470,7 @@ export async function openTorrentEngine(
           await recoverReceipt(receipt);
         }
         if (entry.hold) {
-          return transfers.heldProblem(entry);
+          return transfers.heldProblem();
         }
       },
       { allowHeld: true },
