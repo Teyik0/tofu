@@ -18,7 +18,7 @@ import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
 import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
-import { buildDetail, summarizeTorrent } from "./entries";
+import { buildDetail, mayTransfer, summarizeTorrent } from "./entries";
 import { fileReads } from "./file-reads";
 import { torrentMoves } from "./moves";
 import { resolveTorrentNetwork } from "./network";
@@ -324,14 +324,14 @@ export async function openTorrentEngine(
     const seconds = (at - state.lastTick) / 1000;
     state.lastTick = at;
     for (const entry of state.entries.values()) {
-      if (!entry.paused && entry.torrent) {
-        state.clockedEntries.add(entry);
-        entry.detail.activeSeconds += seconds;
-        // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
-        if (entry.torrent.done) {
-          entry.detail.seedSeconds += seconds;
-          entry.detail.seedIdleSeconds += seconds;
-        }
+      if (!mayTransfer(entry)) {
+        continue;
+      }
+      state.clockedEntries.add(entry);
+      entry.detail.activeSeconds += seconds;
+      if (entry.torrent?.done) {
+        entry.detail.seedSeconds += seconds;
+        entry.detail.seedIdleSeconds += seconds;
       }
       summarizeTorrent(entry);
     }

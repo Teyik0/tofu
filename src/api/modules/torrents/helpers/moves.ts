@@ -391,7 +391,7 @@ export function torrentMoves(
     if (
       status === "checking" ||
       entry.verifying ||
-      (entry.torrent?.metadata && !entry.torrent.ready)
+      (status !== "queued" && entry.torrent?.metadata && !entry.torrent.ready)
     ) {
       return problem(409, {
         detail: `${name} is being verified. Try again after verification completes.`,

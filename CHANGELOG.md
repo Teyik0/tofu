@@ -35,6 +35,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Show torrents that wait for a free engine slot as queued instead of checking, let them be moved, and stop counting their waiting time as active time. Queued and stopped torrents no longer use the processor every second, and their files are checked in turns unless their folder changes.
 - Add, locate and start torrents faster: Tofu reads a torrent's state as soon as the engine accepted it instead of at its next periodic check.
 - Open large libraries much faster. Each torrent compared its files with every other torrent and read their folders again, so the start time grew with the cube of the library.
 - Accept torrents added, located and resumed at the same time in one folder. Some were refused because the folder looked unavailable while another torrent was being located in it. Two torrents located at once, or one located while another moves there, can no longer own the same file.
