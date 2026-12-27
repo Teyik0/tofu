@@ -45,6 +45,12 @@ export function recordedFile(entry: Entry, filePath: string, path: string) {
   );
 }
 
+export function realFolder({ detail, storageRoot }: Entry) {
+  const folder = resolvePath(detail.savePath);
+  const linked = lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink();
+  return (linked && storageRoot?.canonicalPath) || detail.savePath;
+}
+
 /** Resolves a torrent file inside its save path, refusing traversal and symbolic links. */
 export function storagePath(savePath: string, filePath: string) {
   const path = resolvePath(savePath, filePath);

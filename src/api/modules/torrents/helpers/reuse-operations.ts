@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
@@ -19,7 +19,7 @@ import { pruneRenameDirectories } from "./renames";
 import { inspectReuse, inspectReuseFile, verifyReuse } from "./reuse";
 import { storageRoot } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
+import { missingPath, parentDirectories, realFolder, storagePath } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 
 type ReusePlan = Effect.Success<ReturnType<typeof inspectReuse>>;
@@ -93,7 +93,7 @@ export function reuseOperations(
           detail: "Complete and verify the source torrent before reusing its files",
         });
       }
-      return { directory: detail.savePath, paths: detail.files.map((file) => file.path) };
+      return { directory: realFolder(entry), paths: detail.files.map((file) => file.path) };
     }
     if (!(input.sourceDirectory && isAbsolute(input.sourceDirectory))) {
       return problem(400, { detail: "Choose an absolute source folder on this host" });
@@ -178,7 +178,7 @@ export function reuseOperations(
       ),
     );
     if (Result.isFailure(root)) {
-      if (!(missingPath(root.failure) && (await storedFile(dirname(journal.root))))) {
+      if (!(missingPath(root.failure) && existsSync(dirname(journal.root)))) {
         return problem(409, {
           detail: "Restore the original shared data folder before recovering the operation",
         });

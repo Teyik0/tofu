@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
@@ -143,11 +143,11 @@ export function torrentVerification(
   }
 
   async function removeDetachedFile(
-    { committed, previousRoot, root }: DetachJournal,
+    { committed, previousRoot, previousRootIdentity, root }: DetachJournal,
     { copy, path, source }: DetachJournal["files"][number],
   ): Promise<Unsettled | undefined> {
     const [shared, separated] = await Promise.all([
-      detachedCopy(previousRoot, path, source),
+      detachedCopy(previousRootIdentity.canonicalPath ?? previousRoot, path, source),
       detachedCopy(root, path, committed ? { ...copy, size: source.size } : { ...copy }),
     ]);
     const [stale, other] = committed ? [shared, separated] : [separated, shared];
@@ -174,7 +174,7 @@ export function torrentVerification(
       ),
     );
     if (Result.isFailure(observed)) {
-      if (!committed && missingPath(observed.failure) && (await storedFile(journal.previousRoot))) {
+      if (!committed && missingPath(observed.failure) && existsSync(journal.previousRoot)) {
         return;
       }
       return { paths: [root], reason: interruptedFileReasons.unavailable };

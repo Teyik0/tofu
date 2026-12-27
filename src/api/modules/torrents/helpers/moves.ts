@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
@@ -592,7 +592,7 @@ export function torrentMoves(
       return;
     }
     const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
-    if (!(journal.committed || (await storedFile(dirname(journal.staging))))) {
+    if (!(journal.committed || existsSync(dirname(journal.staging)))) {
       return problem(409, {
         detail: "The destination folder is unavailable. Connect its drive, then restart Tofu.",
       });

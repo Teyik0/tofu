@@ -1,5 +1,4 @@
 import { lstatSync } from "node:fs";
-import { resolve as resolvePath } from "node:path";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus } from "elysia";
@@ -16,7 +15,7 @@ import { localName } from "./projection";
 import { watchTrackers } from "./stats";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { recordedFile, storagePath, storedFile } from "./storage-paths";
+import { realFolder, recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -67,12 +66,6 @@ const fetchExactSource = Effect.fn("TorrentStart.fetchExactSource")(function* (
   }
   return metadata;
 });
-
-function engineFolder({ detail, storageRoot }: Entry) {
-  const folder = resolvePath(detail.savePath);
-  const linked = lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink();
-  return (linked && storageRoot?.canonicalPath) || detail.savePath;
-}
 
 /** Native admission of a torrent and the event handlers that keep its entry current. */
 export function torrentStart(
@@ -452,7 +445,7 @@ export function torrentStart(
                 entry.detail.files.length > 0 &&
                 entry.detail.files.every((file) => file.progress === 1),
               filePaths: entry.filePaths,
-              path: engineFolder(entry),
+              path: realFolder(entry),
               paused: checking || entry.paused,
               priorities: entry.detail.files.map((file) => file.priority),
               readOnly: entry.readOnly === true,
