@@ -10,7 +10,7 @@ import {
   sep,
 } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, EngineState, Entry, StorageClaim } from "./entries";
@@ -37,6 +37,20 @@ export async function storedFile(path: string) {
     await access(path, constants.R_OK);
   }
   return stored;
+}
+
+export function recordedFile(entry: Entry, filePath: string, path: string) {
+  const recorded = entry.storageFiles.find((file) => file.path === filePath);
+  if (!recorded) {
+    return false;
+  }
+  const stored = lstatSync(path, { throwIfNoEntry: false });
+  return (
+    stored !== undefined &&
+    stored.ino === recorded.ino &&
+    stored.size === recorded.size &&
+    stored.mtimeMs === recorded.mtimeMs
+  );
 }
 
 /** Resolves a torrent file inside its save path, refusing traversal and symbolic links. */
@@ -79,12 +93,38 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
 
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);
 
-function storageClaims({ detail, incoming, storageClaimed }: Entry): StorageClaim[] {
-  const claims = incoming ? [incoming] : [];
-  if (storageClaimed) {
-    claims.push({ paths: detail.files.map((file) => file.path), savePath: detail.savePath });
+interface IndexedClaim extends StorageClaim {
+  held: boolean;
+}
+
+function storageClaims({ detail, incoming, storageClaimed }: Entry): IndexedClaim[] {
+  const claims = incoming ? [{ ...incoming, held: true }] : [];
+  const paths = detail.files.map((file) => file.path);
+  return [...claims, { held: storageClaimed, paths, savePath: detail.savePath }];
+}
+
+function holdsFolder(entry: Entry, savePath: string) {
+  return (
+    entry.incoming?.savePath === savePath ||
+    (entry.storageClaimed && entry.detail.savePath === savePath)
+  );
+}
+
+function hasVerifiedFiles({ detail, storageFiles }: Entry) {
+  return detail.pieces !== 0 && storageFiles.length > 0;
+}
+
+function verifiedOwner(entry: Entry, filePath: string, path: string) {
+  const file = entry.detail.files.find((candidate) => normalize(candidate.path) === filePath);
+  if (!(file && file.downloaded !== 0 && hasVerifiedFiles(entry))) {
+    return false;
   }
-  return claims;
+  const recorded = Effect.runSync(
+    Effect.result(
+      Effect.try({ catch: (cause) => cause, try: () => recordedFile(entry, file.path, path) }),
+    ),
+  );
+  return Result.isFailure(recorded) || recorded.success;
 }
 
 function samePaths(before: FileStats[], after: FileStats[]) {
@@ -105,7 +145,7 @@ function sameRoot(before: StorageIdentity | null, after: StorageIdentity | null)
 }
 
 interface IndexedEntry {
-  claims: StorageClaim[];
+  claims: IndexedClaim[];
   files: FileStats[];
   incoming: StorageClaim | undefined;
   savePath: string;
@@ -114,14 +154,20 @@ interface IndexedEntry {
 }
 
 export interface StorageReservations {
+  get: (key: string) => Entry | undefined;
   has: (key: string) => boolean;
   key: (savePath: string, filePath: string) => string | ElysiaStatus<409, { detail: string }>;
   keys: () => string[];
 }
 
+interface FileOwner {
+  entry: Entry;
+  held: boolean;
+}
+
 interface ClaimedFolder {
   entries: Set<Entry>;
-  owners: Map<string, Entry[]>;
+  owners: Map<string, FileOwner[]>;
 }
 
 function ownershipIndex(state: EngineState) {
@@ -136,7 +182,7 @@ function ownershipIndex(state: EngineState) {
         continue;
       }
       for (const path of claim.paths.map(normalize)) {
-        const remaining = folder.owners.get(path)?.filter((owner) => owner !== entry);
+        const remaining = folder.owners.get(path)?.filter((owner) => owner.entry !== entry);
         if (remaining?.length) {
           folder.owners.set(path, remaining);
         } else {
@@ -161,7 +207,7 @@ function ownershipIndex(state: EngineState) {
       folders.set(claim.savePath, folder);
       folder.entries.add(entry);
       for (const path of claim.paths.map(normalize)) {
-        folder.owners.set(path, [...(folder.owners.get(path) ?? []), entry]);
+        folder.owners.set(path, [...(folder.owners.get(path) ?? []), { entry, held: claim.held }]);
       }
     }
     indexed.set(entry, {
@@ -263,61 +309,81 @@ export function storagePaths(ctx: EngineContext) {
     );
   }
 
+  function reachableRoot(savePath: string) {
+    const root = Effect.runSync(
+      Effect.result(Effect.try({ catch: (cause) => cause, try: () => storageKeyRoot(savePath) })),
+    );
+    return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
+  }
+
+  function protectedRoot(savePath: string, entries: Set<Entry>, excluded: Set<Entry>) {
+    const others = () => entries.values().filter((entry) => !excluded.has(entry));
+    if (others().some((entry) => holdsFolder(entry, savePath))) {
+      return storageKeyRoot(savePath);
+    }
+    return others().some(hasVerifiedFiles) ? reachableRoot(savePath) : null;
+  }
+
   function storageReservations(excluded: Set<Entry>) {
     reconcile();
     const observedRoots = new Map<string, ReturnType<typeof storageKeyRoot>>();
     const claimedRoots = new Map<string, ClaimedFolder["owners"][]>();
 
-    function observedRoot(savePath: string) {
-      const root = observedRoots.get(savePath) ?? storageKeyRoot(savePath);
-      observedRoots.set(savePath, root);
-      return root;
-    }
-
-    function ownedByOthers(owners: Entry[] | undefined) {
-      return owners?.some((owner) => !excluded.has(owner)) ?? false;
-    }
-
     for (const [savePath, { entries, owners }] of folders) {
-      if (!entries.values().some((entry) => !excluded.has(entry))) {
-        continue;
-      }
-      const root = observedRoot(savePath);
+      const root = protectedRoot(savePath, entries, excluded);
       if (root instanceof ElysiaStatus) {
         return root;
       }
-      claimedRoots.set(root, [...(claimedRoots.get(root) ?? []), owners]);
+      if (root !== null) {
+        observedRoots.set(savePath, root);
+        claimedRoots.set(root, [...(claimedRoots.get(root) ?? []), owners]);
+      }
     }
 
     function key(savePath: string, filePath: string) {
-      const root = observedRoot(savePath);
+      const root = observedRoots.get(savePath) ?? storageKeyRoot(savePath);
+      observedRoots.set(savePath, root);
       return root instanceof ElysiaStatus ? root : resolvePath(root, filePath);
     }
 
-    function has(path: string) {
+    function ownerIn(owners: ClaimedFolder["owners"], filePath: string, path: string) {
+      return owners
+        .get(filePath)
+        ?.find(
+          ({ entry, held }) =>
+            !excluded.has(entry) && (held || verifiedOwner(entry, filePath, path)),
+        )?.entry;
+    }
+
+    function get(path: string) {
       let folder = path;
       while (dirname(folder) !== folder) {
         folder = dirname(folder);
-        const claims = claimedRoots.get(folder);
-        const filePath = claims && relative(folder, path);
-        if (filePath && claims.some((owners) => ownedByOthers(owners.get(filePath)))) {
-          return true;
+        for (const owners of claimedRoots.get(folder) ?? []) {
+          const owner = ownerIn(owners, relative(folder, path), path);
+          if (owner) {
+            return owner;
+          }
         }
       }
-      return false;
+    }
+
+    function has(path: string) {
+      return get(path) !== undefined;
     }
 
     function keys() {
       return [...claimedRoots].flatMap(([root, claims]) =>
         claims.flatMap((owners) =>
-          [...owners]
-            .filter(([, claimants]) => ownedByOthers(claimants))
-            .map(([filePath]) => resolvePath(root, filePath)),
+          [...owners.keys()].flatMap((filePath) => {
+            const path = resolvePath(root, filePath);
+            return ownerIn(owners, filePath, path) ? [path] : [];
+          }),
         ),
       );
     }
 
-    return { has, key, keys } satisfies StorageReservations;
+    return { get, has, key, keys } satisfies StorageReservations;
   }
 
   function libraryFiles() {

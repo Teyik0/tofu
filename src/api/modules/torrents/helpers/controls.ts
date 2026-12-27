@@ -11,7 +11,7 @@ import type * as v from "valibot";
 import { operationReceipts, torrentRecords } from "../../../../db/schema";
 import type { torrentOptionsSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
-import { buildDetail, databaseFullMessage, trackerStats, trackerUrls } from "./entries";
+import { buildDetail, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
@@ -124,9 +124,7 @@ export function torrentControls(
         });
       }
       entry.paused = false;
-      if (entry.detail.error === databaseFullMessage) {
-        entry.detail.error = null;
-      }
+      entry.detail.error = null;
       entry.detail.seedLimitReached = null;
     });
     if (resumed instanceof ElysiaStatus) {
