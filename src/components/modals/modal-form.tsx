@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { useAsyncAction } from "../../hooks/use-async-action";
+import type { LibraryReport } from "../../lib/bulk-report";
+import { FailureList } from "../failure-list";
 import { Alert, AlertDescription } from "../ui/alert";
 import {
   AlertDialog,
@@ -97,6 +99,7 @@ export function useModalSubmission(done: ModalProps["done"], close: () => void) 
 export function ModalForm<Schema extends FormSchema>({
   form,
   error,
+  failures,
   title,
   description,
   close,
@@ -110,6 +113,7 @@ export function ModalForm<Schema extends FormSchema>({
 }: {
   form: FormStore<Schema>;
   error: string | null;
+  failures?: LibraryReport["failures"];
   title: string;
   description: string;
   close: () => void;
@@ -146,7 +150,10 @@ export function ModalForm<Schema extends FormSchema>({
           {children}
           {failure ? (
             <Alert variant="destructive">
-              <AlertDescription>{failure}</AlertDescription>
+              <AlertDescription>
+                {failure}
+                {failures ? <FailureList failures={failures} /> : null}
+              </AlertDescription>
             </Alert>
           ) : null}
         </FieldGroup>

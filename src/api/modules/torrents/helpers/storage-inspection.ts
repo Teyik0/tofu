@@ -191,6 +191,7 @@ export function storageInspection(
         detail: entry.detail.storageIssue?.message ?? "Unable to verify storage",
       });
     }
+    entry.detail.verificationError = null;
   });
 
   async function verifyData(entry: Entry) {

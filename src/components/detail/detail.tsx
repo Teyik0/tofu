@@ -108,6 +108,15 @@ export const Detail = memo(function DetailView({
               {torrent.files.length === 1 ? "" : "s"} · {destination?.name ?? "Downloads"}
             </p>
           </div>
+          {torrent.verificationError === null ? null : (
+            <Alert
+              className="border-transparent bg-(--danger-soft) text-[12px]"
+              variant="destructive"
+            >
+              <AlertTitle>Verification failed</AlertTitle>
+              <AlertDescription>{torrent.verificationError}</AlertDescription>
+            </Alert>
+          )}
           {torrent.error === null ? null : (
             <Alert
               className="border-transparent bg-(--danger-soft) text-[12px]"
