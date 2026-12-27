@@ -186,36 +186,74 @@ test("a committed move keeps its staged copy while the final file is missing or 
 }, 60_000);
 
 test.each(filesystems)(
-  "a torrent $name does not move again before its interrupted move is settled",
+  "another move $name is refused until the interrupted one is settled",
   async ({ controls }) => {
     await using source = await peer();
     await using app = await application({ entry: moveServer });
-    const { destination, library, original, target } = await interruptedMove(app, source, [
-      ...controls,
-      "before-commit",
-    ]);
-    await rename(library, `${library}-away`);
-    const server = await app.start();
+    let server = await app.start();
+    success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+    await waitFor(
+      async () => success(await server.client.torrents({ id: source.id }).get()),
+      (torrent) => torrent.status === "seeding",
+    );
+    const first = join(app.directory, "first");
+    const second = join(app.directory, "second");
+    const move = async ({ client }: Server, downloadPath: string) =>
+      await client
+        .destinations({ id: "default" })
+        .put({ downloadPath, moveFiles: true, name: "Downloads" });
+    await controlMoves(app, [...controls, "before-commit"]);
+    await Promise.allSettled([move(server, first), server.child.exited]);
+    await server.stop();
+    await controlMoves(app, []);
+    const original = join(app.downloadPath, source.filename);
+    await expectContent(join(first, source.filename), source.bytes);
+
+    await rename(first, `${first}-away`);
+    server = await app.start();
     await expectHeld(server, source);
-    const elsewhere = join(app.directory, "elsewhere");
-    const retried = await server.client
-      .destinations({ id: destination.id })
-      .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" });
-    expect(retried.status).toBe(409);
-    expect((await server.client.torrents({ id: source.id }).repair.post()).status).toBe(409);
+    const refused = await move(server, second);
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.error?.value)).toContain("Connect its drive, then retry");
     await expectContent(original, source.bytes);
+    expect(existsSync(join(second, source.filename))).toBe(false);
     expect(journalStatuses(app.directory)).toEqual(["pending"]);
 
-    await rename(`${library}-away`, library);
-    success(await repaired(server, source));
-    await moved(server, source);
-    await expectContent(target, source.bytes);
+    await rename(`${first}-away`, first);
+    success(await move(server, second));
+    await expectContent(join(second, source.filename), source.bytes);
     expect(existsSync(original)).toBe(false);
-    expect(await names(library)).toEqual([source.filename]);
+    expect(await names(first)).toEqual([]);
     expect(journalStatuses(app.directory)).toEqual(["failed", "done"]);
+    await moved(server, source);
   },
   60_000,
 );
+
+test("an interrupted move is undone in its old folder after the final folder changed", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: moveServer });
+  const { destination, library, original, target } = await interruptedMove(app, source, [
+    "before-commit",
+  ]);
+  await rename(library, `${library}-away`);
+  const server = await app.start();
+  await expectHeld(server, source);
+  const elsewhere = join(app.directory, "elsewhere");
+  success(
+    await server.client
+      .destinations({ id: destination.id })
+      .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" }),
+  );
+  await expectContent(original, source.bytes);
+  await rename(`${library}-away`, library);
+  success(await repaired(server, source));
+  await moved(server, source);
+  await expectContent(join(elsewhere, source.filename), source.bytes);
+  expect(existsSync(target)).toBe(false);
+  expect(await names(library)).toEqual([]);
+  expect(journalStatuses(app.directory)).toEqual(["failed", "done"]);
+}, 60_000);
 
 test.each(filesystems)(
   "quitting during a move $name announces the download once, after the restart",

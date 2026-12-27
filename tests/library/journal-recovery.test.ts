@@ -4,7 +4,12 @@ import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
-import { committedDetach, committedMove, journalStatuses } from "../helpers/journal-recovery";
+import {
+  committedDetach,
+  interruptedMove,
+  journalStatuses,
+  receiptUpdates,
+} from "../helpers/journal-recovery";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { provisionalReuse } from "../helpers/reuse-recovery";
@@ -64,7 +69,7 @@ test("a committed move whose old source changed holds only its torrent until it 
   await using other = await peer(undefined, "Example - 02.mkv");
   await using app = await application();
   await downloaded(app, [blocked, other]);
-  const [kept, finished] = await committedMove(app.directory, [blocked.id, other.id]);
+  const [kept, finished] = await interruptedMove(app.directory, [blocked.id, other.id]);
   if (!(kept && finished)) {
     throw new Error("The move must relocate both torrents");
   }
@@ -85,6 +90,13 @@ test("a committed move whose old source changed holds only its torrent until it 
   );
   expect(journalStatuses(app.directory)).toEqual(["pending"]);
 
+  const { network } = success(await server.client.settings.get());
+  if (!network) {
+    throw new Error("The settings must include the network");
+  }
+  success(await server.client.settings.patch({ network: { ...network, encryption: "required" } }));
+  await expectHeld(server, blocked);
+
   await restore();
   success(await server.client.torrents({ id: blocked.id }).repair.post());
   await seeding(server, blocked);
@@ -99,7 +111,7 @@ test("removing a held torrent keeps both copies, even once the rest of its move 
   await using other = await peer(undefined, "Example - 02.mkv");
   await using app = await application();
   await downloaded(app, [removed, other]);
-  const files = await committedMove(app.directory, [removed.id, other.id]);
+  const files = await interruptedMove(app.directory, [removed.id, other.id]);
   const [kept, finished] = files;
   if (!(kept && finished)) {
     throw new Error("The move must relocate both torrents");
@@ -111,6 +123,7 @@ test("removing a held torrent keeps both copies, even once the rest of its move 
   await expectHeld(server, other);
   success(await server.client.torrents({ id: removed.id }).delete({ deleteFiles: false }));
   expect(journalStatuses(app.directory)).toEqual(["pending"]);
+  expect(await exists(kept.staged)).toBe(false);
 
   await Promise.all(replaced.map(({ restore }) => restore()));
   success(await server.client.torrents({ id: other.id }).repair.post());
@@ -147,7 +160,7 @@ test.skipIf(process.platform === "win32")(
     await using source = await peer();
     await using app = await application();
     await downloaded(app, [source]);
-    const [moved] = await committedMove(app.directory, [source.id]);
+    const [moved] = await interruptedMove(app.directory, [source.id]);
     if (!moved) {
       throw new Error("The move must relocate the torrent");
     }
@@ -190,4 +203,158 @@ test("a replaced file of an unpublished shared copy does not keep the app or its
   await seeding(server, source);
   expect(await exists(original)).toBe(true);
   expect(journalStatuses(app.directory)).toEqual(["failed"]);
+}, 60_000);
+
+test("a neighbour of a held torrent finishes its download and is not marked as shared", async () => {
+  await using blocked = await peer();
+  await using partial = await peer(2 * 1024 * 1024, "Example - 02.mkv");
+  await using app = await application();
+  await downloaded(app, [blocked]);
+  let server = await app.start();
+  success(await server.client.settings.patch({ downloadLimit: 256 * 1024 }));
+  success(await server.client.torrents.post({ paused: false, source: partial.magnet }));
+  await waitFor(
+    async () => success(await server.client.torrents({ id: partial.id }).get()),
+    (torrent) => (torrent.downloaded ?? 0) > 0 && (torrent.progress ?? 1) < 1,
+  );
+  await server.stop();
+  const [kept, moved] = await interruptedMove(app.directory, [blocked.id, partial.id]);
+  if (!(kept && moved)) {
+    throw new Error("The move must relocate both torrents");
+  }
+  await replacedByStranger(kept.source);
+
+  server = await app.start();
+  await expectHeld(server, blocked);
+  success(await server.client.settings.patch({ downloadLimit: 0 }));
+  expect((await seeding(server, partial)).sharedData).toBe(false);
+  expect(new Uint8Array(await Bun.file(moved.target).arrayBuffer())).toEqual(
+    new Uint8Array(partial.bytes),
+  );
+  expect(await exists(moved.staged)).toBe(false);
+  expect(await exists(kept.staged)).toBe(true);
+}, 60_000);
+
+test("a changed destination without its old source keeps the intact copy until it is put back", async () => {
+  await using source = await peer();
+  await using app = await application();
+  await downloaded(app, [source]);
+  const [moved] = await interruptedMove(app.directory, [source.id]);
+  if (!moved) {
+    throw new Error("The move must relocate the torrent");
+  }
+  await rm(moved.source);
+  await rm(moved.target);
+  await Bun.write(moved.target, strangerContent);
+
+  const server = await app.start();
+  await expectHeld(server, source);
+  const torrent = server.client.torrents({ id: source.id });
+  expect(success(await torrent.host.get()).storageIssue?.paths).toEqual([moved.target]);
+  expect(await exists(moved.staged)).toBe(true);
+  success(await torrent.pause.post());
+
+  const elsewhere = join(app.directory, "elsewhere.mkv");
+  await rename(moved.target, elsewhere);
+  success(await torrent.repair.post());
+  expect(success(await torrent.get()).status).toBe("paused");
+  success(await torrent.resume.post());
+  expect((await seeding(server, source)).sharedData).toBe(false);
+  expect(new Uint8Array(await Bun.file(moved.target).arrayBuffer())).toEqual(
+    new Uint8Array(source.bytes),
+  );
+  expect(await Bun.file(elsewhere).text()).toBe(strangerContent);
+  expect(await exists(moved.staged)).toBe(false);
+  expect(journalStatuses(app.directory)).toEqual(["done"]);
+}, 60_000);
+
+test("removing a torrent whose destination changed keeps the intact copy", async () => {
+  await using source = await peer();
+  await using app = await application();
+  await downloaded(app, [source]);
+  const [moved] = await interruptedMove(app.directory, [source.id]);
+  if (!moved) {
+    throw new Error("The move must relocate the torrent");
+  }
+  await rm(moved.source);
+  await rm(moved.target);
+  await Bun.write(moved.target, strangerContent);
+
+  const server = await app.start();
+  await expectHeld(server, source);
+  success(await server.client.torrents({ id: source.id }).delete({ deleteFiles: false }));
+  expect(new Uint8Array(await Bun.file(moved.staged).arrayBuffer())).toEqual(
+    new Uint8Array(source.bytes),
+  );
+  expect(await Bun.file(moved.target).text()).toBe(strangerContent);
+  expect(journalStatuses(app.directory)).toEqual(["failed"]);
+}, 60_000);
+
+test("a move interrupted between its last two deletions finishes at the next start", async () => {
+  await using source = await peer();
+  await using app = await application();
+  await downloaded(app, [source]);
+  const [moved] = await interruptedMove(app.directory, [source.id]);
+  if (!moved) {
+    throw new Error("The move must relocate the torrent");
+  }
+  await rm(moved.source);
+
+  const server = await app.start();
+  expect((await seeding(server, source)).sharedData).toBe(false);
+  expect(await exists(moved.staged)).toBe(false);
+  expect(await exists(moved.target)).toBe(true);
+  expect(journalStatuses(app.directory)).toEqual(["done"]);
+}, 60_000);
+
+test("an unpublished move whose original changed keeps its copies until the original is back", async () => {
+  await using source = await peer();
+  await using app = await application();
+  await downloaded(app, [source]);
+  const [moved] = await interruptedMove(app.directory, [source.id], false);
+  if (!moved) {
+    throw new Error("The move must copy the torrent");
+  }
+  const { restore } = await replacedByStranger(moved.source);
+
+  const server = await app.start();
+  await expectHeld(server, source);
+  expect(await exists(moved.staged)).toBe(true);
+  expect(await exists(moved.target)).toBe(true);
+  expect(await Bun.file(moved.source).text()).toBe(strangerContent);
+
+  await restore();
+  success(await server.client.torrents({ id: source.id }).repair.post());
+  await seeding(server, source);
+  expect(await exists(moved.staged)).toBe(false);
+  expect(await exists(moved.target)).toBe(false);
+  expect(await exists(moved.source)).toBe(true);
+  expect(journalStatuses(app.directory)).toEqual(["failed"]);
+}, 60_000);
+
+test("a separation interrupted after its last deletion finishes at the next start", async () => {
+  await using source = await peer();
+  await using app = await application();
+  await downloaded(app, [source]);
+  const { source: shared, target } = await committedDetach(app.directory, source.id);
+  await rm(shared);
+
+  const server = await app.start();
+  await seeding(server, source);
+  expect(await exists(target)).toBe(true);
+  expect(journalStatuses(app.directory)).toEqual(["done"]);
+}, 60_000);
+
+test("a database failure stops the recovery instead of holding a torrent", async () => {
+  await using source = await peer();
+  await using app = await application();
+  await downloaded(app, [source]);
+  await interruptedMove(app.directory, [source.id]);
+  receiptUpdates(app.directory, false);
+  await expect(app.start()).rejects.toThrow("refused by the test");
+
+  receiptUpdates(app.directory, true);
+  const server = await app.start();
+  await seeding(server, source);
+  expect(journalStatuses(app.directory)).toEqual(["done"]);
 }, 60_000);

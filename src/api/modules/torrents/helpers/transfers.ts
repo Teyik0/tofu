@@ -1,9 +1,14 @@
+import { SQLiteError } from "bun:sqlite";
+
+import { DrizzleQueryError } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
+import type { Unsettled } from "./interrupted-files";
+import { interruptedFileReasons } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStorageIssue } from "./types";
 
@@ -129,7 +134,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
   async function settleJournal(
     operationId: string,
     finish: (
-      unfinished: Map<Entry, string[]>,
+      unfinished: Map<Entry, Unsettled[]>,
     ) => Promise<ElysiaStatus<409, { detail: string }> | undefined>,
   ) {
     const previous = settling;
@@ -138,15 +143,18 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     using reservation = new DisposableStack();
     reservation.defer(() => reserved.resolve());
     await previous;
-    const unfinished = new Map<Entry, string[]>();
+    const unfinished = new Map<Entry, Unsettled[]>();
     const settled = await Effect.runPromise(
       Effect.result(Effect.tryPromise({ catch: (cause) => cause, try: () => finish(unfinished) })),
     );
+    if (
+      Result.isFailure(settled) &&
+      (settled.failure instanceof SQLiteError || settled.failure instanceof DrizzleQueryError)
+    ) {
+      throw settled.failure;
+    }
     const refused = Result.isFailure(settled)
-      ? problem(409, {
-          detail:
-            "Tofu could not finish moving or separating these files. Check that their drive is connected and writable, then retry.",
-        })
+      ? problem(409, { detail: interruptedFileReasons.storage })
       : settled.success;
     if (!refused) {
       for (const entry of state.entries.values()) {
@@ -163,9 +171,15 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       operation: "settle-journal",
     });
     for (const entry of state.entries.values()) {
-      const paths = unfinished.get(entry);
-      if (paths) {
-        hold(entry, operationId, detail, paths);
+      const unsettled = unfinished.get(entry);
+      if (unsettled) {
+        const reasons = new Set(unsettled.map(({ reason }) => reason));
+        hold(
+          entry,
+          operationId,
+          [...reasons].join(" "),
+          unsettled.flatMap(({ paths }) => paths),
+        );
       } else {
         release(entry, operationId);
       }

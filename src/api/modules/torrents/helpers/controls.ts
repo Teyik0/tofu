@@ -11,6 +11,7 @@ import { operationReceipts, torrentRecords } from "../../../../db/schema";
 import type { torrentOptionsSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, databaseFullMessage, trackerStats, trackerUrls } from "./entries";
+import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
@@ -44,6 +45,7 @@ async function removeEngineLeftovers(savePath: string, id: string, paths: { path
 export function torrentControls(
   ctx: EngineContext,
   parts: {
+    moves: TorrentMoves;
     paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
@@ -55,6 +57,7 @@ export function torrentControls(
   const { db, settings: engineSettings, state } = ctx;
   const { get, save } = parts.persistence;
   const { storageKey, storageReservations } = parts.paths;
+  const { dropStagedCopies } = parts.moves;
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
@@ -65,12 +68,16 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    const paused = await serial(entry, async () => {
-      entry.paused = true;
-      entry.detail.forceStart = false;
-      entry.detail.seedLimitReached = null;
-      await stop(entry);
-    });
+    const paused = await serial(
+      entry,
+      async () => {
+        entry.paused = true;
+        entry.detail.forceStart = false;
+        entry.detail.seedLimitReached = null;
+        await stop(entry);
+      },
+      { allowHeld: true },
+    );
     if (paused instanceof ElysiaStatus) {
       return paused;
     }
@@ -432,6 +439,7 @@ export function torrentControls(
         if (entry.detail.finalPath !== null && (deleteFiles || !entry.storageClaimed)) {
           await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
         }
+        await dropStagedCopies(entry);
         forget(entry, deleteFiles, operationKey);
       },
       { allowHeld: true },

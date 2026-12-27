@@ -37,7 +37,10 @@ export function RemoveTorrentModal({ modal, close, done }: OperationProps<"remov
         Remove <strong>{modal.torrent.name}</strong> from Tofu?
       </p>
       {modal.torrent.storageIssue?.kind === "unfinished-operation" ? (
-        <p>A file operation is not finished for this torrent, so all of its files are kept.</p>
+        <>
+          <p>A file operation is not finished for this torrent, so all of its files are kept.</p>
+          <p>{modal.torrent.error}</p>
+        </>
       ) : (
         <Field orientation="horizontal">
           <Checkbox

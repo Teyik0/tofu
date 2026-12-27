@@ -12,6 +12,7 @@ import type { ReuseJournal, ReuseSource, ReuseTorrentInput } from "../model";
 import type { TorrentAdd } from "./add";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
+import type { Unsettled } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
@@ -169,7 +170,12 @@ export function reuseOperations(
   /** Removes the provisional links of an uncommitted operation, preserving any that changed. */
   async function removeProvisionalLinks(journal: ReuseJournal) {
     const root = await Effect.runPromise(
-      Effect.result(Effect.tryPromise(() => storageRoot(journal.root, journal.rootIdentity))),
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: () => storageRoot(journal.root, journal.rootIdentity),
+        }),
+      ),
     );
     if (Result.isFailure(root)) {
       if (!missingPath(root.failure)) {
@@ -221,7 +227,10 @@ export function reuseOperations(
   /** Marks a committed torrent's shared files as completely verified. */
   function completeCommittedReuse(entry: Entry, journal: ReuseJournal) {
     if (journal.progress.verified !== journal.progress.total || journal.progress.total <= 0) {
-      return problem(409, { detail: "The shared data journal has no completed verification" });
+      return problem(409, {
+        detail:
+          "The verification of this shared data was never recorded as complete. Remove this torrent without deleting its files, then add it again.",
+      });
     }
     entry.readOnly = true;
     entry.paused = journal.paused;
@@ -230,7 +239,7 @@ export function reuseOperations(
   }
 
   /** Reconcile only recorded links and their empty parent directories. */
-  async function reconcileReuse(id: string, unfinished: Map<Entry, string[]>) {
+  async function reconcileReuse(id: string, unfinished: Map<Entry, Unsettled[]>) {
     const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
     if (receipt?.status !== "pending") {
       return;
@@ -239,9 +248,9 @@ export function reuseOperations(
     const entry = state.entries.get(receipt.target);
     const committed = entry?.reuseOperationId === id.slice(6);
     if (committed && entry) {
-      unfinished.set(entry, []);
       const completed = completeCommittedReuse(entry, journal);
       if (completed) {
+        unfinished.set(entry, [{ paths: [], reason: completed.response.detail }]);
         return completed;
       }
     } else {

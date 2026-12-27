@@ -187,12 +187,13 @@ export function torrentCompletion(
     state.completionListener?.(completionOf(entry));
   }
 
-  function idle({ completion, detail, moving, verifying }: Entry) {
+  function idle({ completion, detail, moving, torrent, verifying }: Entry) {
     return (
       completion === "pending" ||
       (completion === "announced" && detail.finalPath === null) ||
       moving ||
-      verifying
+      verifying ||
+      (torrent !== null && !torrent.ready)
     );
   }
 
