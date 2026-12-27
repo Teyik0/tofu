@@ -28,6 +28,8 @@ export interface Unsettled {
 export const interruptedFileReasons = {
   changedOriginal:
     "The old copy listed below changed after Tofu made a new one, and this torrent no longer uses it. Move it to another folder, then retry.",
+  damagedCopies:
+    "The moved file was changed or replaced, and the temporary copy listed below is incomplete. Move that copy to another folder, then retry.",
   missingOriginal:
     "The original file is missing or changed, so Tofu kept the temporary copy listed below, which may be incomplete. If a drive is disconnected, connect it and retry. Otherwise move that copy to another folder, then retry.",
   lostOriginal:
@@ -38,10 +40,8 @@ export const interruptedFileReasons = {
     "Tofu could not finish moving or separating these files. Check that their drive is connected and writable, then retry.",
   unavailable:
     "The folder of the files listed below is unavailable. Connect its drive, then retry.",
-  unusableCopies:
-    "The moved file changed and Tofu has no intact copy to put back. Remove this torrent without deleting its files, then add it again in the folder of the file listed below.",
   unverified:
-    "Tofu can no longer compare the moved file with the old copy listed below. Move the old copy to another folder, retry, and keep it until this torrent is verified.",
+    "The moved file may be incomplete. Move the old copy listed below to another folder, retry, and keep it until this torrent is verified.",
 };
 
 const keptCopy = (staged: string) => `${basename(dirname(staged))} (file ${basename(staged)})`;
@@ -240,19 +240,24 @@ async function finishFile(file: JournaledFile): Promise<Unsettled | undefined> {
   if (!staged) {
     return await finishWithoutStagedCopy(file, observed);
   }
-  if (!(await copyIntact(file, file.staged, staged))) {
-    return {
-      paths: [(await originalIntact(file, source)) ? file.source : file.target],
-      reason: interruptedFileReasons.unusableCopies,
-    };
-  }
+  const damaged = !(await copyIntact(file, file.staged, staged));
+  const replaced = target !== null && !sameFile(target, staged);
   if (!target) {
     await publishFile(file);
-  } else if (!(sameFile(target, staged) || (await sameContent(file, file.target, target)))) {
+  } else if (replaced && !(await sameContent(file, file.target, target))) {
+    if (damaged) {
+      return { paths: [file.staged], reason: interruptedFileReasons.damagedCopies };
+    }
     return {
       paths: [file.target],
       reason: `The moved file listed below was changed or replaced. Tofu kept an intact copy in the hidden folder ${keptCopy(file.staged)}. Move the listed file to another folder, then retry to put the intact copy back.`,
     };
+  }
+  if (damaged && !replaced) {
+    await rm(file.staged, { force: true });
+    return (await originalIntact(file, source))
+      ? { paths: [file.source], reason: interruptedFileReasons.unverified }
+      : undefined;
   }
   if (source) {
     if (!(await originalIntact(file, source))) {

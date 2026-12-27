@@ -231,10 +231,10 @@ test.each(filesystems)(
 
     await rename(first, `${first}-away`);
     server = await app.start();
-    await expectHeld(server, source);
+    await moved(server, source);
     const refused = await move(server, second);
     expect(refused.status).toBe(409);
-    expect(JSON.stringify(refused.error?.value)).toContain("Connect its drive, then retry");
+    expect(JSON.stringify(refused.error?.value)).toContain("Connect its drive");
     await expectContent(original, source.bytes);
     expect(existsSync(join(second, source.filename))).toBe(false);
     expect(journalStatuses(app.directory)).toEqual(["pending"]);
@@ -257,17 +257,21 @@ test("an interrupted move is undone in its old folder after the final folder cha
     "before-commit",
   ]);
   await rename(library, `${library}-away`);
-  const server = await app.start();
-  await expectHeld(server, source);
+  let server = await app.start();
   const elsewhere = join(app.directory, "elsewhere");
   success(
     await server.client
       .destinations({ id: destination.id })
       .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" }),
   );
+  await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).host.get()),
+    (host) => host.moveError?.includes("interrupted move is unavailable") ?? false,
+  );
   await expectContent(original, source.bytes);
+  await server.stop();
   await rename(`${library}-away`, library);
-  success(await repaired(server, source));
+  server = await app.start();
   await moved(server, source);
   await expectContent(join(elsewhere, source.filename), source.bytes);
   expect(existsSync(target)).toBe(false);

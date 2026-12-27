@@ -128,13 +128,17 @@ export function torrentVerification(
   ) {
     const observed = await Effect.runPromise(Effect.result(inspectReuseFile(root, path)));
     if (Result.isFailure(observed)) {
-      return { kept: false, missing: missingPath(observed.failure) };
+      const missing = missingPath(observed.failure);
+      if (!missing && "code" in observed.failure) {
+        throw observed.failure;
+      }
+      return { kept: false, missing };
     }
-    const { ino, mtimeMs, size } = observed.success;
+    const { ino, mtimeMs, size } = { ...observed.success, ...expected };
     const kept =
-      (expected.ino ?? ino) === ino &&
-      (expected.mtimeMs ?? mtimeMs) === mtimeMs &&
-      (expected.size ?? size) === size;
+      ino === observed.success.ino &&
+      mtimeMs === observed.success.mtimeMs &&
+      size === observed.success.size;
     return { kept, missing: false };
   }
 
