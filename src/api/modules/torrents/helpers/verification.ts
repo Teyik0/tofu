@@ -42,7 +42,7 @@ export function torrentVerification(
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { get, save } = parts.persistence;
-  const { libraryFiles, storageKey, storageReservations } = parts.paths;
+  const { libraryFiles, storageReservations } = parts.paths;
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed } = parts.telemetry;
@@ -417,7 +417,7 @@ export function torrentVerification(
       if (target instanceof ElysiaStatus) {
         return target;
       }
-      const key = storageKey(path, file.path);
+      const key = reserved.key(path, file.path);
       if (key instanceof ElysiaStatus) {
         return key;
       }

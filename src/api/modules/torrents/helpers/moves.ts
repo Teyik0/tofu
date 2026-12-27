@@ -26,7 +26,7 @@ import { pruneRenameDirectories, renamedPaths } from "./renames";
 import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
-import type { StoragePaths } from "./storage-paths";
+import type { StoragePaths, StorageReservations } from "./storage-paths";
 import { missingPath, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -106,7 +106,7 @@ export function torrentMoves(
 ) {
   const { db, options: engineOptions, settings: engineSettings, state } = ctx;
   const { config, get, save, storeDestination, writeDestination } = parts.persistence;
-  const { libraryFiles, storageKey, storageReservations } = parts.paths;
+  const { libraryFiles, storageReservations } = parts.paths;
   const { startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
@@ -429,13 +429,14 @@ export function torrentMoves(
     entry: Entry,
     file: FileStats,
     downloadPath: string,
+    reserved: StorageReservations,
     renamed?: ReadonlyMap<string, string>,
   ) {
     const source = storagePath(entry.detail.savePath, file.path);
     if (source instanceof ElysiaStatus) {
       return source;
     }
-    const sourceKey = storageKey(entry.detail.savePath, file.path);
+    const sourceKey = reserved.key(entry.detail.savePath, file.path);
     if (sourceKey instanceof ElysiaStatus) {
       return sourceKey;
     }
@@ -444,7 +445,7 @@ export function torrentMoves(
     if (target instanceof ElysiaStatus) {
       return target;
     }
-    const targetKey = storageKey(downloadPath, nextPath);
+    const targetKey = reserved.key(downloadPath, nextPath);
     if (targetKey instanceof ElysiaStatus) {
       return targetKey;
     }
@@ -455,12 +456,13 @@ export function torrentMoves(
   function plannedFiles(
     entries: Entry[],
     downloadPath: string,
+    reserved: StorageReservations,
     renamed?: ReadonlyMap<string, string>,
   ) {
     const planned: Extract<ReturnType<typeof plannedFile>, { file: FileStats }>[] = [];
     for (const entry of entries) {
       for (const file of entry.detail.files) {
-        const item = plannedFile(entry, file, downloadPath, renamed);
+        const item = plannedFile(entry, file, downloadPath, reserved, renamed);
         if (item instanceof ElysiaStatus) {
           return item;
         }
@@ -537,8 +539,8 @@ export function torrentMoves(
       renamed !== undefined && (process.platform === "darwin" || process.platform === "win32");
     const folded = (path: string) =>
       insensitiveRename ? path.normalize("NFC").toLowerCase() : path;
-    const reservedNames = insensitiveRename ? new Set([...reserved].map(folded)) : reserved;
-    const planned = plannedFiles(entries, downloadPath, renamed);
+    const reservedNames = insensitiveRename ? new Set(reserved.keys().map(folded)) : reserved;
+    const planned = plannedFiles(entries, downloadPath, reserved, renamed);
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
