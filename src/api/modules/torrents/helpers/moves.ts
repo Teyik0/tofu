@@ -116,19 +116,22 @@ export function torrentMoves(
     const bound = [...state.entries.values()].filter(
       (entry) => entry.storageRoot && resolvePath(entry.detail.savePath) === resolvePath(path),
     );
-    if (!bound.length) {
-      await mkdir(path, { recursive: true });
-      return;
-    }
     // A bound folder must still be the volume its torrents were written to.
     const root = await Effect.runPromise(
       Effect.result(
         Effect.gen(function* () {
+          if (!bound.length) {
+            yield* Effect.tryPromise({
+              catch: (cause) => cause,
+              try: () => mkdir(path, { recursive: true }),
+            });
+          }
           const observed = yield* Effect.tryPromise({
             catch: (cause) => cause,
             try: () => storageRoot(path, null),
           });
           if (
+            bound.length > 0 &&
             !bound.some(
               (entry) =>
                 entry.storageRoot?.dev === observed.dev && entry.storageRoot.ino === observed.ino,
