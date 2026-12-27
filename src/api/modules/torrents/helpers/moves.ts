@@ -1,7 +1,7 @@
 import type { Stats } from "node:fs";
 import { createReadStream, createWriteStream, existsSync, lstatSync } from "node:fs";
 import { link, lstat, mkdir, mkdtemp, open, rename as replaceFile, rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 import { pipeline } from "node:stream/promises";
 
 import { eq } from "drizzle-orm";
@@ -28,6 +28,7 @@ import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
   enginePartsFiles,
+  enginePartsPath,
   missingPath,
   ownsPartsFile,
   parentDirectories,
@@ -761,49 +762,58 @@ export function torrentMoves(
   }
 
   async function plannedPartsFiles(
-    { detail }: Entry,
+    { detail, filePaths }: Entry,
     downloadPath: string,
     staging: string,
-    renamed?: ReadonlyMap<string, string>,
+    renaming: MoveOptions["rename"],
   ) {
-    const [first] = detail.files;
     const found = await enginePartsFiles(
       detail.savePath,
       detail.id,
       detail.files.map((file) => file.path),
     );
+    const [first] = detail.files;
     const written = detail.files.every(
       (file) =>
         file.length === 0 ||
         (file.progress === 1 && existsSync(join(detail.savePath, ...file.path.split("/")))),
     );
-    if (written) {
+    if (written || !first || found.length === 0) {
       return {
         files: [],
         found: found.length > 0,
         leftovers: found.map((path) => ({ id: detail.id, path })),
       };
     }
-    const files = found.flatMap((source) => {
-      const path = relative(detail.savePath, source);
-      const root = first && dirname(path) !== "." ? renamed?.get(first.path) : undefined;
-      const target = join(
-        downloadPath,
-        root === undefined ? path : join(root.split("/")[0] ?? "", basename(path)),
-      );
-      return target === source
-        ? []
-        : [{ source, staged: join(staging, `${detail.id}-${basename(source)}`), target }];
-    });
-    return { files, found: found.length > 0, leftovers: [] };
+    const partsPath = (folder: string, path: string, mapping: Record<string, string>) =>
+      enginePartsPath(folder, detail.id, path, Object.keys(mapping).length > 0);
+    const current = partsPath(detail.savePath, first.path, filePaths);
+    const source = found.includes(current) ? current : (found[0] ?? current);
+    const target = partsPath(
+      downloadPath,
+      renaming?.localPaths.get(first.path) ?? first.path,
+      renaming?.filePaths ?? filePaths,
+    );
+    await Promise.all(
+      found.filter((path) => path !== source).map((path) => rm(path, { force: true })),
+    );
+    return {
+      files:
+        target === source
+          ? []
+          : [{ source, staged: join(staging, `${detail.id}-${basename(source)}`), target }],
+      found: true,
+      leftovers: [],
+    };
   }
 
   async function planMove(
     entries: Entry[],
     downloadPath: string,
     staging: string,
-    renamed?: ReadonlyMap<string, string>,
+    renaming: MoveOptions["rename"],
   ) {
+    const renamed = renaming?.localPaths;
     const reserved = storageReservations(new Set(entries));
     if (reserved instanceof ElysiaStatus) {
       return reserved;
@@ -824,7 +834,7 @@ export function torrentMoves(
       });
     }
     const partsFiles = await Promise.all(
-      entries.map((entry) => plannedPartsFiles(entry, downloadPath, staging, renamed)),
+      entries.map((entry) => plannedPartsFiles(entry, downloadPath, staging, renaming)),
     );
     const partial = new Set(
       entries.flatMap(({ detail, storageFiles }, index) => {
@@ -1013,7 +1023,7 @@ export function torrentMoves(
     move.staging = staging;
     const planned = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => planMove(entries, downloadPath, staging, options?.rename?.localPaths),
+      try: () => planMove(entries, downloadPath, staging, options?.rename),
     });
     if (planned instanceof ElysiaStatus) {
       return planned;

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { link, mkdir, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import parseTorrent from "parse-torrent";
 
@@ -221,9 +221,17 @@ test("a partial selection moves with its shared pieces and finishes in the final
     ),
   );
   expect(await readdir(library)).toEqual(["Renamed season"]);
-  expect(await readdir(join(library, "Renamed season"))).toContain(partsFile);
+  const renamedFolder = join(library, "Renamed season");
+  const partsFiles = () => readdirSync(renamedFolder).filter((name) => name.endsWith(".parts"));
+  expect(partsFiles()).toEqual([`.zigtorrent-${infoHash}.parts`]);
+  const written = statSync(join(renamedFolder, "Episode 1.mkv")).mtimeMs;
   await server.stop();
   server = await app.start();
+  await waitFor(
+    async () => success(await server.client.torrents({ id: infoHash }).get()),
+    (torrent) => torrent.error !== null || torrent.status === "seeding",
+  );
+  expect(partsFiles()).toEqual([`.zigtorrent-${infoHash}.parts`]);
   success(
     await server.client
       .torrents({ id: infoHash })
@@ -238,14 +246,11 @@ test("a partial selection moves with its shared pieces and finishes in the final
   );
   const selected = await waitFor(
     async () => success(await server.client.torrents({ id: infoHash }).get()),
-    (torrent) => torrent.error !== null || torrent.status === "downloading",
+    (torrent) => torrent.error !== null || torrent.files.every((file) => file.progress === 1),
   );
   expect(selected.error).toBeNull();
-  success(await server.client.torrents({ id: infoHash }).peers.post({ peer: `127.0.0.1:${port}` }));
-  await waitFor(
-    async () => success(await server.client.torrents({ id: infoHash }).get()),
-    (torrent) => torrent.progress === 1 && torrent.status === "seeding",
-  );
+  expect(statSync(join(renamedFolder, "Episode 1.mkv")).mtimeMs).toBe(written);
+  await waitFor(partsFiles, (remaining) => remaining.length === 0);
   expect(await bytesOf(join(library, "Renamed season", "Episode 1.nfo"))).toEqual(
     Array.from(episodes[1]?.bytes ?? []),
   );
@@ -266,9 +271,8 @@ test("a partial selection moves with its shared pieces and finishes in the final
   );
   const archived = await names(join(app.directory, "archive", "Renamed season"));
   expect(archived.sort()).toEqual(episodes.map(({ name }) => name));
-  expect(await readdir(library, { recursive: true })).not.toContain(
-    join("Renamed season", partsFile),
-  );
+  const left = await readdir(library, { recursive: true });
+  expect(left.filter((name) => name.endsWith(".parts"))).toEqual([basename(foreignPath)]);
   expect(await bytesOf(foreignPath)).toEqual(Array.from(foreign));
   await Bun.sleep(1500);
   expect(receiver.state.deliveries).toHaveLength(1);

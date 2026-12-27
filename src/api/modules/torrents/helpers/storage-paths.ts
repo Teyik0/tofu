@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { access, lstat, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
@@ -73,6 +74,15 @@ const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
 export async function ownsPartsFile(path: string, id: string) {
   const header = await Bun.file(path).slice(4, 24).bytes();
   return Buffer.compare(header, Buffer.from(id, "hex")) === 0;
+}
+
+export function enginePartsPath(savePath: string, id: string, path: string, renamed: boolean) {
+  const [root = "", ...nested] = path.split("/");
+  if (nested.length === 0) {
+    const name = createHash("sha256").update(Buffer.from(id, "hex")).update(root).digest("hex");
+    return join(savePath, `.zigtorrent-${name}.parts`);
+  }
+  return join(savePath, root, renamed ? `.zigtorrent-${id}.parts` : ".zigtorrent.parts");
 }
 
 export async function enginePartsFiles(savePath: string, id: string, paths: string[]) {

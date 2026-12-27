@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
@@ -64,6 +64,10 @@ test("renamed partial downloads retain their hash, state, bytes and mapping acro
   expect(success(await server.client.torrents({ id: source.id }).host.get()).magnet).toBe(
     originalHost.magnet,
   );
+  const partsFiles = async () =>
+    (await readdir(app.downloadPath)).filter((name) => name.endsWith(".parts"));
+  const renamedParts = await partsFiles();
+  expect(renamedParts).toHaveLength(1);
   await server.stop();
   server = await app.start();
   expect(success(await server.client.torrents({ id: source.id }).get()).files[0]?.name).toBe(
@@ -71,6 +75,7 @@ test("renamed partial downloads retain their hash, state, bytes and mapping acro
   );
   success(await server.client.torrents({ id: source.id }).verify.post());
   expect(success(await server.client.torrents({ id: source.id }).get()).status).toBe("paused");
+  expect(await partsFiles()).toEqual(renamedParts);
   success(await server.client.torrents({ id: source.id }).resume.post());
   await waitFor(
     async () => success(await server.client.torrents({ id: source.id }).get()),

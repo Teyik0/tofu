@@ -40,6 +40,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 - Move torrents that have unselected files. Tofu refused when a downloaded piece also covered part of an unselected file.
 - Stop reporting a file as missing just after it is selected, when its first bytes are still only in the engine's `.parts` file.
+- Renaming a torrent with unselected files keeps their shared pieces: the engine's `.parts` file takes the name the engine expects, so nothing is downloaded again and finished files are no longer reported as modified.
 - Moving or renaming a torrent no longer leaves the engine's hidden `.parts` file in the old folder: it follows the torrent while unselected files need its pieces, and is removed otherwise.
 - Start torrents that list more than 16 trackers: the first 16 are announced and the full list is kept. Previously such a torrent made adding others fail and stopped the app from opening at the next launch.
 - Report a torrent the engine refuses as an error on that torrent instead of stopping startup, the queue and other additions.
