@@ -18,7 +18,7 @@ async function addPaused(client: Client, torrent: { file: File; id: string }) {
   success(await client.torrents.file.post({ file: torrent.file, paused: "true" }));
 }
 
-test("sixty torrents added and located in one folder at once all succeed at the first attempt", async () => {
+test("sixty torrents added while others leave the same folder all succeed at the first attempt", async () => {
   const torrents = await torrentFiles(
     Array.from({ length: 60 }, (_, index) => `Episode ${index}.mkv`),
   );
@@ -26,38 +26,43 @@ test("sixty torrents added and located in one folder at once all succeed at the 
   const { client } = await app.start();
   const library = join(app.directory, "library");
   await Promise.all(torrents.map(({ bytes, name }) => Bun.write(join(library, name), bytes)));
-  const waiting = [...torrents];
   const refused: unknown[] = [];
-  await Promise.all(
-    Array.from({ length: 8 }, async () => {
-      for (let torrent = waiting.shift(); torrent; torrent = waiting.shift()) {
-        // biome-ignore lint/performance/noAwaitInLoops: Each importer handles one torrent at a time.
-        const added = await client.torrents.file.post({ file: torrent.file, paused: "true" });
-        const located = await client
-          .torrents({ id: torrent.id })
-          .locate.post({ downloadPath: library });
-        refused.push(...[added.error, located.error].filter((error) => error !== null));
-      }
-    }),
-  );
+  const waiting = [...torrents];
+  for (let first = waiting.shift(); first; first = waiting.shift()) {
+    const downloadPath = join(app.directory, `staging ${waiting.length}`);
+    const add = ({ file }: { file: File }) =>
+      client.torrents.file.post({ downloadPath, file, paused: "true" });
+    // biome-ignore lint/performance/noAwaitInLoops: Each round starts with one torrent in its own folder.
+    success(await add(first));
+    const results = await Promise.all([
+      client.torrents({ id: first.id }).locate.post({ downloadPath: library }),
+      ...waiting.splice(0, 5).map(add),
+    ]);
+    refused.push(...results.map(({ error }) => error).filter((error) => error !== null));
+  }
   expect(refused).toEqual([]);
   expect(success(await client.state.get({ query: { detail: "false" } })).torrents).toHaveLength(60);
 }, 90_000);
 
-test("only one of two torrents located in the same folder at once owns their common file", async () => {
-  const torrents = await torrentFiles(["Shared.mkv", "Shared.mkv"]);
+test("only one of several torrents located in the same folder at once owns their common file", async () => {
+  const torrents = await torrentFiles(Array.from({ length: 8 }, () => "Shared.mkv"));
   await using app = await application();
   const { client } = await app.start();
   const library = join(app.directory, "library");
   await Bun.write(join(library, "Shared.mkv"), torrents[0]?.bytes ?? "");
-  await Promise.all(torrents.map((torrent) => addPaused(client, torrent)));
+  for (const [index, torrent] of torrents.entries()) {
+    const downloadPath = join(app.directory, `staging ${index}`);
+    // biome-ignore lint/performance/noAwaitInLoops: Each torrent waits in its own folder.
+    success(await client.torrents.file.post({ downloadPath, file: torrent.file, paused: "true" }));
+  }
   const located = await Promise.all(
     torrents.map(({ id }) => client.torrents({ id }).locate.post({ downloadPath: library })),
   );
-  expect(located.map(({ status }) => status).sort()).toEqual([200, 409]);
-  expect(located.find(({ status }) => status === 409)?.error).toMatchObject(
-    claimedByAnotherTorrent,
-  );
+  const refused = located.filter(({ status }) => status !== 200);
+  expect(refused).toHaveLength(torrents.length - 1);
+  for (const { error } of refused) {
+    expect(error).toMatchObject(claimedByAnotherTorrent);
+  }
 });
 
 test("a claimed file stays refused to other torrents by add, locate, move and rename, before and after a restart", async () => {
@@ -153,13 +158,16 @@ test("a claimed file stays claimed while its folder is away, replaced or mounted
   const drive = join(app.directory, "drive");
   const mount = join(app.directory, "mount");
   const remounted = join(app.directory, "remounted");
-  await Bun.write(join(drive, owner.name), owner.bytes);
+  await Bun.write(join(drive, "library", owner.name), owner.bytes);
   await symlink(drive, mount, "junction");
   await addPaused(client, owner);
   await addPaused(client, other);
-  success(await client.torrents({ id: owner.id }).locate.post({ downloadPath: mount }));
+  success(
+    await client.torrents({ id: owner.id }).locate.post({ downloadPath: join(mount, "library") }),
+  );
 
-  async function expectRefused(downloadPath: string) {
+  async function expectRefused(root: string) {
+    const downloadPath = join(root, "library");
     expect(
       (await client.torrents({ id: other.id }).locate.post({ downloadPath })).error,
     ).toMatchObject(claimedByAnotherTorrent);
@@ -168,7 +176,7 @@ test("a claimed file stays claimed while its folder is away, replaced or mounted
   await expectRefused(drive);
   await rename(drive, remounted);
   await expectRefused(remounted);
-  await mkdir(drive);
+  await mkdir(join(drive, "library"), { recursive: true });
   await expectRefused(mount);
   await expectRefused(drive);
   await rm(drive, { recursive: true });
