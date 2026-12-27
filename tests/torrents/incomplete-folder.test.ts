@@ -327,6 +327,23 @@ test("a file that already uses the final name is never overwritten", async () =>
   expect(receiver.state.deliveries).toHaveLength(1);
 }, 60_000);
 
+test("a complete download moves beside a parts file it does not need", async () => {
+  await using source = await peer();
+  await using app = await application();
+  const { client } = await app.start();
+  success(await client.settings.patch({ incompletePath: join(app.directory, "incomplete") }));
+  const name = new Bun.CryptoHasher("sha256")
+    .update(Buffer.from(source.id, "hex"))
+    .update(source.filename)
+    .digest("hex");
+  const partsFile = join(app.downloadPath, `.zigtorrent-${name}.parts`);
+  await Bun.write(partsFile, "Another parts file");
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await moved(client, source.id);
+  expect(await bytesOf(join(app.downloadPath, source.filename))).toEqual(Array.from(source.bytes));
+  expect(await Bun.file(partsFile).text()).toBe("Another parts file");
+}, 60_000);
+
 test.skipIf(!smallVolumeSupported)(
   "a full or disconnected final drive postpones the move and keeps the download",
   async () => {

@@ -10,7 +10,7 @@ import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { storageRoot } from "./storage";
-import { entryPartsPath } from "./storage-paths";
+import { enginePartsFiles, entryPartsPath, writtenEntirely } from "./storage-paths";
 import type { TorrentCompletion } from "./types";
 
 const playbackPauseMs = 120_000;
@@ -41,9 +41,17 @@ async function finalFolderProblem(entry: Entry, finalPath: string) {
   if (entry.finalRoot && dev !== entry.finalRoot.dev) {
     await storageRoot(finalPath, entry.finalRoot);
   }
-  const partsPath = entryPartsPath(entry, finalPath);
+  const { files, id, savePath } = entry.detail;
+  const ownParts = writtenEntirely(entry.detail)
+    ? []
+    : await enginePartsFiles(
+        savePath,
+        id,
+        files.map((file) => file.path),
+      );
+  const partsPath = ownParts.length > 0 && entryPartsPath(entry, finalPath);
   const occupied = [
-    ...entry.detail.files.map((file) => join(finalPath, file.path)),
+    ...files.map((file) => join(finalPath, file.path)),
     ...(partsPath ? [partsPath] : []),
   ].find((path) => lstatSync(path, { throwIfNoEntry: false }));
   if (occupied) {
