@@ -237,8 +237,6 @@ export function summarizeTorrent(entry: Entry): TorrentDetail {
   } else if (torrent && detail.status === "checking") {
     // While the engine hashes existing data, its progress counts the bytes verified so far.
     detail.progress = torrent.progress;
-  } else if (torrent?.waitingInEngineQueue && detail.length > 0) {
-    detail.progress = detail.downloaded === null ? null : detail.downloaded / detail.length;
   }
   const seeds = detail.trackers.flatMap((row) => (row.seeds === null ? [] : [row.seeds]));
   const leeches = detail.trackers.flatMap((row) => (row.leeches === null ? [] : [row.leeches]));
