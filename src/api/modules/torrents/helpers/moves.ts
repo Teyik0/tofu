@@ -20,7 +20,7 @@ import { entryStatus } from "./entries";
 import type { JournaledFile, Unsettled } from "./interrupted-files";
 import { dropStagedCopy, interruptedFileReasons, settleMovedFile } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
-import { localName } from "./projection";
+import { localName, torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories, renamedPaths } from "./renames";
 import type { StorageIdentity } from "./storage";
@@ -533,19 +533,15 @@ export function torrentMoves(
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
-    const insensitiveRename =
-      renamed !== undefined && (process.platform === "darwin" || process.platform === "win32");
-    const folded = (path: string) =>
-      insensitiveRename ? path.normalize("NFC").toLowerCase() : path;
-    const reservedNames = insensitiveRename ? new Set([...reserved.keys()].map(folded)) : reserved;
     const planned = plannedFiles(entries, downloadPath, renamed);
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
-    const conflict = conflictingFile(planned, (path) => reservedNames.has(folded(path)));
+    const conflict = conflictingFile(planned, reserved.has);
     if (conflict) {
+      const owner = reserved.get(conflict.sourceKey) ?? reserved.get(conflict.targetKey);
       return problem(409, {
-        detail: `The file ${conflict.file.path} is already used by another torrent. Choose another folder.`,
+        detail: `The file ${conflict.file.path} is already used by another torrent${owner ? `: ${torrentLabel(owner.detail)}` : ""}. Choose another folder.`,
       });
     }
     const files = await Promise.all(

@@ -13,6 +13,10 @@ export function localName(files: { path: string }[], name: string) {
   return files[0]?.path.split("/")[0] ?? name;
 }
 
+export function torrentLabel({ files, id, name }: TorrentDetail) {
+  return `${localName(files, name)} (${id.slice(0, 8)})`;
+}
+
 /** Explicit allowlist projection of a torrent summary; new engine fields stay private. */
 export function libraryTorrent(torrent: TorrentSummary) {
   return {

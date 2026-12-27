@@ -14,6 +14,7 @@ import { buildDetail, entryStatus } from "./entries";
 import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuseFile } from "./reuse";
@@ -420,9 +421,10 @@ export function torrentVerification(
       if (key instanceof ElysiaStatus) {
         return key;
       }
-      if (reserved.has(key)) {
+      const owner = reserved.get(key);
+      if (owner) {
         return problem(409, {
-          detail: "These files are already used by another torrent. Choose another folder.",
+          detail: `These files are already used by another torrent: ${torrentLabel(owner.detail)}. Choose another folder.`,
         });
       }
     }

@@ -110,6 +110,9 @@ function restoredEntry(
     storageFiles: stored.storageFiles ?? [],
     storageRoot: stored.storageRoot ?? null,
     torrent: null,
+    validateRetained:
+      stored.validateRetained ??
+      (detail.files.length === 0 && Boolean(stored.storageFiles?.length)),
   };
 }
 

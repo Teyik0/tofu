@@ -7,7 +7,6 @@ import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
 import type { StorageIdentity } from "./storage";
-import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
   return cause instanceof Error && "code" in cause ? String(cause.code) : null;
@@ -83,6 +82,35 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
   return [...directories].sort((a, b) => b.length - a.length);
 }
 
+const caseInsensitive = process.platform === "darwin" || process.platform === "win32";
+
+function foldedPath(path: string) {
+  return caseInsensitive ? path.normalize("NFC").toLowerCase().toUpperCase() : path;
+}
+
+export function fileEvidence(entry: Entry, filePath: string, path: string) {
+  const file = entry.detail.files.find((candidate) => candidate.path === filePath);
+  if (!file || file.downloaded === 0 || entry.detail.pieces === 0) {
+    return "none";
+  }
+  const present = Effect.runSync(
+    Effect.result(Effect.try(() => lstatSync(path, { throwIfNoEntry: false }) !== undefined)),
+  );
+  if (Result.isSuccess(present) && !present.success) {
+    return "none";
+  }
+  const recorded = Effect.runSync(
+    Effect.result(Effect.try(() => recordedFile(entry, filePath, path))),
+  );
+  return Result.isFailure(recorded) || recorded.success ? "verified" : "changed";
+}
+
+export interface StorageReservations {
+  get: (key: string) => Entry | undefined;
+  has: (key: string) => boolean;
+  unconfirmed: (key: string) => Entry | undefined;
+}
+
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);
 
 /** Physical file ownership keys shared by every torrent that claims its storage. */
@@ -147,49 +175,49 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
   }
 
-  function verifiedOwner(entry: Entry, { downloaded, path }: FileStats, key: string) {
-    if (downloaded === 0) {
-      return false;
-    }
-    const recorded = Effect.runSync(
-      Effect.result(
-        Effect.try({ catch: (cause) => cause, try: () => recordedFile(entry, path, key) }),
-      ),
-    );
-    return Result.isFailure(recorded) || recorded.success;
-  }
-
-  function protectedKeys(entry: Entry) {
+  function protectedFiles(entry: Entry) {
     const { files, pieces, savePath } = entry.detail;
     if (entry.storageClaimed) {
       const root = storageKeyRoot(savePath);
-      return root instanceof ElysiaStatus ? root : files.map(({ path }) => resolvePath(root, path));
+      return root instanceof ElysiaStatus
+        ? root
+        : files.map(({ path }) => ({
+            evidence: "verified" as const,
+            key: foldedPath(resolvePath(root, path)),
+          }));
     }
-    const verified = pieces !== 0 && entry.storageFiles.length > 0;
-    const root = verified ? reachableRoot(savePath) : null;
+    const root = pieces === 0 ? null : reachableRoot(savePath);
     if (root === null) {
       return [];
     }
-    return files
-      .filter((file) => verifiedOwner(entry, file, resolvePath(root, file.path)))
-      .map(({ path }) => resolvePath(root, path));
+    return files.map(({ path }) => {
+      const target = resolvePath(root, path);
+      return { evidence: fileEvidence(entry, path, target), key: foldedPath(target) };
+    });
   }
 
   function storageReservations(excluded: Set<Entry>) {
     const reserved = new Map<string, Entry>();
+    const changed = new Map<string, Entry>();
     for (const entry of state.entries.values()) {
       if (excluded.has(entry)) {
         continue;
       }
-      const keys = protectedKeys(entry);
-      if (keys instanceof ElysiaStatus) {
-        return keys;
+      const files = protectedFiles(entry);
+      if (files instanceof ElysiaStatus) {
+        return files;
       }
-      for (const key of keys) {
-        reserved.set(key, entry);
+      for (const { evidence, key } of files) {
+        if (evidence !== "none") {
+          (evidence === "verified" ? reserved : changed).set(key, entry);
+        }
       }
     }
-    return reserved;
+    return {
+      get: (key) => reserved.get(foldedPath(key)),
+      has: (key) => reserved.has(foldedPath(key)),
+      unconfirmed: (key) => changed.get(foldedPath(key)),
+    } satisfies StorageReservations;
   }
 
   function libraryFiles() {
