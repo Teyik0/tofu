@@ -13,6 +13,7 @@ import { Checkbox } from "../ui/checkbox";
 import { Field, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "../ui/field";
 import { Input } from "../ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "../ui/input-group";
+import { Toggle } from "../ui/toggle";
 
 export const sourceNames: Record<SourcePluginId, string> = {
   c411: "C411",
@@ -73,20 +74,19 @@ function ChipOrder<Value extends string>({
         {[...new Set([...options, ...values])].map((option) => {
           const rank = values.indexOf(option);
           return (
-            <button
-              aria-pressed={rank >= 0}
-              className="hover:border-input hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground [&_b]:bg-primary [&_b]:text-primary-foreground inline-flex h-[30px] items-center gap-1.5 rounded-full border border-(--line) bg-(--panel) px-3 text-[12.5px] font-[550] text-(--text-secondary) transition-[background,border-color,color] duration-150 ease-[ease] aria-pressed:border-[color-mix(in_srgb,var(--primary)_45%,transparent)] [&_b]:grid [&_b]:size-[17px] [&_b]:place-items-center [&_b]:rounded-full [&_b]:text-[10.5px]"
+            <Toggle
+              className="aria-pressed:bg-accent aria-pressed:text-accent-foreground [&_b]:bg-primary [&_b]:text-primary-foreground h-[30px] gap-1.5 rounded-full border border-(--line) bg-(--panel) px-3 text-[12.5px] font-[550] text-(--text-secondary) aria-pressed:border-[color-mix(in_srgb,var(--primary)_45%,transparent)] [&_b]:grid [&_b]:size-[17px] [&_b]:place-items-center [&_b]:rounded-full [&_b]:text-[10.5px]"
               key={option}
-              onClick={() =>
+              onPressedChange={() =>
                 onChange(
                   rank >= 0 ? values.filter((value) => value !== option) : [...values, option],
                 )
               }
-              type="button"
+              pressed={rank >= 0}
             >
               {rank >= 0 ? <b aria-hidden="true">{rank + 1}</b> : null}
               {option}
-            </button>
+            </Toggle>
           );
         })}
         {values.length ? null : (
@@ -285,7 +285,7 @@ function MinutesField({
   );
 }
 
-function Toggle({
+function CheckboxOption({
   id,
   label,
   description,
@@ -402,28 +402,28 @@ export function PreferenceFields<Value extends AutomationPreferences>({
       </Section>
       <Section title="Behavior">
         <div className="grid grid-cols-2 items-start gap-[18px] max-[600px]:grid-cols-[minmax(0,1fr)]">
-          <Toggle
+          <CheckboxOption
             checked={value.automatic}
             description="When off, every match waits in the Inbox for your confirmation."
             id={`${idPrefix}-automatic`}
             label="Download automatically"
             onChange={(next) => set("automatic", next)}
           />
-          <Toggle
+          <CheckboxOption
             checked={value.paused}
             description="Torrents are added but do not start until you resume them."
             id={`${idPrefix}-paused`}
             label="Add torrents paused"
             onChange={(next) => set("paused", next)}
           />
-          <Toggle
+          <CheckboxOption
             checked={value.excludePacks}
             description="Skip batches and complete seasons; follow single episodes."
             id={`${idPrefix}-excludePacks`}
             label="Exclude packs"
             onChange={(next) => set("excludePacks", next)}
           />
-          <Toggle
+          <CheckboxOption
             checked={value.deleteReplacedFiles}
             description="When a better version finishes, delete the old files instead of keeping them."
             id={`${idPrefix}-deleteReplacedFiles`}
@@ -470,7 +470,7 @@ export function RuleFields({
               Leave empty for all seasons. Season 0 follows specials.
             </FieldDescription>
           </Field>
-          <Toggle
+          <CheckboxOption
             checked={draft.includeExisting}
             description="Also download releases published before this rule existed."
             id="automation-includeExisting"
@@ -486,7 +486,7 @@ export function RuleFields({
         value={{ ...draft, deleteReplacedFiles: draft.deleteReplacedFiles === true }}
       />
       <Section title="State">
-        <Toggle
+        <CheckboxOption
           checked={draft.enabled}
           description="A paused rule keeps its settings and history but stops checking."
           id="automation-enabled"

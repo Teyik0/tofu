@@ -37,6 +37,7 @@ import { Button, buttonVariants } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
+import { Label } from "../ui/label";
 import { AniListCover } from "./cover";
 import { aniListStatusLabel } from "./status";
 
@@ -415,8 +416,8 @@ export const AniListPanel = ({
                     data-selected={approved(entry.mediaId)}
                     key={entry.mediaId}
                   >
-                    <label
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5"
+                    <Label
+                      className="min-w-0 flex-1 cursor-pointer gap-2.5 leading-normal font-normal"
                       htmlFor={`anilist-title-${entry.mediaId}`}
                     >
                       <span className="bg-muted text-muted-foreground grid h-12 w-[34px] shrink-0 place-items-center overflow-hidden rounded-[6px] [&_img]:size-full [&_img]:object-cover [&_svg]:size-4">
@@ -434,7 +435,7 @@ export const AniListPanel = ({
                           {entry.episodes ?? "?"} watched
                         </small>
                       </span>
-                    </label>
+                    </Label>
                     <Checkbox
                       checked={approved(entry.mediaId)}
                       disabled={busy}
@@ -518,13 +519,13 @@ export const AniListPanel = ({
               </li>
             </ul>
             {openPreferences && custom === null ? (
-              <button
-                className="text-primary border-0 bg-transparent p-0 underline underline-offset-[3px] [font:inherit]"
+              <Button
+                className="h-auto p-0 text-[12px] underline"
                 onClick={openPreferences}
-                type="button"
+                variant="link"
               >
                 Edit general preferences
-              </button>
+              </Button>
             ) : null}
           </div>
           <Field orientation="horizontal">

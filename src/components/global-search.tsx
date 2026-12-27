@@ -25,9 +25,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dial
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
 import { Field, FieldLabel } from "./ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/input-group";
+import { Kbd } from "./ui/kbd";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
-
-const kbdClassName = "border-border rounded-[4px] border px-1 py-px font-mono text-[10px]";
 
 export function GlobalSearchTrigger() {
   const setOpen = useSetAtom(globalSearchOpenAtom);
@@ -35,17 +34,13 @@ export function GlobalSearchTrigger() {
     <Button
       aria-keyshortcuts="Meta+k Control+k"
       aria-label="Search everything"
-      className="text-muted-foreground aria-expanded:text-muted-foreground h-[34px] w-full justify-start gap-2 rounded-[10px] border-(--line) bg-(--background) px-2.5 py-0 text-[12.5px]/5 font-normal group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:size-9 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! hover:border-(--line-strong) hover:bg-(--background) hover:text-(--text-secondary) dark:border-(--line) dark:bg-(--background) dark:hover:bg-(--background)"
+      className="text-muted-foreground aria-expanded:text-muted-foreground h-8 w-full justify-start gap-2.5 overflow-hidden rounded-[10px] border-(--line) bg-(--background) px-[7px]! py-0 text-[12.5px]/5 font-normal hover:border-(--line-strong) hover:bg-(--background) hover:text-(--text-secondary) dark:border-(--line) dark:bg-(--background) dark:hover:bg-(--background)"
       onClick={() => setOpen(true)}
       variant="outline"
     >
       <SearchIcon data-icon="inline-start" />
-      <span className="overflow-hidden text-ellipsis group-data-[collapsible=icon]:hidden">
-        Search everything…
-      </span>
-      <kbd className="ml-auto shrink-0 rounded-[5px] border border-(--line) bg-(--soft) px-[5px] py-px font-mono text-[10.5px] group-data-[collapsible=icon]:hidden">
-        ⌘K
-      </kbd>
+      <span className="sidebar-fade">Search everything…</span>
+      <Kbd className="sidebar-fade ml-auto">⌘K</Kbd>
     </Button>
   );
 }
@@ -217,7 +212,7 @@ function SearchContent({
                   render={<InputGroupInput />}
                 />
                 <InputGroupAddon align="inline-end">
-                  <kbd className={kbdClassName}>Esc</kbd>
+                  <Kbd>Esc</Kbd>
                 </InputGroupAddon>
               </InputGroup>
             </Field>
@@ -538,9 +533,7 @@ function SearchContent({
         ).map(([keys, label]) => (
           <span className="flex items-center gap-1" key={label}>
             {keys.map((key) => (
-              <kbd className={kbdClassName} key={key}>
-                {key}
-              </kbd>
+              <Kbd key={key}>{key}</Kbd>
             ))}{" "}
             {label}
           </span>

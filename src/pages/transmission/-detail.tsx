@@ -24,6 +24,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "../../components/ui/empty";
+import { Label } from "../../components/ui/label";
 import { Progress } from "../../components/ui/progress";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
@@ -342,13 +343,13 @@ function FilesTab({
                 onCheckedChange={(value) => toggle(file.index, value === true)}
               />
               <div className="min-w-0 flex-1">
-                <label
-                  className="block truncate"
+                <Label
+                  className="block truncate leading-normal font-normal"
                   htmlFor={`transmission-file-${file.index}`}
                   title={file.name}
                 >
                   {file.name}
-                </label>
+                </Label>
                 <p className="text-muted-foreground text-xs">
                   {bytes(file.downloaded)} / {bytes(file.length)} ·{" "}
                   {percent(file.length === 0 ? 0 : file.downloaded / file.length)}

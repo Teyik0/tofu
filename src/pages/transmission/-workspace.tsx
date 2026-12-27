@@ -231,6 +231,11 @@ export function TransmissionWorkspace() {
   }
   return (
     <main className="flex h-full min-w-0 flex-col" ref={workspace.attach}>
+      {workspace.servers?.length ? null : (
+        <header className="flex h-[74px] shrink-0 items-center px-5">
+          <SidebarToggle />
+        </header>
+      )}
       {content}
     </main>
   );
@@ -283,9 +288,9 @@ function WorkspaceUnconfigured() {
 function WorkspaceHeader({ workspace }: { workspace: Workspace }) {
   const { state } = workspace;
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b px-5 pt-4 pb-3.5">
       <div className="flex min-w-0 items-center gap-3">
-        <SidebarToggle className="mobile-sidebar-toggle" />
+        <SidebarToggle />
         <ArrowDownToLineIcon aria-hidden="true" className="text-muted-foreground size-5" />
         <div className="min-w-0">
           <h1 className="truncate text-lg font-semibold">Transmission</h1>
