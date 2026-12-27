@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
 import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
+import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
 
 interface TorrentRow {
   id: string;
@@ -30,6 +31,7 @@ export function addAgainAsVersion060(
   removed: TorrentRow,
   ownerId: string,
   refused: "neither" | "owner" | "added again",
+  changed?: Partial<TorrentDetail>,
 ) {
   const added = JSON.parse(removed.value) as StoredEntry;
   const owner = JSON.parse(storedTorrent(directory, ownerId).value) as StoredEntry;
@@ -46,6 +48,7 @@ export function addAgainAsVersion060(
     progress: 0,
     queuePosition: owner.detail.queuePosition + 1,
     verifiedPieces: 0,
+    ...changed,
   });
   if (refused === "owner") {
     owner.storageClaimed = false;
