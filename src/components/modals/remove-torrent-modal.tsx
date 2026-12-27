@@ -2,45 +2,41 @@ import { useField, useForm } from "@formisch/react";
 import { useAtomValue } from "jotai";
 
 import { removeTorrentFormSchema } from "../../api/modules/torrents/model";
-import { useBulkAction } from "../../hooks/use-bulk-action";
-import { describeFailures, torrentCount } from "../../lib/bulk-report";
+import { torrentCount } from "../../lib/bulk-report";
 import { playSoundCue } from "../../lib/sound-cues";
 import { sessionAtom } from "../../state/workspace";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Checkbox } from "../ui/checkbox";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "../ui/field";
 import type { OperationProps } from "./modal-form";
-import { ModalForm, useModalSubmission } from "./modal-form";
+import { ModalForm } from "./modal-form";
 import { TorrentNames } from "./torrent-names";
+import { useBulkSubmission } from "./use-bulk-submission";
 
 export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<"remove">) {
-  const runBulk = useBulkAction();
   const mayDelete = useAtomValue(sessionAtom)?.capabilities.deleteFiles === true;
-  const submission = useModalSubmission(done, close);
+  const submission = useBulkSubmission({ close, data, done }, modal.torrents);
+  const { torrents } = submission;
   const form = useForm({ initialInput: { removeFiles: false }, schema: removeTorrentFormSchema });
   const field = useField(form, { path: ["removeFiles"] });
-  const present = new Set(data.torrents.map((torrent) => torrent.id));
-  const torrents = modal.torrents.filter((torrent) => present.has(torrent.id));
   const count = torrentCount(torrents.length);
   const several = modal.torrents.length > 1;
   const deleteFiles = field.input === true;
-  const submit = submission.submit(async () => {
-    const ids = torrents.map((torrent) => torrent.id);
-    if (ids.length > 0) {
-      const failed = await runBulk({ action: "remove", deleteFiles, ids }, torrents);
-      if (failed) {
-        throw new Error(describeFailures(failed));
-      }
-      playSoundCue("removed");
-    }
-    return { destinationId: null, id: null };
-  });
+  const submit = submission.submit(
+    () => ({
+      action: "remove",
+      deleteFiles,
+      torrents: torrents.map(({ addedAt, id }) => ({ addedAt, id })),
+    }),
+    () => playSoundCue("removed"),
+  );
   const scope = several ? `Remove ${count}` : "Remove";
   return (
     <ModalForm
       close={close}
       description="Files remain on disk unless you choose to delete them."
       error={submission.error}
+      failures={submission.failures}
       form={form}
       label={deleteFiles ? `${scope} and delete files` : scope}
       submit={submit}

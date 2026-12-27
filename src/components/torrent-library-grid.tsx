@@ -1,4 +1,5 @@
 import { cn } from "cn";
+import { useAtomValue } from "jotai";
 import { XIcon } from "lucide-react";
 import type { ComponentProps, CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { useCallback, useEffectEvent, useRef, useState } from "react";
@@ -10,6 +11,7 @@ import type { useTorrentLibrary } from "../hooks/use-torrent-library";
 import { useVirtualRows } from "../hooks/use-virtual-rows";
 import { torrentCount } from "../lib/bulk-report";
 import { showTorrent } from "../lib/navigation";
+import { modalAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
 import { Icon } from "./icon";
 import { SelectionMenuItems, TorrentLibraryMenu } from "./torrent-menu";
@@ -82,6 +84,9 @@ export function LibraryGrid({
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const holdsFocus = useRef<boolean>(false);
+  const lastFocusedIndex = useRef<number>(0);
+  const modalOpen = useAtomValue(modalAtom) !== null;
   const { observe, offsets, reveal, total, visible } = useVirtualRows(
     rows.map((row) => row.height),
   );
@@ -119,19 +124,39 @@ export function LibraryGrid({
     },
   );
 
-  const focusRow = (index: number) => {
-    const row = rows[index];
-    if (!row) {
-      return;
-    }
-    flushSync(() => setFocusedKey(row.key));
-    if (scroller.current) {
-      reveal(scroller.current, index);
+  const focusInPlace = (row: LibraryRow | undefined) => {
+    if (row) {
+      flushSync(() => setFocusedKey(row.key));
       scroller.current
-        .querySelector<HTMLElement>(`[data-row="${CSS.escape(row.key)}"]`)
+        ?.querySelector<HTMLElement>(`[data-row="${CSS.escape(row.key)}"]`)
         ?.focus({ preventScroll: true });
     }
   };
+  const focusRow = (index: number) => {
+    if (rows[index] && scroller.current) {
+      reveal(scroller.current, index);
+      focusInPlace(rows[index]);
+    }
+  };
+  const recoverFocus = useMountedLoad<HTMLDivElement>(
+    [focusedIndex, selection.length === 0, modalOpen],
+    (signal) => {
+      if (focusedIndex !== -1) {
+        lastFocusedIndex.current = focusedIndex;
+      }
+      requestAnimationFrame(() => {
+        if (
+          !(signal.aborted || modalOpen) &&
+          holdsFocus.current &&
+          document.activeElement === document.body
+        ) {
+          focusInPlace(
+            rows.slice(lastFocusedIndex.current).find(focusable) ?? rows.findLast(focusable),
+          );
+        }
+      });
+    },
+  );
   const extendTo = (id: string, keep: boolean, origin: string | null) => {
     const order = rows.flatMap((row) => (row.kind === "torrent" ? [row.torrent.id] : []));
     const from = [anchor, origin, id].find((item) => item !== null && order.includes(item));
@@ -271,6 +296,14 @@ export function LibraryGrid({
     return () => window.removeEventListener("keydown", handle, true);
   }, []);
 
+  const focusTracking = {
+    onBlur: () => {
+      holdsFocus.current &&= modalOpen;
+    },
+    onFocus: () => {
+      holdsFocus.current = true;
+    },
+  };
   const gridProps = {
     "aria-label": "Torrents",
     "aria-multiselectable": manage,
@@ -280,7 +313,12 @@ export function LibraryGrid({
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col" ref={listenForShortcuts}>
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      {...focusTracking}
+      ref={listenForShortcuts}
+    >
+      <div hidden ref={recoverFocus} />
       <TorrentLibraryMenu model={model}>
         <div
           {...gridProps}
@@ -392,6 +430,8 @@ const barActions = [
   ["resume", "play", "Resume"],
 ] as const;
 
+const busyButton = "aria-disabled:pointer-events-none aria-disabled:opacity-50";
+
 function SelectionBar({ clear, model }: { clear: () => void; model: LibraryModel }) {
   const { pending, runBulk, selection, setModal } = model;
   const busy = pending.has("bulk");
@@ -407,7 +447,9 @@ function SelectionBar({ clear, model }: { clear: () => void; model: LibraryModel
       </span>
       {barActions.map(([action, icon, text]) => (
         <Button
+          className={busyButton}
           disabled={busy}
+          focusableWhenDisabled
           key={action}
           onClick={() => void runBulk({ action, ids: selection.map((torrent) => torrent.id) })}
           size="sm"
@@ -419,8 +461,12 @@ function SelectionBar({ clear, model }: { clear: () => void; model: LibraryModel
         </Button>
       ))}
       <Button
-        className="hover:text-destructive focus-visible:text-destructive hover:bg-(--danger-soft) dark:hover:bg-(--danger-soft)"
+        className={cn(
+          busyButton,
+          "hover:text-destructive focus-visible:text-destructive hover:bg-(--danger-soft) dark:hover:bg-(--danger-soft)",
+        )}
         disabled={busy}
+        focusableWhenDisabled
         onClick={() => setModal({ torrents: selection, type: "remove" })}
         size="sm"
         type="button"

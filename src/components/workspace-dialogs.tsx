@@ -2,6 +2,7 @@ import { useRouter } from "@teyik0/furin/link";
 import { useAtom } from "jotai";
 
 import type { LiveState } from "../api/modules/torrents/helpers/projection";
+import { useLibraryRefresh } from "../hooks/use-library-refresh";
 import { showDestination, showTorrent } from "../lib/navigation";
 import { modalAtom } from "../state/workspace";
 import { AutomationCenter } from "./automation/automation-center";
@@ -33,6 +34,7 @@ export function WorkspaceDialogs({
   activeDestination: string | null;
 }) {
   const router = useRouter();
+  const refreshLibrary = useLibraryRefresh();
   const [modal, open] = useAtom(modalAtom);
   const close = () => open(null);
   const done = async (id: string | null, destinationId: string | null) => {
@@ -43,6 +45,8 @@ export function WorkspaceDialogs({
       modal.torrents.some((torrent) => torrent.id === router.search.torrent)
     ) {
       await showTorrent(router, dashboard.server.id, activeDestination, undefined);
+    } else if (modal && ("torrent" in modal || "torrents" in modal)) {
+      await refreshLibrary();
     } else {
       await showDestination(router, dashboard.server.id, destinationId, activeDestination);
     }

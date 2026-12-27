@@ -15,10 +15,11 @@ export function localName(files: { path: string }[], name: string) {
 }
 
 /** Explicit allowlist projection of a torrent summary; new engine fields stay private. */
-export function libraryTorrent(torrent: TorrentSummary) {
+export function libraryTorrent(torrent: Omit<TorrentSummary, "folderIds">) {
   return {
     addedAt: torrent.addedAt,
     autoManaged: torrent.autoManaged,
+    awaitingVerification: torrent.awaitingVerification === true,
     categoryId: torrent.categoryId,
     completedAt: torrent.completedAt,
     destinationId: torrent.destinationId,
@@ -131,7 +132,12 @@ export function libraryState(
       uploaded: state.session.uploaded,
       uploadSpeed: state.session.uploadSpeed,
     },
-    ...changes(state.torrents.map(libraryTorrent)),
+    ...changes(
+      state.torrents.map((torrent) => ({
+        ...libraryTorrent(torrent),
+        folderIds: torrent.folderIds,
+      })),
+    ),
   };
 }
 
@@ -144,7 +150,7 @@ export function hostState(state: DashboardState, plugins: PluginState[]) {
   };
 }
 
-export type LibraryTorrent = ReturnType<typeof libraryTorrent>;
+export type LibraryTorrent = ReturnType<typeof libraryTorrent> & Pick<TorrentSummary, "folderIds">;
 
 export type LibraryTorrentDetail = ReturnType<typeof libraryDetail>;
 

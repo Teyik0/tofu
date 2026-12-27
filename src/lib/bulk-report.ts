@@ -40,14 +40,3 @@ export function bulkFailureReport(
         tone: "error",
       };
 }
-
-const LISTED_FAILURES = 3;
-
-export function describeFailures({ failures, message }: LibraryReport) {
-  const listed = failures
-    .slice(0, LISTED_FAILURES)
-    .map(({ detail, name }) => `${name}: ${detail}`)
-    .join(" ");
-  const more = failures.length - LISTED_FAILURES;
-  return `${message} ${listed}${more > 0 ? ` And ${more.toLocaleString("en-US")} more.` : ""}`;
-}

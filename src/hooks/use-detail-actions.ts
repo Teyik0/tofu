@@ -1,7 +1,11 @@
 import { useMutation } from "@teyik0/furin/client";
 import { useState } from "react";
 
-import type { LibraryTorrentDetail, LiveState } from "../api/modules/torrents/helpers/projection";
+import type {
+  LibraryTorrent,
+  LibraryTorrentDetail,
+  LiveState,
+} from "../api/modules/torrents/helpers/projection";
 import type { FilePriority } from "../api/modules/torrents/helpers/types";
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
@@ -12,7 +16,7 @@ export interface DetailActionsProps {
   busy: boolean;
   data: LiveState;
   open: (modal: ModalKind) => void;
-  torrent: LibraryTorrentDetail;
+  torrent: LibraryTorrent & LibraryTorrentDetail;
 }
 
 export function useDetailActions({ torrent }: Pick<DetailActionsProps, "torrent">) {

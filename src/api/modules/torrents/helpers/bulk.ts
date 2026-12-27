@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { ElysiaStatus } from "elysia";
+import { ElysiaStatus, problem } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { BulkAction, BulkResult } from "../model";
@@ -14,6 +14,7 @@ type Outcome = { ok: boolean } | Refusal;
 interface BulkContext {
   categoryRefusal: Refusal | undefined;
   engine: TorrentClient["Service"];
+  refusal: () => Refusal | undefined;
   removalKey: (id: string) => string | undefined;
 }
 
@@ -29,19 +30,28 @@ function operation(input: BulkAction, { categoryRefusal, engine, removalKey }: B
       return engine.reannounce;
     case "tags":
       return (id: string) => engine.editTags(id, input);
-    case "remove":
-      return (id: string) => engine.remove(id, input.deleteFiles, removalKey(id));
+    case "remove": {
+      const added = new Map(input.torrents.map(({ addedAt, id }) => [id, addedAt]));
+      return (id: string) => {
+        const entry = engine.get(id);
+        if (!(entry instanceof ElysiaStatus) && entry.detail.addedAt !== added.get(id)) {
+          return problem(409, {
+            detail: "This torrent was removed and added again. Select it again to remove it.",
+          });
+        }
+        return engine.remove(id, input.deleteFiles, removalKey(id));
+      };
+    }
     case "category":
       return (id: string) => {
         const entry = engine.get(id);
         if (entry instanceof ElysiaStatus) {
           return entry;
         }
-        const { autoManaged, tags } = entry.detail;
-        if (autoManaged && categoryRefusal) {
+        if (entry.detail.autoManaged && categoryRefusal) {
           return categoryRefusal;
         }
-        return engine.updateOrganization(id, { autoManaged, categoryId: input.categoryId, tags });
+        return engine.updateOrganization(id, { categoryId: input.categoryId });
       };
     default:
       return input satisfies never;
@@ -59,7 +69,10 @@ export async function runBulkAction(
 ): Promise<BulkResult[]> {
   const run: (id: string) => Outcome | Promise<Outcome> = operation(input, context);
   const settle = (id: string) =>
-    Effect.tryPromise({ catch: (cause) => cause, try: async () => await run(id) }).pipe(
+    Effect.tryPromise({
+      catch: (cause) => cause,
+      try: async () => context.refusal() ?? (await run(id)),
+    }).pipe(
       Effect.match({
         onFailure: (error): BulkResult => {
           logOperation("error", {

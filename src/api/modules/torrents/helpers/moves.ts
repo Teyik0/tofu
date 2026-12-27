@@ -45,9 +45,12 @@ interface MoveJournal {
   staging: string;
 }
 
+type OrganizationChange = Pick<v.InferOutput<typeof torrentOrganizationSchema>, "categoryId"> &
+  Partial<v.InferOutput<typeof torrentOrganizationSchema>>;
+
 interface MoveOptions {
   entries: Entry[];
-  organization?: v.InferOutput<typeof torrentOrganizationSchema>;
+  organization?: OrganizationChange;
   rename?: {
     filePaths: Record<string, string>;
     localPaths: ReadonlyMap<string, string>;
@@ -950,10 +953,7 @@ export function torrentMoves(
     return moveError(moved.failure);
   }
 
-  async function updateOrganization(
-    id: string,
-    input: v.InferOutput<typeof torrentOrganizationSchema>,
-  ) {
+  async function updateOrganization(id: string, input: OrganizationChange) {
     const entry = get(id);
     if (entry instanceof ElysiaStatus) {
       return entry;
@@ -967,10 +967,9 @@ export function torrentMoves(
         detail: "Wait for the current move to finish before changing organization",
       });
     }
-    if (
-      input.autoManaged &&
-      resolvePath(entry.detail.savePath) !== resolvePath(destination.downloadPath)
-    ) {
+    const inFolder = () =>
+      resolvePath(entry.detail.savePath) === resolvePath(destination.downloadPath);
+    if ((input.autoManaged ?? entry.detail.autoManaged) && !inFolder()) {
       const moved = await reserveMove(destination, {
         entries: [entry],
         organization: input,
@@ -983,7 +982,7 @@ export function torrentMoves(
     }
     const updated = await serial(entry, () => {
       Object.assign(entry.detail, input);
-      if (input.autoManaged) {
+      if (entry.detail.autoManaged && inFolder()) {
         entry.detail.destinationId = destination.id;
       }
     });

@@ -378,7 +378,7 @@ export function torrentAdd(
     state.entries.set(id, entry);
     // Persist identity and metadata before the native engine starts any file or network effect.
     save(entry);
-    const queued = await reconcileQueue();
+    const queued = await reconcileQueue(id);
     if (queued instanceof ElysiaStatus) {
       return queued;
     }

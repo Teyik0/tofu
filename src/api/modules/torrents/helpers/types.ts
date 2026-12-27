@@ -69,6 +69,7 @@ export interface PeerStats {
 export interface TorrentSummary {
   addedAt: number;
   autoManaged: boolean;
+  awaitingVerification?: boolean;
   categoryId: string | null;
   completedAt: number | null;
   destinationId: string;
@@ -80,6 +81,7 @@ export interface TorrentSummary {
   /** Number of files in the torrent, 0 until its metadata is known. */
   fileCount: number;
   firstLastPriority: boolean;
+  folderIds: string[];
   forceStart: boolean;
   id: string;
   length: number;
@@ -107,7 +109,10 @@ export interface TorrentSummary {
 }
 
 /** The file list replaces the summary's derived `fileCount`. */
-export interface TorrentDetail extends Omit<TorrentSummary, "fileCount" | "localName"> {
+export interface TorrentDetail extends Omit<
+  TorrentSummary,
+  "fileCount" | "folderIds" | "localName"
+> {
   activeSeconds: number;
   comment: string;
   createdBy: string;

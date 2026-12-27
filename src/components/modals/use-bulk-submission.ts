@@ -1,0 +1,36 @@
+import { useState } from "react";
+
+import type { LibraryTorrent } from "../../api/modules/torrents/helpers/projection";
+import type { BulkAction } from "../../api/modules/torrents/model";
+import { useBulkAction } from "../../hooks/use-bulk-action";
+import type { LibraryReport } from "../../lib/bulk-report";
+import type { ModalProps } from "./modal-form";
+import { useModalSubmission } from "./modal-form";
+
+export function useBulkSubmission(
+  { close, data, done }: Pick<ModalProps, "close" | "data" | "done">,
+  selected: LibraryTorrent[],
+) {
+  const runBulk = useBulkAction();
+  const submission = useModalSubmission(done, close);
+  const [failures, setFailures] = useState<LibraryReport["failures"]>([]);
+  const live = new Map(data.torrents.map((torrent) => [torrent.id, torrent]));
+  const torrents = selected.flatMap(({ addedAt, id }) => {
+    const torrent = live.get(id);
+    return torrent?.addedAt === addedAt ? [torrent] : [];
+  });
+  const submit = (action: () => BulkAction, succeeded?: () => void) =>
+    submission.submit(async () => {
+      setFailures([]);
+      if (torrents.length > 0) {
+        const failed = await runBulk(action(), torrents);
+        if (failed) {
+          setFailures(failed.failures);
+          throw new Error(failed.message);
+        }
+        succeeded?.();
+      }
+      return { destinationId: null, id: null };
+    });
+  return { error: submission.error, failures, submit, torrents };
+}

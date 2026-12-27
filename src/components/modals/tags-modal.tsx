@@ -2,19 +2,18 @@ import { useField, useForm } from "@formisch/react";
 import * as v from "valibot";
 
 import { bulkTagsFormSchema } from "../../api/modules/torrents/model";
-import { useBulkAction } from "../../hooks/use-bulk-action";
-import { describeFailures, torrentCount } from "../../lib/bulk-report";
+import { torrentCount } from "../../lib/bulk-report";
 import { Field, FieldDescription, FieldLabel } from "../ui/field";
 import { Input } from "../ui/input";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import type { OperationProps } from "./modal-form";
-import { ModalForm, useModalSubmission } from "./modal-form";
+import { ModalForm } from "./modal-form";
 import { TorrentNames } from "./torrent-names";
+import { useBulkSubmission } from "./use-bulk-submission";
 
-export function TagsModal({ modal, close, done }: OperationProps<"tags">) {
-  const { torrents } = modal;
-  const runBulk = useBulkAction();
-  const submission = useModalSubmission(done, close);
+export function TagsModal({ modal, close, data, done }: OperationProps<"tags">) {
+  const submission = useBulkSubmission({ close, data, done }, modal.torrents);
+  const { torrents } = submission;
   const form = useForm({ initialInput: { add: "", remove: [] }, schema: bulkTagsFormSchema });
   const add = useField(form, { path: ["add"] });
   const remove = useField(form, { path: ["remove"] });
@@ -23,26 +22,18 @@ export function TagsModal({ modal, close, done }: OperationProps<"tags">) {
     uses.set(tag, (uses.get(tag) ?? 0) + 1);
   }
   const used = [...uses].toSorted(([a], [b]) => a.localeCompare(b, "en-US"));
-  const submit = submission.submit(async () => {
-    const failed = await runBulk(
-      {
-        action: "tags",
-        add: v.parse(bulkTagsFormSchema.entries.add, add.input ?? ""),
-        ids: torrents.map((torrent) => torrent.id),
-        remove: (remove.input ?? []).filter((tag) => tag !== undefined),
-      },
-      torrents,
-    );
-    if (failed) {
-      throw new Error(describeFailures(failed));
-    }
-    return { destinationId: null, id: null };
-  });
+  const submit = submission.submit(() => ({
+    action: "tags",
+    add: v.parse(bulkTagsFormSchema.entries.add, add.input ?? ""),
+    ids: torrents.map((torrent) => torrent.id),
+    remove: (remove.input ?? []).filter((tag) => tag !== undefined),
+  }));
   return (
     <ModalForm
       close={close}
       description="Other tags stay as they are on each torrent."
       error={submission.error}
+      failures={submission.failures}
       form={form}
       label="Save tags"
       submit={submit}

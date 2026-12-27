@@ -1,7 +1,9 @@
-import { ElysiaStatus } from "elysia";
+import { Effect, Result } from "effect";
+import { ElysiaStatus, problem } from "elysia";
 import parseTorrent from "parse-torrent";
 import type * as v from "valibot";
 
+import { logOperation } from "../../../lib/logger.plugin";
 import type { queueActionSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { summarizeTorrent } from "./entries";
@@ -151,6 +153,26 @@ export function torrentQueue(
     await torrent.reannounce();
   }
 
+  async function settleTransition<Value>(entry: Entry, run: () => Promise<Value>) {
+    const { id } = entry.detail;
+    const settled = await Effect.runPromise(
+      Effect.result(Effect.tryPromise({ catch: (cause) => cause, try: run })),
+    );
+    if (Result.isSuccess(settled)) {
+      return { id, result: settled.success };
+    }
+    logOperation("error", {
+      component: "torrent-queue",
+      context: { torrentId: id },
+      error: settled.failure,
+      operation: "transition",
+    });
+    return {
+      id,
+      result: problem(500, { detail: "The engine could not start or stop this torrent" }),
+    };
+  }
+
   async function runReconciliation() {
     const previous = state.queueOperation;
     const reserved = Promise.withResolvers<void>();
@@ -165,7 +187,7 @@ export function torrentQueue(
     await previous;
     waitingReconciliation = null;
     if (state.reuseTransition || state.closed) {
-      return;
+      return [];
     }
     const entries = [...state.entries.values()].sort(
       (a, b) => a.detail.queuePosition - b.detail.queuePosition,
@@ -174,33 +196,38 @@ export function torrentQueue(
     const { resuming, starting, stopping } = planTransitions(entries);
     // Queue transitions persist through the checkpoint transaction, which handles a full database.
     const stopped = await Promise.all(
-      stopping.map((entry) => serial(entry, () => stop(entry), { checkpoint: true })),
+      stopping.map((entry) =>
+        settleTransition(entry, () => serial(entry, () => stop(entry), { checkpoint: true })),
+      ),
     );
-    const failed = stopped.find((result) => result instanceof ElysiaStatus);
-    if (failed) {
-      return failed;
-    }
     const started = await Promise.all([
       ...starting.map((entry) =>
-        serial(entry, async () => {
-          if (!(entry.paused || entry.queued || entry.detail.error || state.closed)) {
-            await startTorrent(entry);
-          }
-        }),
+        settleTransition(entry, () =>
+          serial(entry, async () => {
+            if (!(entry.paused || entry.queued || entry.detail.error || state.closed)) {
+              await startTorrent(entry);
+            }
+          }),
+        ),
       ),
-      ...resuming.map((entry) => serial(entry, () => resumeTorrent(entry))),
+      ...resuming.map((entry) =>
+        settleTransition(entry, () => serial(entry, () => resumeTorrent(entry))),
+      ),
     ]);
-    return started.find((result) => result instanceof ElysiaStatus);
+    return [...stopped, ...started].flatMap(({ id, result }) =>
+      result instanceof ElysiaStatus ? [{ failure: result, id }] : [],
+    );
   }
 
   let waitingReconciliation: ReturnType<typeof runReconciliation> | null = null;
 
-  async function reconcileQueue() {
+  async function reconcileQueue(id?: string) {
     if (state.reuseTransition || state.networkOperation || state.networkError || !state.client) {
       return;
     }
     waitingReconciliation ??= runReconciliation();
-    return await waitingReconciliation;
+    const failures = await waitingReconciliation;
+    return failures.find((item) => id === undefined || item.id === id)?.failure;
   }
 
   async function moveQueue(
@@ -230,7 +257,7 @@ export function torrentQueue(
       });
     });
     changed("state");
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }

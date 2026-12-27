@@ -312,8 +312,18 @@ const HEADING_HEIGHT = 38;
 const TREE_ROW_HEIGHT = 36;
 const FILE_HEIGHT = 28;
 
-function VerificationFailure({ torrent }: { torrent: LibraryTorrent }) {
-  return torrent.verificationError === null ? null : (
+function VerificationState({ torrent }: { torrent: LibraryTorrent }) {
+  if (torrent.awaitingVerification) {
+    return (
+      <span
+        className="text-muted-foreground shrink-0 text-[11.5px] font-semibold"
+        title="Files are checked one torrent at a time. Quitting Tofu cancels the checks still waiting."
+      >
+        Waiting to verify
+      </span>
+    );
+  }
+  return torrent.verificationError === null || torrent.status === "checking" ? null : (
     <span
       className="text-destructive shrink-0 text-[11.5px] font-semibold"
       title={torrent.verificationError}
@@ -436,7 +446,7 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
                     <span className="max-w-[45%] shrink-0 truncate font-semibold text-(--status)">
                       {torrentStatusLabel(torrent)}
                     </span>
-                    <VerificationFailure torrent={torrent} />
+                    <VerificationState torrent={torrent} />
                     {activeDestination === null ? (
                       <>
                         {SEPARATOR}
@@ -831,7 +841,7 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
               </button>
             </GridPart>
             <GridPart className="flex shrink-0 items-center gap-1.5" role="gridcell">
-              <VerificationFailure torrent={torrent} />
+              <VerificationState torrent={torrent} />
               <StatusGlyph progress={torrent.progress} size={20} status={torrent.status} />
               <span className="text-muted-foreground w-[76px] shrink-0 text-right font-mono text-[11.5px] whitespace-nowrap tabular-nums @max-[420px]/library:hidden">
                 {bytes(torrent.length)}

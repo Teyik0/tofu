@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { Elysia, ElysiaStatus, form, problem } from "elysia";
 
 import { sync } from "../../../sync";
+import { rank } from "../access/helpers/grants";
 import { hash } from "../access/helpers/tokens";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
@@ -345,21 +346,37 @@ export const torrentPlugin = new Elysia({
   .post(
     "/bulk",
     { body: bulkActionSchema, management: true },
-    async ({ torrents, storageRoots, caller, body, server, request, set }) => {
+    async ({ access, torrents, storageRoots, caller, body, server, request, set }) => {
       server?.timeout(request, 0);
-      if (body.action === "remove" && body.deleteFiles && !mayDeleteFiles(caller)) {
+      const deleteFiles = body.action === "remove" && body.deleteFiles;
+      if (deleteFiles && !mayDeleteFiles(caller)) {
         return problem(403, { detail: "Deleting downloaded files is not allowed for this device" });
       }
       const key = request.headers.get("idempotency-key");
       const results = await runBulkAction(
         body,
-        body.ids ?? torrents.snapshot(null, false).torrents.map((torrent) => torrent.id),
+        body.action === "remove"
+          ? body.torrents.map((torrent) => torrent.id)
+          : (body.ids ?? torrents.snapshot(null, false).torrents.map((torrent) => torrent.id)),
         {
           categoryRefusal:
             body.action === "category"
               ? await refusedCategory(caller, torrents, storageRoots, body.categoryId)
               : undefined,
           engine: torrents,
+          refusal() {
+            const grants = access.currentGrants(caller);
+            if (!grants || rank(grants.role) < rank("management")) {
+              return problem(403, {
+                detail: "This device no longer has Management access to this server",
+              });
+            }
+            if (deleteFiles && !grants.canDeleteFiles) {
+              return problem(403, {
+                detail: "Deleting downloaded files is no longer allowed for this device",
+              });
+            }
+          },
           removalKey: (id) => (key ? hash(`${caller.principal}:remove:${key}:${id}`) : undefined),
         },
       );

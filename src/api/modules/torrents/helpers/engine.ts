@@ -287,7 +287,7 @@ export async function openTorrentEngine(
         Effect.result(
           Effect.tryPromise({
             catch: (error) => error,
-            try: queue.reconcileQueue,
+            try: () => queue.reconcileQueue(),
           }),
         ),
       );

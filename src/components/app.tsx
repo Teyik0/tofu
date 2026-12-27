@@ -9,12 +9,12 @@ import type {
   LibraryTorrentDetail,
 } from "../api/modules/torrents/helpers/projection";
 import { useTorrentLibrary } from "../hooks/use-torrent-library";
-import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
 import { dashboardAtom, detailPositionAtom, sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
 import type { AutomationSection } from "./automation/automation-center";
 import { Detail } from "./detail/detail";
+import { FailureList } from "./failure-list";
 import { speed } from "./format";
 import { Icon } from "./icon";
 import { SidebarToggle } from "./sidebar-toggle";
@@ -26,8 +26,6 @@ import {
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
-
-const LISTED_FAILURES = 100;
 
 export function App({
   dashboard,
@@ -104,18 +102,7 @@ export function App({
           <AlertDescription className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
               {report.message}
-              {report.failures.length > 0 ? (
-                <ul className="m-0 mt-1.5 max-h-28 list-none overflow-y-auto p-0 text-[12px]">
-                  {report.failures.slice(0, LISTED_FAILURES).map((failure) => (
-                    <li className="wrap-anywhere" key={failure.id}>
-                      <strong>{failure.name}</strong> — {failure.detail}
-                    </li>
-                  ))}
-                  {report.failures.length > LISTED_FAILURES ? (
-                    <li>and {torrentCount(report.failures.length - LISTED_FAILURES)} more</li>
-                  ) : null}
-                </ul>
-              ) : null}
+              <FailureList failures={report.failures} />
             </div>
             <ActionTooltip>
               <Button

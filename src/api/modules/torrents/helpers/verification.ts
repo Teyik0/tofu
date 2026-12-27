@@ -54,21 +54,35 @@ export function torrentVerification(
     }
   }
 
+  const awaitingVerification = new Set<Entry>();
+  let verifyingAwaited = false;
+
+  function stopAwaiting(entry: Entry) {
+    awaitingVerification.delete(entry);
+    entry.awaitingVerification = false;
+  }
+
+  async function runChecked<Result>(entry: Entry, action: () => Promise<Result>) {
+    const operation = serial(entry, action);
+    entry.verifying = true;
+    stopAwaiting(entry);
+    cancelRanges(entry.detail.id);
+    changed("state");
+    using verification = new DisposableStack();
+    verification.defer(() => {
+      entry.verifying = false;
+      changed("state");
+    });
+    return await operation;
+  }
+
   async function checkedOperation<Result>(entry: Entry, action: () => Promise<Result>) {
     const denied = assertVerification(entry);
     if (denied instanceof ElysiaStatus) {
       return denied;
     }
-    const operation = serial(entry, action);
-    entry.verifying = true;
-    cancelRanges(entry.detail.id);
-    using verification = new DisposableStack();
-    verification.defer(() => {
-      entry.verifying = false;
-    });
-    const result = await operation;
-    verification.dispose();
-    const reconciled = await reconcileQueue();
+    const result = await runChecked(entry, action);
+    const reconciled = await reconcileQueue(entry.detail.id);
     if (result instanceof ElysiaStatus) {
       return result;
     }
@@ -85,79 +99,86 @@ export function torrentVerification(
       .every((file) => file.progress === 1);
   }
 
+  function reportVerification(entry: Entry, detail: string) {
+    entry.detail.verificationError = detail;
+    state.dirtyEntries.add(entry);
+    changed("state");
+  }
+
+  async function verifyFiles(entry: Entry) {
+    entry.detail.verificationError = null;
+    const expected = new Map(
+      buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
+    );
+    await inspectStorage(entry);
+    const verified = await verifyData(entry);
+    if (verified instanceof ElysiaStatus) {
+      reportVerification(entry, verified.response.detail);
+      return verified;
+    }
+    const invalid = entry.detail.files.filter(
+      (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
+    );
+    if (invalid.length && !entry.detail.storageIssue) {
+      entry.detail.storageIssue = {
+        detectedAt: Date.now(),
+        kind: "modified-files",
+        message: modifiedDataMessage,
+        paths: invalid.map((file) => file.path),
+      };
+      entry.detail.error = entry.detail.storageIssue.message;
+    }
+    if (verifiedSelection(entry)) {
+      entry.detail.storageIssue = null;
+      entry.detail.error = null;
+    }
+  }
+
   function verify(id: string) {
     const entry = get(id);
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    return checkedOperation(entry, async () => {
-      entry.detail.verificationError = null;
-      const expected = new Map(
-        buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
-      );
-      await inspectStorage(entry);
-      const verified = await verifyData(entry);
-      if (verified instanceof ElysiaStatus) {
-        return verified;
-      }
-      const invalid = entry.detail.files.filter(
-        (file) =>
-          file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
-      );
-      if (invalid.length && !entry.detail.storageIssue) {
-        entry.detail.storageIssue = {
-          detectedAt: Date.now(),
-          kind: "modified-files",
-          message: modifiedDataMessage,
-          paths: invalid.map((file) => file.path),
-        };
-        entry.detail.error = entry.detail.storageIssue.message;
-      }
-      if (verifiedSelection(entry)) {
-        entry.detail.storageIssue = null;
-        entry.detail.error = null;
-      }
-    });
-  }
-
-  const awaitingVerification = new Set<string>();
-
-  function reportVerification(id: string, error: unknown) {
-    logOperation("error", {
-      component: "torrent-verification",
-      context: { torrentId: id },
-      dataDir: engineOptions.dataDir,
-      error,
-      operation: "verify",
-    });
-    const entry = state.entries.get(id);
-    if (entry) {
-      entry.detail.verificationError =
-        error instanceof ElysiaStatus
-          ? (error.response.detail ?? "Verification failed")
-          : "Verification stopped on an unexpected error";
-      changed("state");
-    }
+    return checkedOperation(entry, () => verifyFiles(entry));
   }
 
   async function verifyAwaiting() {
-    for (const id of awaitingVerification) {
+    for (const entry of awaitingVerification) {
       if (state.closed) {
         return;
+      }
+      if (state.entries.get(entry.detail.id) !== entry || assertVerification(entry)) {
+        stopAwaiting(entry);
+        changed("state");
+        continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps each within its verification timeout.
       const verified = await Effect.runPromise(
         Effect.result(
-          Effect.tryPromise({ catch: (cause) => cause, try: async () => await verify(id) }),
+          Effect.tryPromise({
+            catch: (cause) => cause,
+            try: () => runChecked(entry, () => verifyFiles(entry)),
+          }),
         ),
       );
-      awaitingVerification.delete(id);
-      if (Result.isFailure(verified)) {
-        reportVerification(id, verified.failure);
-      } else if (verified.success instanceof ElysiaStatus) {
-        reportVerification(id, verified.success);
+      const failure = Result.isFailure(verified) ? verified.failure : verified.success;
+      if (failure !== undefined) {
+        logOperation("error", {
+          component: "torrent-verification",
+          context: { torrentId: entry.detail.id },
+          dataDir: engineOptions.dataDir,
+          error: failure,
+          operation: "verify",
+        });
+        reportVerification(
+          entry,
+          failure instanceof ElysiaStatus
+            ? failure.response.detail
+            : "Verification stopped on an unexpected error",
+        );
       }
     }
+    verifyingAwaited = false;
   }
 
   function queueVerification(id: string) {
@@ -169,11 +190,14 @@ export function torrentVerification(
     if (denied) {
       return denied;
     }
-    if (awaitingVerification.has(id)) {
+    if (awaitingVerification.has(entry)) {
       return problem(409, { detail: "Verification is already waiting for this torrent" });
     }
-    awaitingVerification.add(id);
-    if (awaitingVerification.size === 1) {
+    awaitingVerification.add(entry);
+    entry.awaitingVerification = true;
+    changed("state");
+    if (!verifyingAwaited) {
+      verifyingAwaited = true;
       void verifyAwaiting();
     }
     return { ok: true };

@@ -122,7 +122,11 @@ export const bulkActionSchema = v.variant("action", [
   v.strictObject({
     action: v.literal("remove"),
     deleteFiles: v.boolean(),
-    ids: bulkIdsSchema,
+    torrents: v.pipe(
+      v.array(v.strictObject({ addedAt: v.number(), id: v.pipe(v.string(), v.maxLength(128)) })),
+      v.minLength(1),
+      v.maxLength(10_000),
+    ),
   }),
 ]);
 

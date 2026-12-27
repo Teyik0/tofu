@@ -98,7 +98,7 @@ export function torrentControls(
     if (paused instanceof ElysiaStatus) {
       return paused;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -126,7 +126,7 @@ export function torrentControls(
     if (resumed instanceof ElysiaStatus) {
       return resumed;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -173,7 +173,7 @@ export function torrentControls(
     if (updated instanceof ElysiaStatus) {
       return updated;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -306,6 +306,7 @@ export function torrentControls(
     for (const row of entry.detail.trackers) {
       row.status = "announcing";
     }
+    changed("state");
     return { ok: true };
   }
 

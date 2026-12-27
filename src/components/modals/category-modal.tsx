@@ -1,22 +1,21 @@
 import { useField, useForm } from "@formisch/react";
 
 import { categoryFormSchema } from "../../api/modules/torrents/model";
-import { useBulkAction } from "../../hooks/use-bulk-action";
-import { describeFailures, torrentCount } from "../../lib/bulk-report";
+import { torrentCount } from "../../lib/bulk-report";
 import { OptionSelect } from "../option-select";
 import { Field, FieldDescription, FieldLabel } from "../ui/field";
 import type { OperationProps } from "./modal-form";
-import { ModalForm, useModalSubmission } from "./modal-form";
+import { ModalForm } from "./modal-form";
 import { TorrentNames } from "./torrent-names";
+import { useBulkSubmission } from "./use-bulk-submission";
 
 const UNCATEGORIZED = "none";
 
 export function CategoryModal({ modal, close, data, done }: OperationProps<"category">) {
-  const { torrents } = modal;
-  const runBulk = useBulkAction();
-  const submission = useModalSubmission(done, close);
+  const submission = useBulkSubmission({ close, data, done }, modal.torrents);
+  const { torrents } = submission;
   const form = useForm({
-    initialInput: { categoryId: torrents[0]?.categoryId ?? UNCATEGORIZED },
+    initialInput: { categoryId: modal.torrents[0]?.categoryId ?? UNCATEGORIZED },
     schema: categoryFormSchema,
   });
   const field = useField(form, { path: ["categoryId"] });
@@ -24,28 +23,20 @@ export function CategoryModal({ modal, close, data, done }: OperationProps<"cate
   const categoryId = chosen === UNCATEGORIZED ? null : chosen;
   const folder = categoryId ?? "default";
   const moving = torrents.filter(
-    (torrent) => torrent.autoManaged && torrent.destinationId !== folder,
+    (torrent) => torrent.autoManaged && !torrent.folderIds.includes(folder),
   ).length;
   const staying = torrents.length - moving;
-  const submit = submission.submit(async () => {
-    const failed = await runBulk(
-      {
-        action: "category",
-        categoryId,
-        ids: torrents.map((torrent) => torrent.id),
-      },
-      torrents,
-    );
-    if (failed) {
-      throw new Error(describeFailures(failed));
-    }
-    return { destinationId: null, id: null };
-  });
+  const submit = submission.submit(() => ({
+    action: "category",
+    categoryId,
+    ids: torrents.map((torrent) => torrent.id),
+  }));
   return (
     <ModalForm
       close={close}
       description="Files move only for torrents with automatic folders."
       error={submission.error}
+      failures={submission.failures}
       form={form}
       label={moving > 0 ? `Move ${torrentCount(moving)}` : "Change category"}
       submit={submit}

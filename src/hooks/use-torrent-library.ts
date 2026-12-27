@@ -11,7 +11,7 @@ import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
 import type { LibrarySort } from "../lib/library-sort";
 import { serializeLibrarySort, sortTorrents } from "../lib/library-sort";
-import { selectedTorrentId, useRefresh } from "../lib/navigation";
+import { selectedTorrentId } from "../lib/navigation";
 import { armSoundCues } from "../lib/sound-cues";
 import type { LibraryView } from "../state/workspace";
 import {
@@ -23,6 +23,7 @@ import {
   sessionAtom,
 } from "../state/workspace";
 import { useBulkAction } from "./use-bulk-action";
+import { useLibraryRefresh } from "./use-library-refresh";
 import { useLibrarySelection } from "./use-library-selection";
 
 /** Snapshot of event subscriptions that report through side effects, never through state. */
@@ -67,7 +68,7 @@ export function useTorrentLibrary({
   const router = useRouter();
   const setModal = useSetAtom(modalAtom);
   const manage = useAtomValue(sessionAtom)?.capabilities.manage === true;
-  const refresh = useRefresh();
+  const refresh = useLibraryRefresh();
   const runBulkAction = useBulkAction();
   const pause = useMutation((id: string) => api.torrents({ id }).pause.post());
   const resume = useMutation((id: string) => api.torrents({ id }).resume.post());
@@ -198,7 +199,7 @@ export function useTorrentLibrary({
       } else if (input.action === "verify") {
         setReport({
           failures: [],
-          message: `Verification started for ${torrentCount(input.ids.length)}. Files are checked one torrent at a time, and a torrent that fails says so in the list.`,
+          message: `Verification started for ${torrentCount(input.ids.length)}. Files are checked one torrent at a time, and a torrent that fails says so in the list. Quitting Tofu cancels the checks still waiting.`,
           tone: "info",
         });
       }
