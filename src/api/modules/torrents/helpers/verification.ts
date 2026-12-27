@@ -498,6 +498,7 @@ export function torrentVerification(
       entry.storageRoot = root;
       entry.storageFiles = [];
       entry.storageClaimed = true;
+      entry.validateRetained = false;
       const verified = await verifyData(entry);
       if (verified instanceof ElysiaStatus) {
         return verified;

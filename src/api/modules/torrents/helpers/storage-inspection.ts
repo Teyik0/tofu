@@ -115,7 +115,7 @@ export function storageInspection(
         message: "Downloaded files were modified or truncated. Verify them or repair the download.",
         paths: modified,
       });
-    } else {
+    } else if (entry.storageClaimed) {
       entry.storageFiles = observed;
     }
   }

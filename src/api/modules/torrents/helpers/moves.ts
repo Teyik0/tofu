@@ -27,7 +27,7 @@ import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, storagePath, storedFile } from "./storage-paths";
+import { missingPath, recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
@@ -448,7 +448,7 @@ export function torrentMoves(
     if (targetKey instanceof ElysiaStatus) {
       return targetKey;
     }
-    return { file, source, sourceKey, target, targetKey };
+    return { entry, file, source, sourceKey, target, targetKey };
   }
 
   /** Source and target ownership keys of each file that the move relocates. */
@@ -475,7 +475,12 @@ export function torrentMoves(
 
   /** Checks that the source file exists intact and that the move will not overwrite a target. */
   async function plannedCopy(
-    { file, source, target }: { file: FileStats; source: string; target: string },
+    {
+      entry,
+      file,
+      source,
+      target,
+    }: { entry: Entry; file: FileStats; source: string; target: string },
     staged: string,
   ) {
     const [existing, stored] = await Promise.all([storedFile(target), storedFile(source)]);
@@ -494,6 +499,11 @@ export function torrentMoves(
     }
     if (!stored.isFile()) {
       return problem(409, { detail: `This path is not a file : ${source}` });
+    }
+    if (entry.validateRetained && !recordedFile(entry, file.path, source)) {
+      return problem(409, {
+        detail: `The file changed after this torrent was removed : ${source}. Locate the torrent's files before moving them.`,
+      });
     }
     if (stored.size < (file.downloaded ?? 0)) {
       return problem(409, {
@@ -596,8 +606,9 @@ export function torrentMoves(
     const library = libraryFiles();
     const results = await Promise.allSettled(
       journal.files.map(async (file) => {
-        const entry = library.has(file[stale]) ? undefined : library.get(file[current]);
-        if (!entry) {
+        const entry = library.get(file[current]);
+        const other = library.get(file[stale]);
+        if (!entry || (other && other !== entry)) {
           await dropStagedCopy(file[current], file.staged);
           return;
         }
@@ -693,6 +704,7 @@ export function torrentMoves(
           root: entry.storageRoot,
           savePath: entry.detail.savePath,
           storageFiles: entry.storageFiles,
+          validateRetained: entry.validateRetained,
         },
       ]),
     );
@@ -707,6 +719,7 @@ export function torrentMoves(
         entry.storageRoot = original.root;
         entry.readOnly = original.readOnly;
         entry.storageFiles = original.storageFiles;
+        entry.validateRetained = original.validateRetained;
       }
       if (originalDestination) {
         state.destinations.set(id, originalDestination);
@@ -797,6 +810,7 @@ export function torrentMoves(
       entry.readOnly = false;
     }
     entry.storageFiles = [];
+    entry.validateRetained = false;
   }
 
   /** Journals, copies and publishes the staged files, then commits the new paths together. */

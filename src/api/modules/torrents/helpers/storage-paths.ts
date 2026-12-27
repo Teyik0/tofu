@@ -1,6 +1,14 @@
 import { constants, lstatSync, realpathSync, statSync } from "node:fs";
 import { access, lstat } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve as resolvePath,
+  sep,
+} from "node:path";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
@@ -85,7 +93,16 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
 const caseInsensitive = process.platform === "darwin" || process.platform === "win32";
 
 function foldedPath(path: string) {
-  return caseInsensitive ? path.normalize("NFC").toLowerCase().toUpperCase() : path;
+  return caseInsensitive
+    ? path.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC")
+    : path;
+}
+
+function canonicalFile(path: string) {
+  const folder = Effect.runSync(
+    Effect.result(Effect.try(() => realpathSync.native(dirname(path)))),
+  );
+  return Result.isSuccess(folder) ? join(folder.success, basename(path)) : path;
 }
 
 export function fileEvidence(entry: Entry, filePath: string, path: string) {
@@ -150,7 +167,7 @@ export function storagePaths(ctx: EngineContext) {
     return Effect.runSync(
       Effect.try({
         catch: (cause) => cause,
-        try: () => canonicalStorageRoot(statSync(savePath)) ?? realpathSync(savePath),
+        try: () => canonicalStorageRoot(statSync(savePath)) ?? realpathSync.native(savePath),
       }).pipe(
         Effect.catchIf(
           (cause) => unavailableStorageCodes.has(errorCode(cause) ?? ""),
@@ -222,15 +239,20 @@ export function storagePaths(ctx: EngineContext) {
 
   function libraryFiles() {
     const files = new Map<string, Entry>();
+    const reachable = new Map<string, string>();
     for (const entry of state.entries.values()) {
       const { savePath } = entry.detail;
-      for (const root of new Set([savePath, entry.storageRoot?.canonicalPath ?? savePath])) {
+      const root = reachable.get(savePath) ?? reachableRoot(savePath) ?? savePath;
+      reachable.set(savePath, root);
+      for (const folder of new Set([savePath, root, entry.storageRoot?.canonicalPath ?? root])) {
         for (const file of entry.detail.files) {
-          files.set(resolvePath(root, file.path), entry);
+          files.set(foldedPath(resolvePath(folder, file.path)), entry);
         }
       }
     }
-    return files;
+    const get = (path: string) =>
+      files.get(foldedPath(path)) ?? files.get(foldedPath(canonicalFile(path)));
+    return { get, has: (path: string) => get(path) !== undefined };
   }
 
   return { libraryFiles, storageKey, storageReservations };

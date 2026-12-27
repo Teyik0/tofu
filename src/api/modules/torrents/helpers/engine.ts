@@ -85,6 +85,7 @@ function restoredEntry(
   destinationId: () => string,
 ): Entry {
   const { detail } = stored;
+  const storageClaimed = stored.storageClaimed ?? detail.error === null;
   detail.destinationId ??= destinationId();
   detail.storageIssue ??= null;
   detail.forceStart ??= false;
@@ -106,13 +107,11 @@ function restoredEntry(
     filePaths: stored.filePaths ?? {},
     metadata,
     operation: Promise.resolve(),
-    storageClaimed: stored.storageClaimed ?? detail.error === null,
+    storageClaimed,
     storageFiles: stored.storageFiles ?? [],
     storageRoot: stored.storageRoot ?? null,
     torrent: null,
-    validateRetained:
-      stored.validateRetained ??
-      (detail.files.length === 0 && Boolean(stored.storageFiles?.length)),
+    validateRetained: stored.validateRetained ?? (storageClaimed && detail.files.length === 0),
   };
 }
 
