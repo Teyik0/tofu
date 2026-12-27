@@ -186,19 +186,10 @@ export function storageInspection(
   }
 
   /** Hashes the checking torrent, then records the identity of every verified file. */
-  const awaitVerification = Effect.fnUntraced(function* (
-    entry: Entry,
-    torrent: Torrent,
-    recovering: boolean,
-  ) {
+  const awaitVerification = Effect.fnUntraced(function* (entry: Entry, torrent: Torrent) {
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () =>
-        verificationOutcome(
-          torrent,
-          entry.verifying?.signal,
-          recovering ? () => [] : progressOfEveryCheck,
-        ),
+      try: () => verificationOutcome(torrent, entry.verifying?.signal, progressOfEveryCheck),
     });
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
@@ -208,9 +199,7 @@ export function storageInspection(
         return interruptedProblem();
       }
       return problem(408, {
-        detail: recovering
-          ? "Verification exceeded the 60-second timeout"
-          : "Verification stopped after 60 seconds without progress",
+        detail: "Verification stopped after 60 seconds without progress",
       });
     }
     buildDetail(entry);
@@ -238,7 +227,7 @@ export function storageInspection(
     entry.detail.verificationError = null;
   });
 
-  async function verifyData(entry: Entry, recovering = false) {
+  async function verifyData(entry: Entry) {
     // Unavailable or unreadable storage becomes a storage issue instead of a failed request.
     const preflight = await Effect.runPromise(Effect.result(preflightVerification(entry)));
     if (Result.isFailure(preflight)) {
@@ -272,7 +261,7 @@ export function storageInspection(
     }
     // A native verification failure stops the torrent and records its error before propagating.
     return await Effect.runPromise(
-      awaitVerification(entry, torrent, recovering).pipe(
+      awaitVerification(entry, torrent).pipe(
         Effect.tapError((cause) =>
           Effect.promise(async () => {
             await stop(entry);
@@ -316,7 +305,6 @@ export function storageInspection(
     return expected;
   }
 
-  /** Accepts a new device identity for the same canonical folder once its retained data verifies. */
   async function recoverStorage(entry: Entry, root: StorageIdentity) {
     const previous = entry.storageRoot;
     if (
@@ -334,41 +322,26 @@ export function storageInspection(
     if (expected === false || expected instanceof ElysiaStatus) {
       return expected;
     }
-    const { verifying } = entry;
-    entry.verifying ??= new AbortController();
-    using verification = new DisposableStack();
-    verification.defer(() => {
-      entry.verifying = verifying;
-    });
     await stop(entry);
+    const { detail } = entry;
     entry.storageRoot = root;
     entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, dev: root.dev }));
-    // Hash existing pieces with networking paused before accepting the new device identity.
-    const verified = await verifyData(entry, true);
-    if (verified instanceof ElysiaStatus) {
-      return verified;
+    if (detail.storageIssue) {
+      for (const file of detail.files) {
+        file.downloaded = expected.get(file.path) ?? file.downloaded ?? 0;
+        file.progress = file.length ? file.downloaded / file.length : 1;
+      }
+      detail.downloaded = detail.files.reduce((sum, file) => sum + (file.downloaded ?? 0), 0);
+      detail.progress = detail.length ? detail.downloaded / detail.length : 0;
     }
-    const invalid = entry.detail.files.filter(
-      (file) => (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
-    );
-    if (invalid.length) {
-      await blockStorage(entry, {
-        detectedAt: Date.now(),
-        kind: "modified-files",
-        message:
-          "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
-        paths: invalid.map((file) => file.path),
-      });
-    } else {
-      entry.detail.storageIssue = null;
-      entry.detail.error = null;
-      logOperation("info", {
-        component: "storage",
-        context: { previous, root, savePath: entry.detail.savePath, torrentId: entry.detail.id },
-        dataDir: engineOptions.dataDir,
-        operation: "recovered",
-      });
-    }
+    detail.storageIssue = null;
+    detail.error = null;
+    logOperation("info", {
+      component: "storage",
+      context: { previous, root, savePath: detail.savePath, torrentId: detail.id },
+      dataDir: engineOptions.dataDir,
+      operation: "recovered",
+    });
     return true;
   }
 

@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { rename, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { changeStorageDevice } from "../helpers/storage";
 
 type Server = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>;
 
@@ -137,4 +138,37 @@ test("quitting ends a running verification at once and keeps no failure", async 
     progress: 1,
     verificationError: null,
   });
+}, 60_000);
+
+test("a drive that returns under another identity starts its unchanged files without a check", async () => {
+  await using source = await peer();
+  await using app = await application({ entry });
+  const database = join(app.directory, "state", "tofu.sqlite");
+  const away = join(app.directory, "away");
+  const server = await app.start();
+  await holdChecks(app, server, source);
+  await server.stop();
+
+  await rename(app.downloadPath, away);
+  const unplugged = await app.start();
+  expect(success(await unplugged.client.torrents({ id: source.id }).get()).storageIssue?.kind).toBe(
+    "storage-unavailable",
+  );
+  await unplugged.stop();
+
+  await rename(away, app.downloadPath);
+  changeStorageDevice(database, source.id);
+  const returned = await app.start();
+  expect(await reaches(returned, source, "seeding")).toMatchObject({
+    progress: 1,
+    storageIssue: null,
+  });
+  await returned.stop();
+
+  await utimes(join(app.downloadPath, source.filename), new Date(0), new Date(0));
+  changeStorageDevice(database, source.id);
+  const modified = await app.start();
+  expect(success(await modified.client.torrents({ id: source.id }).get()).storageIssue?.kind).toBe(
+    "modified-files",
+  );
 }, 60_000);
