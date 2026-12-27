@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import parseTorrent from "parse-torrent";
@@ -8,7 +9,8 @@ import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries
 import type { FileStats, TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
-import { addAgainAsVersion060, storedTorrent } from "../helpers/double-claim";
+import { addAgainAsVersion060, changeStored, storedTorrent } from "../helpers/double-claim";
+import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
@@ -74,7 +76,9 @@ test.each([
     }).toMatchObject({
       addedAgain: {
         status: 409,
-        value: { detail: "These files are already used by another torrent" },
+        value: {
+          detail: expect.stringContaining("already used by another torrent: Shared.bin"),
+        },
       },
       deleted: 404,
       fileKept: true,
@@ -215,6 +219,103 @@ test.each([
     expect(await settled(server.client, ownerId)).toMatchObject({ error: null, status: "seeding" });
     success(await server.client.torrents({ id: ownerId }).delete({ deleteFiles: true }));
     expect(await Bun.file(path).exists()).toBe(false);
+  },
+  60_000,
+);
+
+test("a path that differs only by case does not delete the file of another torrent", async () => {
+  await using app = await application();
+  const { addedId, data, path } = await doubleClaim(app, "neither", (file) => ({
+    files: [{ ...file, path: "shared.bin" }],
+  }));
+  const { client } = await app.start();
+  success(await client.torrents({ id: addedId }).delete({ deleteFiles: true }));
+  expect(await Bun.file(path).bytes()).toEqual(data);
+}, 60_000);
+
+test.each([
+  {
+    change: (directory: string, id: string) =>
+      changeStored(directory, id, (entry) => {
+        entry.detail.files = entry.detail.files.map((file) => ({ ...file, priority: "skip" }));
+        entry.storageFiles = [];
+      }),
+    changed: "is no longer selected",
+  },
+  {
+    change: (_directory: string, _id: string, path: string) =>
+      utimes(path, new Date(), new Date(Date.now() - 86_400_000)),
+    changed: "has a new modification time",
+  },
+])(
+  "a file that its refused owner downloaded and that $changed is not deleted with another torrent",
+  async ({ change }) => {
+    await using app = await application();
+    const { addedId, data, ownerId, path } = await doubleClaim(app, "owner");
+    await change(app.directory, ownerId, path);
+    const { client } = await app.start();
+    const refused = await client.torrents({ id: addedId }).delete({ deleteFiles: true });
+    expect(await Bun.file(path).bytes()).toEqual(data);
+    expect(refused.error).toMatchObject({
+      status: 409,
+      value: { detail: expect.stringContaining(ownerId.slice(0, 8)) },
+    });
+    success(await client.torrents({ id: ownerId }).delete({ deleteFiles: false }));
+    success(await client.torrents({ id: addedId }).delete({ deleteFiles: true }));
+    expect(await Bun.file(path).exists()).toBe(false);
+  },
+  60_000,
+);
+
+test("removing a refused owner with its data deletes its file once no other torrent uses it", async () => {
+  await using app = await application();
+  const { addedId, ownerId, path } = await doubleClaim(app, "owner");
+  const { client } = await app.start();
+  success(await client.torrents({ id: addedId }).delete({ deleteFiles: false }));
+  success(await client.torrents({ id: ownerId }).delete({ deleteFiles: true }));
+  expect(await Bun.file(path).exists()).toBe(false);
+}, 60_000);
+
+test("removing a refused owner with its data says so when its file changed since", async () => {
+  await using app = await application();
+  const { addedId, data, ownerId, path } = await doubleClaim(app, "owner");
+  await utimes(path, new Date(), new Date(Date.now() - 86_400_000));
+  const { client } = await app.start();
+  success(await client.torrents({ id: addedId }).delete({ deleteFiles: false }));
+  const refused = await client.torrents({ id: ownerId }).delete({ deleteFiles: true });
+  expect(refused.status).toBe(409);
+  expect(await Bun.file(path).bytes()).toEqual(data);
+  success(await client.torrents({ id: ownerId }).delete({ deleteFiles: false }));
+}, 60_000);
+
+test.each([{ kept: "replaced" }, { kept: "unchanged" }])(
+  "a magnet added again and restarted before its metadata finds its kept file $kept",
+  async ({ kept }) => {
+    await using source = await peer();
+    await using app = await application();
+    let server = await app.start();
+    const path = join(app.downloadPath, source.filename);
+    success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+    expect(await settled(server.client, source.id)).toMatchObject({ error: null });
+    success(await server.client.torrents({ id: source.id }).delete({ deleteFiles: false }));
+    success(await server.client.torrents.post({ paused: true, source: source.magnet }));
+    await server.stop();
+    const replaced = new Uint8Array(randomBytes(source.bytes.length));
+    if (kept === "replaced") {
+      await Bun.write(path, replaced);
+    }
+    server = await app.start();
+    success(await server.client.torrents({ id: source.id }).resume.post());
+    const { error, status } = await settled(server.client, source.id);
+    expect({ bytes: await Bun.file(path).bytes(), error, status }).toEqual(
+      kept === "replaced"
+        ? {
+            bytes: replaced,
+            error: expect.stringContaining("A file already exists at"),
+            status: "error",
+          }
+        : { bytes: new Uint8Array(source.bytes), error: null, status: "seeding" },
+    );
   },
   60_000,
 );
