@@ -10,6 +10,7 @@ import { useState } from "react";
 import type { AniListDate } from "../../api/modules/anilist/model";
 import { Button } from "../../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../../components/ui/popover";
+import { Toggle } from "../../components/ui/toggle";
 import { ClearButton } from "./-browse-filters";
 
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -142,14 +143,9 @@ export function AniListDatePicker({
                 year: day.getUTCFullYear(),
               };
               return (
-                <button
+                <Toggle
                   aria-label={`${date.year}-${pad(date.month)}-${pad(date.day)}`}
-                  aria-pressed={
-                    value?.year === date.year &&
-                    value.month === date.month &&
-                    value.day === date.day
-                  }
-                  className="data-[outside=true]:text-muted-foreground [&:hover]:bg-background [&:hover]:text-foreground size-9 justify-self-center rounded-full text-[13px] text-(--text-secondary) tabular-nums ![transition:background-color_120ms,color_120ms] focus-visible:!-outline-offset-2 data-[outside=true]:opacity-60 data-[today=true]:font-bold data-[today=true]:text-(--anilist-accent) [&[aria-pressed=true]]:bg-(--anilist-accent) [&[aria-pressed=true]]:text-(--anilist-accent-foreground) [&[aria-pressed=true]]:opacity-100"
+                  className="data-[outside=true]:text-muted-foreground hover:bg-background size-9 min-w-0 justify-self-center rounded-full p-0 text-[13px] font-normal text-(--text-secondary) tabular-nums data-[outside=true]:opacity-60 data-[today=true]:font-bold data-[today=true]:text-(--anilist-accent) [&[aria-pressed=true]]:bg-(--anilist-accent) [&[aria-pressed=true]]:text-(--anilist-accent-foreground) [&[aria-pressed=true]]:opacity-100"
                   data-outside={date.month !== visible.month}
                   data-today={
                     date.year === today.getFullYear() &&
@@ -157,14 +153,18 @@ export function AniListDatePicker({
                     date.day === today.getDate()
                   }
                   key={day.getTime()}
-                  onClick={() => {
+                  onPressedChange={() => {
                     change(date);
                     setOpen(false);
                   }}
-                  type="button"
+                  pressed={
+                    value?.year === date.year &&
+                    value.month === date.month &&
+                    value.day === date.day
+                  }
                 >
                   {date.day}
-                </button>
+                </Toggle>
               );
             })}
           </div>

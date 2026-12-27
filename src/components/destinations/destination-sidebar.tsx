@@ -64,7 +64,7 @@ import { DestinationIcon } from "./destination-icon";
 import { DestinationMenu } from "./destination-menu";
 
 const NAV_ITEM =
-  "text-sidebar-foreground h-8 gap-2.5 rounded-[9px] px-2 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-[ease] hover:bg-(--sidebar-accent) hover:text-foreground data-active:bg-card data-active:text-foreground data-active:shadow-(--raised-shadow) group-data-[collapsible=icon]:size-9! [&>svg]:size-4! [&>svg]:text-muted-foreground data-active:[&>svg]:text-primary";
+  "text-sidebar-foreground h-8 gap-2.5 rounded-[9px] px-2 text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-[ease] hover:bg-(--sidebar-accent) hover:text-foreground data-active:bg-card data-active:text-foreground data-active:shadow-(--raised-shadow) [&>svg]:size-4! [&>svg]:text-muted-foreground data-active:[&>svg]:text-primary";
 
 // The Shift key is a window-level fact, shared by every sidebar listening to the same events.
 let shiftHeldSnapshot = false;
@@ -131,29 +131,31 @@ function DestinationThreadActions({
     <>
       <div className="pointer-events-none absolute top-4 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-0 group-focus-within/menu-item:pointer-events-auto group-focus-within/menu-item:opacity-100 group-hover/menu-item:pointer-events-auto group-hover/menu-item:opacity-100 group-data-[collapsible=icon]:hidden">
         <ActionTooltip>
-          <button
+          <Button
             aria-label={`Edit tab ${destination.name}`}
-            className="text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:bg-sidebar-accent focus-visible:text-sidebar-accent-foreground flex size-[26px] cursor-pointer items-center justify-center rounded-md transition-[background-color,color] duration-[120ms] ease-[ease] focus-visible:outline-none! [&>svg]:size-3.5!"
+            className="text-muted-foreground hover:bg-sidebar-accent dark:hover:bg-sidebar-accent size-[26px] [&>svg]:size-3.5!"
             onClick={() => open({ destination, type: "destination" })}
-            type="button"
+            size="icon-xs"
+            variant="ghost"
           >
             <PencilIcon />
-          </button>
+          </Button>
         </ActionTooltip>
         {deletable ? (
           <Tooltip>
             <TooltipTrigger
               render={
-                <button
+                <Button
                   aria-label={`Delete tab ${destination.name}`}
-                  className="text-muted-foreground hover:text-destructive focus-visible:text-destructive data-immediate:bg-destructive data-immediate:text-background flex size-[26px] cursor-pointer items-center justify-center rounded-md transition-[background-color,color] duration-[120ms] ease-[ease] hover:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] focus-visible:bg-[color-mix(in_srgb,var(--destructive)_16%,transparent)] focus-visible:outline-none! disabled:cursor-default disabled:opacity-50 [&>svg]:size-3.5!"
+                  className="text-muted-foreground hover:text-destructive hover:bg-destructive/15 dark:hover:bg-destructive/15 data-immediate:bg-destructive! data-immediate:text-background! size-[26px] [&>svg]:size-3.5!"
                   data-immediate={immediate || undefined}
                   disabled={busy}
                   onClick={(event) => void remove(event)}
-                  type="button"
+                  size="icon-xs"
+                  variant="ghost"
                 >
                   <Trash2Icon />
-                </button>
+                </Button>
               }
             />
             <TooltipContent sideOffset={6}>
@@ -256,11 +258,11 @@ export const DestinationSidebar = memo(
         collapsible="icon"
         variant="inset"
       >
-        <SidebarHeader className="gap-3 px-3 pt-3 pb-1 group-data-[collapsible=icon]:px-2">
-          <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1.5">
+        <SidebarHeader className="gap-3 px-3 pt-3 pb-1">
+          <div className="flex items-center gap-1">
             <Link
               aria-label="All torrents"
-              className="text-foreground! flex h-9 min-w-0 flex-1 items-center gap-2.5 rounded-[9px] px-1 py-0 transition-[background-color] duration-150 ease-[ease] group-data-[collapsible=icon]:w-9 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0 hover:bg-(--sidebar-accent) focus-visible:outline-offset-1 [&>img]:size-7 group-data-[collapsible=icon]:[&>span]:hidden"
+              className="text-foreground! [&>span]:sidebar-fade flex h-9 min-w-0 flex-1 items-center gap-2.5 overflow-hidden rounded-[9px] px-0.5 py-0 transition-[background-color] duration-150 ease-[ease] hover:bg-(--sidebar-accent) focus-visible:outline-offset-1 [&>img]:size-7"
               resetScroll={false}
               title="All torrents"
               to="/"
@@ -276,12 +278,12 @@ export const DestinationSidebar = memo(
                 {version}
               </span>
             </Link>
-            <SidebarToggle />
+            <SidebarToggle className="md:hidden" />
           </div>
           {remoteThread === null ? <GlobalSearchTrigger /> : null}
           {data?.destinations.some((destination) => destination.pinned) && showCurrentServer ? (
             <nav aria-label="Sidebar shortcuts">
-              <SidebarMenu className="flex-row flex-wrap gap-1 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1.5 *:data-[slot=sidebar-menu-item]:w-auto">
+              <SidebarMenu className="flex-row flex-wrap gap-1 *:data-[slot=sidebar-menu-item]:w-auto">
                 {data.destinations
                   .filter((destination) => destination.pinned)
                   .map((destination) => (
@@ -320,9 +322,9 @@ export const DestinationSidebar = memo(
           ) : null}
         </SidebarHeader>
         <SidebarContent className="gap-3">
-          <SidebarGroup className="px-3 group-data-[collapsible=icon]:px-0">
+          <SidebarGroup className="px-3">
             <SidebarGroupLabel>Library</SidebarGroupLabel>
-            <div className="absolute top-1.5 right-3.5 flex items-center gap-1 group-data-[collapsible=icon]:hidden">
+            <div className="sidebar-fade absolute top-1.5 right-3.5 flex items-center gap-1">
               {capabilities?.hostNative && data ? (
                 <SidebarServerFilter
                   currentServer={data.server}
@@ -386,7 +388,7 @@ export const DestinationSidebar = memo(
                           aria-label={label}
                           className={cn(
                             NAV_ITEM,
-                            "pr-8 group-focus-within/menu-item:pr-15 group-hover/menu-item:pr-15 data-[ambiguous=true]:h-auto! data-[ambiguous=true]:min-h-11",
+                            "pr-8 group-focus-within/menu-item:pr-15 group-hover/menu-item:pr-15 group-data-[collapsible=icon]:pr-2! data-[ambiguous=true]:h-auto! data-[ambiguous=true]:min-h-11",
                           )}
                           data-ambiguous={ambiguous}
                           isActive={active === destination.id}
@@ -435,7 +437,7 @@ export const DestinationSidebar = memo(
             </SidebarMenu>
           </SidebarGroup>
           {capabilities?.administer && (showAniList || showTransmission) ? (
-            <SidebarGroup className="px-3 group-data-[collapsible=icon]:px-0">
+            <SidebarGroup className="px-3">
               <SidebarGroupLabel>Watch</SidebarGroupLabel>
               <SidebarMenu aria-label="Watch" className="gap-px">
                 {showAniList ? (
@@ -490,7 +492,7 @@ export const DestinationSidebar = memo(
             </SidebarGroup>
           ) : null}
           {capabilities?.hostNative && data ? (
-            <SidebarGroup className="px-3 group-data-[collapsible=icon]:px-0">
+            <SidebarGroup className="px-3">
               <SidebarGroupLabel>Devices</SidebarGroupLabel>
               <SidebarMenu aria-label="Devices" className="gap-px">
                 <SidebarRemoteServers
@@ -504,8 +506,8 @@ export const DestinationSidebar = memo(
             </SidebarGroup>
           ) : null}
         </SidebarContent>
-        <SidebarFooter className="gap-2.5 px-3 pt-2 pb-3 group-data-[collapsible=icon]:px-0">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-(--line) bg-(--background) px-3 py-2.5 text-[11.5px] group-data-[collapsible=icon]:hidden">
+        <SidebarFooter className="gap-2.5 px-3 pt-2 pb-3">
+          <div className="sidebar-fade flex items-center justify-between gap-2 overflow-hidden rounded-xl border border-(--line) bg-(--background) px-3 py-2.5 text-[11.5px]">
             <span className="text-muted-foreground inline-flex min-w-0 items-center gap-2 whitespace-nowrap">
               <HardDriveIcon className="size-3.5" />
               Free space
@@ -514,11 +516,8 @@ export const DestinationSidebar = memo(
               {bytes(data?.session.freeSpace ?? null)}
             </strong>
           </div>
-          <fieldset
-            aria-label="Sidebar actions"
-            className="text-muted-foreground flex items-center gap-1.5 px-1 text-[11.5px] group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:[&_button]:size-9 [&_svg]:size-4!"
-          >
-            <span className="flex items-center gap-0.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-1">
+          <fieldset aria-label="Sidebar actions" className="text-muted-foreground [&_svg]:size-4!">
+            <span className="flex flex-wrap-reverse items-center gap-0.5">
               <ActionTooltip>
                 <Button
                   aria-current={active === "settings" ? "page" : undefined}
