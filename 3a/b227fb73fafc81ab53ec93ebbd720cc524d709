@@ -1,0 +1,31 @@
+.github/workflows/bench.yml
+  s_54826580f867cf::t_d8727a84e7a30d 46,59
+bench/README.md
+  s_54826580f867cf::t_3c496273bbe6b8 1-76
+bench/clients.py
+  s_54826580f867cf::t_d4393018ac5179 134,163-164,240-243,248-249
+bench/fleet.py
+  s_54826580f867cf::t_d08b2f7787bfb0 26-27,36-37,53,82,98,138,170,176
+bench/run.py
+  s_54826580f867cf::t_bd6498db0b3225 29,36,48,50-52,190
+bench/scenarios.py
+  s_54826580f867cf::t_4dbf7a466952ec 187,197,213,220,225,233,245,247-248,253-254,303,352,362
+bench/system.py
+  s_54826580f867cf::t_16d895e394e0c1 209,212,215,217-218,220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3ab227fb73fafc81ab53ec93ebbd720cc524d709",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
