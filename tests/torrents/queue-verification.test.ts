@@ -80,7 +80,18 @@ test("torrents that wait for a free engine slot are shown as queued and start wh
     success(await server.client.torrents.file.post({ file, paused: "true" }));
     success(await server.client.torrents({ id }).locate.post({ downloadPath: library }));
   }
-  success(await server.client.bulk.post({ action: "resume" }));
+  let resumed = false;
+  async function resumeAll() {
+    success(await server.client.bulk.post({ action: "resume" }));
+    resumed = true;
+  }
+  const resuming = resumeAll();
+  await waitFor(
+    async () => success(await server.client.state.get({ query: { detail: "false" } })),
+    () => resumed,
+    30_000,
+  );
+  await resuming;
 
   async function settledStatuses(expected: Record<string, number>) {
     const { torrents: rows } = await waitFor(
