@@ -12,6 +12,7 @@ import type { ModalProps } from "./modal-form";
 import { OpenTorrentModal } from "./open-torrent-modal";
 import { PeerModal } from "./peer-modal";
 import { RemoveTorrentModal } from "./remove-torrent-modal";
+import { RenameTorrentModal } from "./rename-torrent-modal";
 import { TrackersModal } from "./trackers-modal";
 
 export function Modal(props: ModalProps) {
@@ -30,6 +31,8 @@ export function Modal(props: ModalProps) {
       return <PeerModal {...props} modal={props.modal} />;
     case "locate":
       return <LocateTorrentModal {...props} modal={props.modal} />;
+    case "rename":
+      return <RenameTorrentModal {...props} modal={props.modal} />;
     case "remove":
       return <RemoveTorrentModal {...props} modal={props.modal} />;
     default:
@@ -43,6 +46,7 @@ export type FormModalKind =
   | { type: "open"; torrent: OpenedTorrent }
   | { type: "destination"; destination: Destination | null }
   | { type: "remove"; torrent: LibraryTorrent }
+  | { type: "rename"; torrent: LibraryTorrent; path: string }
   | { type: "trackers"; torrent: LibraryTorrentDetail }
   | { type: "locate"; torrent: LibraryTorrentDetail }
   | { type: "peer"; torrent: LibraryTorrentDetail };

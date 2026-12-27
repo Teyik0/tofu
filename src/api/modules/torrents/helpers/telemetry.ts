@@ -5,6 +5,7 @@ import { Effect, Result } from "effect";
 import type { EngineContext } from "./entries";
 import { buildDetail, summarizeTorrent } from "./entries";
 import { defaultTorrentNetwork } from "./network-model";
+import { localName } from "./projection";
 import type { DashboardState, EngineChange } from "./types";
 
 /** Change notifications, live counters and the dashboard projection of the engine state. */
@@ -163,7 +164,11 @@ export function engineTelemetry(ctx: EngineContext) {
           peerList,
           payloadUploaded,
           ...summary
-        }) => ({ ...summary, fileCount: files.length }),
+        }) => ({
+          ...summary,
+          fileCount: files.length,
+          localName: localName(files, summary.name),
+        }),
       ),
     };
   }
