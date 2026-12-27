@@ -71,3 +71,12 @@ export function changeStored(directory: string, id: string, change: (entry: Stor
   using database = databaseOf(directory);
   database.query("UPDATE torrents SET value = ? WHERE id = ?").run(JSON.stringify(entry), id);
 }
+
+export function torrentUpdates(directory: string, allowed: boolean) {
+  using database = databaseOf(directory);
+  database.run(
+    allowed
+      ? "DROP TRIGGER refuse_torrents"
+      : "CREATE TRIGGER refuse_torrents BEFORE UPDATE ON torrents BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+  );
+}
