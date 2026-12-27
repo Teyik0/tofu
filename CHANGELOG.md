@@ -17,6 +17,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 ### Changed
 
 - Render only the visible part of the torrent list, so libraries with thousands of torrents stay responsive.
+- Send live clients only the torrents that changed since their last update instead of the whole library. A client that reconnects or missed updates catches up from its own position; older clients and servers keep receiving the full list.
 - `POST /api/bulk` takes one schema per action, requires explicit ids except for pause and resume, and returns a typed result per torrent, with status 207 when some failed.
 - Rework the torrent details: a summary that follows the torrent's state, a compact piece bar, and files visible without scrolling, with playback, saving, renaming and priority on each file. Peers and trackers fit the panel without horizontal scrolling. The quick command line and the swarm map are removed; their actions are in the menu and the Settings tab.
 - Replace the libtorrent engine with the vendored zigtorrent SDK (`20261206n`): DHT discovery, per-piece progress while verifying data, and µTP, WebRTC tracker and web seed transfers on Windows.

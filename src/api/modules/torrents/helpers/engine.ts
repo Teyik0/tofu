@@ -19,6 +19,7 @@ import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
 import { buildDetail, summarizeTorrent } from "./entries";
 import { fileReads } from "./file-reads";
+import { libraryChanges } from "./library-changes";
 import { torrentMoves } from "./moves";
 import { resolveTorrentNetwork } from "./network";
 import { defaultTorrentNetwork } from "./network-model";
@@ -490,6 +491,7 @@ export async function openTorrentEngine(
     get: persistence.get,
     locate: verification.locate,
     moveQueue: queue.moveQueue,
+    libraryChanges: libraryChanges(),
     pause: controls.pause,
     previewReuse: reuse.previewReuse,
     priority: controls.setFilePriority,

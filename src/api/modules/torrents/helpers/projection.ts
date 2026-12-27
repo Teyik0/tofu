@@ -1,4 +1,5 @@
 import type { PluginState } from "../../plugins/model";
+import type { TorrentChanges } from "./library-changes";
 import type { DashboardState, TorrentDetail, TorrentSummary } from "./types";
 
 // Absolute POSIX or Windows paths embedded in engine messages.
@@ -102,6 +103,10 @@ export function libraryState(
   state: DashboardState,
   detail: TorrentDetail | null,
   server: { id: string; name: string },
+  changes: (torrents: LibraryTorrent[]) => {
+    torrentChanges: TorrentChanges;
+    torrents: LibraryTorrent[];
+  },
 ) {
   return {
     appearance: { theme: state.settings.theme },
@@ -126,7 +131,7 @@ export function libraryState(
       uploaded: state.session.uploaded,
       uploadSpeed: state.session.uploadSpeed,
     },
-    torrents: state.torrents.map(libraryTorrent),
+    ...changes(state.torrents.map(libraryTorrent)),
   };
 }
 

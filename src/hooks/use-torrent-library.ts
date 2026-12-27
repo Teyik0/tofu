@@ -93,7 +93,7 @@ export function useTorrentLibrary({
       data.torrents.filter(
         (torrent) => activeDestination === null || torrent.destinationId === activeDestination,
       ),
-    [data, activeDestination],
+    [data.torrents, activeDestination],
   );
   const counts = useMemo(() => {
     const totals: { [Id in (typeof statusFilters)[number]["id"]]: number } = {
