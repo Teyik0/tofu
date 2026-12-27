@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
@@ -309,6 +309,26 @@ export function torrentControls(
     }
   }
 
+  function beginRemoval({ detail }: Entry, deleteFiles: boolean, operationKey: string) {
+    const pending = {
+      completedAt: null,
+      createdAt: Date.now(),
+      result: JSON.stringify({ addedAt: detail.addedAt, deleteFiles }),
+      status: "pending" as const,
+    };
+    db.insert(operationReceipts)
+      .values({ ...pending, id: operationKey, kind: "remove", target: detail.id })
+      .onConflictDoUpdate({ set: pending, target: operationReceipts.id })
+      .run();
+  }
+
+  function failPendingRemoval(operationKey: string) {
+    db.update(operationReceipts)
+      .set({ completedAt: Date.now(), status: "failed" })
+      .where(and(eq(operationReceipts.id, operationKey), eq(operationReceipts.status, "pending")))
+      .run();
+  }
+
   /** Deletes the torrent's files that no other torrent claims. */
   async function deleteOwnedFiles(entry: Entry) {
     const root = await Effect.runPromise(
@@ -406,18 +426,10 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    using attempt = new DisposableStack();
     if (operationKey) {
-      db.insert(operationReceipts)
-        .values({
-          createdAt: Date.now(),
-          id: operationKey,
-          kind: "remove",
-          result: JSON.stringify({ deleteFiles }),
-          status: "pending",
-          target: id,
-        })
-        .onConflictDoNothing()
-        .run();
+      beginRemoval(entry, deleteFiles, operationKey);
+      attempt.defer(() => failPendingRemoval(operationKey));
     }
     const removed = await serial(entry, async () => {
       await stop(entry);
@@ -437,6 +449,7 @@ export function torrentControls(
 
   return {
     addPeer,
+    failPendingRemoval,
     pause,
     reannounce,
     remove,
