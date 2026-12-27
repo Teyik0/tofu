@@ -124,7 +124,11 @@ export const Detail = memo(function DetailView({
             >
               <AlertTitle>{torrentStatusLabel(torrent)}</AlertTitle>
               <AlertDescription className="[&_p]:mb-0!">
-                <p>{torrent.error}</p>
+                <p>
+                  {unfinished && !manage
+                    ? "An interrupted file operation is not finished for this torrent. The files to check are named on a device that manages Tofu."
+                    : torrent.error}
+                </p>
                 {manage && host?.storageIssue ? (
                   <ul
                     aria-label={unfinished ? "Listed files" : undefined}
