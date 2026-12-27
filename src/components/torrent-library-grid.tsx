@@ -134,7 +134,7 @@ export function LibraryGrid({
   };
   const focusRow = (index: number) => {
     if (rows[index] && scroller.current) {
-      reveal(scroller.current, index);
+      reveal(scroller.current, rows.findIndex(focusable) === index ? 0 : index);
       focusInPlace(rows[index]);
     }
   };

@@ -120,7 +120,7 @@ export function TorrentLibraryToolbar({ model }: { model: LibraryModel }) {
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <InputGroup className="ml-auto h-8 w-[230px] min-w-[140px] flex-[0_1_230px] rounded-[10px] border-(--line) bg-(--panel) @max-[1100px]/main:ml-0 @max-[1100px]/main:flex-1 dark:bg-(--panel) [&_input::-webkit-search-cancel-button]:hidden">
+      <InputGroup className="ml-auto h-8 w-[230px] min-w-[120px] flex-[0_1000_230px] rounded-[10px] border-(--line) bg-(--panel) @max-[1100px]/main:ml-0 @max-[1100px]/main:flex-1 dark:bg-(--panel) [&_input::-webkit-search-cancel-button]:hidden">
         <InputGroupInput
           aria-label="Filter torrents, categories or tags"
           className="text-[12.5px]"
@@ -462,10 +462,13 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
                         : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}
                     </span>
                     {torrent.tags.length ? (
-                      <span className="flex min-w-0 gap-1 overflow-hidden">
+                      <span
+                        className="flex h-[18px] min-w-0 shrink-[1000] flex-wrap gap-x-1 overflow-hidden @max-[560px]/library:hidden"
+                        title={torrent.tags.join(", ")}
+                      >
                         {torrent.tags.map((tag) => (
                           <span
-                            className="shrink-0 rounded-[5px] border border-(--line) bg-(--soft) px-1.5 text-[10.5px] text-(--text-secondary)"
+                            className="h-[18px] shrink-0 rounded-[5px] border border-(--line) bg-(--soft) px-1.5 text-[10.5px]/4 text-(--text-secondary)"
                             key={tag}
                           >
                             {tag}
@@ -496,7 +499,7 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
               </button>
             </GridPart>
             <TorrentActions
-              className="w-[124px] pr-3 pl-1.5 @max-[420px]/library:w-[108px]"
+              className="w-[136px] pr-3 pl-1.5 @max-[420px]/library:w-[108px]"
               model={model}
               tabIndex={context.controlTabIndex}
               torrent={torrent}
@@ -524,7 +527,16 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
               ) : (
                 <>
                   <b className="text-(--inbound)">↓ {speed(torrent.downloadSpeed)}</b>
-                  <small>{torrent.eta === null ? "—" : `${duration(torrent.eta)} left`}</small>
+                  <small>
+                    {torrent.eta === null ? (
+                      "—"
+                    ) : (
+                      <>
+                        {duration(torrent.eta)}
+                        <span className="@max-[420px]/library:hidden"> left</span>
+                      </>
+                    )}
+                  </small>
                 </>
               )}
             </TorrentActions>
@@ -585,7 +597,10 @@ function TorrentActions({
   const stopped = torrent.status === "paused" || torrent.status === "error";
   return (
     <GridPart
-      className={cn("grid shrink-0 items-center justify-items-end *:[grid-area:1/1]", className)}
+      className={cn(
+        "grid shrink-0 grid-cols-[minmax(0,1fr)] items-center justify-items-end *:[grid-area:1/1]",
+        className,
+      )}
       role="gridcell"
     >
       <span className="[&_small]:text-muted-foreground pointer-events-none flex max-w-full flex-col items-end text-right text-[12px] whitespace-nowrap tabular-nums transition-[opacity,translate] duration-150 ease-[ease] not-pointer-coarse:translate-x-[calc(var(--reveal)*-6px)] not-pointer-coarse:opacity-[calc(1-var(--reveal))] [&_b]:font-mono [&_b]:font-medium [&_small]:font-mono [&_small]:text-[11px]">
