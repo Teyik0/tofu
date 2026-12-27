@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
@@ -12,6 +12,7 @@ import { operationReceipts, torrentRecords } from "../../../../db/schema";
 import type { torrentOptionsSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, databaseFullMessage, trackerStats, trackerUrls } from "./entries";
+import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { watchTrackers } from "./stats";
@@ -67,6 +68,7 @@ async function removeEngineLeftovers(savePath: string, id: string, paths: { path
 export function torrentControls(
   ctx: EngineContext,
   parts: {
+    moves: TorrentMoves;
     paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
@@ -78,22 +80,27 @@ export function torrentControls(
   const { db, settings: engineSettings, state } = ctx;
   const { get, save } = parts.persistence;
   const { storageKey, storageReservations } = parts.paths;
+  const { dropStagedCopies } = parts.moves;
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
-  const { applyRuntimeOptions, selectFiles, serial, stop } = parts.transfers;
+  const { applyRuntimeOptions, heldProblem, selectFiles, serial, stop } = parts.transfers;
 
   async function pause(id: string) {
     const entry = get(id);
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    const paused = await serial(entry, async () => {
-      entry.paused = true;
-      entry.detail.forceStart = false;
-      entry.detail.seedLimitReached = null;
-      await stop(entry);
-    });
+    const paused = await serial(
+      entry,
+      async () => {
+        entry.paused = true;
+        entry.detail.forceStart = false;
+        entry.detail.seedLimitReached = null;
+        await stop(entry);
+      },
+      { allowHeld: true },
+    );
     if (paused instanceof ElysiaStatus) {
       return paused;
     }
@@ -370,6 +377,10 @@ export function torrentControls(
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
     state.entries.delete(id);
+    const stillHeld = new Set(
+      [...state.entries.values()].flatMap((other) => other.hold?.operationIds ?? []),
+    );
+    const abandoned = entry.hold?.operationIds.filter((held) => !stillHeld.has(held)) ?? [];
     state.dirtyEntries.delete(entry);
     state.clockedEntries.delete(entry);
     state.persistedEntries.delete(entry);
@@ -398,6 +409,10 @@ export function torrentControls(
         tx.delete(operationReceipts).where(eq(operationReceipts.id, retainedKey)).run();
       }
       tx.delete(torrentRecords).where(eq(torrentRecords.id, id)).run();
+      tx.update(operationReceipts)
+        .set({ completedAt: Date.now(), status: "failed" })
+        .where(inArray(operationReceipts.id, abandoned))
+        .run();
       if (operationKey) {
         tx.update(operationReceipts)
           .set({
@@ -431,16 +446,24 @@ export function torrentControls(
       beginRemoval(entry, deleteFiles, operationKey);
       attempt.defer(() => failPendingRemoval(operationKey));
     }
-    const removed = await serial(entry, async () => {
-      await stop(entry);
-      if (deleteFiles && entry.storageClaimed) {
-        const deleted = await deleteOwnedFiles(entry);
-        if (deleted instanceof ElysiaStatus) {
-          return deleted;
+    const removed = await serial(
+      entry,
+      async () => {
+        if (deleteFiles && entry.hold) {
+          return heldProblem(entry);
         }
-      }
-      forget(entry, deleteFiles, operationKey);
-    });
+        await stop(entry);
+        if (deleteFiles && entry.storageClaimed) {
+          const deleted = await deleteOwnedFiles(entry);
+          if (deleted instanceof ElysiaStatus) {
+            return deleted;
+          }
+        }
+        await dropStagedCopies(entry);
+        forget(entry, deleteFiles, operationKey);
+      },
+      { allowHeld: true },
+    );
     if (removed instanceof ElysiaStatus) {
       return removed;
     }

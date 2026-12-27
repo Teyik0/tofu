@@ -13,11 +13,24 @@ import type { Settings } from "./settings-model";
 import { peers } from "./stats";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
-import type { EngineChange, SpeedSample, TorrentDetail, TrackerStats } from "./types";
+import type {
+  EngineChange,
+  SpeedSample,
+  TorrentDetail,
+  TorrentStorageIssue,
+  TrackerStats,
+} from "./types";
+
+interface OperationHold {
+  error: string | null;
+  operationIds: string[];
+  storageIssue: TorrentStorageIssue | null;
+}
 
 export interface Entry {
   detail: TorrentDetail;
   filePaths: Record<string, string>;
+  hold?: OperationHold;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
@@ -39,6 +52,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   readOnly?: boolean;
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
+  hold?: OperationHold;
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
