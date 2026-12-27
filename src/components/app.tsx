@@ -52,7 +52,7 @@ export function App({
   return (
     <div className="@container/main flex h-svh min-h-0 min-w-0 flex-none flex-col overflow-hidden md:h-[calc(100svh-16px)]">
       <header className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-3.5 max-md:px-3">
-        <SidebarToggle className="md:hidden" />
+        <SidebarToggle />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h1 className="truncate text-[21px]/[1.15] font-bold tracking-[-0.03em]">
             {destination?.name ?? "All torrents"}

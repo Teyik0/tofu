@@ -2,11 +2,12 @@ import { constants, lstatSync, realpathSync, statSync } from "node:fs";
 import { access, lstat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
 import type { StorageIdentity } from "./storage";
+import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
   return cause instanceof Error && "code" in cause ? String(cause.code) : null;
@@ -28,6 +29,20 @@ export async function storedFile(path: string) {
     await access(path, constants.R_OK);
   }
   return stored;
+}
+
+export function recordedFile(entry: Entry, filePath: string, path: string) {
+  const recorded = entry.storageFiles.find((file) => file.path === filePath);
+  if (!recorded) {
+    return false;
+  }
+  const stored = lstatSync(path, { throwIfNoEntry: false });
+  return (
+    stored !== undefined &&
+    stored.ino === recorded.ino &&
+    stored.size === recorded.size &&
+    stored.mtimeMs === recorded.mtimeMs
+  );
 }
 
 /** Resolves a torrent file inside its save path, refusing traversal and symbolic links. */
@@ -125,21 +140,58 @@ export function storagePaths(ctx: EngineContext) {
     return resolvePath(root, filePath);
   }
 
+  function reachableRoot(savePath: string) {
+    const root = Effect.runSync(
+      Effect.result(Effect.try({ catch: (cause) => cause, try: () => storageKeyRoot(savePath) })),
+    );
+    return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
+  }
+
+  function verifiedOwner(entry: Entry, { downloaded, path }: FileStats, key: string) {
+    if (downloaded === 0) {
+      return false;
+    }
+    const recorded = Effect.runSync(
+      Effect.result(
+        Effect.try({ catch: (cause) => cause, try: () => recordedFile(entry, path, key) }),
+      ),
+    );
+    return Result.isFailure(recorded) || recorded.success;
+  }
+
+  function protectedKeys(entry: Entry, roots: Map<string, string>) {
+    const { files, pieces, savePath } = entry.detail;
+    const claimed = entry.storageClaimed;
+    if (!claimed && (pieces === 0 || entry.storageFiles.length === 0)) {
+      return [];
+    }
+    const root =
+      roots.get(savePath) ?? (claimed ? storageKeyRoot(savePath) : reachableRoot(savePath));
+    if (root === null) {
+      return [];
+    }
+    if (root instanceof ElysiaStatus) {
+      return root;
+    }
+    roots.set(savePath, root);
+    return files
+      .filter((file) => claimed || verifiedOwner(entry, file, resolvePath(root, file.path)))
+      .map(({ path }) => resolvePath(root, path));
+  }
+
   function storageReservations(excluded: Set<Entry>) {
-    const reserved = new Set<string>();
+    const reserved = new Map<string, Entry>();
     const roots = new Map<string, string>();
     for (const entry of state.entries.values()) {
-      if (excluded.has(entry) || !entry.storageClaimed) {
+      if (excluded.has(entry)) {
         continue;
       }
-      // Every file of an entry shares its save path, so its root is resolved once.
-      const root = roots.get(entry.detail.savePath) ?? storageKeyRoot(entry.detail.savePath);
-      if (root instanceof ElysiaStatus) {
-        return root;
+      const keys = protectedKeys(entry, roots);
+      if (keys instanceof ElysiaStatus) {
+        return keys;
       }
-      roots.set(entry.detail.savePath, root);
-      for (const file of entry.detail.files) {
-        reserved.add(resolvePath(root, file.path));
+      for (const key of keys) {
+        reserved.set(key, entry);
       }
     }
     return reserved;

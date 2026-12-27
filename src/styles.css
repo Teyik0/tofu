@@ -335,6 +335,20 @@
   }
 }
 
+/* Sidebar text keeps its place and fades, so the icons hold still while the width animates. */
+@utility sidebar-fade {
+  transition:
+    opacity 160ms ease 90ms,
+    visibility 0s;
+  [data-collapsible="icon"] & {
+    visibility: hidden;
+    opacity: 0;
+    transition:
+      opacity 80ms ease,
+      visibility 0s 80ms;
+  }
+}
+
 /* A light sweep across a progress bar while its torrent downloads. */
 @utility sheen {
   background-image: linear-gradient(110deg, transparent 30%, #ffffff55 50%, transparent 70%);

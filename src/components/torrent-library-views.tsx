@@ -664,8 +664,7 @@ function TorrentActions({
 const videoFile = /\.(?:avi|m2ts|m4v|mkv|mov|mp4|mpe?g|ts|webm|wmv)$/iu;
 const indentGuide =
   "relative w-5 shrink-0 self-stretch before:absolute before:inset-y-0 before:left-[9.5px] before:border-(--line) before:border-l";
-const DISCLOSURE =
-  "text-muted-foreground hover:text-foreground relative z-1 grid size-5 shrink-0 place-items-center rounded-md hover:bg-(--surface-hover)";
+const DISCLOSURE = "text-muted-foreground relative z-1 size-5";
 
 /** The thread folders as tree roots, their torrents as nodes, and each torrent's files on demand. */
 export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
@@ -756,12 +755,13 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
               )}
             >
               <GridPart className="flex shrink-0 items-center gap-1.5" role="gridcell">
-                <button
+                <Button
                   aria-label={`${row.expanded ? "Collapse" : "Expand"} ${row.name}`}
                   className={DISCLOSURE}
                   onClick={() => toggle(row.key)}
+                  size="icon-xs"
                   tabIndex={-1}
-                  type="button"
+                  variant="ghost"
                 >
                   <ChevronRightIcon
                     className={cn(
@@ -769,7 +769,7 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
                       row.expanded && "rotate-90",
                     )}
                   />
-                </button>
+                </Button>
                 <SelectCell
                   className="size-4"
                   context={context}
@@ -825,12 +825,13 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
               {expanded === undefined ? (
                 <span aria-hidden="true" className={cn("shrink-0", row.nested ? "w-5" : "w-2.5")} />
               ) : (
-                <button
+                <Button
                   aria-label={`${expanded ? "Hide" : "Show"} files of ${torrent.name}`}
                   className={DISCLOSURE}
                   onClick={() => toggle(row.key)}
+                  size="icon-xs"
                   tabIndex={-1}
-                  type="button"
+                  variant="ghost"
                 >
                   <ChevronRightIcon
                     className={cn(
@@ -838,7 +839,7 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
                       expanded && "rotate-90",
                     )}
                   />
-                </button>
+                </Button>
               )}
               <SelectCell
                 className="size-4"
