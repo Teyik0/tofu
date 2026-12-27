@@ -1,0 +1,21 @@
+tests/helpers/torrent-files.ts
+  s_54826580f867cf::t_65bf4506f9a1e1 1-44
+tests/torrents/ownership.test.ts
+  s_54826580f867cf::t_b564fa51f73e44 1-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4056372e149bf460eec35511855e0e18d6bdf860",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
