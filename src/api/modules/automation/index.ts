@@ -37,13 +37,19 @@ export const automationPlugin = new Elysia({
     ({ automation, body }) =>
       interpretLocally(body.query, body.destinationId, automation.snapshot().preferences),
   )
-  .post("/automations/preview", { body: draft, idempotent: false }, ({ releaseAutomation, body }) =>
-    Effect.runPromise(releaseAutomation.preview(body)),
+  .post(
+    "/automations/preview",
+    { body: draft, idempotent: false },
+    ({ body, releaseAutomation, request, server }) => {
+      server?.timeout(request, 0);
+      return Effect.runPromise(releaseAutomation.preview(body));
+    },
   )
   .post(
     "/automations",
     { body: draft },
-    async ({ automation, releaseAutomation, body, mutation, invalidate }) => {
+    async ({ automation, releaseAutomation, body, mutation, invalidate, request, server }) => {
+      server?.timeout(request, 0);
       invalidate({ path: "/", type: "layout" });
       const prepared = await Effect.runPromise(releaseAutomation.prepareRule(null, body));
       if (prepared instanceof ElysiaStatus) {
@@ -74,8 +80,13 @@ export const automationPlugin = new Elysia({
     automation.refreshState();
     return result;
   })
-  .post("/automations/:id/run", { idempotent: false }, ({ releaseAutomation, params }) =>
-    Effect.runPromise(releaseAutomation.run(params.id)),
+  .post(
+    "/automations/:id/run",
+    { idempotent: false },
+    ({ params, releaseAutomation, request, server }) => {
+      server?.timeout(request, 0);
+      return Effect.runPromise(releaseAutomation.run(params.id));
+    },
   )
   .post(
     "/automation-decisions/:id/approve",

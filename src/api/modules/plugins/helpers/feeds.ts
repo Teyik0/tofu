@@ -210,13 +210,13 @@ export const parseRss = Effect.fn("Feeds.parseRss")(function* (
   }
   const items = document.rss.channel.item;
   return asArray(items).flatMap((item) => {
-    const downloadUrl = item.enclosure?.["@url"] ?? item.link;
-    if (typeof item.title !== "string" || !validDownload(downloadUrl)) {
-      return [];
-    }
     const attributes = asArray(item["torznab:attr"]);
     const attribute = (name: string) =>
       attributes.find((entry) => entry["@name"] === name)?.["@value"];
+    const downloadUrl = item.enclosure?.["@url"] ?? item.link ?? attribute("magneturl");
+    if (typeof item.title !== "string" || !validDownload(downloadUrl)) {
+      return [];
+    }
     const guid = typeof item.guid === "string" ? item.guid : item.guid?.["#text"];
     return [
       {
