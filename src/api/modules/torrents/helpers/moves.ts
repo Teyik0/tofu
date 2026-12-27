@@ -107,7 +107,7 @@ export function torrentMoves(
   const { db, options: engineOptions, settings: engineSettings, state } = ctx;
   const { config, get, save, storeDestination, writeDestination } = parts.persistence;
   const { libraryFiles, storageKey, storageReservations } = parts.paths;
-  const { startTorrent } = parts.queue;
+  const { startAdmitted } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
   const { cancelRanges, serial, settleJournal, stop } = parts.transfers;
@@ -946,7 +946,7 @@ export function torrentMoves(
         entry.moving = false;
       }
       await Promise.all(
-        move.running.filter((entry) => !entry.torrent).map((entry) => startTorrent(entry)),
+        move.running.filter((entry) => !entry.torrent).map((entry) => startAdmitted(entry)),
       );
       changed("state");
     });

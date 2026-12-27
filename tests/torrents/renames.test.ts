@@ -309,3 +309,54 @@ test("startup rolls back unpublished rename paths and completes committed rename
     source.bytes,
   );
 });
+
+test("a queue pass during the restart after a rename leaves the torrent running", async () => {
+  await using app = await application();
+  const { client } = await app.start();
+  const folder = join(app.downloadPath, "Season");
+  await mkdir(folder);
+  await Promise.all(
+    Array.from({ length: 100 }, (_, index) =>
+      Bun.write(
+        join(folder, `Episode ${index} with a long name that widens the metadata.txt`),
+        `${index}`,
+      ),
+    ),
+  );
+  const created = success(
+    await client["torrent-creation"].post({
+      comment: "",
+      path: folder,
+      pieceSize: "auto",
+      private: false,
+      startSeeding: true,
+      trackers: [],
+    }),
+  );
+  const { infoHash } = await parseTorrent(new Uint8Array(await created.torrent.arrayBuffer()));
+  const torrent = client.torrents({ id: infoHash });
+  await waitFor(
+    async () => success(await torrent.get()),
+    (detail) => detail.status === "seeding",
+  );
+  const renaming = new AbortController();
+  let passes = 0;
+  const reconcile = async () => {
+    while (!renaming.signal.aborted) {
+      // biome-ignore lint/performance/noAwaitInLoops: Each queue pass follows the previous one.
+      await torrent.queue.post({ position: "top" });
+      passes += 1;
+    }
+  };
+  const reconciling = [reconcile(), reconcile(), reconcile(), reconcile()];
+  const renamed = await torrent.rename.post({ name: "Renamed season", path: "Season" });
+  renaming.abort();
+  await Promise.all(reconciling);
+  success(renamed);
+  expect(passes).toBeGreaterThan(reconciling.length);
+  const { error, status } = await waitFor(
+    async () => success(await torrent.get()),
+    (detail) => detail.error !== null || detail.status === "seeding",
+  );
+  expect({ error, status }).toEqual({ error: null, status: "seeding" });
+});
