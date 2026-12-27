@@ -226,7 +226,7 @@ test("other devices use Torznab indexers without receiving the API key", async (
       transport: "proxy",
     }),
   );
-  const pair = async (secret: string) => {
+  const pairedCookie = async (secret: string) => {
     const paired = await client.auth.pair.post(
       {
         kind: "browser",
@@ -237,11 +237,10 @@ test("other devices use Torznab indexers without receiving the API key", async (
       { headers: { origin: url } },
     );
     success(paired);
-    return treaty<Api>(url, {
-      headers: { cookie: sessionCookie(paired.response), origin: url },
-    }).api;
+    return sessionCookie(paired.response);
   };
-  const manager = await pair(management.secret);
+  const device = (cookie: string) => treaty<Api>(url, { headers: { cookie, origin: url } }).api;
+  const manager = device(await pairedCookie(management.secret));
   expect((await manager.plugins.torznab.get()).status).toBe(403);
   expect((await manager.plugins.torznab.post(input)).status).toBe(403);
   expect((await manager.plugins.torznab({ id: indexer.id }).put(input)).status).toBe(403);
@@ -250,7 +249,7 @@ test("other devices use Torznab indexers without receiving the API key", async (
   expect(found.releases).toHaveLength(1);
   expect(JSON.stringify(found)).not.toContain(torznabKey);
   expect(JSON.stringify(found)).not.toContain(upstream.origin);
-  const administrator = await pair(administration.secret);
+  const administrator = device(await pairedCookie(administration.secret));
   expect(success(await administrator.plugins.torznab.get())).toEqual([indexer]);
   const snapshot = JSON.stringify(success(await administrator.automation.get()));
   expect(snapshot).toContain("Private indexer");

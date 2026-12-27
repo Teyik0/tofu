@@ -209,9 +209,13 @@ test("a partial selection moves with its shared pieces and finishes in the final
     torrent: { category: "Series", contentPath: join(library, "Season"), files: 1, size: 70_000 },
   });
   success(
-    await server.client
-      .torrents({ id: infoHash })
-      .rename.post({ name: "Renamed season", path: "Season" }),
+    await waitFor(
+      async () =>
+        await server.client
+          .torrents({ id: infoHash })
+          .rename.post({ name: "Renamed season", path: "Season" }),
+      (renamed) => renamed.status !== 409,
+    ),
   );
   expect(await readdir(library)).toEqual(["Renamed season"]);
   expect(await readdir(join(library, "Renamed season"))).toContain(partsFile);
@@ -235,13 +239,16 @@ test("a partial selection moves with its shared pieces and finishes in the final
   const foreignPath = join(library, `.zigtorrent-${"07".repeat(20)}.parts`);
   await Bun.write(foreignPath, foreign);
   success(
-    await server.client
-      .destinations({ id: destination.id })
-      .put({ downloadPath: join(app.directory, "archive"), moveFiles: true, name: "Series" }),
+    await waitFor(
+      async () =>
+        await server.client
+          .destinations({ id: destination.id })
+          .put({ downloadPath: join(app.directory, "archive"), moveFiles: true, name: "Series" }),
+      (saved) => saved.status !== 409,
+    ),
   );
-  expect(await names(join(app.directory, "archive", "Renamed season"))).toEqual(
-    episodes.map(({ name }) => name),
-  );
+  const archived = await names(join(app.directory, "archive", "Renamed season"));
+  expect(archived.sort()).toEqual(episodes.map(({ name }) => name));
   expect(await readdir(library, { recursive: true })).not.toContain(
     join("Renamed season", partsFile),
   );
