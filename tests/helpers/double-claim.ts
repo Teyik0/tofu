@@ -64,3 +64,10 @@ export function addAgainAsVersion060(
       .run(JSON.stringify(owner), ownerId);
   })();
 }
+
+export function changeStored(directory: string, id: string, change: (entry: StoredEntry) => void) {
+  const entry = JSON.parse(storedTorrent(directory, id).value) as StoredEntry;
+  change(entry);
+  using database = databaseOf(directory);
+  database.query("UPDATE torrents SET value = ? WHERE id = ?").run(JSON.stringify(entry), id);
+}

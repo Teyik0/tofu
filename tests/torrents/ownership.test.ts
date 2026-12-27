@@ -184,3 +184,25 @@ test("a claimed file stays claimed while its folder is away, replaced or mounted
   await expectRefused(mount);
   await expectRefused(drive);
 }, 30_000);
+
+test.skipIf(process.platform === "linux").each([
+  { claimed: "Movie.mkv", form: "case", other: "movie.mkv" },
+  {
+    claimed: "Caf\u00E9.mkv",
+    form: "Unicode form",
+    other: "Cafe\u0301.mkv",
+  },
+])("a claimed file stays refused under a name of another $form", async ({ claimed, other }) => {
+  const owner = await torrentFile(claimed);
+  const locating = await torrentFile(other);
+  await using app = await application();
+  const { client } = await app.start();
+  const library = join(app.directory, "library");
+  await Bun.write(join(library, owner.name), owner.bytes);
+  await addPaused(client, owner);
+  await addPaused(client, locating);
+  success(await client.torrents({ id: owner.id }).locate.post({ downloadPath: library }));
+  const located = await client.torrents({ id: locating.id }).locate.post({ downloadPath: library });
+  expect(located.error).toMatchObject(claimedByAnotherTorrent);
+  expect(await Bun.file(join(library, owner.name)).bytes()).toEqual(new Uint8Array(owner.bytes));
+});
