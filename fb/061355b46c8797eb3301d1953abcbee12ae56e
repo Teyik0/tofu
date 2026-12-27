@@ -1,0 +1,27 @@
+bench/report.py
+  s_54826580f867cf::t_3fc8c005f04542 36,53,57,117-118
+bench/run.py
+  s_54826580f867cf::t_3fc8c005f04542 44-48,58,87
+.github/workflows/bench.yml
+  s_54826580f867cf::t_3fc8c005f04542 5-6,13,18-20,44,55,59,62-67,75-80,102,171-186,190,227-230,234,244,247
+bench/scenarios.py
+  s_54826580f867cf::t_3fc8c005f04542 110,123-124,132
+bench/clients.py
+  s_54826580f867cf::t_3fc8c005f04542 130,146,248-253,360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb061355b46c8797eb3301d1953abcbee12ae56e",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
