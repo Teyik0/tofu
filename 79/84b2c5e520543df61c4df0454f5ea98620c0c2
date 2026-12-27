@@ -1,0 +1,20 @@
+.github/verify/diag.mjs.txt
+  h_a2cbd1b0e3ae6e 1-33
+.github/verify/screens.mjs.txt
+  h_a2cbd1b0e3ae6e 1-567
+.github/verify/sqlite.mjs.txt
+  h_a2cbd1b0e3ae6e 1-33
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 1-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7984b2c5e520543df61c4df0454f5ea98620c0c2",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
