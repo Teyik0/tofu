@@ -477,6 +477,7 @@ export function torrentStart(
     entry.torrent = torrent;
     applyRuntimeOptions(entry);
     watchTorrent(entry, torrent, checking, expected);
+    torrent.refreshOnceObserved();
   }
 
   return { attachTorrent, startableClient };

@@ -673,6 +673,7 @@ export class NativeTorrent extends EventEmitter {
   private verifiedPieces = -1;
   private wantedDone = -1n;
   private trackersDue = true;
+  private refreshing = false;
 
   constructor(client: NativeClient, parsed: ParsedTorrent, options: TorrentOptions) {
     super();
@@ -939,12 +940,25 @@ export class NativeTorrent extends EventEmitter {
     });
   }
 
+  refreshOnceObserved() {
+    setImmediate(() => this.background(() => this.refresh()));
+  }
+
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Publish one coherent engine status before emitting lifecycle events.
   async refresh() {
     const { handle } = this;
     if (handle === null || this.destroyed) {
       return;
     }
+    if (this.refreshing) {
+      this.due = true;
+      return;
+    }
+    this.refreshing = true;
+    using reading = new DisposableStack();
+    reading.defer(() => {
+      this.refreshing = false;
+    });
     const { engine } = this.client;
     this.due = false;
     const status = await engine.torrent_status(handle);
@@ -970,7 +984,7 @@ export class NativeTorrent extends EventEmitter {
           await this.loadMetadata(handle);
         }
         await this.admit();
-        this.due = true;
+        await this.refresh();
       });
       return;
     }
