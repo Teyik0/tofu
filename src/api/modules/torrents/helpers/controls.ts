@@ -6,10 +6,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
-import type * as v from "valibot";
+import * as v from "valibot";
 
 import { operationReceipts, torrentRecords } from "../../../../db/schema";
 import type { torrentOptionsSchema } from "../model";
+import { torrentOrganizationSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
@@ -104,7 +105,7 @@ export function torrentControls(
     if (paused instanceof ElysiaStatus) {
       return paused;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -130,7 +131,7 @@ export function torrentControls(
     if (resumed instanceof ElysiaStatus) {
       return resumed;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -177,9 +178,28 @@ export function torrentControls(
     if (updated instanceof ElysiaStatus) {
       return updated;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
+    }
+    return { ok: true };
+  }
+
+  async function editTags(id: string, input: { add: string[]; remove: string[] }) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const edited = await serial(entry, () => {
+      const kept = entry.detail.tags.filter((tag) => !input.remove.includes(tag));
+      const tags = [...new Set([...kept, ...input.add])];
+      if (!v.is(torrentOrganizationSchema.entries.tags, tags)) {
+        return problem(409, { detail: "A torrent can have at most 64 tags" });
+      }
+      entry.detail.tags = tags;
+    });
+    if (edited instanceof ElysiaStatus) {
+      return edited;
     }
     return { ok: true };
   }
@@ -291,6 +311,7 @@ export function torrentControls(
     for (const row of entry.detail.trackers) {
       row.status = "announcing";
     }
+    changed("state");
     return { ok: true };
   }
 
@@ -375,10 +396,10 @@ export function torrentControls(
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
     state.entries.delete(id);
-    const stillHeld = new Set(
-      [...state.entries.values()].flatMap((other) => other.hold?.operationIds ?? []),
+    const abandoned = (entry.hold?.operationIds ?? []).filter(
+      (held) =>
+        ![...state.entries.values()].some((other) => other.hold?.operationIds.includes(held)),
     );
-    const abandoned = entry.hold?.operationIds.filter((held) => !stillHeld.has(held)) ?? [];
     state.dirtyEntries.delete(entry);
     state.clockedEntries.delete(entry);
     state.persistedEntries.delete(entry);
@@ -448,7 +469,7 @@ export function torrentControls(
       entry,
       async () => {
         if (deleteFiles && entry.hold) {
-          return heldProblem(entry);
+          return heldProblem();
         }
         await stop(entry);
         if (deleteFiles && entry.storageClaimed) {
@@ -470,6 +491,7 @@ export function torrentControls(
 
   return {
     addPeer,
+    editTags,
     failPendingRemoval,
     pause,
     reannounce,

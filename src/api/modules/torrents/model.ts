@@ -96,9 +96,62 @@ export const torrentOrganizationSchema = v.strictObject({
   ),
 });
 
-export const bulkActionSchema = v.strictObject({
-  action: v.union([v.literal("pause"), v.literal("resume")]),
-  ids: v.optional(v.pipe(v.array(v.string()), v.maxLength(1000))),
+const bulkIdsSchema = v.pipe(
+  v.array(v.pipe(v.string(), v.maxLength(128))),
+  v.minLength(1),
+  v.maxLength(10_000),
+);
+
+export const bulkActionSchema = v.variant("action", [
+  v.strictObject({
+    action: v.picklist(["pause", "resume"]),
+    ids: v.optional(bulkIdsSchema),
+  }),
+  v.strictObject({ action: v.picklist(["verify", "announce"]), ids: bulkIdsSchema }),
+  v.strictObject({
+    action: v.literal("category"),
+    categoryId: torrentOrganizationSchema.entries.categoryId,
+    ids: bulkIdsSchema,
+  }),
+  v.strictObject({
+    action: v.literal("tags"),
+    add: torrentOrganizationSchema.entries.tags,
+    ids: bulkIdsSchema,
+    remove: torrentOrganizationSchema.entries.tags,
+  }),
+  v.strictObject({
+    action: v.literal("remove"),
+    deleteFiles: v.boolean(),
+    torrents: v.pipe(
+      v.array(v.strictObject({ addedAt: v.number(), id: v.pipe(v.string(), v.maxLength(128)) })),
+      v.minLength(1),
+      v.maxLength(10_000),
+    ),
+  }),
+]);
+
+export type BulkAction = v.InferOutput<typeof bulkActionSchema>;
+
+export type BulkResult =
+  | { id: string; outcome: "done" | "started" }
+  | { detail: string; id: string; outcome: "failed"; status: number };
+
+export const tagListInputSchema = v.pipe(
+  v.string(),
+  v.transform((value) => [
+    ...new Set(
+      value
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    ),
+  ]),
+  torrentOrganizationSchema.entries.tags,
+);
+
+export const bulkTagsFormSchema = v.strictObject({
+  add: tagListInputSchema,
+  remove: torrentOrganizationSchema.entries.tags,
 });
 
 export const addTorrentFormSchema = v.pipe(
@@ -167,6 +220,7 @@ export const openTorrentFormSchema = v.strictObject({
   paused: v.boolean(),
   trackers: v.string(),
 });
+export const categoryFormSchema = v.strictObject({ categoryId: v.string() });
 export const removeTorrentFormSchema = v.strictObject({ removeFiles: v.boolean() });
 
 export const torrentCreationSchema = v.strictObject({

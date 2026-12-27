@@ -388,7 +388,7 @@ export function torrentAdd(
         .where(eq(operationReceipts.id, options.operationKey))
         .run();
     }
-    const queued = await reconcileQueue();
+    const queued = await reconcileQueue(id);
     if (queued instanceof ElysiaStatus) {
       return queued;
     }

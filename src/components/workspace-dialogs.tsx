@@ -2,6 +2,7 @@ import { useRouter } from "@teyik0/furin/link";
 import { useAtom } from "jotai";
 
 import type { LiveState } from "../api/modules/torrents/helpers/projection";
+import { useLibraryRefresh } from "../hooks/use-library-refresh";
 import { showDestination, showTorrent } from "../lib/navigation";
 import { modalAtom } from "../state/workspace";
 import { AutomationCenter } from "./automation/automation-center";
@@ -12,6 +13,9 @@ import { Modal } from "./modals/modal";
 function operationKey(modal: FormModalKind) {
   if ("torrent" in modal) {
     return `${modal.type}:${modal.torrent.id}`;
+  }
+  if ("torrents" in modal) {
+    return `${modal.type}:${modal.torrents[0]?.id}:${modal.torrents.length}`;
   }
   if (modal.type === "destination") {
     return `destination:${modal.destination?.id ?? "new"}`;
@@ -30,13 +34,19 @@ export function WorkspaceDialogs({
   activeDestination: string | null;
 }) {
   const router = useRouter();
+  const refreshLibrary = useLibraryRefresh();
   const [modal, open] = useAtom(modalAtom);
   const close = () => open(null);
   const done = async (id: string | null, destinationId: string | null) => {
     if (id) {
       await showTorrent(router, dashboard.server.id, destinationId ?? activeDestination, id);
-    } else if (modal?.type === "remove" && modal.torrent.id === router.search.torrent) {
+    } else if (
+      modal?.type === "remove" &&
+      modal.torrents.some((torrent) => torrent.id === router.search.torrent)
+    ) {
       await showTorrent(router, dashboard.server.id, activeDestination, undefined);
+    } else if (modal && ("torrent" in modal || "torrents" in modal)) {
+      await refreshLibrary();
     } else {
       await showDestination(router, dashboard.server.id, destinationId, activeDestination);
     }
