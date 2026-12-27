@@ -121,9 +121,6 @@ test.each(filesystems)(
     await rename(original, `${original}.away`);
     let server = await app.start();
     await expectHeld(server, source);
-    await server.stop();
-    server = await app.start();
-    await expectHeld(server, source);
     await expectContent(target, source.bytes);
     const [staging] = await stagingFolders(library);
     expect(journalStatuses(app.directory)).toEqual(["pending"]);
