@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { copyFile, link, lstat, mkdir, mkdtemp } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
 import type { DetachJournal } from "../../src/api/modules/torrents/model";
@@ -69,6 +69,19 @@ export function receiptUpdates(directory: string, allowed: boolean) {
   );
 }
 
+export function renumberVolume(directory: string) {
+  using database = databaseOf(directory);
+  database.run(
+    `UPDATE operation_receipts SET result = json_set(result, '$.files[0].dev', -1,
+      '$.files[0].source.dev', -1, '$.files[0].copy.dev', -1) WHERE status = 'pending'`,
+  );
+}
+
+export function markShared(directory: string) {
+  using database = databaseOf(directory);
+  database.run("UPDATE torrents SET value = json_set(value, '$.readOnly', json('true'))");
+}
+
 export async function interruptedMove(directory: string, ids: string[], committed = true) {
   using database = databaseOf(directory);
   const savePath = join(directory, "moved");
@@ -96,30 +109,33 @@ export async function interruptedMove(directory: string, ids: string[], committe
   return files;
 }
 
-export async function committedDetach(directory: string, id: string) {
+export async function committedDetach(directory: string, id: string, extra: string[] = []) {
   using database = databaseOf(directory);
   const { file, stored } = storedTorrent(database, id);
   const previousRoot = stored.detail.savePath;
   const root = await mkdtemp(join(previousRoot, ".tofu-private-"));
   const source = join(previousRoot, file.path);
   const target = join(root, file.path);
-  await copyFile(source, target);
-  const [copied, original, privateFolder, sharedFolder] = await Promise.all(
-    [target, source, root, previousRoot].map((path) => lstat(path)),
+  const files = await Promise.all(
+    [file.path, ...extra].map(async (path) => {
+      const [original, copy] = [join(previousRoot, path), join(root, path)];
+      await mkdir(dirname(copy), { recursive: true });
+      await copyFile(original, copy);
+      const [copied, { dev, ino, mtimeMs, size }] = await Promise.all([
+        lstat(copy),
+        lstat(original),
+      ]);
+      return {
+        copy: { dev: copied.dev, ino: copied.ino },
+        path,
+        source: { dev, ino, mtimeMs, size },
+      };
+    }),
   );
-  if (!(copied && original && privateFolder && sharedFolder)) {
-    throw new Error("The recovery fixture could not read its files");
-  }
-  const { dev, ino, mtimeMs, size } = original;
+  const [privateFolder, sharedFolder] = await Promise.all([lstat(root), lstat(previousRoot)]);
   const result: DetachJournal = {
     committed: true,
-    files: [
-      {
-        copy: { dev: copied.dev, ino: copied.ino },
-        path: file.path,
-        source: { dev, ino, mtimeMs, size },
-      },
-    ],
+    files,
     previousRoot,
     previousRootIdentity: { dev: sharedFolder.dev, ino: sharedFolder.ino },
     root,

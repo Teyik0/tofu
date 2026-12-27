@@ -1,7 +1,6 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
@@ -129,13 +128,17 @@ export function torrentVerification(
   ) {
     const observed = await Effect.runPromise(Effect.result(inspectReuseFile(root, path)));
     if (Result.isFailure(observed)) {
-      return { kept: false, missing: missingPath(observed.failure) };
+      const missing = missingPath(observed.failure);
+      if (!missing && "code" in observed.failure) {
+        throw observed.failure;
+      }
+      return { kept: false, missing };
     }
-    const { dev, ino, mtimeMs, size } = observed.success;
-    const kept = isDeepStrictEqual(
-      { dev, ino, mtimeMs, size, ...expected },
-      { dev, ino, mtimeMs, size },
-    );
+    const { ino, mtimeMs, size } = { ...observed.success, ...expected };
+    const kept =
+      ino === observed.success.ino &&
+      mtimeMs === observed.success.mtimeMs &&
+      size === observed.success.size;
     return { kept, missing: false };
   }
 

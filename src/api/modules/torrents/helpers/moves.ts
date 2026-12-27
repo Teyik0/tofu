@@ -563,6 +563,25 @@ export function torrentMoves(
     return resolved;
   }
 
+  function sharesFiles({ detail }: Entry) {
+    return detail.files.some((file) => {
+      const path = storagePath(detail.savePath, file.path);
+      return (
+        !(path instanceof ElysiaStatus) &&
+        (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
+      );
+    });
+  }
+
+  function refreshSharing(entries: Entry[]) {
+    for (const entry of entries) {
+      if (entry.readOnly) {
+        entry.readOnly = sharesFiles(entry);
+        save(entry);
+      }
+    }
+  }
+
   /** Reconcile a persisted move using inode ownership before removing any old or published copy. */
   async function reconcileMove(id: string, unfinished: Map<Entry, Unsettled[]>) {
     const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
@@ -570,6 +589,11 @@ export function torrentMoves(
       return;
     }
     const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
+    if (!(journal.committed || (await storedFile(dirname(journal.staging))))) {
+      return problem(409, {
+        detail: "The destination folder is unavailable. Connect its drive, then restart Tofu.",
+      });
+    }
     const [current, stale] = journal.committed
       ? (["target", "source"] as const)
       : (["source", "target"] as const);
@@ -594,6 +618,11 @@ export function torrentMoves(
         }
         return unsettled;
       }),
+    );
+    refreshSharing(
+      journal.files
+        .flatMap((file) => library.get(file[current]) ?? [])
+        .filter((entry) => !unfinished.has(entry)),
     );
     const failure = results.find((result) => result.status === "rejected");
     if (failure) {
