@@ -1,0 +1,14 @@
+tests/torrents/timing.test.ts
+  h_a2cbd1b0e3ae6e 1-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "289468ff74ca9ae3221b5f5873e60951e0cfbf30",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
