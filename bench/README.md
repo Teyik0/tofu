@@ -20,17 +20,17 @@ python3 bench/report.py <directory with results-*.json>
 
 ## Setup
 
-| Part        | Choice                                                                                       |
-| ----------- | -------------------------------------------------------------------------------------------- |
-| Tofu        | The production server bundle of the checked-out commit, without the desktop window             |
-| qBittorrent | A pinned static `qbittorrent-nox` release, verified by SHA-256                                 |
-| Control     | Ubuntu's older glibc `qbittorrent-nox`, tuned, in the transfer cases: the static build links musl |
-| Peers       | libtorrent-rasterbar from the Ubuntu packages, one session and one IP address per peer         |
-| Tracker     | opentracker from the Ubuntu packages, restarted before every sample                            |
-| Network     | Two network namespaces joined by one veth pair, with no route to the internet                  |
-| Latency     | `tc netem`, half of the round trip on each side; the measured RTT is stored with the results   |
-| CPU         | The client and the peers are pinned to different physical cores                                |
-| Payloads    | Random bytes generated from fixed seeds; every completed download is checked with SHA-256       |
+| Part        | Choice                                                                                              |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| Tofu        | The production server bundle of the checked-out commit, without the desktop window                  |
+| qBittorrent | A pinned static `qbittorrent-nox` release, verified by SHA-256                                      |
+| Control     | Ubuntu's older glibc `qbittorrent-nox`, tuned, in the transfer cases: the static build links musl   |
+| Peers       | libtorrent-rasterbar from the Ubuntu packages, one session and one IP address per peer              |
+| Tracker     | opentracker from the Ubuntu packages, restarted before every sample                                 |
+| Network     | Two network namespaces joined by one veth pair, with no route to the internet                       |
+| Latency     | `tc netem`, half of the round trip on each side; the measured RTT is stored with the results        |
+| CPU         | The client and the peers are pinned to different physical cores                                     |
+| Payloads    | Random bytes generated from fixed seeds; every completed download is checked with SHA-256           |
 | Storage     | Transfers use a memory file system, except the `disk` case; seeded libraries are on the runner disk |
 
 DHT, local discovery and port mapping are off in both clients. The peers accept TCP and uTP.
