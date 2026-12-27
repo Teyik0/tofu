@@ -203,6 +203,9 @@ test.skipIf(process.platform === "linux").each([
   await addPaused(client, locating);
   success(await client.torrents({ id: owner.id }).locate.post({ downloadPath: library }));
   const located = await client.torrents({ id: locating.id }).locate.post({ downloadPath: library });
-  expect(located.error).toMatchObject(claimedByAnotherTorrent);
+  expect(located.error).toMatchObject({
+    status: 409,
+    value: { detail: expect.stringContaining(owner.id.slice(0, 8)) },
+  });
   expect(await Bun.file(join(library, owner.name)).bytes()).toEqual(new Uint8Array(owner.bytes));
 });

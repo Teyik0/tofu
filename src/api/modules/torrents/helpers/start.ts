@@ -11,7 +11,7 @@ import { buildDetail, canonicalPath } from "./entries";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
-import { localName } from "./projection";
+import { torrentLabel } from "./projection";
 import { watchTrackers } from "./stats";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
@@ -118,8 +118,7 @@ export function torrentStart(
       }
       const owner = reserved.get(key);
       if (owner) {
-        const { files, id, name } = owner.detail;
-        return `The file ${canonicalPath(file.path)} is already used by another torrent: ${localName(files, name)} (${id.slice(0, 8)}). Remove one of the two torrents and keep its files, then resume the other one.`;
+        return `The file ${canonicalPath(file.path)} is already used by another torrent: ${torrentLabel(owner.detail)}. Remove one of the two torrents and keep its files, then resume the other one.`;
       }
       const path = storagePath(entry.detail.savePath, file.path);
       if (path instanceof ElysiaStatus) {

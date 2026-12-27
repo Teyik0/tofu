@@ -20,7 +20,7 @@ import { entryStatus } from "./entries";
 import type { JournaledFile, Unsettled } from "./interrupted-files";
 import { dropStagedCopy, interruptedFileReasons, settleMovedFile } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
-import { localName } from "./projection";
+import { localName, torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories, renamedPaths } from "./renames";
 import type { StorageIdentity } from "./storage";
@@ -541,8 +541,9 @@ export function torrentMoves(
     }
     const conflict = conflictingFile(planned, reserved.has);
     if (conflict) {
+      const owner = reserved.get(conflict.sourceKey) ?? reserved.get(conflict.targetKey);
       return problem(409, {
-        detail: `The file ${conflict.file.path} is already used by another torrent. Choose another folder.`,
+        detail: `The file ${conflict.file.path} is already used by another torrent${owner ? `: ${torrentLabel(owner.detail)}` : ""}. Choose another folder.`,
       });
     }
     for (const entry of entries) {

@@ -14,7 +14,7 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
-import { localName } from "./projection";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
@@ -29,8 +29,7 @@ const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
 
 function deletionDoubt(path: string, evidence: "changed" | "verified", other: Entry | undefined) {
   if (other) {
-    const { files, id, name } = other.detail;
-    return `The file ${path} may belong to another torrent: ${localName(files, name)} (${id.slice(0, 8)}). Remove that torrent and keep its files, or remove this one and keep its files.`;
+    return `The file ${path} may belong to another torrent: ${torrentLabel(other.detail)}. Remove that torrent and keep its files, or remove this one and keep its files.`;
   }
   return evidence === "changed"
     ? `The file ${path} changed since this torrent used it. Remove the torrent and keep its files.`

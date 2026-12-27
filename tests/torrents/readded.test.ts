@@ -76,7 +76,9 @@ test.each([
     }).toMatchObject({
       addedAgain: {
         status: 409,
-        value: { detail: "These files are already used by another torrent" },
+        value: {
+          detail: expect.stringContaining("already used by another torrent: Shared.bin"),
+        },
       },
       deleted: 404,
       fileKept: true,
