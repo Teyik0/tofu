@@ -1,0 +1,19 @@
+src/api/modules/torrents/helpers/add.ts
+  s_30bfe1abdccc68::t_a39047fc20f5e3 255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4c5adb1dfad17712741b1ae06e993899f5e07d3c",
+  "prompts": {},
+  "sessions": {
+    "s_30bfe1abdccc68": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5efc0571-617b-4f7f-8121-cd4e660e33ce",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
