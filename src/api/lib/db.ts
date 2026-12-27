@@ -33,6 +33,7 @@ export const databaseLayer = Layer.effect(
       db.run(sql`PRAGMA busy_timeout = 5000`);
       db.run(sql`PRAGMA journal_mode = WAL`);
       db.run(sql`PRAGMA synchronous = FULL`);
+      db.run(sql`PRAGMA fullfsync = ON`);
       const bundledMigrations = join(import.meta.dir, "drizzle");
       migrate(db, {
         migrationsFolder: existsSync(bundledMigrations)
