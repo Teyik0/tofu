@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { rename, rm, utimes } from "node:fs/promises";
+import { rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { changeStorageDevice } from "../helpers/storage";
+import { changeStorageDevice, recordError, storageDevice } from "../helpers/storage";
 
 type Server = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>;
 
@@ -140,35 +140,77 @@ test("quitting ends a running verification at once and keeps no failure", async 
   });
 }, 60_000);
 
-test("a drive that returns under another identity starts its unchanged files without a check", async () => {
+test.each([false, true])(
+  "a drive that returns under another identity needs no check of its unchanged files (paused: %s)",
+  async (paused) => {
+    await using source = await peer();
+    await using app = await application({ entry });
+    const database = join(app.directory, "state", "tofu.sqlite");
+    const away = join(app.directory, "away");
+    const status = paused ? "paused" : "seeding";
+    const server = await app.start();
+    const { torrent } = await holdChecks(app, server, source);
+    if (paused) {
+      success(await torrent.pause.post());
+    }
+    await server.stop();
+
+    await rename(app.downloadPath, away);
+    const unplugged = await app.start();
+    expect(
+      success(await unplugged.client.torrents({ id: source.id }).get()).storageIssue?.kind,
+    ).toBe("storage-unavailable");
+    await unplugged.stop();
+
+    await rename(away, app.downloadPath);
+    changeStorageDevice(database, source.id);
+    const returned = await app.start();
+    const { dev } = await stat(app.downloadPath);
+    expect(storageDevice(database, source.id)).toEqual({ dev });
+    expect(await reaches(returned, source, status)).toMatchObject({
+      error: null,
+      progress: 1,
+      storageIssue: null,
+    });
+    if (paused) {
+      success(await returned.client.torrents({ id: source.id }).resume.post());
+      await reaches(returned, source, "seeding");
+    }
+    await returned.stop();
+
+    await utimes(join(app.downloadPath, source.filename), new Date(0), new Date(0));
+    changeStorageDevice(database, source.id);
+    const modified = await app.start();
+    expect(
+      success(await modified.client.torrents({ id: source.id }).get()).storageIssue?.kind,
+    ).toBe("modified-files");
+  },
+  60_000,
+);
+
+test("a drive that returns under another identity keeps the earlier failures of its torrents", async () => {
   await using source = await peer();
   await using app = await application({ entry });
   const database = join(app.directory, "state", "tofu.sqlite");
-  const away = join(app.directory, "away");
   const server = await app.start();
-  await holdChecks(app, server, source);
+  const { moving, torrent } = await holdChecks(app, server, source);
+  await rm(moving);
+  success(await server.client.bulk.post({ action: "verify", ids: [source.id] }));
+  const { verificationError } = await waitFor(
+    async () => success(await torrent.get()),
+    (current) => current.verificationError !== null,
+  );
   await server.stop();
 
-  await rename(app.downloadPath, away);
-  const unplugged = await app.start();
-  expect(success(await unplugged.client.torrents({ id: source.id }).get()).storageIssue?.kind).toBe(
-    "storage-unavailable",
-  );
-  await unplugged.stop();
-
-  await rename(away, app.downloadPath);
+  const error = "The engine stopped this torrent";
+  recordError(database, source.id, error);
   changeStorageDevice(database, source.id);
   const returned = await app.start();
-  expect(await reaches(returned, source, "seeding")).toMatchObject({
-    progress: 1,
-    storageIssue: null,
+  expect(success(await returned.client.torrents({ id: source.id }).get())).toMatchObject({
+    error,
+    status: "error",
+    verificationError,
   });
-  await returned.stop();
-
-  await utimes(join(app.downloadPath, source.filename), new Date(0), new Date(0));
-  changeStorageDevice(database, source.id);
-  const modified = await app.start();
-  expect(success(await modified.client.torrents({ id: source.id }).get()).storageIssue?.kind).toBe(
-    "modified-files",
-  );
+  success(await returned.client.torrents({ id: source.id }).resume.post());
+  expect(await reaches(returned, source, "seeding")).toMatchObject({ verificationError });
 }, 60_000);

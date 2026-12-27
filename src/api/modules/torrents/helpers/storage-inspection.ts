@@ -305,6 +305,18 @@ export function storageInspection(
     return expected;
   }
 
+  function liftStorageIssue({ detail, validateRetained }: Entry, expected: Map<string, number>) {
+    for (const file of detail.files) {
+      const retained = expected.get(file.path) ?? file.downloaded ?? 0;
+      file.downloaded = validateRetained ? 0 : retained;
+      file.progress = file.length ? file.downloaded / file.length : 1;
+    }
+    detail.downloaded = detail.files.reduce((sum, file) => sum + (file.downloaded ?? 0), 0);
+    detail.progress = detail.length ? detail.downloaded / detail.length : 0;
+    detail.storageIssue = null;
+    detail.error = null;
+  }
+
   async function recoverStorage(entry: Entry, root: StorageIdentity) {
     const previous = entry.storageRoot;
     if (
@@ -327,15 +339,9 @@ export function storageInspection(
     entry.storageRoot = root;
     entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, dev: root.dev }));
     if (detail.storageIssue) {
-      for (const file of detail.files) {
-        file.downloaded = expected.get(file.path) ?? file.downloaded ?? 0;
-        file.progress = file.length ? file.downloaded / file.length : 1;
-      }
-      detail.downloaded = detail.files.reduce((sum, file) => sum + (file.downloaded ?? 0), 0);
-      detail.progress = detail.length ? detail.downloaded / detail.length : 0;
+      liftStorageIssue(entry, expected);
     }
-    detail.storageIssue = null;
-    detail.error = null;
+    save(entry);
     logOperation("info", {
       component: "storage",
       context: { previous, root, savePath: detail.savePath, torrentId: detail.id },
