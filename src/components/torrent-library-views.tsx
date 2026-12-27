@@ -641,12 +641,13 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
             return (
               <li key={root.id}>
                 <div className="group/row flex h-9 items-center gap-1.5 rounded-[10px] pr-2 pl-1 transition-colors duration-150 [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]">
-                  <button
+                  <Button
                     aria-expanded={open}
                     aria-label={`${open ? "Collapse" : "Expand"} ${root.name}`}
-                    className="text-muted-foreground hover:text-foreground grid size-5 shrink-0 place-items-center rounded-md hover:bg-(--surface-hover)"
+                    className="text-muted-foreground aria-expanded:[&:not(:hover)]:text-muted-foreground size-5 aria-expanded:[&:not(:hover)]:bg-transparent"
                     onClick={() => toggle(root.id)}
-                    type="button"
+                    size="icon-xs"
+                    variant="ghost"
                   >
                     <ChevronRightIcon
                       className={cn(
@@ -654,7 +655,7 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
                         open && "rotate-90",
                       )}
                     />
-                  </button>
+                  </Button>
                   <span className={checkboxCell}>
                     <Checkbox
                       aria-label={`Select every torrent in ${root.name}`}
@@ -714,12 +715,13 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
                                 className={cn("shrink-0", folders ? "w-5" : "w-2.5")}
                               />
                             ) : (
-                              <button
+                              <Button
                                 aria-expanded={expanded}
                                 aria-label={`${expanded ? "Hide" : "Show"} files of ${torrent.name}`}
-                                className="text-muted-foreground hover:text-foreground grid size-5 shrink-0 place-items-center rounded-md hover:bg-(--surface-hover)"
+                                className="text-muted-foreground aria-expanded:[&:not(:hover)]:text-muted-foreground size-5 aria-expanded:[&:not(:hover)]:bg-transparent"
                                 onClick={() => toggle(torrent.id)}
-                                type="button"
+                                size="icon-xs"
+                                variant="ghost"
                               >
                                 <ChevronRightIcon
                                   className={cn(
@@ -727,7 +729,7 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
                                     expanded && "rotate-90",
                                   )}
                                 />
-                              </button>
+                              </Button>
                             )}
                             <span className={checkboxCell}>
                               <Checkbox
