@@ -1,0 +1,21 @@
+.github/verify/parts.mjs.txt
+  s_f37e331b4d60b9::t_4e086ed4ac5b33 35-38,45,74-84,99
+.github/workflows/verify.yml
+  s_f37e331b4d60b9::t_49efb60946321f 67,69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "84e78b4dce4d987747592b6cd2bd9aaf8e89b14f",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
