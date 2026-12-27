@@ -1,4 +1,5 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function run(...command: string[]) {
@@ -19,7 +20,8 @@ export const smallVolumeSupported =
     Bun.which("mkfs.ext4") !== null &&
     Bun.spawnSync(["sudo", "-n", "true"]).exitCode === 0);
 
-export async function smallVolume(directory: string, { hardLinks } = { hardLinks: true }) {
+export async function smallVolume({ hardLinks } = { hardLinks: true }) {
+  const directory = await mkdtemp(join(tmpdir(), "tofu-drive-"));
   const image = join(directory, "drive.dmg");
   const path = join(directory, "drive");
   let connected = false;
@@ -40,7 +42,7 @@ export async function smallVolume(directory: string, { hardLinks } = { hardLinks
   } else {
     run("truncate", "-s", "16M", image);
     if (hardLinks) {
-      run("mkfs.ext4", "-q", "-m", "0", image);
+      run("mkfs.ext4", "-q", "-m", "0", "-O", "^has_journal", image);
     } else {
       run("mkfs.vfat", image);
     }
@@ -72,10 +74,11 @@ export async function smallVolume(directory: string, { hardLinks } = { hardLinks
     connect,
     disconnect,
     path,
-    [Symbol.dispose]() {
+    async [Symbol.asyncDispose]() {
       if (connected) {
         disconnect();
       }
+      await rm(directory, { force: true, recursive: true });
     },
   };
 }

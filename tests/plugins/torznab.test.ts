@@ -199,7 +199,7 @@ test("Torznab failures are explicit and never reveal the API key", async () => {
   expect(written).not.toContain("wrong-torznab-key");
 });
 
-test("management devices search Torznab indexers without reading or changing them", async () => {
+test("other devices use Torznab indexers without receiving the API key", async () => {
   await using upstream = torznabProvider();
   await using app = await application({ entry });
   const { client, url } = await app.start();
@@ -208,14 +208,17 @@ test("management devices search Torznab indexers without reading or changing the
   if (!indexer) {
     throw new Error("The indexer was not created");
   }
-  const invitation = success(
-    await client.access.invitations.post({
-      canDeleteFiles: false,
-      expiresInMinutes: 10,
-      label: "Manager",
-      role: "management",
-    }),
-  );
+  const invite = async (role: "administration" | "management") =>
+    success(
+      await client.access.invitations.post({
+        canDeleteFiles: false,
+        expiresInMinutes: 10,
+        label: role,
+        role,
+      }),
+    );
+  const management = await invite("management");
+  const administration = await invite("administration");
   success(
     await client.connections.put({
       enabled: true,
@@ -223,19 +226,22 @@ test("management devices search Torznab indexers without reading or changing the
       transport: "proxy",
     }),
   );
-  const paired = await client.auth.pair.post(
-    {
-      kind: "browser",
-      label: "Manager",
-      nonce: crypto.randomUUID().replaceAll("-", ""),
-      secret: invitation.secret,
-    },
-    { headers: { origin: url } },
-  );
-  success(paired);
-  const manager = treaty<Api>(url, {
-    headers: { cookie: sessionCookie(paired.response), origin: url },
-  }).api;
+  const pair = async (secret: string) => {
+    const paired = await client.auth.pair.post(
+      {
+        kind: "browser",
+        label: "Device",
+        nonce: crypto.randomUUID().replaceAll("-", ""),
+        secret,
+      },
+      { headers: { origin: url } },
+    );
+    success(paired);
+    return treaty<Api>(url, {
+      headers: { cookie: sessionCookie(paired.response), origin: url },
+    }).api;
+  };
+  const manager = await pair(management.secret);
   expect((await manager.plugins.torznab.get()).status).toBe(403);
   expect((await manager.plugins.torznab.post(input)).status).toBe(403);
   expect((await manager.plugins.torznab({ id: indexer.id }).put(input)).status).toBe(403);
@@ -244,7 +250,9 @@ test("management devices search Torznab indexers without reading or changing the
   expect(found.releases).toHaveLength(1);
   expect(JSON.stringify(found)).not.toContain(torznabKey);
   expect(JSON.stringify(found)).not.toContain(upstream.origin);
-  const snapshot = JSON.stringify(success(await manager.automation.get()));
+  const administrator = await pair(administration.secret);
+  expect(success(await administrator.plugins.torznab.get())).toEqual([indexer]);
+  const snapshot = JSON.stringify(success(await administrator.automation.get()));
   expect(snapshot).toContain("Private indexer");
   expect(snapshot).not.toContain(torznabKey);
   expect(snapshot).not.toContain(upstream.origin);

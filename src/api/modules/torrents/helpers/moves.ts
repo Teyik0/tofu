@@ -718,6 +718,10 @@ export function torrentMoves(
       });
     }
     if (!stored) {
+      const inPartsFile = file.priority === "skip" && file.progress !== 1;
+      if (inPartsFile) {
+        return null;
+      }
       if ((file.downloaded ?? 0) > 0 || (file.progress === 1 && file.length > 0)) {
         return problem(404, {
           detail: `The downloaded file is no longer present : ${source}. Restore it or verify the torrent before retrying.`,

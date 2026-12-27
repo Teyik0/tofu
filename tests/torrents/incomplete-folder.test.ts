@@ -37,6 +37,14 @@ async function postponed(client: Client, id: string, reason: string) {
   );
 }
 
+async function readable(client: Client, id: string, bytes: Uint8Array) {
+  const content = await waitFor(
+    async () => await client.torrents({ id }).files({ index: "0" }).content.get(),
+    (result) => result.status !== 409,
+  );
+  expectBytes(content, bytes);
+}
+
 async function names(folder: string) {
   const found = await readdir(folder);
   return found.filter((name) => !name.endsWith(".parts"));
@@ -92,10 +100,7 @@ test("finished downloads leave the incomplete folder and keep seeding, streaming
       savePath: app.downloadPath,
     },
   });
-  expectBytes(
-    await client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-    source.bytes,
-  );
+  await readable(client, source.id, source.bytes);
   success(
     await client
       .torrents({ id: source.id })
@@ -287,10 +292,7 @@ test.each([
     expect(await readdir(incomplete)).toEqual([]);
     expect(await names(app.downloadPath)).toEqual([source.filename]);
     expect(pendingMoves(app.directory)).toEqual([]);
-    expectBytes(
-      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-      source.bytes,
-    );
+    await readable(server.client, source.id, source.bytes);
     await Bun.sleep(1500);
     expect(receiver.state.deliveries).toHaveLength(1);
   },
@@ -301,8 +303,8 @@ test.skipIf(!smallVolumeSupported)(
   "a full or disconnected final drive postpones the move and keeps the download",
   async () => {
     await using source = await peer(4 * 1024 * 1024, "Movie.mkv");
+    await using drive = await smallVolume();
     await using app = await application();
-    using drive = await smallVolume(app.directory);
     let server = await app.start();
     const incomplete = join(app.directory, "incomplete");
     const library = join(drive.path, "library");
@@ -345,11 +347,7 @@ test.skipIf(!smallVolumeSupported)(
     );
     expect(existsSync(kept)).toBe(false);
     expect(await names(library)).toEqual([source.filename]);
-    expectBytes(
-      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-      source.bytes,
-    );
-    await server.stop();
+    await readable(server.client, source.id, source.bytes);
   },
   90_000,
 );
@@ -363,8 +361,8 @@ test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported)).each([
   "a drive without hard links receives one verified copy, also interrupted $state",
   async ({ committed, copied, replaced }) => {
     await using source = await peer(3 * 1024 * 1024, "Movie.mkv");
+    await using drive = await smallVolume({ hardLinks: false });
     await using app = await application();
-    using drive = await smallVolume(app.directory, { hardLinks: false });
     const probe = join(drive.path, "probe");
     await Bun.write(probe, "probe");
     await expect(link(probe, `${probe}-link`)).rejects.toThrow();
@@ -403,7 +401,6 @@ test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported)).each([
       expect(Buffer.compare(await Bun.file(target).bytes(), other)).toBe(0);
       expect(Buffer.compare(await Bun.file(interrupted.source).bytes(), source.bytes)).toBe(0);
       expect(pendingMoves(app.directory)).toEqual([]);
-      await server.stop();
       return;
     }
     server = await app.start();
@@ -418,11 +415,7 @@ test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported)).each([
         .rename.post({ name: "Renamed.mkv", path: source.filename }),
     );
     expect(await names(library)).toEqual(["Renamed.mkv"]);
-    expectBytes(
-      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-      source.bytes,
-    );
-    await server.stop();
+    await readable(server.client, source.id, source.bytes);
   },
   60_000,
 );
