@@ -748,7 +748,7 @@ export function torrentMoves(
       renamed !== undefined && (process.platform === "darwin" || process.platform === "win32");
     const folded = (path: string) =>
       insensitiveRename ? path.normalize("NFC").toLowerCase() : path;
-    const reservedNames = insensitiveRename ? new Set([...reserved].map(folded)) : reserved;
+    const reservedNames = insensitiveRename ? new Set([...reserved.keys()].map(folded)) : reserved;
     const planned = plannedFiles(entries, downloadPath, renamed);
     if (planned instanceof ElysiaStatus) {
       return planned;

@@ -28,6 +28,9 @@ export function RemoteThread(props: RemoteThreadProps) {
   if (!session?.capabilities.hostNative) {
     return (
       <main className={mainClass}>
+        <header className="flex h-[74px] shrink-0 items-center">
+          <SidebarToggle />
+        </header>
         <p className="p-6" role={session ? "alert" : "status"}>
           {session
             ? "Remote threads are available in the desktop owner's window."
@@ -57,6 +60,9 @@ function RemoteThreadContents({ requested, serverId, threadId }: RemoteThreadPro
     }
     return (
       <main className={mainClass}>
+        <header className="flex h-[74px] shrink-0 items-center">
+          <SidebarToggle />
+        </header>
         <p className="p-6" role={error || snapshot ? "alert" : "status"}>
           {message}
         </p>
@@ -67,9 +73,9 @@ function RemoteThreadContents({ requested, serverId, threadId }: RemoteThreadPro
   const selected = torrents.find((torrent) => torrent.id === requested);
   return (
     <main className={mainClass}>
-      <header className="flex h-16 shrink-0 items-center justify-between gap-4">
+      <header className="flex h-[74px] shrink-0 items-center justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
-          <SidebarToggle className="md:hidden" />
+          <SidebarToggle />
           <span
             aria-hidden="true"
             className="text-primary grid size-9 shrink-0 place-items-center rounded-[10px] border border-(--line) bg-(--panel) shadow-[inset_0_1px_0_var(--highlight)] [&>svg]:size-[18px]"

@@ -72,7 +72,7 @@ function SidebarRemoteServer({
                 <Link
                   aria-current={active ? "page" : undefined}
                   aria-label={`${thread.name} · ${name}`}
-                  className="text-sidebar-foreground focus-visible:ring-sidebar-ring hover:text-foreground data-[active=true]:text-foreground data-[active=true]:bg-card [&>svg:first-child]:text-muted-foreground data-[active=true]:[&>svg:first-child]:text-primary flex h-8 w-full items-center gap-2.5 rounded-[9px] px-2 text-left text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-[ease] outline-none group-data-[collapsible=icon]:size-9! group-data-[collapsible=icon]:min-h-0! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:bg-(--sidebar-accent) focus-visible:ring-2 data-[active=true]:shadow-(--raised-shadow) data-[ambiguous=true]:h-auto data-[ambiguous=true]:min-h-11 [&>svg:first-child]:size-4"
+                  className="text-sidebar-foreground focus-visible:ring-sidebar-ring hover:text-foreground data-[active=true]:text-foreground data-[active=true]:bg-card [&>svg:first-child]:text-muted-foreground data-[active=true]:[&>svg:first-child]:text-primary flex h-8 w-full items-center gap-2.5 overflow-hidden rounded-[9px] px-2 text-left text-[13px] font-medium transition-[background-color,color,box-shadow] duration-150 ease-[ease] outline-none hover:bg-(--sidebar-accent) focus-visible:ring-2 data-[active=true]:shadow-(--raised-shadow) data-[ambiguous=true]:h-auto data-[ambiguous=true]:min-h-11 [&>svg:first-child]:size-4"
                   data-active={active}
                   data-ambiguous={duplicateNames.has(thread.name)}
                   params={{ serverId: server.serverId, threadId: thread.id }}
@@ -80,7 +80,7 @@ function SidebarRemoteServer({
                   to="/thread/:serverId/:threadId"
                 >
                   <DestinationIcon name={thread.icon} />
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5 group-data-[collapsible=icon]:hidden">
+                  <span className="sidebar-fade flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate">{thread.name}</span>
                     {duplicateNames.has(thread.name) ? (
                       <small className="text-muted-foreground truncate text-[10px]">{name}</small>
@@ -88,9 +88,9 @@ function SidebarRemoteServer({
                   </span>
                   <ServerIcon
                     aria-hidden="true"
-                    className="text-muted-foreground size-3! group-data-[collapsible=icon]:hidden"
+                    className="text-muted-foreground sidebar-fade size-3!"
                   />
-                  <span className="text-muted-foreground font-mono text-[11px] tabular-nums group-data-[collapsible=icon]:hidden">
+                  <span className="text-muted-foreground sidebar-fade font-mono text-[11px] tabular-nums">
                     {counts.get(thread.id) ?? 0}
                   </span>
                 </Link>
@@ -109,7 +109,7 @@ function SidebarRemoteServer({
     });
   } else if (visible && (error || (state && state.connection !== "connecting"))) {
     item = (
-      <SidebarMenuItem className="group-data-[collapsible=icon]:hidden">
+      <SidebarMenuItem className="sidebar-fade overflow-hidden whitespace-nowrap">
         <p
           className="text-muted-foreground flex items-center gap-2 px-2 py-2 text-[11.5px]"
           role="status"

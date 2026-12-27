@@ -38,6 +38,8 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Protect a file that an earlier version let two torrents claim. Neither torrent can write to it or delete it, and each one names the other. Remove one of them and keep its files, then resume the other. Resuming a torrent in error now tries again.
+- Refuse to add a removed torrent again when another torrent has claimed its kept files since. Both used to claim them, so the other torrent could fail at the next start and lose its files when the first one was removed with its data.
 - Move torrents that have unselected files. Tofu refused when a downloaded piece also covered part of an unselected file.
 - Stop reporting a file as missing just after it is selected, when its first bytes are still only in the engine's `.parts` file.
 - Renaming a torrent with unselected files keeps their shared pieces: the engine's `.parts` file takes the name the engine expects, so nothing is downloaded again and finished files are no longer reported as modified.
@@ -47,6 +49,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Check the space for every file to copy before a move writes its first byte, also within one drive without hard links.
 - Keep the other results of an RSS feed or indexer when one of them is malformed, and refuse feeds that declare XML entities.
 - Open the app when an interrupted move, rename or repair of shared data cannot finish, for example because an old file changed since. Only the torrents it concerns stay stopped, with the reason, until **Retry storage** succeeds or the torrent is removed. A copy is deleted only while another one with the same content exists. The other torrents of the same move start normally, and a torrent marked as shared only because of files left by the move can be written again.
+- Keep seeding until a limit you set is reached. Seeding stopped silently after sharing twice the torrent's size, after 24 hours, or after seven times the download time, while the torrent still showed as seeding.
 - Start torrents that list more than 16 trackers: the first 16 are announced and the full list is kept. Previously such a torrent made adding others fail and stopped the app from opening at the next launch.
 - Report a torrent the engine refuses as an error on that torrent instead of stopping startup, the queue and other additions.
 - Show the app's standard spinner and one consistent label while an update downloads, and keep the button's color. The previous ring suggested a progress that the updater does not report.

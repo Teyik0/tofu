@@ -110,3 +110,37 @@ export async function peer(
     [Symbol.asyncDispose]: resources.disposeAsync.bind(resources),
   };
 }
+
+export async function downloadFrom(address: string, torrentFile: Uint8Array) {
+  const directory = await mkdtemp(join(tmpdir(), "tofu-downloader-"));
+  await using resources = new AsyncDisposableStack();
+  resources.defer(() => rm(directory, { force: true, recursive: true }));
+  const { engine, lease } = await fixtureEngine();
+  resources.use(lease);
+  const output = join(directory, "download.bin");
+  const started = await engine.start({
+    magnet: `${toMagnetURI(await parseTorrent(torrentFile))}&x.pe=${address}`,
+    output_path: output,
+    torrent: torrentFile,
+  });
+  if (started.error) {
+    throw started.error;
+  }
+  resources.defer(async () => {
+    await engine.remove(started.data);
+  });
+  await waitFor(
+    async () => {
+      const result = await engine.snapshot(started.data);
+      if (result.error) {
+        throw result.error;
+      }
+      if (result.data.error) {
+        throw result.data.error;
+      }
+      return result.data;
+    },
+    (current) => current.phase === "complete",
+  );
+  return await Bun.file(output).bytes();
+}

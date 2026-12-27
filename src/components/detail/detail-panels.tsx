@@ -74,17 +74,17 @@ export function DetailFiles({
               <li className={ROW} key={file.index}>
                 {play ? (
                   <ActionTooltip>
-                    <button
+                    <Button
                       aria-label={`Play ${file.name}`}
-                      className="grid size-7 shrink-0 place-items-center rounded-lg border border-(--line) bg-(--background) text-(--inbound) transition-colors duration-150 group-hover/row:border-transparent group-hover/row:bg-(--primary) group-hover/row:text-(--primary-foreground) focus-visible:border-transparent focus-visible:bg-(--primary) focus-visible:text-(--primary-foreground)"
+                      className="group-hover/row:bg-primary group-hover/row:text-primary-foreground focus-visible:bg-primary focus-visible:text-primary-foreground border-(--line) bg-(--background) text-(--inbound) group-hover/row:border-transparent focus-visible:border-transparent [&_svg]:size-3!"
                       onClick={() =>
                         // The player needs a full page load for its cross-origin isolation.
                         window.location.assign(`/player/${torrent.id}?file=${file.index}`)
                       }
-                      type="button"
+                      size="icon-sm"
                     >
                       <Icon name="play" size={12} />
-                    </button>
+                    </Button>
                   </ActionTooltip>
                 ) : (
                   <span

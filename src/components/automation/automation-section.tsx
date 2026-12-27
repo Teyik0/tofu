@@ -132,14 +132,14 @@ export function RuleCard({
         {rule.waitMinutes > 0 ? <li>Waits {rule.waitMinutes} min for better</li> : null}
       </ul>
       {pending > 0 ? (
-        <button
-          className="inline-flex items-center gap-[7px] self-start rounded-[8px] border-0 bg-(--outbound-soft) px-2.5 py-[5px] text-[12px] font-[550] text-(--outbound) [&_svg]:size-3.5"
+        <Button
+          className="self-start bg-(--outbound-soft) text-[12px] text-(--outbound) hover:bg-(--outbound-soft)/80"
           onClick={openInbox}
-          type="button"
+          size="sm"
         >
-          <InboxIcon aria-hidden="true" />
+          <InboxIcon aria-hidden="true" data-icon="inline-start" />
           {pending} release{pending > 1 ? "s" : ""} waiting in the Inbox
-        </button>
+        </Button>
       ) : null}
       {rule.error !== null && (
         <Alert>

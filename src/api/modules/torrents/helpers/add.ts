@@ -233,7 +233,11 @@ export function torrentAdd(
   }
 
   /** The file's path inside the save path, refused when unsafe or claimed by another torrent. */
-  function admittedPath(savePath: string, filePath: string, reserved: Set<string> | null) {
+  function admittedPath(
+    savePath: string,
+    filePath: string,
+    reserved: ReadonlyMap<string, Entry> | null,
+  ) {
     // An unreadable path component makes the torrent's file layout unusable here.
     const located = Effect.runSync(
       Effect.result(Effect.try(() => storagePath(savePath, filePath))),
@@ -263,7 +267,7 @@ export function torrentAdd(
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,
   ) {
-    const reserved = options.claimExisting ? storageReservations(new Set()) : null;
+    const reserved = entry.storageClaimed ? storageReservations(new Set()) : null;
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }

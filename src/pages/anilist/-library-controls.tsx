@@ -20,6 +20,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "../../components/ui/input-group";
+import { Label } from "../../components/ui/label";
 import {
   Select,
   SelectContent,
@@ -83,7 +84,9 @@ export function LibraryControls({
         ref={catalog.optionsRef}
       >
         <div className={cn(filterClass, "max-[851px]:col-span-2")}>
-          <label htmlFor="anime-search">Search</label>
+          <Label className="leading-normal" htmlFor="anime-search">
+            Search
+          </Label>
           <InputGroup className="h-[42px] w-full min-w-0 rounded-[6px] border-0 bg-(--panel) text-(--text-secondary) shadow-[0_4px_14px_var(--panel-shadow)] has-[[data-slot=input-group-control]:focus-visible]:ring-0 dark:bg-(--panel)">
             <InputGroupAddon>
               <SearchIcon />
@@ -171,7 +174,9 @@ export function LibraryControls({
                 ] as const
               ).map(([key, label, options]) => (
                 <div className={filterClass} key={key}>
-                  <label htmlFor={`anilist-${key}`}>{label}</label>
+                  <Label className="leading-normal" htmlFor={`anilist-${key}`}>
+                    {label}
+                  </Label>
                   <OptionSelect
                     className={filterTriggerClass}
                     disabled={false}
@@ -193,30 +198,28 @@ export function LibraryControls({
             <TagsIcon aria-hidden="true" className="text-muted-foreground mr-1 size-5 shrink-0" />
           ) : null}
           {activeFilters.map((filter) => (
-            <button
+            <Button
               aria-label={`Remove filter ${filter.label}`}
-              className="group/chip relative inline-flex h-[26px] items-center gap-1.5 rounded-[5px] border-0 bg-(--anilist-accent) px-[9px] py-0 text-[12px] font-semibold text-(--anilist-accent-foreground)"
+              className="group/chip h-[26px] gap-1.5 rounded-[5px] border-0 bg-(--anilist-accent) px-[9px] text-[12px] font-semibold text-(--anilist-accent-foreground) hover:bg-(--anilist-accent)/90"
               key={filter.key}
               onClick={filter.clear}
               title={`Remove ${filter.label}`}
-              type="button"
             >
               {filter.label}
               <XIcon
                 aria-hidden="true"
-                className="-ml-1.5 h-3 w-0 stroke-3 opacity-0 [transition:width_0.15s_ease,margin-left_0.15s_ease,opacity_0.15s_ease] group-hover/chip:ml-0 group-hover/chip:w-3 group-hover/chip:opacity-100 group-focus-visible/chip:ml-0 group-focus-visible/chip:w-3 group-focus-visible/chip:opacity-100 motion-reduce:transition-none"
+                className="-ml-1.5 size-3 w-0! stroke-3 opacity-0 [transition:width_0.15s_ease,margin-left_0.15s_ease,opacity_0.15s_ease] group-hover/chip:ml-0 group-hover/chip:w-3! group-hover/chip:opacity-100 group-focus-visible/chip:ml-0 group-focus-visible/chip:w-3! group-focus-visible/chip:opacity-100 motion-reduce:transition-none"
               />
-            </button>
+            </Button>
           ))}
           {activeFilters.length ? (
-            <button
-              className="bg-muted-foreground text-foreground pointer-events-none relative inline-flex h-[26px] items-center gap-1.5 rounded-[5px] border-0 px-[9px] py-0 text-[12px] font-semibold opacity-0 [transition:opacity_0.15s_ease] group-focus-within/active-filters:pointer-events-auto group-focus-within/active-filters:opacity-100 group-hover/active-filters:pointer-events-auto group-hover/active-filters:opacity-100 motion-reduce:transition-none [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+            <Button
+              className="bg-muted-foreground text-foreground hover:bg-muted-foreground/85 pointer-events-none h-[26px] gap-1.5 rounded-[5px] border-0 px-[9px] text-[12px] font-semibold opacity-0 group-focus-within/active-filters:pointer-events-auto group-focus-within/active-filters:opacity-100 group-hover/active-filters:pointer-events-auto group-hover/active-filters:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
               onClick={() => model.clear()}
-              type="button"
             >
               Clear All
               <XIcon aria-hidden="true" className="text-background ml-0 size-3 stroke-3" />
-            </button>
+            </Button>
           ) : null}
           <span className="text-muted-foreground ml-1.5 text-[12px]">
             {browsing && (catalog.loading || !catalog.data) ? "—" : entries.length}

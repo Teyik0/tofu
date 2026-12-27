@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai";
 import { useState } from "react";
 
 import { AccessRequired } from "@/components/access-required";
+import { SidebarToggle } from "@/components/sidebar-toggle";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -71,6 +72,7 @@ export const route = defineRoute("/anilist")
     if (session && !administer) {
       return (
         <main className={libraryClass}>
+          <SidebarToggle className="absolute top-[21px] left-5 max-[561px]:top-[19px]" />
           <AccessRequired
             description={`AniList on ${session.server.name} belongs to its owner. Your playback here never changes their AniList account.`}
             title="AniList is managed by this server's owner"
@@ -81,6 +83,7 @@ export const route = defineRoute("/anilist")
 
     return (
       <main aria-busy={!(state || error)} className={libraryClass} ref={loadAccount}>
+        <SidebarToggle className="absolute top-[21px] left-5 max-[561px]:top-[19px]" />
         {state ? (
           <AniListHeader
             actions={actions}
@@ -90,7 +93,7 @@ export const route = defineRoute("/anilist")
           />
         ) : (
           <header className={pageHeaderClass}>
-            <Skeleton className="h-6 w-28" />
+            <Skeleton className="ml-10 h-6 w-28 @min-[1230px]/anilist:ml-0" />
             <Skeleton className="h-9 w-64" />
           </header>
         )}
@@ -127,4 +130,4 @@ export const route = defineRoute("/anilist")
   });
 
 const libraryClass =
-  "h-svh min-h-0 overflow-auto bg-background md:h-[calc(100svh-16px)] text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";
+  "@container/anilist relative h-svh min-h-0 overflow-auto bg-background md:h-[calc(100svh-16px)] text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";
