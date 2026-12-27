@@ -595,6 +595,7 @@ export function reuseOperations(
       state.reuseTransition ||
       state.networkOperation ||
       state.destinationOperation ||
+      state.recovery ||
       state.closed
     ) {
       return problem(409, {

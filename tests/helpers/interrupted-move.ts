@@ -5,7 +5,13 @@ import type { application } from "./app";
 import { success } from "./assert";
 import type { peer } from "./peer";
 
-export type MoveControl = "after-commit" | "before-commit" | "copy" | "hold" | "reserved";
+export type MoveControl =
+  "after-commit" | "before-commit" | "copy" | "digest" | "hold" | "prune" | "reserved";
+
+export interface CommitDurability {
+  database: number;
+  drive: boolean;
+}
 
 type Application = Awaited<ReturnType<typeof application>>;
 
@@ -17,6 +23,19 @@ export async function controlMoves(app: Application, controls: MoveControl[]) {
   await (controls.length > 0
     ? Bun.write(controlPath(app), controls.join(" "))
     : rm(controlPath(app), { force: true }));
+}
+
+export async function advanceClock(app: Application, minutes: number) {
+  await Bun.write(join(app.directory, "state", "clock"), String(minutes * 60_000));
+}
+
+export async function openDigests({ directory }: Application) {
+  const digests = Bun.file(join(directory, "state", "digests"));
+  return (await digests.exists()) ? Number(await digests.text()) : 0;
+}
+
+export async function commitDurability({ directory }: Application): Promise<CommitDurability> {
+  return await Bun.file(join(directory, "state", "commit-durability")).json();
 }
 
 export async function interruptedMove(

@@ -77,6 +77,13 @@ export function renumberVolume(directory: string) {
   );
 }
 
+export function forgetMoveFolders(directory: string) {
+  using database = databaseOf(directory);
+  database.run(
+    "UPDATE operation_receipts SET result = json_remove(result, '$.roots') WHERE status = 'pending'",
+  );
+}
+
 export function markShared(directory: string) {
   using database = databaseOf(directory);
   database.run("UPDATE torrents SET value = json_set(value, '$.readOnly', json('true'))");

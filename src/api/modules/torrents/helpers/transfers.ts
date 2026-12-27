@@ -131,6 +131,12 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     save(entry);
   }
 
+  function releaseAll(operationId: string) {
+    for (const entry of state.entries.values()) {
+      release(entry, operationId);
+    }
+  }
+
   async function settleJournal(
     operationId: string,
     finish: (
@@ -156,10 +162,11 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     const refused = Result.isFailure(settled)
       ? problem(409, { detail: interruptedFileReasons.storage })
       : settled.success;
+    if (Result.isFailure(settled) && state.closed) {
+      return refused;
+    }
     if (!refused) {
-      for (const entry of state.entries.values()) {
-        release(entry, operationId);
-      }
+      releaseAll(operationId);
       return;
     }
     const { detail } = refused.response;

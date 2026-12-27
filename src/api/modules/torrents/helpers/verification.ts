@@ -152,13 +152,14 @@ export function torrentVerification(
       return;
     }
     const sharedPath = join(previousRoot, path);
+    const { signal } = state.shutdown;
     if (!shared.kept) {
       return { paths: [sharedPath], reason: interruptedFileReasons.changedOriginal };
     }
     const separated = await detachedCopy(root, path, { ...copy, size: source.size });
     if (
       !separated.kept ||
-      (await fileDigest(sharedPath)) !== (await fileDigest(join(root, path)))
+      (await fileDigest(sharedPath, signal)) !== (await fileDigest(join(root, path), signal))
     ) {
       return { paths: [sharedPath], reason: interruptedFileReasons.unverified };
     }

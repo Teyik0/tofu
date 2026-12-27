@@ -127,6 +127,7 @@ export interface EngineState {
   readAhead: Map<string, { id: string; release: () => void; timer: ReturnType<typeof setTimeout> }>;
   ready: boolean;
   received: number;
+  recovery: Promise<void> | null;
   /** The running shared data operation; it blocks other storage and network changes. */
   reuseTransition: {
     id: string;
@@ -136,6 +137,7 @@ export interface EngineState {
   } | null;
   sampledReceived: number;
   sampledUploaded: number;
+  shutdown: AbortController;
   startedAt: number;
   stateRevision: number;
   storageCheck: Promise<void> | null;

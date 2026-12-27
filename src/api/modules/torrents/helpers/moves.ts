@@ -21,11 +21,13 @@ import type { EngineContext, Entry } from "./entries";
 import type { JournaledFile, Unsettled } from "./interrupted-files";
 import {
   copyChunkBytes,
+  discardCopies,
   dropStagedCopy,
   fileDigest,
   fileErrorCode,
   hardLinkFailure,
   interruptedFileReasons,
+  originalRemains,
   publishFile,
   settleMovedFile,
   syncFolders,
@@ -47,6 +49,7 @@ import {
   parentDirectories,
   storagePath,
   storedFile,
+  writtenEntirely,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -73,6 +76,21 @@ interface MoveJournal {
   rollbackDirectories?: string[];
   roots?: { identity: StorageIdentity; path: string }[];
   staging: string;
+}
+
+interface Reconciliation {
+  away: Set<string>;
+  destinationAway: boolean;
+  failure?: PromiseRejectedResult;
+  id: string;
+  journal: MoveJournal;
+  justCommitted: boolean;
+  keptOriginals: string[];
+  library: Map<string, Entry>;
+  otherFolders: string[];
+  postponed: boolean;
+  unfinished: Map<Entry, Unsettled[]>;
+  waiting: boolean;
 }
 
 interface CompletionMove {
@@ -174,12 +192,39 @@ function folderAncestors(path: string): string[] {
   return parent === path ? [] : [parent, ...folderAncestors(parent)];
 }
 
-async function unavailableFolders(journal: MoveJournal) {
-  const roots = journal.roots ?? [];
+async function unavailableFolders({ roots, staging }: MoveJournal) {
+  const folders = [...(roots ?? []), { identity: null, path: dirname(staging) }];
   const observed = await Promise.allSettled(
-    roots.map((root) => storageRoot(root.path, root.identity)),
+    folders.map((folder) => storageRoot(folder.path, folder.identity)),
   );
-  return roots.filter((_root, index) => observed[index]?.status === "rejected");
+  return new Set(
+    folders
+      .filter((_folder, index) => observed[index]?.status === "rejected")
+      .map(({ path }) => resolvePath(path)),
+  );
+}
+
+function inFolders(folders: Iterable<string>, path: string) {
+  return [...folders].some((folder) => path.startsWith(join(folder, sep)));
+}
+
+const folderSignature = (folders: Set<string>) => JSON.stringify([...folders].sort());
+
+async function holdsItsFiles({ detail, moving, storageFiles, storageRoot: root }: Entry) {
+  const damaged = detail.storageIssue && detail.storageIssue.kind !== "storage-unavailable";
+  if (damaged || moving || storageFiles.length === 0) {
+    return false;
+  }
+  const observed = await Promise.allSettled([
+    storageRoot(detail.savePath, root),
+    ...storageFiles.map(async ({ path, size }) => {
+      const stored = await lstat(join(detail.savePath, path));
+      if (!stored.isFile() || stored.size < size) {
+        throw new Error("The torrent lost data since its last inspection");
+      }
+    }),
+  ]);
+  return observed.every((result) => result.status === "fulfilled");
 }
 
 async function removeLeftovers(leftovers: PartsFile[]) {
@@ -211,7 +256,7 @@ export function torrentMoves(
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
   const { cancelRanges, serial, settleJournal, stop } = parts.transfers;
-  const unavailableMoves = new Set<string>();
+  const unavailableMoves = new Map<string, string>();
 
   function finalFolder(entry: Entry) {
     return resolvePath(entry.detail.finalPath ?? entry.detail.savePath);
@@ -678,12 +723,7 @@ export function torrentMoves(
       detail.files.map((file) => file.path),
     );
     const [first] = detail.files;
-    const written = detail.files.every(
-      (file) =>
-        file.length === 0 ||
-        (file.progress === 1 && existsSync(join(detail.savePath, ...file.path.split("/")))),
-    );
-    if (written || !first || found.length === 0) {
+    if (writtenEntirely(detail) || !first || found.length === 0) {
       return {
         files: [],
         found: found.length > 0,
@@ -818,84 +858,143 @@ export function torrentMoves(
     }
   }
 
-  /** Reconcile a persisted move using inode ownership before removing any old or published copy. */
-  async function reconcileMove(
-    id: string,
-    unfinished: Map<Entry, Unsettled[]>,
-    justCommitted: boolean,
-  ) {
-    unavailableMoves.delete(id);
-    const journal = pendingJournal(id);
-    if (!journal) {
-      return;
-    }
-    const folders = await unavailableFolders(journal);
-    const destination = dirname(journal.staging);
-    const destinationAway =
-      folders.some(({ path }) => path === destination) || !(await storedFile(destination));
-    if (
-      !journal.committed &&
-      destinationAway &&
-      folders.every(({ path }) => path === destination)
-    ) {
-      unavailableMoves.add(id);
-      return problem(409, {
-        detail:
-          "The destination folder of an interrupted move is unavailable. Connect its drive, and Tofu undoes that move by itself.",
+  function warnKept(operation: string, id: string, paths: string[]) {
+    if (paths.length > 0) {
+      logOperation("warn", {
+        component: "storage",
+        context: { operationId: id, paths },
+        dataDir: engineOptions.dataDir,
+        operation,
       });
     }
-    const [current, stale] = journal.committed
-      ? (["target", "source"] as const)
-      : (["source", "target"] as const);
-    const library = libraryFiles();
-    const settle = async (file: JournaledFile) => {
-      const away = [file.source, file.target].filter((path) =>
-        folders.some((folder) => path.startsWith(join(folder.path, sep))),
-      );
-      if (away.length === 0) {
-        const { published, ...interrupted } = file;
-        return await settleMovedFile(
-          journal.committed,
-          justCommitted ? { ...interrupted, published } : interrupted,
-        );
+  }
+
+  async function usesOriginal(entry: Entry, file: JournaledFile) {
+    const verified = entry.storageFiles.find(
+      ({ complete, path }) => complete && resolvePath(entry.detail.savePath, path) === file.source,
+    );
+    const stored = verified && (await storedFile(file.source));
+    return (
+      (stored &&
+        stored.ino === verified.ino &&
+        stored.size === verified.size &&
+        stored.mtimeMs === verified.mtimeMs) ||
+      (await originalRemains(file, state.shutdown.signal))
+    );
+  }
+
+  async function discardResumed({ id, library }: Reconciliation, file: JournaledFile) {
+    const entry = state.entries.get(file.resumedBy ?? "");
+    if (!entry) {
+      if (!(await dropStagedCopy(file.source, file.staged))) {
+        warnKept("keep-staged-copies", id, [file.staged]);
       }
-      unavailableMoves.add(id);
-      return { paths: away, reason: interruptedFileReasons.unavailable };
-    };
-    const results = await Promise.allSettled(
-      journal.files.map(async (file) => {
-        const entry = library.has(file[stale]) ? undefined : library.get(file[current]);
-        if (!entry) {
-          await dropStagedCopy(file[current], file.staged);
-          return;
-        }
-        const [result] = await Promise.allSettled([settle(file)]);
-        const unsettled =
-          result.status === "rejected"
-            ? { paths: [file[stale]], reason: interruptedFileReasons.storage }
-            : result.value;
-        if (unsettled) {
-          unfinished.set(entry, [...(unfinished.get(entry) ?? []), unsettled]);
-        }
-        if (result.status === "rejected") {
-          throw result.reason;
-        }
-        return unsettled;
+      return true;
+    }
+    if (!(await holdsItsFiles(entry))) {
+      return false;
+    }
+    const { targetKept } = await discardCopies(
+      file,
+      library.has(file.target),
+      state.shutdown.signal,
+    );
+    warnKept("keep-published-file", id, targetKept ? [file.target] : []);
+    return true;
+  }
+
+  async function settleResumed(move: Reconciliation, file: JournaledFile) {
+    const [discarded] = await Promise.allSettled([
+      move.destinationAway ? false : discardResumed(move, file),
+    ]);
+    if (discarded.status === "rejected") {
+      warnKept("keep-staged-copies", move.id, [file.staged]);
+    }
+    if (discarded.status === "rejected" || !discarded.value) {
+      move.waiting = true;
+      return file;
+    }
+  }
+
+  async function settleReachable(move: Reconciliation, entry: Entry, file: JournaledFile) {
+    const { committed } = move.journal;
+    const originalAway = inFolders(move.otherFolders, file.source);
+    const { published, ...interrupted } = file;
+    const [result] = await Promise.allSettled([
+      settleMovedFile(committed, move.justCommitted ? { ...interrupted, published } : interrupted, {
+        originalAway,
+        signal: state.shutdown.signal,
       }),
-    );
-    refreshSharing(
-      journal.files
-        .flatMap((file) => library.get(file[current]) ?? [])
-        .filter((entry) => !unfinished.has(entry)),
-    );
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure) {
-      throw failure.reason;
+    ]);
+    const unsettled =
+      result.status === "rejected"
+        ? {
+            paths: [committed ? file.source : file.target],
+            reason: interruptedFileReasons.storage,
+          }
+        : result.value;
+    if (unsettled) {
+      leaveUnfinished(move, entry, unsettled);
+    } else if (originalAway) {
+      move.keptOriginals.push(file.source);
     }
-    const [refused] = [...unfinished.values()].flat();
-    if (refused) {
-      return problem(409, { detail: refused.reason });
+    if (result.status === "rejected") {
+      move.failure ??= result;
     }
+    return unsettled && file;
+  }
+
+  function leaveUnfinished({ unfinished }: Reconciliation, entry: Entry, unsettled: Unsettled) {
+    unfinished.set(entry, [...(unfinished.get(entry) ?? []), unsettled]);
+  }
+
+  async function settleOwned(move: Reconciliation, entry: Entry, file: JournaledFile) {
+    const { committed } = move.journal;
+    const originalAway = !committed && inFolders(move.otherFolders, file.source);
+    const targetAway = inFolders(move.away, file.target);
+    if (!(originalAway || targetAway)) {
+      return await settleReachable(move, entry, file);
+    }
+    move.waiting = true;
+    if (committed || originalAway) {
+      leaveUnfinished(move, entry, {
+        paths: [...(originalAway ? [file.source] : []), ...(targetAway ? [file.target] : [])],
+        reason: interruptedFileReasons.unavailable,
+      });
+      return file;
+    }
+    const [intact] = await Promise.allSettled([usesOriginal(entry, file)]);
+    if (intact.status === "fulfilled" && intact.value) {
+      return { ...file, resumedBy: entry.detail.id };
+    }
+    move.postponed = true;
+    return file;
+  }
+
+  async function settleFile(move: Reconciliation, file: JournaledFile) {
+    if (file.resumedBy !== undefined) {
+      return await settleResumed(move, file);
+    }
+    const { journal, library } = move;
+    const [current, stale] = journal.committed
+      ? [file.target, file.source]
+      : [file.source, file.target];
+    const entry = library.has(stale) ? undefined : library.get(current);
+    if (entry) {
+      return await settleOwned(move, entry, file);
+    }
+    if (move.destinationAway) {
+      move.waiting = true;
+      return file;
+    }
+    const [dropped] = await Promise.allSettled([dropStagedCopy(current, file.staged)]);
+    if (dropped.status === "rejected") {
+      move.failure ??= dropped;
+      return file;
+    }
+  }
+
+  async function closeMove({ id, journal, library }: Reconciliation) {
     if (journal.committed) {
       await removeLeftovers(
         (journal.leftovers ?? []).filter(({ path }) => existsSync(path) && !library.has(path)),
@@ -911,6 +1010,74 @@ export function torrentMoves(
       .set({ completedAt: Date.now(), status: journal.committed ? "done" : "failed" })
       .where(eq(operationReceipts.id, id))
       .run();
+  }
+
+  /** Reconcile a persisted move using inode ownership before removing any old or published copy. */
+  async function reconcileMove(
+    id: string,
+    unfinished: Map<Entry, Unsettled[]>,
+    justCommitted: boolean,
+  ) {
+    unavailableMoves.delete(id);
+    const journal = pendingJournal(id);
+    if (!journal) {
+      return;
+    }
+    const away = await unavailableFolders(journal);
+    const destination = resolvePath(dirname(journal.staging));
+    const library = libraryFiles();
+    const move: Reconciliation = {
+      away,
+      destinationAway: away.has(destination),
+      id,
+      journal,
+      justCommitted,
+      keptOriginals: [],
+      library,
+      otherFolders: [...away].filter((path) => path !== destination),
+      postponed: false,
+      unfinished,
+      waiting: false,
+    };
+    const remaining = await Effect.runPromise(
+      Effect.forEach(
+        journal.files,
+        (file) => Effect.tryPromise({ catch: (cause) => cause, try: () => settleFile(move, file) }),
+        { concurrency: 2 },
+      ),
+    );
+    warnKept("keep-old-copies", id, move.keptOriginals);
+    refreshSharing(
+      journal.files
+        .flatMap((file) => library.get(journal.committed ? file.target : file.source) ?? [])
+        .filter((entry) => !unfinished.has(entry)),
+    );
+    const files = remaining.filter((file) => file !== undefined);
+    if (files.length > 0) {
+      db.update(operationReceipts)
+        .set({ result: JSON.stringify({ ...journal, files }) })
+        .where(eq(operationReceipts.id, id))
+        .run();
+    }
+    if (move.waiting) {
+      unavailableMoves.set(id, folderSignature(away));
+    }
+    if (move.failure) {
+      throw move.failure.reason;
+    }
+    const [refused] = [...unfinished.values()].flat();
+    if (refused) {
+      return problem(409, { detail: refused.reason });
+    }
+    if (move.postponed) {
+      return problem(409, {
+        detail:
+          "The destination folder of an interrupted move is unavailable. Connect its drive, and Tofu undoes that move by itself.",
+      });
+    }
+    if (files.length === 0) {
+      await closeMove(move);
+    }
   }
 
   async function dropStagedCopies(entry: Entry) {
@@ -932,14 +1099,11 @@ export function torrentMoves(
         const result = dropped[index];
         return !(result?.status === "fulfilled" && result.value);
       });
-      if (kept.length > 0) {
-        logOperation("warn", {
-          component: "storage",
-          context: { paths: kept.map((file) => file.staged), torrentId: entry.detail.id },
-          dataDir: engineOptions.dataDir,
-          operation: "keep-staged-copies",
-        });
-      }
+      warnKept(
+        "keep-staged-copies",
+        receipt.id,
+        kept.map((file) => file.staged),
+      );
       await Effect.runPromise(pruneRenameDirectories([journal.staging]));
     }
   }
@@ -949,39 +1113,45 @@ export function torrentMoves(
   }
 
   async function retryUnavailableMoves() {
-    for (const id of unavailableMoves) {
+    for (const [id, lastAway] of [...unavailableMoves]) {
       const journal = pendingJournal(id);
-      if (!journal) {
+      if (!journal || state.closed) {
         unavailableMoves.delete(id);
         continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: Each interrupted move is reconciled on its own, so one unavailable drive does not block the others.
-      const folders = await unavailableFolders(journal);
-      if (folders.length === 0 && !(await finishMoveJournal(id))) {
+      const away = await unavailableFolders(journal);
+      const reachable = away.size === 0 || folderSignature(away) !== lastAway;
+      if (reachable && !(await finishMoveJournal(id))) {
         await reconcileQueue();
       }
     }
   }
 
+  function interruptedEntries(id: string, library = libraryFiles()) {
+    const files = pendingJournal(id)?.files.filter((file) => file.resumedBy === undefined) ?? [];
+    return files.flatMap((file) =>
+      [file.source, file.target].flatMap((path) => library.get(path) ?? []),
+    );
+  }
+
   async function settlePendingMoves(entries: Entry[]) {
+    if (entries.some((entry) => entry.moving)) {
+      return problem(409, {
+        detail: "Tofu is finishing an interrupted move of these files. Try again afterward.",
+      });
+    }
     const library = libraryFiles();
     const pending = db
       .select({ id: operationReceipts.id })
       .from(operationReceipts)
       .where(and(eq(operationReceipts.kind, "move"), eq(operationReceipts.status, "pending")))
       .all()
-      .filter(({ id }) =>
-        pendingJournal(id)?.files.some((file) =>
-          [file.source, file.target].some((path) => {
-            const entry = library.get(path);
-            return entry !== undefined && entries.includes(entry);
-          }),
-        ),
-      );
+      .filter(({ id }) => interruptedEntries(id, library).some((entry) => entries.includes(entry)));
     for (const { id } of pending) {
       // biome-ignore lint/performance/noAwaitInLoops: Each interrupted move finishes before the next one.
       const refused = await finishMoveJournal(id);
-      if (refused) {
+      if (refused && interruptedEntries(id).some((entry) => entries.includes(entry))) {
         return refused;
       }
     }
@@ -1546,6 +1716,7 @@ export function torrentMoves(
   return {
     dropStagedCopies,
     finishMoveJournal,
+    interruptedEntries,
     retryUnavailableMoves,
     moveCompleted,
     prepareDestination,

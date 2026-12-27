@@ -100,6 +100,14 @@ export function enginePartsPath(savePath: string, id: string, path: string, rena
   return join(savePath, root, renamed ? `.zigtorrent-${id}.parts` : ".zigtorrent.parts");
 }
 
+export function writtenEntirely({ files, savePath }: Entry["detail"]) {
+  return files.every(
+    (file) =>
+      file.length === 0 ||
+      (file.progress === 1 && existsSync(join(savePath, ...file.path.split("/")))),
+  );
+}
+
 export function entryPartsPath({ detail, filePaths }: Entry, folder: string) {
   const [first] = detail.files;
   return first

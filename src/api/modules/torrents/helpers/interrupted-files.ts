@@ -14,6 +14,7 @@ type FileIdentity = Pick<Stats, "dev" | "ino">;
 export interface JournaledFile extends FileIdentity {
   mtimeMs: number;
   published?: { ino: number; mtimeMs: number };
+  resumedBy?: string;
   sha256?: string;
   size: number;
   source: string;
@@ -166,24 +167,40 @@ interface Copies {
   target: ObservedFile | null;
 }
 
-async function observe(file: JournaledFile): Promise<Copies> {
+interface Settlement {
+  originalAway?: boolean;
+  signal?: AbortSignal;
+}
+
+async function observe(file: JournaledFile, originalAway?: boolean): Promise<Copies> {
   const [source, staged, target] = await Promise.all([
-    identity(file.source),
+    originalAway ? null : identity(file.source),
     identity(file.staged),
     identity(file.target),
   ]);
   return { source, staged, target };
 }
 
-async function sameContent(file: JournaledFile, path: string, observed: Stats, other?: string) {
+async function sameContent(
+  file: JournaledFile,
+  path: string,
+  observed: Stats,
+  signal: AbortSignal | undefined,
+  other?: string,
+) {
   if (!observed.isFile() || observed.size !== file.size) {
     return false;
   }
-  const expected = file.sha256 ?? (other && (await fileDigest(other)));
-  return expected !== undefined && (await fileDigest(path)) === expected;
+  const expected = file.sha256 ?? (other && (await fileDigest(other, signal)));
+  return expected !== undefined && (await fileDigest(path, signal)) === expected;
 }
 
-async function originalIntact(file: JournaledFile, source: Stats | null, copy?: string) {
+async function originalIntact(
+  file: JournaledFile,
+  source: Stats | null,
+  signal: AbortSignal | undefined,
+  copy?: string,
+) {
   if (!source) {
     return false;
   }
@@ -192,30 +209,51 @@ async function originalIntact(file: JournaledFile, source: Stats | null, copy?: 
     source.ino === file.ino &&
     source.size === file.size &&
     source.mtimeMs === file.mtimeMs;
-  return unchanged || (await sameContent(file, file.source, source, copy));
+  return unchanged || (await sameContent(file, file.source, source, signal, copy));
 }
 
-async function publishedByMove(file: JournaledFile, { source, staged, target }: Copies) {
+export async function originalRemains(file: JournaledFile, signal: AbortSignal) {
+  return await originalIntact(file, await identity(file.source), signal);
+}
+
+async function publishedByMove(
+  file: JournaledFile,
+  { source, staged, target }: Copies,
+  signal: AbortSignal | undefined,
+) {
   if (!target) {
     return false;
   }
   if (file.sha256 === undefined) {
     return sameFile(target, staged ?? source);
   }
-  return (target.isFile() && target.size === 0) || (await sameContent(file, file.target, target));
+  return (
+    (target.isFile() && target.size === 0) || (await sameContent(file, file.target, target, signal))
+  );
 }
 
-async function copyIntact(file: JournaledFile, path: string, copy: Stats) {
+async function copyIntact(
+  file: JournaledFile,
+  path: string,
+  copy: Stats,
+  signal: AbortSignal | undefined,
+) {
   return (
     copy.size === file.size &&
     (file.sha256 === undefined ||
       (copy.ino === file.published?.ino && copy.mtimeMs === file.published.mtimeMs) ||
-      (await sameContent(file, path, copy)))
+      (await sameContent(file, path, copy, signal)))
   );
 }
 
-async function rollBackFile(file: JournaledFile): Promise<Unsettled | undefined> {
+async function rollBackFile(
+  file: JournaledFile,
+  { signal }: Settlement,
+): Promise<Unsettled | undefined> {
   const copies = await observe(file);
+  if (!(copies.source || copies.staged || copies.target)) {
+    return;
+  }
   if (!copies.source) {
     const kept = [copies.staged && file.staged, copies.target && file.target];
     return {
@@ -223,12 +261,12 @@ async function rollBackFile(file: JournaledFile): Promise<Unsettled | undefined>
       reason: interruptedFileReasons.lostOriginal,
     };
   }
-  const published = await publishedByMove(file, copies);
+  const published = await publishedByMove(file, copies, signal);
   if (!(copies.staged || published)) {
     return;
   }
   const copy = copies.staged ? file.staged : file.target;
-  if (!(await originalIntact(file, copies.source, copy))) {
+  if (!(await originalIntact(file, copies.source, signal, copy))) {
     return { paths: [copy], reason: interruptedFileReasons.missingOriginal };
   }
   if (published) {
@@ -240,6 +278,7 @@ async function rollBackFile(file: JournaledFile): Promise<Unsettled | undefined>
 async function finishWithoutStagedCopy(
   file: JournaledFile,
   copies: Copies,
+  signal: AbortSignal | undefined,
 ): Promise<Unsettled | undefined> {
   const { source, target } = copies;
   if (!(target || (await identity(dirname(file.staged))))) {
@@ -248,9 +287,9 @@ async function finishWithoutStagedCopy(
   if (!source) {
     return;
   }
-  const intact = await originalIntact(file, source);
+  const intact = await originalIntact(file, source, signal);
   const linked = file.sha256 !== undefined || sameFile(target, source);
-  if (target && linked && (await copyIntact(file, file.target, target))) {
+  if (target && linked && (await copyIntact(file, file.target, target, signal))) {
     if (!intact) {
       return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
     }
@@ -260,17 +299,20 @@ async function finishWithoutStagedCopy(
   return intact ? { paths: [file.source], reason: interruptedFileReasons.unverified } : undefined;
 }
 
-async function finishFile(file: JournaledFile): Promise<Unsettled | undefined> {
-  const observed = await observe(file);
+async function finishFile(
+  file: JournaledFile,
+  { originalAway, signal }: Settlement,
+): Promise<Unsettled | undefined> {
+  const observed = await observe(file, originalAway);
   const { source, staged, target } = observed;
   if (!staged) {
-    return await finishWithoutStagedCopy(file, observed);
+    return await finishWithoutStagedCopy(file, observed, signal);
   }
-  const damaged = !(await copyIntact(file, file.staged, staged));
+  const damaged = !(await copyIntact(file, file.staged, staged, signal));
   const replaced = target !== null && !sameFile(target, staged);
   if (!target) {
     await publishFile(file);
-  } else if (replaced && !(await sameContent(file, file.target, target))) {
+  } else if (replaced && !(await sameContent(file, file.target, target, signal))) {
     if (damaged) {
       return { paths: [file.staged], reason: interruptedFileReasons.damagedCopies };
     }
@@ -281,18 +323,18 @@ async function finishFile(file: JournaledFile): Promise<Unsettled | undefined> {
   }
   if (damaged && !replaced) {
     await rm(file.staged, { force: true });
-    return (await originalIntact(file, source))
+    return (await originalIntact(file, source, signal))
       ? { paths: [file.source], reason: interruptedFileReasons.unverified }
       : undefined;
   }
   if (source) {
-    if (!(await originalIntact(file, source))) {
+    if (!(await originalIntact(file, source, signal))) {
       return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
     }
     const compared =
       file.sha256 !== undefined ||
       sameFile(source, staged) ||
-      (await sameContent(file, file.source, source, file.target));
+      (await sameContent(file, file.source, source, signal, file.target));
     if (!compared) {
       return { paths: [file.source], reason: interruptedFileReasons.unverified };
     }
@@ -301,8 +343,22 @@ async function finishFile(file: JournaledFile): Promise<Unsettled | undefined> {
   await rm(file.staged, { force: true });
 }
 
-export function settleMovedFile(committed: boolean, file: JournaledFile) {
-  return committed ? finishFile(file) : rollBackFile(file);
+export function settleMovedFile(committed: boolean, file: JournaledFile, options: Settlement) {
+  return committed ? finishFile(file, options) : rollBackFile(file, options);
+}
+
+export async function discardCopies(
+  file: JournaledFile,
+  targetInUse: boolean,
+  signal: AbortSignal,
+) {
+  const copies = await observe(file);
+  const published = !targetInUse && (await publishedByMove(file, copies, signal));
+  if (published) {
+    await rm(file.target);
+  }
+  await rm(file.staged, { force: true });
+  return { targetKept: copies.target !== null && !(published || targetInUse) };
 }
 
 export async function dropStagedCopy(visible: string, staged: string) {

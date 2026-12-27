@@ -1,11 +1,13 @@
+import ffi from "bun:ffi";
 import { Database } from "bun:sqlite";
 import { mock } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import files, { existsSync, readFileSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 
 import { instance } from "../../../src/api/lib/instance";
-import type { MoveControl } from "../interrupted-move";
+import type { CommitDurability, MoveControl } from "../interrupted-move";
 
 const controlPath = join(instance.dataDir, "move-control");
 
@@ -14,7 +16,72 @@ function requested(control: MoveControl) {
 }
 
 const isStaged = (path: unknown) => String(path).includes(".tofu-move-");
-const { link, rename } = fs;
+const { link, rename, rmdir } = fs;
+const { createReadStream } = files;
+const { dlopen } = ffi;
+const fullSyncCommand = 51;
+let driveFlushed = false;
+let digests = 0;
+
+const now = Date.now.bind(Date);
+let clockOffset = 0;
+setInterval(() => {
+  const clock = join(instance.dataDir, "clock");
+  clockOffset = existsSync(clock) ? Number(readFileSync(clock, "utf8")) : 0;
+}, 100).unref();
+Date.now = () => now() + clockOffset;
+
+function heldStream(...args: Parameters<typeof createReadStream>) {
+  const held: { stream?: Readable } = {};
+  held.stream = Readable.from(
+    (async function* waiting() {
+      digests += 1;
+      writeFileSync(join(instance.dataDir, "digests"), String(digests));
+      while (requested("digest") && !held.stream?.destroyed) {
+        // biome-ignore lint/performance/noAwaitInLoops: The digest waits until the test lets it continue.
+        await Bun.sleep(20);
+      }
+      if (!held.stream?.destroyed) {
+        yield* createReadStream(...args);
+      }
+    })(),
+  );
+  return held.stream;
+}
+
+mock.module("node:fs", () => {
+  const controlled = {
+    ...files,
+    createReadStream: (...args: Parameters<typeof createReadStream>) =>
+      requested("digest") ? heldStream(...args) : createReadStream(...args),
+  };
+  return { ...controlled, default: controlled };
+});
+
+mock.module("bun:ffi", () => {
+  const observed = {
+    ...ffi,
+    dlopen: (...args: Parameters<typeof dlopen>) => {
+      const library = dlopen(...args);
+      const { fcntl } = library.symbols;
+      if (typeof fcntl !== "function") {
+        return library;
+      }
+      return {
+        ...library,
+        symbols: {
+          ...library.symbols,
+          fcntl: (descriptor: number, command: number) => {
+            const result = Reflect.apply(fcntl, library.symbols, [descriptor, command]);
+            driveFlushed ||= command === fullSyncCommand && result === 0;
+            return result;
+          },
+        },
+      };
+    },
+  };
+  return { ...observed, default: observed };
+});
 
 mock.module("node:fs/promises", () => {
   const controlled = {
@@ -35,6 +102,12 @@ mock.module("node:fs/promises", () => {
       }
       return await rename(...args);
     },
+    rmdir: async (...args: Parameters<typeof rmdir>) => {
+      await rmdir(...args);
+      if (requested("prune")) {
+        process.exit(0);
+      }
+    },
   };
   return { ...controlled, default: controlled };
 });
@@ -50,6 +123,14 @@ Database.prototype.transaction = new Proxy(Database.prototype.transaction, {
               "SELECT 1 FROM operation_receipts WHERE kind = 'move' AND status = 'pending' AND json_extract(result, '$.committed')",
             )
             .get() !== null;
+        if (committing()) {
+          const setting = database.query<{ fullfsync: number }, []>("PRAGMA fullfsync").get();
+          const durability: CommitDurability = {
+            database: setting?.fullfsync ?? 0,
+            drive: driveFlushed,
+          };
+          writeFileSync(join(instance.dataDir, "commit-durability"), JSON.stringify(durability));
+        }
         if (requested("before-commit") && committing()) {
           process.exit(0);
         }

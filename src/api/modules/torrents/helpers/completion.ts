@@ -87,7 +87,11 @@ export function torrentCompletion(
   }
 
   async function finishPendingMoves() {
-    if (Date.now() - recoveredAt < recoveryIntervalMs || operationRunning()) {
+    if (
+      Date.now() - recoveredAt < recoveryIntervalMs ||
+      operationRunning() ||
+      state.recovery !== null
+    ) {
       return;
     }
     recoveredAt = Date.now();
