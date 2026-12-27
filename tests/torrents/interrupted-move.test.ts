@@ -328,8 +328,7 @@ test("copies stay on a returned drive while the torrent has lost its original", 
   server = await app.start();
   expect((await inspected(server, source)).storageIssue?.kind).toBe("missing-files");
   await Bun.sleep(1000);
-  const [staging] = await stagingFolders(library);
-  await expectContent(join(library, String(staging), "0"), source.bytes);
+  await expectContent(join(library, source.filename), source.bytes);
   expect(journalStatuses(app.directory)).toEqual(["pending"]);
 
   await rename(`${original}.away`, original);
@@ -360,7 +359,7 @@ test.each(filesystems)(
     await expectContent(target, source.bytes);
     expect(await names(library)).toEqual([source.filename]);
     expect(await Bun.file(original).text()).toBe("Another file of the user");
-    expect(await readdir(join(`${incomplete}-away`, source.id))).toEqual([source.filename]);
+    expect(await names(join(`${incomplete}-away`, source.id))).toEqual([source.filename]);
     expect(journalStatuses(app.directory)).toEqual(["done"]);
   },
   60_000,
@@ -427,17 +426,23 @@ test("a finished download moves to its new final folder while the previous one i
     "before-commit",
   ]);
   await rename(library, `${library}-away`);
+  await Bun.write(library, "Not a folder while the drive is away");
   let server = await app.start();
   const elsewhere = join(app.directory, "elsewhere");
   success(
-    await server.client
-      .destinations({ id: destination.id })
-      .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" }),
+    await waitFor(
+      async () =>
+        await server.client
+          .destinations({ id: destination.id })
+          .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" }),
+      (saved) => saved.status !== 409,
+    ),
   );
   await moved(server, source);
   expect(existsSync(original)).toBe(false);
   await expectContent(join(elsewhere, source.filename), source.bytes);
   await server.stop();
+  await rm(library);
   await rename(`${library}-away`, library);
   server = await app.start();
   await moved(server, source);
