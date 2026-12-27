@@ -36,6 +36,7 @@ class Client:
     name: str
     port: int
     health: str
+    stop_signal = signal.SIGTERM
 
     def __init__(self, variant: str, state: Path, cpus):
         self.variant, self.state, self.cpus = variant, state, cpus
@@ -83,7 +84,7 @@ class Client:
         if not self.process:
             return None
         started, forced = time.monotonic(), False
-        self.process.send_signal(signal.SIGTERM)
+        self.process.send_signal(self.stop_signal)
         try:
             self.process.wait(timeout)
         except subprocess.TimeoutExpired:
@@ -118,6 +119,8 @@ class Client:
 
 class Tofu(Client):
     name, port, health = "tofu", 3031, "/.well-known/tofu"
+    # The web server waits five seconds for a load balancer after SIGTERM, but not after SIGINT.
+    stop_signal = signal.SIGINT
     latency_paths = {"state": "/api/state?detail=false", "state_with_detail": "/api/state"}
     primary_latency = "state"
 
@@ -160,11 +163,39 @@ class Tofu(Client):
         )
         self.call("POST", "/api/torrents/file", body, content_type)
 
-    def seed_existing(self, torrent, check):
-        """Tofu adopts existing files by locating them, which always hashes every piece."""
-        self.add(torrent, self.state / "staging", paused=True)
-        self.json("POST", f"/api/torrents/{torrent.info_hash}/locate", {"downloadPath": torrent.directory}, 300)
+    def seed_existing(self, torrent):
+        """Tofu adopts existing files by locating them, which hashes every piece."""
+        self.adopt(torrent)
         self.json("POST", f"/api/torrents/{torrent.info_hash}/resume")
+
+    def adopt(self, torrent):
+        rows = self.json("GET", "/api/state?detail=false")["torrents"]
+        if all(row["id"] != torrent.info_hash for row in rows):
+            self.add(torrent, self.state / "staging", paused=True)
+        self.json("POST", f"/api/torrents/{torrent.info_hash}/locate", {"downloadPath": torrent.directory}, 300)
+
+    def begin_library(self):
+        """A file in the staging folder stops the engine from deleting it between two adds."""
+        staging = self.state / "staging"
+        staging.mkdir()
+        (staging / "keep").touch()
+
+    def load_library(self, torrent):
+        self.adopt(torrent)
+        issue = self.json("GET", f"/api/torrents/{torrent.info_hash}")["storageIssue"]
+        if issue:
+            raise ClientError(f"locate succeeded with the storage issue {issue['kind']}")
+
+    def finish_library(self):
+        self.json("POST", "/api/bulk", {"action": "resume"}, 900)
+
+    def problems(self):
+        return [
+            {"error": row["error"], "issue": row["storageIssue"] and row["storageIssue"]["kind"],
+             "name": row["name"], "progress": row["progress"], "status": row["status"]}
+            for row in self.json("GET", "/api/state?detail=false")["torrents"]
+            if row["error"] or row["status"] != "seeding"
+        ]
 
     def download(self, torrent, directory):
         self.add(torrent, directory, paused=False)
@@ -190,8 +221,10 @@ class QBittorrent(Client):
     }
     primary_latency = "maindata_full"
 
+    binary = "BENCH_QBITTORRENT"
+
     def command(self):
-        return [os.environ["BENCH_QBITTORRENT"], f"--profile={self.state}", f"--webui-port={self.port}",
+        return [os.environ[self.binary], f"--profile={self.state}", f"--webui-port={self.port}",
                 "--confirm-legal-notice"]
 
     def start(self, timeout=60):
@@ -212,6 +245,7 @@ class QBittorrent(Client):
         if self.variant == "tuned":
             preferences |= {
                 "bittorrent_protocol": 1,
+                "max_active_checking_torrents": 8,
                 "max_connec": TUNED_CONNECTIONS,
                 "max_connec_per_torrent": TUNED_CONNECTIONS_PER_TORRENT,
                 "max_uploads": -1,
@@ -237,16 +271,28 @@ class QBittorrent(Client):
             "build": self.json("GET", "/api/v2/app/buildInfo"),
         }
 
-    def add(self, torrent, directory, options=None):
-        body, content_type = multipart(
-            {"savepath": str(directory), **(options or {})}, {"torrents": torrent.announced}
-        )
+    def add(self, torrent, directory):
+        body, content_type = multipart({"savepath": str(directory)}, {"torrents": torrent.announced})
         reply = self.call("POST", "/api/v2/torrents/add", body, content_type)
         if b"Fails" in reply:
             raise ClientError(f"qBittorrent refused {torrent.name}: {reply[:200]!r}")
 
-    def seed_existing(self, torrent, check):
-        self.add(torrent, torrent.directory, {} if check else {"skip_checking": "true"})
+    def seed_existing(self, torrent):
+        self.add(torrent, torrent.directory)
+
+    load_library = seed_existing
+
+    def begin_library(self):
+        """Existing files are adopted, hashed and seeded as soon as they are added."""
+
+    def finish_library(self):
+        """Nothing was held back."""
+
+    def problems(self):
+        return [
+            {"name": row["name"], "progress": row["progress"], "status": row["state"]}
+            for row in self.json("GET", "/api/v2/torrents/info") if row["state"] not in self.ready_states
+        ]
 
     def download(self, torrent, directory):
         self.add(torrent, directory)
@@ -268,4 +314,10 @@ class QBittorrent(Client):
         return row["progress"], done, row["num_seeds"] + row["num_leechs"]
 
 
-CLIENTS = {"tofu": Tofu, "qbittorrent": QBittorrent}
+class PackagedQBittorrent(QBittorrent):
+    """Ubuntu's older glibc build: a control for the static build, which links musl."""
+
+    name, binary = "qbittorrent-ubuntu", "BENCH_QBITTORRENT_UBUNTU"
+
+
+CLIENTS = {item.name: item for item in (Tofu, QBittorrent, PackagedQBittorrent)}

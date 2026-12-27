@@ -6,16 +6,21 @@ import sys
 from pathlib import Path
 
 SEEDING = [
+    ("Adds that never succeeded", "load.failed", 0),
+    ("Add attempts repeated", "load.retried", 0),
     ("Client says ready", "ready.ready_claimed", 0),
     ("Announced to the tracker", "ready.announced_now", 0),
     ("Announced at least once", "ready.announced_ever", 0),
     ("Served the full sweep", "sweep.served", 0),
     ("Load time, s", "load.seconds", 1),
     ("All announced after, s", "ready.all_announced_s", 1),
+    ("All ready after, s", "ready.all_ready_s", 1),
+    ("RSS without torrents, MiB", "empty.rss_mib", 0),
     ("RSS, MiB", "idle.rss_mib", 0),
     ("PSS, MiB", "idle.pss_mib", 0),
     ("Anonymous memory, MiB", "idle.anonymous_mib", 0),
     ("Threads", "idle.threads", 0),
+    ("RSS after the sweep, MiB", "after_sweep.rss_mib", 0),
     ("Idle CPU, % of one core", "idle.cpu_percent_of_one_core", 2),
     ("Idle context switches per s", "idle.context_switches_per_s", 0),
     ("Random seeds that served", "random_seed.served", 0),
@@ -43,8 +48,11 @@ TRANSFER = [
     ("Median leecher time, s", "leecher_median_s", 1),
     ("Peers' share of their CPUs", "peers_cpu_share", 2),
 ]
-COLUMNS = [("tofu", "defaults"), ("qbittorrent", "defaults"), ("tofu", "tuned"), ("qbittorrent", "tuned")]
-PRIMARY = {"tofu": "state", "qbittorrent": "maindata_full"}
+COLUMNS = [
+    ("tofu", "defaults"), ("qbittorrent", "defaults"), ("tofu", "tuned"), ("qbittorrent", "tuned"),
+    ("qbittorrent-ubuntu", "tuned"),
+]
+PRIMARY = {"tofu": "state"}
 
 
 def read(sample, path):
@@ -65,18 +73,20 @@ def load(paths):
     documents = [json.loads(path.read_text()) for path in paths]
     for document in documents:
         for sample in document["samples"]:
-            row = read(sample, f"latency.{PRIMARY[sample['client']]}")
+            row = read(sample, f"latency.{PRIMARY.get(sample['client'], 'maindata_full')}")
             if row:
                 sample["primary_latency"] = {**row, "kib": row["bytes"] / 1024}
     return documents
 
 
 def table(case, samples, metrics):
-    header = "| Metric | " + " | ".join(f"{client} {variant}" for client, variant in COLUMNS) + " |"
-    lines = [f"### {case}", "", header, "| --- |" + " ---: |" * len(COLUMNS)]
+    present = {(row["client"], row["variant"]) for row in samples}
+    columns = [column for column in COLUMNS if column in present]
+    header = "| Metric | " + " | ".join(f"{client} {variant}" for client, variant in columns) + " |"
+    lines = [f"### {case}", "", header, "| --- |" + " ---: |" * len(columns)]
     grouped = [
         [row for row in samples if (row["client"], row["variant"]) == column and not row["warmup"]]
-        for column in COLUMNS
+        for column in columns
     ]
     lines.append("| Successful samples | " + " | ".join(
         f"{sum(row['status'] == 'ok' for row in rows)} of {len(rows)}" for rows in grouped
@@ -107,7 +117,7 @@ def report(documents):
     for document in documents:
         for name, case in document["cases"].items():
             rows = [row for row in document["samples"] if row["case"] == name]
-            lines += table(name, rows, SEEDING if case["scenario"] == "seeding" else TRANSFER)
+            lines += table(name, rows, TRANSFER if case["scenario"] in ("download", "upload") else SEEDING)
             problems += [
                 f"- {name}, {row['client']} {row['variant']} #{row['repetition']}"
                 f"{' (warmup)' if row['warmup'] else ''}: **{row['status']}**, "

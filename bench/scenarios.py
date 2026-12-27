@@ -106,7 +106,7 @@ def tally(values):
 
 def follow(client, tracker, hashes, started, plateau, limit):
     """Watches the client's own claims and the tracker until both stop moving."""
-    seen, series, best, moved = set(), [], (-1, -1), time.monotonic()
+    seen, series, best, moved = set(), [], (-1, -1, -1), time.monotonic()
     ready_at = announced_at = None
     while True:
         states = client.states()
@@ -119,7 +119,8 @@ def follow(client, tracker, hashes, started, plateau, limit):
             ready_at = elapsed
         if len(now) == len(hashes) and announced_at is None:
             announced_at = elapsed
-        reached = (max(best[0], ready), max(best[1], len(seen)))
+        settled = sum(state not in client.pending_states for state in states)
+        reached = (max(best[0], ready), max(best[1], len(seen)), max(best[2], settled))
         if reached != best:
             best, moved = reached, time.monotonic()
         if (ready_at and announced_at) or time.monotonic() - moved > plateau or elapsed > limit:
@@ -210,28 +211,42 @@ def probe(bench, client, torrents, *, fresh, concurrency, timeout):
     }
 
 
-def load(client, torrents, check):
+def load(add, torrents, attempts):
     """Adds every torrent through eight parallel API clients, like an import script."""
-    durations, failures = [], []
+    durations, retried, failures = [], [], []
 
     def one(torrent):
         started = time.monotonic()
-        try:
-            client.seed_existing(torrent, check)
-        except (ClientError, OSError) as error:
-            failures.append(f"{torrent.name}: {error}")
+        for attempt in range(attempts):
+            try:
+                add(torrent)
+                break
+            except (ClientError, OSError) as error:
+                (retried if attempt + 1 < attempts else failures).append(f"{torrent.name}: {error}")
         durations.append(round(time.monotonic() - started, 4))
 
-    began = time.monotonic()
     with ThreadPoolExecutor(8) as workers:
         list(workers.map(one, torrents))
     return {
-        "add_failures": len(failures),
-        "add_failure_examples": failures[:5],
         "add_p50_s": percentile(durations, 0.5),
         "add_p95_s": percentile(durations, 0.95),
-        "seconds": round(time.monotonic() - began, 2),
+        "failed": len(failures),
+        "failures": failures[:40],
+        "retried": len(retried),
+        "retries": retried[:40],
     }
+
+
+def imports(bench, client, case, _repetition, sample):
+    """The natural import: each torrent is added, hashed and started while others already seed."""
+    torrents = bench.library[: case["torrents"]]
+    client.prepare()
+    started = time.monotonic()
+    sample["load"] = load(client.seed_existing, torrents, attempts=1)
+    sample["load"]["seconds"] = round(time.monotonic() - started, 2)
+    hashes = [item.info_hash for item in torrents]
+    sample["ready"] = follow(client, bench.tracker, hashes, started, bench.plan["plateau"], bench.plan["limit"])
+    sample["problems"] = client.problems()
 
 
 def seeding(bench, client, case, repetition, sample):
@@ -241,11 +256,13 @@ def seeding(bench, client, case, repetition, sample):
     client.prepare()
     sample |= {"settings": client.settings(), "version": client.version()}
     sample["empty"] = client.cgroup.resources()
+    client.begin_library()
     started = time.monotonic()
-    sample["load"] = load(client, torrents, check=case["check"])
+    sample["load"] = load(client.load_library, torrents, attempts=4)
+    client.finish_library()
+    sample["load"]["seconds"] = round(time.monotonic() - started, 2)
     sample["ready"] = follow(client, bench.tracker, hashes, started, plan["plateau"], plan["limit"])
-    if case["check"]:
-        return
+    sample["problems"] = client.problems()[:40]
     time.sleep(plan["rest"])
     sample["idle"] = idle(client, plan["idle"])
     sample["latency"] = latency(client, plan["requests"])
@@ -254,18 +271,19 @@ def seeding(bench, client, case, repetition, sample):
     sample["sweep"] = probe(bench, client, torrents, fresh=False, concurrency=40, timeout=plan["probe_timeout"])
     sample["announced_after_sweep"] = len(bench.tracker.announced(hashes))
     sample["states_after_sweep"] = tally(client.states())
+    sample["after_sweep"] = client.cgroup.resources()
     if case.get("restart"):
-        before = client.cgroup.resources()["read_chars"]
+        before, loaded = client.cgroup.resources()["read_chars"], len(client.states())
         sample["shutdown"] = client.stop()
         bench.tracker.restart()
         started = time.monotonic()
         api = client.start(300)
-        listed = None
+        listed, sample["restart"] = None, {"api_s": api}
         while listed is None:
-            if len(client.states()) == len(torrents):
+            if len(client.states()) == loaded:
                 listed = round(time.monotonic() - started, 3)
             elif time.monotonic() - started > 120:
-                raise ClientError("The restarted client did not list every torrent within 120 s")
+                raise ClientError("The restarted client did not list its torrents within 120 s")
             time.sleep(0.05)
         restart = follow(client, bench.tracker, hashes, started, plan["plateau"], plan["limit"])
         after = client.cgroup.resources()
@@ -289,7 +307,7 @@ def await_seeds(tracker, torrent, count, timeout=60):
 
 
 def download(bench, client, case, _repetition, sample):
-    torrent = bench.payloads["download"]
+    torrent = bench.payloads[case["payload"]]
     target = (bench.disk if case["storage"] == "disk" else bench.memory) / "client-download"
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
@@ -349,7 +367,7 @@ def upload(bench, client, case, _repetition, sample):
     torrent = bench.payloads[f"upload-{case['leechers']}"]
     client.prepare()
     sample |= {"settings": client.settings(), "version": client.version()}
-    client.seed_existing(torrent, check=True)
+    client.seed_existing(torrent)
     if not await_seeds(bench.tracker, torrent, 1):
         raise ClientError("The client did not announce its only seed within 60 s")
     config = {
@@ -388,7 +406,7 @@ def upload(bench, client, case, _repetition, sample):
         raise ClientError(f"Only {len(complete)} of {len(rows)} leechers completed in {elapsed:.0f} s")
 
 
-SCENARIOS = {"download": download, "seeding": seeding, "upload": upload}
+SCENARIOS = {"download": download, "import": imports, "seeding": seeding, "upload": upload}
 
 
 def describe(torrent):

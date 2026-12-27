@@ -43,7 +43,7 @@ jobs:
           if [[ "$MESSAGE" == *"[bench full]"* ]]; then profile=full; fi
           if [[ "$profile" == full ]]; then
             matrix='[
-              {"name":"seeding-100","cases":"seeding-100,import-100"},
+              {"name":"seeding-100","cases":"seeding-100,import-*"},
               {"name":"seeding-300","cases":"seeding-300"},
               {"name":"seeding-500","cases":"seeding-500"},
               {"name":"seeding-1000","cases":"seeding-1000"},
@@ -123,7 +123,7 @@ jobs:
       - name: Install the neutral peer and tracker, and qBittorrent-nox
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends opentracker python3-libtorrent
+          sudo apt-get install -y --no-install-recommends opentracker python3-libtorrent qbittorrent-nox
           sudo systemctl disable --now opentracker 2> /dev/null || true
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/qbittorrent-nox" \
             "https://github.com/userdocs/qbittorrent-nox-static/releases/download/$QBITTORRENT_RELEASE/x86_64-qbittorrent-nox"
@@ -140,10 +140,11 @@ jobs:
         run: |
           export BENCH_BUN="$(command -v bun)"
           export BENCH_QBITTORRENT="$RUNNER_TEMP/qbittorrent-nox"
+          export BENCH_QBITTORRENT_UBUNTU=/usr/bin/qbittorrent-nox
           export BENCH_TOFU_ROOT="$RUNNER_TEMP/tofu"
           mkdir -p bench-results
           sudo /usr/bin/python3 bench/system.py
-          sudo --preserve-env=BENCH_BUN,BENCH_QBITTORRENT,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \
+          sudo --preserve-env=BENCH_BUN,BENCH_QBITTORRENT,BENCH_QBITTORRENT_UBUNTU,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \
             bash -c 'ulimit -n 65536; exec nsenter --net=/run/netns/bench-client /usr/bin/python3 -u bench/run.py "$@"' bench \
             --profile "$BENCH_PROFILE" --cases "$BENCH_CASES" --output "bench-results/results-$BENCH_NAME.json"
 

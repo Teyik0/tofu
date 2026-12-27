@@ -22,21 +22,22 @@ MIB, GIB = 2**20, 2**30
 
 PLANS = {
     "full": {
-        "idle": 60, "limit": 240, "plateau": 45, "probe_timeout": 10, "random": 20, "requests": 200,
+        "idle": 60, "limit": 1500, "plateau": 45, "probe_timeout": 10, "random": 20, "requests": 200,
         "rest": 10, "transfer_timeout": 300,
-        "repetitions": {"download": 5, "seeding": 3, "upload": 5}, "warmups": 1,
-        "download_bytes": 2 * GIB, "upload_bytes": {1: GIB, 50: 64 * MIB, 200: 16 * MIB},
-        "sizes": [100, 300, 500, 1000], "import": 100, "warmup_size": 30, "peers": [1, 50, 200],
+        "repetitions": {"download": 5, "import": 3, "seeding": 3, "upload": 5}, "warmups": 1,
+        "download_bytes": 2 * GIB, "slow_download_bytes": 512 * MIB, "upload_bytes": {1: GIB, 50: 64 * MIB, 200: 16 * MIB},
+        "sizes": [100, 300, 500, 1000], "import": 60, "warmup_size": 30, "peers": [1, 50, 200],
     },
     "smoke": {
         "idle": 5, "limit": 60, "plateau": 15, "probe_timeout": 5, "random": 3, "requests": 10,
         "rest": 2, "transfer_timeout": 60,
-        "repetitions": {"download": 1, "seeding": 1, "upload": 1}, "warmups": 0,
-        "download_bytes": 256 * MIB, "upload_bytes": {1: 128 * MIB, 50: 8 * MIB, 200: 2 * MIB},
-        "sizes": [40, 60], "import": 20, "warmup_size": 0, "peers": [1, 50, 200],
+        "repetitions": {"download": 1, "import": 1, "seeding": 1, "upload": 1}, "warmups": 0,
+        "download_bytes": 256 * MIB, "slow_download_bytes": 128 * MIB, "upload_bytes": {1: 128 * MIB, 50: 8 * MIB, 200: 2 * MIB},
+        "sizes": [40, 60], "import": 45, "warmup_size": 0, "peers": [1, 50, 200],
     },
 }
 ORDER = [("tofu", "defaults"), ("qbittorrent", "defaults"), ("tofu", "tuned"), ("qbittorrent", "tuned")]
+CONTROL = [("qbittorrent-ubuntu", "tuned")]
 
 
 def cases(plan):
@@ -45,21 +46,21 @@ def cases(plan):
     for size in plan["sizes"]:
         table[f"seeding-{size}"] = {
             "scenario": "seeding", "torrents": size, "rtt_ms": 0, "restart": size == max(plan["sizes"]),
-            "check": False,
         }
     table[f"import-{plan['import']}"] = {
-        "scenario": "seeding", "torrents": plan["import"], "rtt_ms": 0, "check": True,
+        "scenario": "import", "torrents": plan["import"], "rtt_ms": 0,
     }
     for peers in plan["peers"]:
         for rtt in (0, 50):
             table[f"download-{peers}-peers-{rtt}ms"] = {
                 "scenario": "download", "peers": peers, "rtt_ms": rtt, "storage": "memory",
+                "payload": "slow-download" if peers == 1 and rtt else "download",
             }
             table[f"upload-{peers}-leechers-{rtt}ms"] = {
                 "scenario": "upload", "leechers": peers, "rtt_ms": rtt,
             }
     table["download-1-peers-0ms-disk"] = {
-        "scenario": "download", "peers": 1, "rtt_ms": 0, "storage": "disk",
+        "scenario": "download", "peers": 1, "rtt_ms": 0, "storage": "disk", "payload": "download",
     }
     return table
 
@@ -68,7 +69,7 @@ def environment(cpus):
     model = re.search(r"model name\s*: (.+)", Path("/proc/cpuinfo").read_text())
     packages = subprocess.run(
         ["dpkg-query", "-W", "-f", "${Package} ${Version}\n",
-         "opentracker", "python3-libtorrent", "libtorrent-rasterbar2.0t64", "iproute2"],
+         "opentracker", "qbittorrent-nox", "python3-libtorrent", "libtorrent-rasterbar2.0t64", "iproute2"],
         capture_output=True, text=True, check=False,
     ).stdout.splitlines()
     root = Path(os.environ["BENCH_TOFU_ROOT"])
@@ -101,17 +102,15 @@ def prepare_payloads(bench, selected):
     def create(where, name, size, piece, seed):
         return payload.create(where, bench.scratch / "metadata", name, size, piece, system.TRACKER_URL, seed)
 
-    scenarios = {case["scenario"] for case in selected.values()}
-    if "seeding" in scenarios:
-        count = max(case["torrents"] for case in selected.values() if case["scenario"] == "seeding")
+    count = max((case.get("torrents", 0) for case in selected.values()), default=0)
+    if count:
         bench.library = [
             create(bench.disk / "library", f"seed-{index:04}.bin", MIB, 65_536, index)
             for index in range(count)
         ]
-    if "download" in scenarios:
-        bench.payloads["download"] = create(
-            bench.memory / "source", "download.bin", bench.plan["download_bytes"], MIB, 100_001
-        )
+    for name in {case["payload"] for case in selected.values() if case["scenario"] == "download"}:
+        size = bench.plan["slow_download_bytes" if name == "slow-download" else "download_bytes"]
+        bench.payloads[name] = create(bench.memory / "source", f"{name}.bin", size, MIB, size)
     for count in {case["leechers"] for case in selected.values() if case["scenario"] == "upload"}:
         bench.payloads[f"upload-{count}"] = create(
             bench.memory / "source", f"upload-{count}.bin", bench.plan["upload_bytes"][count], 262_144, 200_000 + count
@@ -200,8 +199,9 @@ def main():
             system.set_rtt(case["rtt_ms"])
             result["rtt_ms"][identifier] = system.measured_rtt_ms()
             repetitions = plan["warmups"] + plan["repetitions"][case["scenario"]]
+            order = ORDER + (CONTROL if case["scenario"] in ("download", "upload") else [])
             for repetition in range(repetitions):
-                for client_name, variant in ORDER if repetition % 2 == 0 else ORDER[::-1]:
+                for client_name, variant in order if repetition % 2 == 0 else order[::-1]:
                     if time.monotonic() > deadline:
                         result["samples"].append({
                             "case": identifier, "client": client_name, "variant": variant,
