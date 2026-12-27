@@ -83,6 +83,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     const value = JSON.stringify({
       detail,
       filePaths: entry.filePaths,
+      hold: entry.hold,
       paused: entry.paused,
       readOnly: entry.readOnly,
       reuseOperationId: entry.reuseOperationId,

@@ -17,6 +17,7 @@ import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuse, inspectReuseFile, verifyReuse } from "./reuse";
 import { storageRoot } from "./storage";
+import type { StoragePaths } from "./storage-paths";
 import { missingPath, parentDirectories, storagePath } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 
@@ -59,6 +60,7 @@ export function reuseOperations(
   ctx: EngineContext,
   parts: {
     add: TorrentAdd;
+    paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
     transfers: TorrentTransfers;
@@ -66,9 +68,10 @@ export function reuseOperations(
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { add } = parts.add;
+  const { libraryFiles } = parts.paths;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
-  const { stop } = parts.transfers;
+  const { settleJournal, stop } = parts.transfers;
 
   function reuseSource(input: ReuseSource) {
     if (Boolean(input.sourceId) === Boolean(input.sourceDirectory)) {
@@ -176,7 +179,8 @@ export function reuseOperations(
       }
       return;
     }
-    for (const file of journal.files) {
+    const library = libraryFiles();
+    for (const file of journal.files.filter(({ path }) => !library.has(join(journal.root, path)))) {
       // biome-ignore lint/performance/noAwaitInLoops: Reconcile ownership before removing each provisional link.
       const removed = await removeProvisionalLink(journal.root, file);
       if (removed instanceof ElysiaStatus) {
@@ -226,7 +230,7 @@ export function reuseOperations(
   }
 
   /** Reconcile only recorded links and their empty parent directories. */
-  async function finishReuseJournal(id: string) {
+  async function reconcileReuse(id: string, unfinished: Map<Entry, string[]>) {
     const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
     if (receipt?.status !== "pending") {
       return;
@@ -235,6 +239,7 @@ export function reuseOperations(
     const entry = state.entries.get(receipt.target);
     const committed = entry?.reuseOperationId === id.slice(6);
     if (committed && entry) {
+      unfinished.set(entry, []);
       const completed = completeCommittedReuse(entry, journal);
       if (completed) {
         return completed;
@@ -258,6 +263,10 @@ export function reuseOperations(
       })
       .where(eq(operationReceipts.id, id))
       .run();
+  }
+
+  function finishReuseJournal(id: string) {
+    return settleJournal(id, (unfinished) => reconcileReuse(id, unfinished));
   }
 
   /** The result of an operation ID that already ran, or null for a new operation. */
@@ -604,15 +613,7 @@ export function reuseOperations(
       if (!progress.journal) {
         return;
       }
-      const recovered = await finishReuseJournal(id);
-      if (recovered instanceof ElysiaStatus) {
-        logOperation("error", {
-          component: "storage",
-          dataDir: engineOptions.dataDir,
-          error: recovered.response.detail,
-          operation: "reuse-cleanup",
-        });
-      }
+      await finishReuseJournal(id);
     });
     await Promise.allSettled([
       state.queueOperation,

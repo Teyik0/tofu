@@ -164,11 +164,11 @@ export function torrentMoves(
 ) {
   const { db, options: engineOptions, settings: engineSettings, state } = ctx;
   const { config, get, save, storeDestination, writeDestination } = parts.persistence;
-  const { storageKey, storageReservations } = parts.paths;
+  const { libraryFiles, storageKey, storageReservations } = parts.paths;
   const { startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
-  const { cancelRanges, serial, stop } = parts.transfers;
+  const { cancelRanges, serial, settleJournal, stop } = parts.transfers;
 
   async function prepareDestination(path: string) {
     const bound = [...state.entries.values()].filter(
@@ -622,29 +622,53 @@ export function torrentMoves(
   }
 
   /** Reconcile a persisted move using inode ownership before removing any old or published copy. */
-  async function finishMoveJournal(id: string) {
+  async function reconcileMove(id: string, unfinished: Map<Entry, string[]>) {
     const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
     if (receipt?.status !== "pending") {
       return;
     }
     const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
-    const results = await Promise.all(
-      journal.files.map((file) => reconcileMovedFile(journal, file)),
+    const [current, stale] = journal.committed
+      ? (["target", "source"] as const)
+      : (["source", "target"] as const);
+    const library = libraryFiles();
+    const files = journal.files.filter(
+      (file) => library.has(file[current]) && !library.has(file[stale]),
     );
-    const failed = results.find((result) => result instanceof ElysiaStatus);
-    if (failed) {
-      return failed;
+    const results = await Promise.all(
+      files.map(async (file) => {
+        const [result] = await Promise.allSettled([reconcileMovedFile(journal, file)]);
+        const entry = library.get(file[current]);
+        if (entry && (result.status === "rejected" || result.value)) {
+          unfinished.set(entry, [...(unfinished.get(entry) ?? []), file[stale]]);
+        }
+        return result;
+      }),
+    );
+    for (const result of results) {
+      if (result.status === "rejected") {
+        throw result.reason;
+      }
+      if (result.value) {
+        return result.value;
+      }
     }
     await Effect.runPromise(
       pruneRenameDirectories(
         (journal.committed ? journal.directories : journal.rollbackDirectories) ?? [],
       ),
     );
-    await rm(journal.staging, { force: true, recursive: true });
+    if (files.length === journal.files.length) {
+      await rm(journal.staging, { force: true, recursive: true });
+    }
     db.update(operationReceipts)
       .set({ completedAt: Date.now(), status: journal.committed ? "done" : "failed" })
       .where(eq(operationReceipts.id, id))
       .run();
+  }
+
+  function finishMoveJournal(id: string) {
+    return settleJournal(id, (unfinished) => reconcileMove(id, unfinished));
   }
 
   /** Captures what a failed move restores before its journal is committed. */

@@ -47,7 +47,8 @@ export interface TorrentStorageIssue {
     | "permission-denied"
     | "no-space"
     | "invalid-path"
-    | "io-error";
+    | "io-error"
+    | "unfinished-operation";
   message: string;
   paths: string[];
 }

@@ -108,7 +108,7 @@ export function torrentQueue(
     const starting: Entry[] = [];
     const resuming: Entry[] = [];
     for (const entry of entries) {
-      if (entry.moving || entry.verifying) {
+      if (entry.moving || entry.verifying || entry.hold) {
         continue;
       }
       const queued = queuedIds.has(entry.detail.id);

@@ -378,17 +378,17 @@ export function torrentAdd(
     state.entries.set(id, entry);
     // Persist identity and metadata before the native engine starts any file or network effect.
     save(entry);
-    const queued = await reconcileQueue();
-    if (queued instanceof ElysiaStatus) {
-      return queued;
-    }
-    save(entry);
     if (options.operationKey) {
       db.update(operationReceipts)
         .set({ completedAt: Date.now(), status: "done" })
         .where(eq(operationReceipts.id, options.operationKey))
         .run();
     }
+    const queued = await reconcileQueue();
+    if (queued instanceof ElysiaStatus) {
+      return queued;
+    }
+    save(entry);
     return { id };
   }
 
