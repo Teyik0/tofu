@@ -37,7 +37,7 @@ export function torrentVerification(
     transfers: TorrentTransfers;
   },
 ) {
-  const { db, options: engineOptions } = ctx;
+  const { db, options: engineOptions, state } = ctx;
   const { get, save } = parts.persistence;
   const { storageKey, storageReservations } = parts.paths;
   const { reconcileQueue, startTorrent } = parts.queue;
@@ -91,6 +91,7 @@ export function torrentVerification(
       return entry;
     }
     return checkedOperation(entry, async () => {
+      entry.detail.verificationError = null;
       const expected = new Map(
         buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
       );
@@ -117,6 +118,65 @@ export function torrentVerification(
         entry.detail.error = null;
       }
     });
+  }
+
+  const awaitingVerification = new Set<string>();
+
+  function reportVerification(id: string, error: unknown) {
+    logOperation("error", {
+      component: "torrent-verification",
+      context: { torrentId: id },
+      dataDir: engineOptions.dataDir,
+      error,
+      operation: "verify",
+    });
+    const entry = state.entries.get(id);
+    if (entry) {
+      entry.detail.verificationError =
+        error instanceof ElysiaStatus
+          ? (error.response.detail ?? "Verification failed")
+          : "Verification stopped on an unexpected error";
+      changed("state");
+    }
+  }
+
+  async function verifyAwaiting() {
+    for (const id of awaitingVerification) {
+      if (state.closed) {
+        return;
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps each within its verification timeout.
+      const verified = await Effect.runPromise(
+        Effect.result(
+          Effect.tryPromise({ catch: (cause) => cause, try: async () => await verify(id) }),
+        ),
+      );
+      awaitingVerification.delete(id);
+      if (Result.isFailure(verified)) {
+        reportVerification(id, verified.failure);
+      } else if (verified.success instanceof ElysiaStatus) {
+        reportVerification(id, verified.success);
+      }
+    }
+  }
+
+  function queueVerification(id: string) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const denied = assertVerification(entry);
+    if (denied) {
+      return denied;
+    }
+    if (awaitingVerification.has(id)) {
+      return problem(409, { detail: "Verification is already waiting for this torrent" });
+    }
+    awaitingVerification.add(id);
+    if (awaitingVerification.size === 1) {
+      void verifyAwaiting();
+    }
+    return { ok: true };
   }
 
   /** Removes the old link once committed, or the provisional copy otherwise, if still owned. */
@@ -480,5 +540,5 @@ export function torrentVerification(
     });
   }
 
-  return { finishDetachJournal, locate, repair, verify };
+  return { finishDetachJournal, locate, queueVerification, repair, verify };
 }

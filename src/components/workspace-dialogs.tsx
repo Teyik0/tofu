@@ -13,6 +13,9 @@ function operationKey(modal: FormModalKind) {
   if ("torrent" in modal) {
     return `${modal.type}:${modal.torrent.id}`;
   }
+  if ("torrents" in modal) {
+    return `${modal.type}:${modal.torrents[0]?.id}:${modal.torrents.length}`;
+  }
   if (modal.type === "destination") {
     return `destination:${modal.destination?.id ?? "new"}`;
   }
@@ -35,7 +38,10 @@ export function WorkspaceDialogs({
   const done = async (id: string | null, destinationId: string | null) => {
     if (id) {
       await showTorrent(router, dashboard.server.id, destinationId ?? activeDestination, id);
-    } else if (modal?.type === "remove" && modal.torrent.id === router.search.torrent) {
+    } else if (
+      modal?.type === "remove" &&
+      modal.torrents.some((torrent) => torrent.id === router.search.torrent)
+    ) {
       await showTorrent(router, dashboard.server.id, activeDestination, undefined);
     } else {
       await showDestination(router, dashboard.server.id, destinationId, activeDestination);

@@ -151,10 +151,7 @@ export function torrentQueue(
     await torrent.reannounce();
   }
 
-  async function reconcileQueue() {
-    if (state.reuseTransition || state.networkOperation || state.networkError || !state.client) {
-      return;
-    }
+  async function runReconciliation() {
     const previous = state.queueOperation;
     const reserved = Promise.withResolvers<void>();
     state.queueOperation = reserved.promise;
@@ -166,6 +163,7 @@ export function torrentQueue(
       reserved.resolve();
     });
     await previous;
+    waitingReconciliation = null;
     if (state.reuseTransition || state.closed) {
       return;
     }
@@ -193,6 +191,16 @@ export function torrentQueue(
       ...resuming.map((entry) => serial(entry, () => resumeTorrent(entry))),
     ]);
     return started.find((result) => result instanceof ElysiaStatus);
+  }
+
+  let waitingReconciliation: ReturnType<typeof runReconciliation> | null = null;
+
+  async function reconcileQueue() {
+    if (state.reuseTransition || state.networkOperation || state.networkError || !state.client) {
+      return;
+    }
+    waitingReconciliation ??= runReconciliation();
+    return await waitingReconciliation;
   }
 
   async function moveQueue(

@@ -103,6 +103,7 @@ export interface TorrentSummary {
   uploaded: number;
   uploadLimit: number;
   uploadSpeed: number;
+  verificationError?: string | null;
 }
 
 /** The file list replaces the summary's derived `fileCount`. */

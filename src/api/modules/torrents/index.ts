@@ -9,7 +9,9 @@ import { hash } from "../access/helpers/tokens";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
 import { storageRootsServicePlugin } from "../destinations/plugin";
+import type { StorageRoots } from "../destinations/services/storage-roots";
 import { mcpToolPlugin } from "../mcp/helpers/tools";
+import { runBulkAction } from "./helpers/bulk";
 import { mediaReaders, streamTorrentFile } from "./helpers/media";
 import { hostDetail, libraryDetail } from "./helpers/projection";
 import type { Settings, SettingsInput } from "./helpers/settings-model";
@@ -33,7 +35,10 @@ import {
   uploadTorrentSchema,
 } from "./model";
 import { torrentCreationServicePlugin, torrentServicePlugin } from "./plugin";
+import type { TorrentClient } from "./service";
 import { seedGeneratedTorrent } from "./services/creation";
+
+type Member = Exclude<Caller, { kind: "anonymous" }>;
 
 function mediaKey(caller: Caller) {
   return caller.kind === "device" ? caller.device.id : "owner";
@@ -49,6 +54,32 @@ function changesOwnerSettings(current: Settings, input: SettingsInput) {
     (input.deleteTorrentFileAfterAdd !== undefined &&
       input.deleteTorrentFileAfterAdd !== current.deleteTorrentFileAfterAdd)
   );
+}
+
+function mayDeleteFiles(caller: Member) {
+  return caller.kind === "owner" || caller.device.canDeleteFiles;
+}
+
+async function refusedCategory(
+  caller: Member,
+  torrents: TorrentClient["Service"],
+  storageRoots: StorageRoots["Service"],
+  categoryId: string | null,
+) {
+  if (caller.kind === "owner") {
+    return;
+  }
+  const destination = torrents
+    .snapshot(null, false)
+    .destinations.find((item) => item.id === (categoryId ?? "default"));
+  if (!destination) {
+    return problem(404, { detail: "Category not found" });
+  }
+  if (!(await Effect.runPromise(storageRoots.contains(destination.downloadPath)))) {
+    return problem(403, {
+      detail: "Choose a category inside one of the server's storage locations",
+    });
+  }
 }
 
 export const torrentPlugin = new Elysia({
@@ -219,18 +250,11 @@ export const torrentPlugin = new Elysia({
       if (body.autoManaged) {
         server?.timeout(request, 0);
       }
-      if (body.autoManaged && caller.kind !== "owner") {
-        const destination = torrents
-          .snapshot(null, false)
-          .destinations.find((item) => item.id === (body.categoryId ?? "default"));
-        if (!destination) {
-          return problem(404, { detail: "Category not found" });
-        }
-        if (!(await Effect.runPromise(storageRoots.contains(destination.downloadPath)))) {
-          return problem(403, {
-            detail: "Choose a category inside one of the server's storage locations",
-          });
-        }
+      const refused = body.autoManaged
+        ? await refusedCategory(caller, torrents, storageRoots, body.categoryId)
+        : undefined;
+      if (refused) {
+        return refused;
       }
       return torrents.updateOrganization(params.id, body);
     },
@@ -295,7 +319,7 @@ export const torrentPlugin = new Elysia({
       },
     },
     ({ torrents, params, body, caller, request }) => {
-      if (body.deleteFiles && !(caller.kind === "owner" || caller.device.canDeleteFiles)) {
+      if (body.deleteFiles && !mayDeleteFiles(caller)) {
         return problem(403, { detail: "Deleting downloaded files is not allowed for this device" });
       }
       return torrents.remove(
@@ -318,17 +342,33 @@ export const torrentPlugin = new Elysia({
     { administration: true, body: addPeerSchema },
     ({ torrents, params, body }) => torrents.addPeer(params.id, body.peer),
   )
-  .post("/bulk", { body: bulkActionSchema, management: true }, async ({ torrents, body }) => {
-    const ids = body.ids ?? torrents.snapshot(null, false).torrents.map((torrent) => torrent.id);
-    const results = await Promise.all(
-      ids.map((id) => (body.action === "pause" ? torrents.pause(id) : torrents.resume(id))),
-    );
-    const failed = results.find((result) => result instanceof ElysiaStatus);
-    if (failed) {
-      return failed;
-    }
-    return { ok: true };
-  })
+  .post(
+    "/bulk",
+    { body: bulkActionSchema, management: true },
+    async ({ torrents, storageRoots, caller, body, server, request, set }) => {
+      server?.timeout(request, 0);
+      if (body.action === "remove" && body.deleteFiles && !mayDeleteFiles(caller)) {
+        return problem(403, { detail: "Deleting downloaded files is not allowed for this device" });
+      }
+      const key = request.headers.get("idempotency-key");
+      const results = await runBulkAction(
+        body,
+        body.ids ?? torrents.snapshot(null, false).torrents.map((torrent) => torrent.id),
+        {
+          categoryRefusal:
+            body.action === "category"
+              ? await refusedCategory(caller, torrents, storageRoots, body.categoryId)
+              : undefined,
+          engine: torrents,
+          removalKey: (id) => (key ? hash(`${caller.principal}:remove:${key}:${id}`) : undefined),
+        },
+      );
+      if (results.some((result) => result.outcome === "failed")) {
+        set.status = 207;
+      }
+      return { results };
+    },
+  )
   .get(
     "/torrents/:id/files/:index/availability",
     { personal: true },

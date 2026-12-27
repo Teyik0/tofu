@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
 import type { DetailActionsProps } from "../hooks/use-detail-actions";
 import type { useTorrentLibrary } from "../hooks/use-torrent-library";
+import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
 import { sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
@@ -106,34 +107,20 @@ export function TorrentMenuItems({
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={busy}>
-            <Icon name="grid" />
-            Category
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-w-60">
-            <DropdownMenuRadioGroup
-              onValueChange={(value: string) =>
-                void act(torrent.id, () =>
-                  organize.mutateAsync({
-                    autoManaged: torrent.autoManaged,
-                    categoryId: value === UNCATEGORIZED ? null : value,
-                    tags: torrent.tags,
-                  }),
-                )
-              }
-              value={torrent.categoryId ?? UNCATEGORIZED}
-            >
-              {[{ id: UNCATEGORIZED, name: "Uncategorized" }, ...destinations].map(
-                ({ id, name }) => (
-                  <DropdownMenuRadioItem closeOnClick key={id} value={id}>
-                    <span className="truncate">{name}</span>
-                  </DropdownMenuRadioItem>
-                ),
-              )}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+        <CategorySubmenu
+          busy={busy}
+          choose={(categoryId) =>
+            void act(torrent.id, () =>
+              organize.mutateAsync({
+                autoManaged: torrent.autoManaged,
+                categoryId,
+                tags: torrent.tags,
+              }),
+            )
+          }
+          destinations={destinations}
+          selected={torrent.categoryId}
+        />
         <DropdownMenuSub>
           <DropdownMenuSubTrigger disabled={busy}>
             <Icon name="arrowUp" />
@@ -181,7 +168,10 @@ export function TorrentMenuItems({
       </DropdownMenuGroup>
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
-        <DropdownMenuItem onClick={() => open({ torrent, type: "remove" })} variant="destructive">
+        <DropdownMenuItem
+          onClick={() => open({ torrents: [torrent], type: "remove" })}
+          variant="destructive"
+        >
           <Icon name="trash" />
           Remove torrent…
         </DropdownMenuItem>
@@ -190,14 +180,123 @@ export function TorrentMenuItems({
   );
 }
 
+function CategorySubmenu({
+  busy,
+  choose,
+  destinations,
+  selected,
+}: {
+  busy: boolean;
+  choose: (categoryId: string | null) => void;
+  destinations: { id: string; name: string }[];
+  selected: string | null;
+}) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger disabled={busy}>
+        <Icon name="grid" />
+        Category
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className="max-w-60">
+        <DropdownMenuRadioGroup
+          onValueChange={(value: string) => choose(value === UNCATEGORIZED ? null : value)}
+          value={selected ?? UNCATEGORIZED}
+        >
+          {[{ id: UNCATEGORIZED, name: "Uncategorized" }, ...destinations].map(({ id, name }) => (
+            <DropdownMenuRadioItem closeOnClick key={id} value={id}>
+              <span className="truncate">{name}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+const SELECTION_TRANSFERS = [
+  ["pause", "pause", "Pause"],
+  ["resume", "play", "Resume"],
+] as const;
+const SELECTION_CHECKS = [
+  ["verify", "shield", "Verify files"],
+  ["announce", "refresh", "Reannounce to trackers"],
+] as const;
+
+export function SelectionMenuItems({
+  model: { pending, runBulk, selection, setModal },
+}: {
+  model: ReturnType<typeof useTorrentLibrary>;
+}) {
+  const busy = pending.has("bulk");
+  const ids = selection.map((torrent) => torrent.id);
+  return (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>{torrentCount(selection.length)} selected</DropdownMenuLabel>
+        {SELECTION_TRANSFERS.map(([action, icon, label]) => (
+          <DropdownMenuItem
+            disabled={busy}
+            key={action}
+            onClick={() => void runBulk({ action, ids })}
+          >
+            <Icon name={icon} />
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuItem
+          disabled={busy}
+          onClick={() => setModal({ torrents: selection, type: "category" })}
+        >
+          <Icon name="grid" />
+          Change category…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={busy}
+          onClick={() => setModal({ torrents: selection, type: "tags" })}
+        >
+          <Icon name="edit" />
+          Edit tags…
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        {SELECTION_CHECKS.map(([action, icon, label]) => (
+          <DropdownMenuItem
+            disabled={busy}
+            key={action}
+            onClick={() => void runBulk({ action, ids })}
+          >
+            <Icon name={icon} />
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuItem
+          disabled={busy}
+          onClick={() => setModal({ torrents: selection, type: "remove" })}
+          variant="destructive"
+        >
+          <Icon name="trash" />
+          Remove {torrentCount(selection.length)}…
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+    </>
+  );
+}
+
 export function TorrentLibraryMenu({
-  model: { act, destinations, pending, scoped, setModal },
+  model,
   children,
 }: {
   children: ReactElement;
   model: ReturnType<typeof useTorrentLibrary>;
 }) {
-  const manage = useAtomValue(sessionAtom)?.capabilities.manage === true;
+  const { act, destinations, manage, pending, picked, scoped, selection, setModal } = model;
   const [pointed, setPointed] = useState<string | null>(null);
   const items = (id: string | null | undefined) => {
     const torrent = scoped.find((item) => item.id === id);
@@ -226,7 +325,13 @@ export function TorrentLibraryMenu({
     <>
       <ContextMenu disabled={!manage}>
         <ContextMenuTrigger onContextMenu={point} onTouchStart={point} render={children} />
-        <ContextMenuContent className="w-56">{items(pointed)}</ContextMenuContent>
+        <ContextMenuContent className="w-56">
+          {selection.length > 1 && pointed !== null && picked.has(pointed) ? (
+            <SelectionMenuItems model={model} />
+          ) : (
+            items(pointed)
+          )}
+        </ContextMenuContent>
       </ContextMenu>
       <Menu.Root handle={libraryMenu}>
         {({ payload }) => (
@@ -239,11 +344,13 @@ export function TorrentLibraryMenu({
   );
 }
 
-export function TorrentLibraryMenuTrigger({ torrent }: { torrent: LibraryTorrent }) {
-  const manage = useAtomValue(sessionAtom)?.capabilities.manage === true;
-  if (!manage) {
-    return null;
-  }
+export function TorrentLibraryMenuTrigger({
+  tabIndex,
+  torrent,
+}: {
+  tabIndex: 0 | -1;
+  torrent: LibraryTorrent;
+}) {
   return (
     <ActionTooltip>
       <Menu.Trigger
@@ -254,6 +361,7 @@ export function TorrentLibraryMenuTrigger({ torrent }: { torrent: LibraryTorrent
           <Button
             className="[&:not(:hover,:focus-visible)]:text-muted-foreground"
             size="icon-sm"
+            tabIndex={tabIndex}
             type="button"
             variant="ghost"
           />

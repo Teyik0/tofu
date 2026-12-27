@@ -127,15 +127,17 @@ export function storagePaths(ctx: EngineContext) {
 
   function storageReservations(excluded: Set<Entry>) {
     const reserved = new Set<string>();
+    const roots = new Map<string, string>();
     for (const entry of state.entries.values()) {
       if (excluded.has(entry) || !entry.storageClaimed) {
         continue;
       }
       // Every file of an entry shares its save path, so its root is resolved once.
-      const root = storageKeyRoot(entry.detail.savePath);
+      const root = roots.get(entry.detail.savePath) ?? storageKeyRoot(entry.detail.savePath);
       if (root instanceof ElysiaStatus) {
         return root;
       }
+      roots.set(entry.detail.savePath, root);
       for (const file of entry.detail.files) {
         reserved.add(resolvePath(root, file.path));
       }

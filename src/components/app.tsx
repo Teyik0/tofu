@@ -1,7 +1,7 @@
 import { useQuery } from "@teyik0/furin/client";
 import { cn } from "cn";
 import { useAtomValue } from "jotai";
-import { AlertCircleIcon, PlusIcon, ZapIcon } from "lucide-react";
+import { AlertCircleIcon, InfoIcon, PlusIcon, ZapIcon } from "lucide-react";
 import { useId } from "react";
 
 import type {
@@ -9,6 +9,7 @@ import type {
   LibraryTorrentDetail,
 } from "../api/modules/torrents/helpers/projection";
 import { useTorrentLibrary } from "../hooks/use-torrent-library";
+import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
 import { dashboardAtom, detailPositionAtom, sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
@@ -25,6 +26,8 @@ import {
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
+
+const LISTED_FAILURES = 100;
 
 export function App({
   dashboard,
@@ -43,7 +46,7 @@ export function App({
   const capabilities = useAtomValue(sessionAtom)?.capabilities;
   const position = useAtomValue(detailPositionAtom);
   const model = useTorrentLibrary({ activeDestination, dashboard: data, requested });
-  const { setModal, pending, error, setError, selectedId, destination, add, act } = model;
+  const { setModal, pending, report, setReport, selectedId, destination, add, act } = model;
   const folder = data.host?.destinations.find((item) => item.id === destination?.id)?.downloadPath;
   // The live stream follows the same selection; the loader detail covers the time until it does.
   const selectedDetail = [data.detail, detail].find((item) => item && item.id === selectedId);
@@ -88,15 +91,36 @@ export function App({
           ) : null}
         </div>
       </header>
-      {error !== null && (
-        <Alert className="text-destructive mx-5 mb-3 w-auto shrink-0 border-(--danger-border) bg-(--danger-soft) max-md:mx-3">
-          <AlertCircleIcon />
-          <AlertDescription className="flex items-center justify-between gap-3">
-            {error}
+      {report !== null && (
+        <Alert
+          className={cn(
+            "mx-5 mb-3 w-auto shrink-0 max-md:mx-3",
+            report.tone === "error" &&
+              "text-destructive border-(--danger-border) bg-(--danger-soft)",
+          )}
+          role={report.tone === "error" ? "alert" : "status"}
+        >
+          {report.tone === "error" ? <AlertCircleIcon /> : <InfoIcon />}
+          <AlertDescription className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              {report.message}
+              {report.failures.length > 0 ? (
+                <ul className="m-0 mt-1.5 max-h-28 list-none overflow-y-auto p-0 text-[12px]">
+                  {report.failures.slice(0, LISTED_FAILURES).map((failure) => (
+                    <li className="wrap-anywhere" key={failure.id}>
+                      <strong>{failure.name}</strong> — {failure.detail}
+                    </li>
+                  ))}
+                  {report.failures.length > LISTED_FAILURES ? (
+                    <li>and {torrentCount(report.failures.length - LISTED_FAILURES)} more</li>
+                  ) : null}
+                </ul>
+              ) : null}
+            </div>
             <ActionTooltip>
               <Button
-                aria-label="Dismiss error"
-                onClick={() => setError(null)}
+                aria-label="Dismiss message"
+                onClick={() => setReport(null)}
                 size="icon-sm"
                 type="button"
                 variant="ghost"

@@ -52,6 +52,7 @@ export function libraryTorrent(torrent: TorrentSummary) {
     uploaded: torrent.uploaded,
     uploadLimit: torrent.uploadLimit,
     uploadSpeed: torrent.uploadSpeed,
+    verificationError: redactPaths(torrent.verificationError ?? null),
   };
 }
 

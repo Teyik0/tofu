@@ -6,10 +6,11 @@ import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
-import type * as v from "valibot";
+import * as v from "valibot";
 
 import { operationReceipts, torrentRecords } from "../../../../db/schema";
 import type { torrentOptionsSchema } from "../model";
+import { torrentOrganizationSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, databaseFullMessage, trackerStats, trackerUrls } from "./entries";
 import type { TorrentPersistence } from "./persistence";
@@ -175,6 +176,25 @@ export function torrentControls(
     const reconciled = await reconcileQueue();
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
+    }
+    return { ok: true };
+  }
+
+  async function editTags(id: string, input: { add: string[]; remove: string[] }) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const edited = await serial(entry, () => {
+      const kept = entry.detail.tags.filter((tag) => !input.remove.includes(tag));
+      const tags = [...new Set([...kept, ...input.add])];
+      if (!v.is(torrentOrganizationSchema.entries.tags, tags)) {
+        return problem(409, { detail: "A torrent can have at most 64 tags" });
+      }
+      entry.detail.tags = tags;
+    });
+    if (edited instanceof ElysiaStatus) {
+      return edited;
     }
     return { ok: true };
   }
@@ -437,6 +457,7 @@ export function torrentControls(
 
   return {
     addPeer,
+    editTags,
     pause,
     reannounce,
     remove,
