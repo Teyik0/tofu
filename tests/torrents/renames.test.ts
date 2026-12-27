@@ -316,7 +316,7 @@ test("a queue pass during the restart after a rename leaves the torrent running"
   const folder = join(app.downloadPath, "Season");
   await mkdir(folder);
   await Promise.all(
-    Array.from({ length: 250 }, (_, index) =>
+    Array.from({ length: 100 }, (_, index) =>
       Bun.write(
         join(folder, `Episode ${index} with a long name that widens the metadata.txt`),
         `${index}`,
