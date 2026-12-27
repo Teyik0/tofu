@@ -384,6 +384,7 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
         const downloading = torrent.status === "downloading";
         return (
           <div
+            key={row.key}
             {...context.props}
             className={cn(
               ROW,
@@ -392,7 +393,6 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
               selectedId === torrent.id && cn(OPENED, "after:inset-y-3.5"),
             )}
             data-status={torrent.status}
-            key={row.key}
             style={
               {
                 ...context.props.style,
@@ -711,13 +711,13 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
           const RootIcon = row.expanded ? FolderOpenIcon : FolderIcon;
           return (
             <div
+              key={row.key}
               {...context.props}
               className={cn(
                 ROW,
                 "h-9 gap-1.5 rounded-[10px] pr-2 pl-1 text-[13px]",
                 manage && REVEAL,
               )}
-              key={row.key}
             >
               <GridPart className="flex shrink-0 items-center gap-1.5" role="gridcell">
                 <button
@@ -774,6 +774,7 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
               : FolderIcon;
         return (
           <div
+            key={row.key}
             {...context.props}
             className={cn(
               ROW,
@@ -782,7 +783,6 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
               selectedId === torrent.id && cn(OPENED, "after:inset-y-2"),
             )}
             data-status={torrent.status}
-            key={row.key}
           >
             <GridPart className="flex shrink-0 items-center gap-1.5 self-stretch" role="gridcell">
               <span aria-hidden="true" className={indentGuide} />
