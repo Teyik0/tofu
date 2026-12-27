@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdir, readdir, readFile, rm, stat, symlink, truncate } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { pendingReuseCommit, provisionalReuse } from "../helpers/reuse-recovery";
+import { markShared, pendingReuseCommit, provisionalReuse } from "../helpers/reuse-recovery";
 import { reuseTorrent } from "../helpers/reuse-torrent";
 
 test("renamed cross seeds share bytes, survive restart, seed a real peer and delete independently", async () => {
@@ -237,6 +237,82 @@ test("same-size wrong content and unsafe selections never activate a download or
   );
   expect(preview.files[0]?.candidates).toHaveLength(0);
 });
+
+test("a refused shared copy leaves its source torrent as it was", async () => {
+  await using source = await peer();
+  await using app = await application();
+  let server = await app.start();
+  const seeding = () =>
+    waitFor(
+      async () => success(await server.client.torrents({ id: source.id }).get()),
+      (value) => value.status === "seeding",
+    );
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding();
+  const target = await reuseTorrent(app.directory, [
+    { bytes: Buffer.alloc(source.bytes.length, 0x62), path: "target.bin" },
+  ]);
+  const refused = await server.client.torrents.reuse.post({
+    destinationId: "default",
+    files: [{ index: 0, sourcePath: source.filename }],
+    operationId: crypto.randomUUID(),
+    paused: false,
+    sourceId: source.id,
+    torrent: target.torrent,
+  });
+  expect(refused.status).toBe(409);
+  expect((await seeding()).sharedData).toBe(false);
+  await server.stop();
+  await provisionalReuse(
+    app.directory,
+    join(app.downloadPath, source.filename),
+    "Other release/target.bin",
+    target.id,
+  );
+  markShared(app.directory, source.id);
+  server = await app.start();
+  expect((await seeding()).sharedData).toBe(false);
+}, 60_000);
+
+test.skipIf(process.platform !== "linux")(
+  "files on another drive are refused before their torrent is stopped",
+  async () => {
+    await using source = await peer();
+    await using app = await application();
+    await using cleanup = new AsyncDisposableStack();
+    const drive = await mkdtemp("/dev/shm/tofu-");
+    cleanup.defer(() => rm(drive, { force: true, recursive: true }));
+    const { client } = await app.start();
+    success(
+      await client.torrents.post({ downloadPath: drive, paused: false, source: source.magnet }),
+    );
+    await waitFor(
+      async () => success(await client.torrents({ id: source.id }).get()),
+      (value) => value.status === "seeding",
+    );
+    const target = await reuseTorrent(app.directory, [{ bytes: source.bytes, path: "target.bin" }]);
+    const operationId = crypto.randomUUID();
+    const refused = await client.torrents.reuse.post({
+      destinationId: "default",
+      files: [{ index: 0, sourcePath: source.filename }],
+      operationId,
+      paused: false,
+      sourceId: source.id,
+      torrent: target.torrent,
+    });
+    expect(refused.error).toMatchObject({
+      status: 409,
+      value: { detail: expect.stringContaining("another drive") },
+    });
+    expect((await client.torrents.reuse({ operationId }).get()).status).toBe(404);
+    expect(success(await client.torrents({ id: source.id }).get())).toMatchObject({
+      sharedData: false,
+      status: "seeding",
+    });
+  },
+  60_000,
+);
+
 test("startup rolls back unpublished shared links without touching the original data", async () => {
   await using app = await application();
   let server = await app.start();
