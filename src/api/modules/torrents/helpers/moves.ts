@@ -66,6 +66,7 @@ interface MoveProgress {
   files: RelocatedFile[];
   journalId: string | null;
   published: string[];
+  rollback: (() => void) | null;
   running: Entry[];
   staging: string | null;
 }
@@ -692,7 +693,7 @@ export function torrentMoves(
 
   /** Stops the torrents, checks their sources and plans the staged copies. */
   const stageMove = Effect.fnUntraced(function* (
-    downloadPath: string,
+    { downloadPath, id }: Destination,
     entries: Entry[],
     move: MoveProgress,
     options?: MoveOptions,
@@ -705,6 +706,7 @@ export function torrentMoves(
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }
+    move.rollback = rollbackPoint(entries, id);
     yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => Promise.all(entries.map((entry) => stop(entry))),
@@ -901,10 +903,10 @@ export function torrentMoves(
       files: [],
       journalId: null,
       published: [],
+      rollback: null,
       running: [],
       staging: null,
     };
-    const rollback = rollbackPoint(entries, id);
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await diskSpace();
@@ -930,7 +932,7 @@ export function torrentMoves(
     const moved = await Effect.runPromise(
       Effect.result(
         Effect.gen(function* () {
-          const staged = yield* stageMove(downloadPath, entries, move, options);
+          const staged = yield* stageMove(destination, entries, move, options);
           if (staged instanceof ElysiaStatus) {
             return staged;
           }
@@ -942,7 +944,7 @@ export function torrentMoves(
       return moved.success;
     }
     if (!move.committed) {
-      rollback();
+      move.rollback?.();
       if (move.journalId) {
         const rolledBack = await finishMoveJournal(move.journalId);
         if (rolledBack instanceof ElysiaStatus) {

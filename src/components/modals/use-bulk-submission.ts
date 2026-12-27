@@ -22,14 +22,17 @@ export function useBulkSubmission(
   const submit = (action: () => BulkAction, succeeded?: () => void) =>
     submission.submit(async () => {
       setFailures([]);
-      if (torrents.length > 0) {
-        const failed = await runBulk(action(), torrents);
-        if (failed) {
-          setFailures(failed.failures);
-          throw new Error(failed.message);
-        }
-        succeeded?.();
+      if (torrents.length === 0) {
+        throw new Error(
+          "Nothing was changed: the selected torrents were removed or added again meanwhile. Close this dialog and select them again.",
+        );
       }
+      const failed = await runBulk(action(), torrents);
+      if (failed) {
+        setFailures(failed.failures);
+        throw new Error(failed.message);
+      }
+      succeeded?.();
       return { destinationId: null, id: null };
     });
   return { error: submission.error, failures, submit, torrents };

@@ -6,7 +6,7 @@ import { NativeClient } from "../../../src/api/modules/torrents/helpers/native";
 
 function controlled(name: "failed-removal" | "held-removal", id: string) {
   const path = join(instance.dataDir, name);
-  return existsSync(path) && readFileSync(path, "utf8") === id;
+  return existsSync(path) && readFileSync(path, "utf8").split("\n").includes(id);
 }
 
 NativeClient.prototype.remove = new Proxy(NativeClient.prototype.remove, {

@@ -1,13 +1,12 @@
 import { useRouter } from "@teyik0/furin/link";
 import { createSyncClient } from "@teyik0/furin/sync/client";
 import { useAtomValue, useSetAtom } from "jotai";
-import { useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useSyncExternalStore } from "react";
 
 import type { LibraryState } from "../api/modules/torrents/helpers/projection";
 import type { ThemePreference } from "../api/modules/torrents/helpers/settings-model";
 import { api } from "../lib/client";
 import { destinationFromPath, selectedTorrentId } from "../lib/navigation";
-import { torrentReplica } from "../lib/torrent-replica";
 import {
   anilistBackPathAtom,
   anilistHasUpdatesAtom,
@@ -17,6 +16,7 @@ import {
   sessionAtom,
   themeAtom,
   themeStorageKey,
+  torrentReplicaAtom,
 } from "../state/workspace";
 
 const THEMES = new Set<string>(["system", "light", "dark"]);
@@ -30,7 +30,7 @@ const neverChanged = () => 0;
  */
 export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; path: string }) {
   const authorization = useRef<string | null>(null);
-  const [replica] = useState(torrentReplica);
+  const replica = useAtomValue(torrentReplicaAtom);
   const theme = useAtomValue(themeAtom);
   const setTheme = useSetAtom(themeAtom);
   const setAniListBackPath = useSetAtom(anilistBackPathAtom);

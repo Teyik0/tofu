@@ -698,6 +698,9 @@ const make = Effect.gen(function* () {
     if (caller.kind === "owner") {
       return grantsOf(caller);
     }
+    if (!servicePolicy().enabled && caller.session.kind !== "mcp") {
+      return null;
+    }
     const device = db
       .select()
       .from(authorizedDevices)

@@ -8,6 +8,7 @@ import type { FormModalKind } from "../components/modals/modal";
 import type { api } from "../lib/client";
 import type { LibrarySort } from "../lib/library-sort";
 import { defaultLibrarySort } from "../lib/library-sort";
+import { torrentReplica } from "../lib/torrent-replica";
 
 /** Effective grants of this browser or window on the displayed server, read after mount. */
 export type ServerSession = NonNullable<Awaited<ReturnType<typeof api.session.get>>["data"]>;
@@ -17,6 +18,7 @@ export type ServerSession = NonNullable<Awaited<ReturnType<typeof api.session.ge
  * Authenticated reads carry the selected torrent and, for administrators, host state.
  */
 export const dashboardAtom = atom<LiveState | null>(null);
+export const torrentReplicaAtom = atom(torrentReplica());
 /** Null until the browser confirms its session; privileged controls stay hidden meanwhile. */
 export const sessionAtom = atom<ServerSession | null>(null);
 /** Connection to the displayed server, owned by the single live state driver. */

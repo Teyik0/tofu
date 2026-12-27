@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdir, rm } from "node:fs/promises";
+import { chmod, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
@@ -15,6 +15,7 @@ import { reuseTorrent } from "../helpers/reuse-torrent";
 const MISSING = "0".repeat(40);
 const read = async (path: string) => Buffer.from(await Bun.file(path).bytes());
 
+type Peer = Awaited<ReturnType<typeof peer>>;
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 
 function waitForTorrent(
@@ -369,34 +370,205 @@ test("a retried bulk deletion of torrents sharing files deletes nothing added si
   expect(await read(original)).toEqual(source.bytes);
 }, 60_000);
 
-test("revoking a device stops its bulk deletion before the next torrent", async () => {
+test.each([
+  [
+    "revoking the device",
+    async ({ device }: Awaited<ReturnType<typeof pairPhone>>) => success(await device.delete()),
+  ],
+  [
+    "turning remote access off",
+    async ({ owner }: Awaited<ReturnType<typeof pairPhone>>) =>
+      success(await owner.connections.put({ enabled: false, transport: "proxy" })),
+  ],
+])(
+  "%s stops a bulk deletion before the next torrent",
+  async (_name, stopAccess) => {
+    await using first = await peer(undefined, "First.mkv");
+    await using second = await peer(undefined, "Second.mkv");
+    await using third = await peer(undefined, "Third.mkv");
+    await using app = await application({
+      entry: "tests/helpers/servers/engine-removals-server.ts",
+    });
+    const { client, url } = await app.start();
+    await seed(client, [first, second, third]);
+    const paired = await pairPhone({ client, url }, { canDeleteFiles: true, role: "management" });
+    const { owner, phone } = paired;
+    const held = join(app.directory, "state", "held-removal");
+    await Bun.write(held, second.id);
+    const torrents = await selected(owner, [first.id, second.id, third.id]);
+    const deletion = phone.bulk.post({ action: "remove", deleteFiles: true, torrents });
+    await waitFor(
+      async () => success(await owner.state.get()).torrents,
+      (library) => library.every((torrent) => torrent.id !== first.id),
+    );
+    await stopAccess(paired);
+    await rm(held);
+    const result = await deletion;
+    expect(result.status).toBe(207);
+    expect(result.data?.results).toMatchObject([
+      { id: first.id, outcome: "done" },
+      { id: second.id, outcome: "done" },
+      { id: third.id, outcome: "failed", status: 403 },
+    ]);
+    expect(success(await owner.state.get()).torrents.map(({ id }) => id)).toEqual([third.id]);
+    expect(await read(join(app.downloadPath, third.filename))).toEqual(third.bytes);
+  },
+  60_000,
+);
+
+async function overlappingChanges(app: Awaited<ReturnType<typeof application>>, source: Peer) {
+  const { client } = await app.start();
+  await seed(client, [source]);
+  const torrent = client.torrents({ id: source.id });
+  const organization = { autoManaged: true, categoryId: null, tags: ["before"] };
+  success(await torrent.organization.put(organization));
+  const folder = join(app.directory, "anime");
+  const category = success(await client.destinations.post({ downloadPath: folder, name: "Anime" }));
+  const held = join(app.directory, "state", "held-removal");
+  await Bun.write(held, source.id);
+  const ids = [source.id];
+  const pausing = torrent.pause.post();
+  await Bun.sleep(300);
+  const tagging = client.bulk.post({ action: "tags", add: ["edited"], ids, remove: ["before"] });
+  await Bun.sleep(300);
+  const moving = client.bulk.post({ action: "category", categoryId: category.id, ids });
+  await Bun.sleep(300);
+  expect(success(await torrent.get()).tags).toEqual(["before"]);
+  return {
+    categoryId: category.id,
+    folder,
+    async finish() {
+      await rm(held);
+      success(await pausing);
+      success(await tagging);
+      const [moved] = (await moving).data?.results ?? [];
+      return { moved, torrent: success(await torrent.get()) };
+    },
+  };
+}
+
+test("a tag edit that overlaps a category move is kept", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: "tests/helpers/servers/engine-removals-server.ts" });
+  const changes = await overlappingChanges(app, source);
+  const { moved, torrent } = await changes.finish();
+  expect(moved?.outcome).toBe("done");
+  expect(torrent).toMatchObject({ categoryId: changes.categoryId, tags: ["edited"] });
+  expect(await read(join(changes.folder, source.filename))).toEqual(source.bytes);
+}, 60_000);
+
+test.skipIf(process.platform === "win32")(
+  "a category move that fails keeps the tag edit it overlapped",
+  async () => {
+    await using source = await peer();
+    await using app = await application({
+      entry: "tests/helpers/servers/engine-removals-server.ts",
+    });
+    const changes = await overlappingChanges(app, source);
+    const path = join(app.downloadPath, source.filename);
+    await chmod(path, 0o000);
+    const { moved, torrent } = await changes.finish();
+    await chmod(path, 0o600);
+    expect(moved?.outcome).toBe("failed");
+    expect(torrent).toMatchObject({ categoryId: null, tags: ["edited"] });
+    expect(await read(path)).toEqual(source.bytes);
+  },
+  60_000,
+);
+
+test("a torrent removed while its verification waits never returns after a restart", async () => {
   await using first = await peer(undefined, "First.mkv");
   await using second = await peer(undefined, "Second.mkv");
-  await using third = await peer(undefined, "Third.mkv");
   await using app = await application({ entry: "tests/helpers/servers/engine-removals-server.ts" });
-  const { client, url } = await app.start();
-  await seed(client, [first, second, third]);
-  const { device, owner, phone } = await pairPhone(
-    { client, url },
-    { canDeleteFiles: true, role: "management" },
-  );
+  let { client, stop } = await app.start();
+  await seed(client, [first, second]);
   const held = join(app.directory, "state", "held-removal");
+  await Bun.write(held, `${first.id}\n${second.id}`);
+  success(await client.bulk.post({ action: "verify", ids: [first.id, second.id] }));
+  await waitForTorrent(client, second.id, (torrent) => torrent.awaitingVerification);
+  const removal = client.torrents({ id: second.id }).delete({ deleteFiles: false });
+  await Bun.sleep(300);
   await Bun.write(held, second.id);
-  const torrents = await selected(owner, [first.id, second.id, third.id]);
-  const deletion = phone.bulk.post({ action: "remove", deleteFiles: true, torrents });
-  await waitFor(
-    async () => success(await owner.state.get()).torrents,
-    (library) => library.every((torrent) => torrent.id !== first.id),
-  );
-  success(await device.delete());
+  await waitForTorrent(client, first.id, (torrent) => torrent.status === "seeding");
+  await Bun.sleep(300);
   await rm(held);
-  const result = await deletion;
-  expect(result.status).toBe(207);
-  expect(result.data?.results).toMatchObject([
-    { id: first.id, outcome: "done" },
-    { id: second.id, outcome: "done" },
-    { id: third.id, outcome: "failed", status: 403 },
-  ]);
-  expect(success(await owner.state.get()).torrents.map(({ id }) => id)).toEqual([third.id]);
-  expect(await read(join(app.downloadPath, third.filename))).toEqual(third.bytes);
+  success(await removal);
+  const checkpointInterval = 5000;
+  await Bun.sleep(checkpointInterval + 1500);
+  await stop();
+
+  ({ client, stop } = await app.start());
+  expect(success(await client.state.get()).torrents.map(({ id }) => id)).toEqual([first.id]);
+}, 60_000);
+
+test("a network change delays waiting verifications without failing them", async () => {
+  await using first = await peer(undefined, "First.mkv");
+  await using second = await peer(undefined, "Second.mkv");
+  await using app = await application({ entry: "tests/helpers/servers/engine-removals-server.ts" });
+  const { client } = await app.start();
+  await seed(client, [first, second]);
+  success(await client.torrents({ id: second.id }).pause.post());
+  await Bun.write(join(app.downloadPath, second.filename), new Uint8Array(second.bytes.length));
+  const held = join(app.directory, "state", "held-removal");
+  await Bun.write(held, first.id);
+  success(await client.bulk.post({ action: "verify", ids: [first.id, second.id] }));
+  await waitForTorrent(client, first.id, (torrent) => torrent.status === "checking");
+  const { network } = success(await client.settings.get());
+  if (!network) {
+    throw new Error("The network settings are missing");
+  }
+  const changing = client.settings.patch({
+    network: { ...network, dht: false, lsd: false, natPmp: false, natUpnp: false },
+  });
+  await Bun.sleep(300);
+  await rm(held);
+  success(await changing);
+  const checked = await waitForTorrent(client, second.id, (torrent) => torrent.progress === 0);
+  expect(checked).toMatchObject({ awaitingVerification: false, verificationError: null });
+  const intact = await waitForTorrent(
+    client,
+    first.id,
+    (torrent) => torrent.status === "seeding" && !torrent.awaitingVerification,
+  );
+  expect(intact).toMatchObject({ progress: 1, verificationError: null });
+}, 60_000);
+
+test("verifications wait for a lost network and run once it returns", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: "tests/helpers/servers/binding-server.ts" });
+  const { client } = await app.start();
+  const { network } = success(await client.settings.get());
+  if (!network) {
+    throw new Error("The network settings are missing");
+  }
+  success(
+    await client.settings.patch({
+      network: {
+        ...network,
+        bindInterface: "tofu-test-interface",
+        dht: false,
+        lsd: false,
+        natPmp: false,
+        natUpnp: false,
+      },
+    }),
+  );
+  await seed(client, [source]);
+  success(await client.torrents({ id: source.id }).pause.post());
+  await Bun.write(join(app.downloadPath, source.filename), new Uint8Array(source.bytes.length));
+  const unavailable = join(app.directory, "state", "binding-unavailable");
+  await Bun.write(unavailable, "unavailable");
+  await waitFor(
+    async () => success(await client.host.get()),
+    (host) => host.session.networkError !== null && host.session.port === 0,
+  );
+  success(await client.bulk.post({ action: "verify", ids: [source.id] }));
+  await Bun.sleep(500);
+  expect(success(await client.torrents({ id: source.id }).get())).toMatchObject({
+    awaitingVerification: true,
+    verificationError: null,
+  });
+  await rm(unavailable);
+  const checked = await waitForTorrent(client, source.id, (torrent) => torrent.progress === 0);
+  expect(checked).toMatchObject({ awaitingVerification: false, verificationError: null });
 }, 60_000);
