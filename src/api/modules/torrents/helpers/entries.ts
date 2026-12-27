@@ -198,7 +198,7 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   if (entry.detail.error) {
     return "error";
   }
-  if (entry.queued) {
+  if (entry.queued || entry.torrent?.waitingInEngineQueue) {
     return "queued";
   }
   if (!entry.torrent?.ready) {
@@ -209,6 +209,10 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
     return "seeding";
   }
   return entry.torrent.downloadSpeed > 0 ? "downloading" : "idle";
+}
+
+export function mayTransfer(entry: Entry) {
+  return !entry.paused && entry.torrent !== null && !entry.torrent.waitingInEngineQueue;
 }
 
 function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
