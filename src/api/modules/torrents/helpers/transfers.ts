@@ -79,7 +79,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       return problem(404, { detail: "Torrent not found" });
     }
     if (entry.hold && !options?.allowHeld) {
-      return heldProblem(entry);
+      return heldProblem();
     }
     const result = await action();
     if (result instanceof ElysiaStatus) {
@@ -95,9 +95,10 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     return result;
   }
 
-  function heldProblem({ detail }: Entry) {
+  function heldProblem() {
     return problem(409, {
-      detail: `An interrupted file operation is not finished for this torrent. ${detail.error}`,
+      detail:
+        "An interrupted file operation is not finished for this torrent. Its details explain what to do.",
     });
   }
 

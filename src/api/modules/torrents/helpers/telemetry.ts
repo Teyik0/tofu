@@ -1,9 +1,10 @@
 import { statfs } from "node:fs/promises";
+import { resolve as resolvePath } from "node:path";
 
 import { Effect, Result } from "effect";
 
-import type { EngineContext } from "./entries";
-import { buildDetail, summarizeTorrent } from "./entries";
+import type { EngineContext, EngineState } from "./entries";
+import { buildDetail, entryStatus, summarizeTorrent } from "./entries";
 import { defaultTorrentNetwork } from "./network-model";
 import { localName } from "./projection";
 import type { DashboardState, EngineChange } from "./types";
@@ -35,7 +36,7 @@ export function engineTelemetry(ctx: EngineContext) {
   }
 
   function measureTelemetry() {
-    const values = [
+    const values: EngineState["telemetryValues"] = [
       state.received,
       state.uploaded,
       state.client?.snapshot.downloadSpeed ?? 0,
@@ -44,6 +45,7 @@ export function engineTelemetry(ctx: EngineContext) {
     ];
     for (const entry of state.entries.values()) {
       values.push(
+        entryStatus(entry),
         entry.torrent?.numPeers ?? 0,
         entry.torrent?.ready ? entry.torrent.progress : (entry.detail.progress ?? -1),
       );
@@ -119,6 +121,9 @@ export function engineTelemetry(ctx: EngineContext) {
   function snapshot(selected: string | null, includeDetail?: boolean): DashboardState {
     const entries = [...state.entries.values()];
     const details = entries.map((entry) => summarizeTorrent(entry));
+    const folders = Map.groupBy(state.destinations.values(), ({ downloadPath }) =>
+      resolvePath(downloadPath),
+    );
     const chosen = selected ? state.entries.get(selected) : entries[0];
     return {
       destinations: [...state.destinations.values()],
@@ -169,6 +174,7 @@ export function engineTelemetry(ctx: EngineContext) {
         }) => ({
           ...summary,
           fileCount: files.length,
+          folderIds: (folders.get(resolvePath(savePath)) ?? []).map(({ id }) => id),
           localName: localName(files, summary.name),
         }),
       ),

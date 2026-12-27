@@ -31,6 +31,7 @@ interface OperationHold {
 }
 
 export interface Entry {
+  awaitingVerification?: boolean;
   completion: CompletionState;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
@@ -143,7 +144,7 @@ export interface EngineState {
   storageCheck: Promise<void> | null;
   telemetryRevision: number;
   telemetryTimer: ReturnType<typeof setTimeout> | null;
-  telemetryValues: number[];
+  telemetryValues: (number | string)[];
   timer: ReturnType<typeof setInterval>;
   trafficDirty: boolean;
   transport: TorrentTransport | null;
@@ -230,6 +231,7 @@ function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
 
 export function summarizeTorrent(entry: Entry): TorrentDetail {
   const { torrent, detail } = entry;
+  detail.awaitingVerification = entry.awaitingVerification === true;
   detail.sharedData = entry.readOnly === true;
   detail.status = entryStatus(entry);
   detail.downloadSpeed = torrent?.downloadSpeed ?? 0;

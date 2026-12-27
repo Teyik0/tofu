@@ -6,8 +6,14 @@ import { defineRootRoute, HeadContent, Scripts } from "@teyik0/furin";
 
 import { WorkspaceLayout } from "../components/workspace-layout";
 import { api } from "../lib/client";
+import { parseLibrarySort } from "../lib/library-sort";
 import type { DevicePreferences } from "../state/workspace";
-import { anilistViewCookie, detailPositionCookie, libraryViewCookie } from "../state/workspace";
+import {
+  anilistViewCookie,
+  detailPositionCookie,
+  librarySortCookie,
+  libraryViewCookie,
+} from "../state/workspace";
 import { PageError } from "./-error";
 
 export const route = defineRootRoute()
@@ -19,6 +25,7 @@ export const route = defineRootRoute()
     const preferences: DevicePreferences = {
       anilistView: anilistView === "compact" || anilistView === "list" ? anilistView : "cards",
       detailPosition: cookie[detailPositionCookie]?.value === "bottom" ? "bottom" : "right",
+      librarySort: parseLibrarySort(cookie[librarySortCookie]?.value),
       libraryView: cookie[libraryViewCookie]?.value === "list" ? "list" : "tree",
     };
     if (["/pair", "/signed-out", "/session-transfer", "/reconnect"].includes(path)) {

@@ -20,6 +20,7 @@ import { inspectReuse, inspectReuseFile, verifyReuse } from "./reuse";
 import { storageRoot } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
+import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
 type ReusePlan = Effect.Success<ReturnType<typeof inspectReuse>>;
@@ -64,6 +65,7 @@ export function reuseOperations(
     paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
+    telemetry: EngineTelemetry;
     transfers: TorrentTransfers;
   },
 ) {
@@ -72,6 +74,7 @@ export function reuseOperations(
   const { libraryFiles } = parts.paths;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
+  const { changed } = parts.telemetry;
   const { settleJournal, stop } = parts.transfers;
 
   function reuseSource(input: ReuseSource) {
@@ -615,6 +618,7 @@ export function reuseOperations(
     cleanup.defer(async () => {
       state.reuseTransition = null;
       completed.resolve();
+      changed("state");
       if (!state.closed) {
         await reconcileQueue();
       }
