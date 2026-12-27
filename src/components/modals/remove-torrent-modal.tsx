@@ -21,17 +21,28 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
   const field = useField(form, { path: ["removeFiles"] });
   const count = torrentCount(torrents.length);
   const several = modal.torrents.length > 1;
-  const deleteFiles = field.input === true;
-  const held = !several && torrents[0]?.storageIssue?.kind === "unfinished-operation";
+  const held = torrents.filter(({ storageIssue }) => storageIssue?.kind === "unfinished-operation");
+  const deletable = torrents.filter((torrent) => !held.includes(torrent));
+  const deleteFiles = field.input === true && deletable.length > 0;
   const submit = submission.submit(
-    () => ({
-      action: "remove",
-      deleteFiles,
-      torrents: torrents.map(({ addedAt, id }) => ({ addedAt, id })),
-    }),
+    () =>
+      [
+        { deleteFiles: false, removed: deleteFiles ? held : torrents },
+        { deleteFiles: true, removed: deleteFiles ? deletable : [] },
+      ].flatMap(({ removed, ...choice }) =>
+        removed.length > 0
+          ? {
+              ...choice,
+              action: "remove" as const,
+              torrents: removed.map(({ addedAt, id }) => ({ addedAt, id })),
+            }
+          : [],
+      ),
     () => playSoundCue("removed"),
   );
   const scope = several ? `Remove ${count}` : "Remove";
+  const deletion =
+    several && held.length > 0 ? `delete the files of ${deletable.length}` : "delete files";
   return (
     <ModalForm
       close={close}
@@ -39,7 +50,7 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
       error={submission.error}
       failures={submission.failures}
       form={form}
-      label={deleteFiles ? `${scope} and delete files` : scope}
+      label={deleteFiles ? `${scope} and ${deletion}` : scope}
       submit={submit}
       title={several ? `Remove ${count}` : "Remove torrent"}
       variant="destructive"
@@ -51,12 +62,15 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
           Remove <strong>{modal.torrents[0]?.name}</strong> from Tofu?
         </p>
       )}
-      {held ? (
+      {held.length > 0 ? (
         <p>
-          An interrupted file operation is not finished for this torrent, so all of its files are
-          kept. Its details list the files to check.
+          An interrupted file operation is not finished for{" "}
+          {several ? torrentCount(held.length) : "this torrent"}, so all of{" "}
+          {held.length === 1 ? "its files are kept. Its" : "their files are kept. Their"} details
+          list the files to check.
         </p>
-      ) : (
+      ) : null}
+      {deletable.length > 0 ? (
         <Field data-disabled={!mayDelete} orientation="horizontal">
           <Checkbox
             checked={deleteFiles}
@@ -67,7 +81,7 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
           <FieldContent>
             <FieldLabel htmlFor="remove-files">
               {several
-                ? `Also delete the downloaded files of ${count}`
+                ? `Also delete the downloaded files of ${torrentCount(deletable.length)}`
                 : "Also delete downloaded files"}
             </FieldLabel>
             {mayDelete ? null : (
@@ -75,12 +89,12 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
             )}
           </FieldContent>
         </Field>
-      )}
+      ) : null}
       {deleteFiles ? (
         <Alert variant="destructive">
           <AlertDescription>
             {several
-              ? `The files of ${count} will be permanently deleted.`
+              ? `The files of ${torrentCount(deletable.length)} will be permanently deleted.`
               : "Deleting these files is permanent."}
           </AlertDescription>
         </Alert>

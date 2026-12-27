@@ -20,7 +20,7 @@ export function useBulkSubmission(
     return torrent?.addedAt === addedAt ? [torrent] : [];
   });
   const torrents = remaining.length > 0 ? remaining : selected;
-  const submit = (action: () => BulkAction, succeeded?: () => void) =>
+  const submit = (actions: () => BulkAction | BulkAction[], succeeded?: () => void) =>
     submission.submit(async () => {
       setFailures([]);
       if (remaining.length === 0) {
@@ -28,10 +28,13 @@ export function useBulkSubmission(
           "Nothing was changed: the selected torrents were removed or added again meanwhile. Close this dialog and select them again.",
         );
       }
-      const failed = await runBulk(action(), torrents);
-      if (failed) {
-        setFailures(failed.failures);
-        throw new Error(failed.message);
+      for (const action of [actions()].flat()) {
+        // biome-ignore lint/performance/noAwaitInLoops: A failure keeps the actions after it from running.
+        const failed = await runBulk(action, torrents);
+        if (failed) {
+          setFailures(failed.failures);
+          throw new Error(failed.message);
+        }
       }
       succeeded?.();
       return { destinationId: null, id: null };
