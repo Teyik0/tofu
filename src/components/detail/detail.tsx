@@ -135,6 +135,15 @@ export const Detail = memo(function DetailView({
               </AlertDescription>
             </Alert>
           )}
+          {host?.moveError && torrent.status !== "moving" ? (
+            <Alert className="text-[12px]">
+              <AlertTitle>Move postponed</AlertTitle>
+              <AlertDescription className="text-[12px]">
+                <p>{host.moveError}</p>
+                <p>The download stays in its current folder. Tofu tries again automatically.</p>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {torrent.status === "error" && !torrent.progress ? null : (
             <div className="flex flex-col gap-1.5">
               <div className="flex items-baseline justify-between gap-3">
