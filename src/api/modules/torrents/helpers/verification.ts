@@ -1,7 +1,6 @@
 import { closeSync, fstatSync, openSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
@@ -13,7 +12,7 @@ import type { DetachJournal } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, entryStatus } from "./entries";
 import type { Unsettled } from "./interrupted-files";
-import { interruptedFileReasons } from "./interrupted-files";
+import { fileDigest, interruptedFileReasons, syncFolders, syncPath } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
@@ -131,35 +130,62 @@ export function torrentVerification(
     if (Result.isFailure(observed)) {
       return { kept: false, missing: missingPath(observed.failure) };
     }
-    const { dev, ino, mtimeMs, size } = observed.success;
-    const kept = isDeepStrictEqual(
-      { dev, ino, mtimeMs, size, ...expected },
-      { dev, ino, mtimeMs, size },
-    );
+    const { ino, mtimeMs, size } = observed.success;
+    const kept =
+      (expected.ino ?? ino) === ino &&
+      (expected.mtimeMs ?? mtimeMs) === mtimeMs &&
+      (expected.size ?? size) === size;
     return { kept, missing: false };
   }
 
-  async function removeDetachedFile(
-    { committed, previousRoot, root }: DetachJournal,
+  async function removeSharedLink(
+    { previousRoot, root }: DetachJournal,
+    { copy, path, source }: DetachJournal["files"][number],
+  ): Promise<Unsettled | undefined> {
+    const shared = await detachedCopy(previousRoot, path, source);
+    if (shared.missing) {
+      return;
+    }
+    const sharedPath = join(previousRoot, path);
+    if (!shared.kept) {
+      return { paths: [sharedPath], reason: interruptedFileReasons.changedOriginal };
+    }
+    const separated = await detachedCopy(root, path, { ...copy, size: source.size });
+    if (
+      !separated.kept ||
+      (await fileDigest(sharedPath)) !== (await fileDigest(join(root, path)))
+    ) {
+      return { paths: [sharedPath], reason: interruptedFileReasons.unverified };
+    }
+    await rm(sharedPath);
+  }
+
+  async function removePrivateCopy(
+    { previousRoot, root }: DetachJournal,
     { copy, path, source }: DetachJournal["files"][number],
   ): Promise<Unsettled | undefined> {
     const [shared, separated] = await Promise.all([
       detachedCopy(previousRoot, path, source),
-      detachedCopy(root, path, committed ? { ...copy, size: source.size } : { ...copy }),
+      detachedCopy(root, path, { ...copy }),
     ]);
-    const [stale, other] = committed ? [shared, separated] : [separated, shared];
-    if (stale.missing) {
+    const separatedPath = join(root, path);
+    if (shared.missing) {
+      const kept = separated.missing ? [] : [separatedPath];
+      return {
+        paths: [join(previousRoot, path), ...kept],
+        reason: interruptedFileReasons.lostOriginal,
+      };
+    }
+    if (separated.missing) {
       return;
     }
-    const stalePath = join(committed ? previousRoot : root, path);
-    const { changedOriginal, missingOriginal, replacedCopy, unverified } = interruptedFileReasons;
-    if (!stale.kept) {
-      return { paths: [stalePath], reason: committed ? changedOriginal : replacedCopy };
+    if (!separated.kept) {
+      return { paths: [separatedPath], reason: interruptedFileReasons.replacedCopy };
     }
-    if (!other.kept) {
-      return { paths: [stalePath], reason: committed ? unverified : missingOriginal };
+    if (!shared.kept) {
+      return { paths: [separatedPath], reason: interruptedFileReasons.missingOriginal };
     }
-    await rm(stalePath);
+    await rm(separatedPath);
   }
 
   async function removeDetachedFiles(journal: DetachJournal, root: string) {
@@ -181,7 +207,7 @@ export function torrentVerification(
       ({ copy, path }) => (committed || copy) && !library.has(join(root, path)),
     )) {
       // biome-ignore lint/performance/noAwaitInLoops: Check ownership before unlinking each old link or provisional copy.
-      const unsettled = await removeDetachedFile(journal, file);
+      const unsettled = await (committed ? removeSharedLink : removePrivateCopy)(journal, file);
       if (unsettled) {
         return unsettled;
       }
@@ -269,6 +295,7 @@ export function torrentVerification(
       .run();
     yield* Effect.tryPromise(() => copyFile(sourcePath, targetPath));
     yield* Effect.tryPromise(() => chmod(targetPath, 0o600));
+    yield* Effect.tryPromise(() => syncPath(targetPath, "r+"));
     const copied = yield* inspectReuseFile(target.root, target.path);
     if (
       copied.dev !== copiedIdentity.dev ||
@@ -323,6 +350,16 @@ export function torrentVerification(
         return copied;
       }
     }
+    yield* Effect.promise(() =>
+      syncFolders([
+        ...parentDirectories(
+          root,
+          journal.files.map((file) => file.path),
+          true,
+        ),
+        previous.root,
+      ]),
+    );
     entry.detail.savePath = root;
     entry.storageRoot = rootIdentity;
     entry.storageFiles = [];

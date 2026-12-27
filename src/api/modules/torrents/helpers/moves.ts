@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream, existsSync, lstatSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, rm, statfs } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rm, statfs } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 
@@ -27,6 +27,8 @@ import {
   interruptedFileReasons,
   publishFile,
   settleMovedFile,
+  syncFolders,
+  syncPath,
 } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
@@ -114,11 +116,6 @@ function moveError(cause: unknown) {
   return problem(409, { detail: `${message}. The original files are preserved.` });
 }
 
-async function syncPath(path: string, flags: "r" | "r+") {
-  await using handle = await open(path, flags);
-  await handle.sync();
-}
-
 async function copyVerified(source: string, staged: string, signal?: AbortSignal) {
   const hasher = new Bun.CryptoHasher("sha256");
   await pipeline(
@@ -169,6 +166,11 @@ async function publishMove(files: JournaledFile[]) {
     }
     return result.value;
   });
+}
+
+function folderAncestors(path: string): string[] {
+  const parent = dirname(path);
+  return parent === path ? [] : [parent, ...folderAncestors(parent)];
 }
 
 async function unavailableFolders(journal: MoveJournal) {
@@ -797,7 +799,11 @@ export function torrentMoves(
   }
 
   /** Reconcile a persisted move using inode ownership before removing any old or published copy. */
-  async function reconcileMove(id: string, unfinished: Map<Entry, Unsettled[]>) {
+  async function reconcileMove(
+    id: string,
+    unfinished: Map<Entry, Unsettled[]>,
+    justCommitted: boolean,
+  ) {
     unavailableMoves.delete(id);
     const journal = pendingJournal(id);
     if (!journal) {
@@ -813,7 +819,11 @@ export function torrentMoves(
         folders.some((folder) => path.startsWith(join(folder.path, sep))),
       );
       if (away.length === 0) {
-        return await settleMovedFile(journal.committed, file);
+        const { published, ...interrupted } = file;
+        return await settleMovedFile(
+          journal.committed,
+          justCommitted ? { ...interrupted, published } : interrupted,
+        );
       }
       unavailableMoves.add(id);
       return { paths: away, reason: interruptedFileReasons.unavailable };
@@ -895,8 +905,8 @@ export function torrentMoves(
     }
   }
 
-  function finishMoveJournal(id: string) {
-    return settleJournal(id, (unfinished) => reconcileMove(id, unfinished));
+  function finishMoveJournal(id: string, { justCommitted } = { justCommitted: false }) {
+    return settleJournal(id, (unfinished) => reconcileMove(id, unfinished, justCommitted));
   }
 
   async function retryUnavailableMoves() {
@@ -1241,17 +1251,16 @@ export function torrentMoves(
       catch: (cause) => cause,
       try: () => publishMove(journal.files),
     });
-    if (process.platform !== "win32") {
-      yield* Effect.promise(() =>
-        Promise.allSettled(
-          parentDirectories(
-            downloadPath,
-            files.map((file) => file.target),
-            true,
-          ).map((path) => syncPath(path, "r")),
+    yield* Effect.promise(() =>
+      syncFolders([
+        ...parentDirectories(
+          downloadPath,
+          files.map((file) => file.target),
+          true,
         ),
-      );
-    }
+        ...folderAncestors(downloadPath),
+      ]),
+    );
     // Commit the journal, paths and organization together before removing any source.
     yield* Effect.try({
       catch: (cause) => cause,
@@ -1282,7 +1291,7 @@ export function torrentMoves(
     changed("state");
     const reconciled = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => finishMoveJournal(moveId),
+      try: () => finishMoveJournal(moveId, { justCommitted: true }),
     });
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;

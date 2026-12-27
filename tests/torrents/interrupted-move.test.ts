@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
-import { readdir, rename, rm } from "node:fs/promises";
+import { readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
@@ -125,7 +125,13 @@ test.each(filesystems)(
     server = await app.start();
     await expectHeld(server, source);
     await expectContent(target, source.bytes);
-    expect(await stagingFolders(library)).toHaveLength(1);
+    const [staging] = await stagingFolders(library);
+    expect(journalStatuses(app.directory)).toEqual(["pending"]);
+    await server.stop();
+    await rm(join(library, String(staging)), { recursive: true });
+    server = await app.start();
+    await expectHeld(server, source);
+    await expectContent(target, source.bytes);
     expect(journalStatuses(app.directory)).toEqual(["pending"]);
 
     await rename(`${original}.away`, original);
@@ -183,6 +189,20 @@ test("a committed move keeps its staged copy while the final file is missing or 
   expect(statSync(target).nlink).toBe(1);
   expect(await names(library)).toEqual([source.filename]);
   expect(journalStatuses(app.directory)).toEqual(["done"]);
+}, 60_000);
+
+test("a copy damaged after the commit never replaces the original", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: moveServer });
+  const { original, target } = await interruptedMove(app, source, ["copy", "after-commit"]);
+  const { atime, ino, mtime } = statSync(target);
+  await writeFile(target, new Uint8Array(source.bytes.length), { flag: "r+" });
+  await utimes(target, atime, mtime);
+  expect(statSync(target).ino).toBe(ino);
+  const server = await app.start();
+  await expectHeld(server, source);
+  await expectContent(original, source.bytes);
+  expect(journalStatuses(app.directory)).toEqual(["pending"]);
 }, 60_000);
 
 test.each(filesystems)(

@@ -30,6 +30,8 @@ export const interruptedFileReasons = {
     "The old copy listed below changed after Tofu made a new one, and this torrent no longer uses it. Move it to another folder, then retry.",
   missingOriginal:
     "The original file is missing or changed, so Tofu kept the temporary copy listed below, which may be incomplete. If a drive is disconnected, connect it and retry. Otherwise move that copy to another folder, then retry.",
+  lostOriginal:
+    "An original file is missing, so Tofu cannot undo this move and kept every copy. The missing file and its remaining copies are listed below. Connect its drive or put the original back, then retry.",
   replacedCopy:
     "The temporary copy listed below was replaced by another file. Move it to another folder, then retry.",
   storage:
@@ -48,6 +50,17 @@ export const copyChunkBytes = 4 * 1024 * 1024;
 
 export function fileErrorCode(cause: unknown) {
   return cause instanceof Error && "code" in cause ? String(cause.code) : "";
+}
+
+export async function syncPath(path: string, flags: "r" | "r+") {
+  await using handle = await open(path, flags);
+  await handle.sync();
+}
+
+export async function syncFolders(folders: string[]) {
+  if (process.platform !== "win32") {
+    await Promise.allSettled(folders.map((path) => syncPath(path, "r")));
+  }
 }
 
 export async function fileDigest(path: string, signal?: AbortSignal) {
@@ -150,31 +163,34 @@ async function originalIntact(file: JournaledFile, source: Stats | null, copy?: 
   return unchanged || (await sameContent(file, file.source, source, copy));
 }
 
-async function publishedByMove(file: JournaledFile, { staged, target }: Copies) {
+async function publishedByMove(file: JournaledFile, { source, staged, target }: Copies) {
   if (!target) {
     return false;
   }
   if (file.sha256 === undefined) {
-    return sameFile(target, staged);
+    return sameFile(target, staged ?? source);
   }
   return (target.isFile() && target.size === 0) || (await sameContent(file, file.target, target));
 }
 
-async function targetIntact(file: JournaledFile, { source, staged, target }: Copies) {
-  if (!target) {
-    return false;
-  }
-  if (file.sha256 === undefined) {
-    return sameFile(target, staged ?? source) && target.size === file.size;
-  }
+async function copyIntact(file: JournaledFile, path: string, copy: Stats) {
   return (
-    (target.ino === file.published?.ino && target.mtimeMs === file.published.mtimeMs) ||
-    (await sameContent(file, file.target, target))
+    copy.size === file.size &&
+    (file.sha256 === undefined ||
+      (copy.ino === file.published?.ino && copy.mtimeMs === file.published.mtimeMs) ||
+      (await sameContent(file, path, copy)))
   );
 }
 
 async function rollBackFile(file: JournaledFile): Promise<Unsettled | undefined> {
   const copies = await observe(file);
+  if (!copies.source) {
+    const kept = [copies.staged && file.staged, copies.target && file.target];
+    return {
+      paths: [file.source, ...kept.filter((path) => path !== null)],
+      reason: interruptedFileReasons.lostOriginal,
+    };
+  }
   const published = await publishedByMove(file, copies);
   if (!(copies.staged || published)) {
     return;
@@ -201,7 +217,8 @@ async function finishWithoutStagedCopy(
     return;
   }
   const intact = await originalIntact(file, source);
-  if (await targetIntact(file, copies)) {
+  const linked = file.sha256 !== undefined || sameFile(target, source);
+  if (target && linked && (await copyIntact(file, file.target, target))) {
     if (!intact) {
       return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
     }
@@ -213,24 +230,19 @@ async function finishWithoutStagedCopy(
 
 async function finishFile(file: JournaledFile): Promise<Unsettled | undefined> {
   const observed = await observe(file);
-  const { source, staged } = observed;
+  const { source, staged, target } = observed;
   if (!staged) {
     return await finishWithoutStagedCopy(file, observed);
   }
-  const usable =
-    staged.size === file.size &&
-    (observed.target !== null ||
-      file.sha256 === undefined ||
-      (await sameContent(file, file.staged, staged)));
-  if (!usable) {
+  if (!(await copyIntact(file, file.staged, staged))) {
     return {
       paths: [(await originalIntact(file, source)) ? file.source : file.target],
       reason: interruptedFileReasons.unusableCopies,
     };
   }
-  if (!observed.target) {
+  if (!target) {
     await publishFile(file);
-  } else if (!(await targetIntact(file, observed))) {
+  } else if (!(sameFile(target, staged) || (await sameContent(file, file.target, target)))) {
     return {
       paths: [file.target],
       reason: `The moved file listed below was changed or replaced. Tofu kept an intact copy in the hidden folder ${keptCopy(file.staged)}. Move the listed file to another folder, then retry to put the intact copy back.`,
