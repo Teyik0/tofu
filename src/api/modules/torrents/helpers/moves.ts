@@ -120,6 +120,7 @@ export function torrentMoves(
       await mkdir(path, { recursive: true });
       return;
     }
+    const identities = bound.map((entry) => entry.storageRoot);
     // A bound folder must still be the volume its torrents were written to.
     const root = await Effect.runPromise(
       Effect.result(
@@ -129,14 +130,13 @@ export function torrentMoves(
             try: () => storageRoot(path, null),
           });
           if (
-            !bound.some(
-              (entry) =>
-                entry.storageRoot?.dev === observed.dev && entry.storageRoot.ino === observed.ino,
+            !identities.some(
+              (identity) => identity?.dev === observed.dev && identity.ino === observed.ino,
             )
           ) {
             yield* Effect.tryPromise({
               catch: (cause) => cause,
-              try: () => storageRoot(path, bound[0]?.storageRoot ?? null),
+              try: () => storageRoot(path, identities[0] ?? null),
             });
           }
         }),
@@ -146,7 +146,7 @@ export function torrentMoves(
       return problem(409, {
         detail: storageFailure(root.failure, [], {
           dataDir: engineOptions.dataDir,
-          expected: bound[0]?.storageRoot,
+          expected: identities[0],
           savePath: path,
         }).message,
       });
@@ -548,6 +548,12 @@ export function torrentMoves(
         detail: `The file ${conflict.file.path} is already used by another torrent. Choose another folder.`,
       });
     }
+    for (const entry of entries) {
+      entry.incoming = {
+        paths: entry.detail.files.map((file) => renamed?.get(file.path) ?? file.path),
+        savePath: downloadPath,
+      };
+    }
     const files = await Promise.all(
       planned.map((item, index) => plannedCopy(item, join(staging, String(index)))),
     );
@@ -943,10 +949,17 @@ export function torrentMoves(
     });
     cleanup.defer(async () => {
       for (const entry of entries) {
+        entry.incoming = undefined;
         entry.moving = false;
       }
       await Promise.all(
-        move.running.filter((entry) => !entry.torrent).map((entry) => startTorrent(entry)),
+        move.running.map((entry) =>
+          serial(entry, async () => {
+            if (!entry.paused) {
+              await startTorrent(entry);
+            }
+          }),
+        ),
       );
       changed("state");
     });

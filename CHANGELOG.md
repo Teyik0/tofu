@@ -35,6 +35,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Accept torrents added, located and resumed at the same time in one folder. Some were refused because the folder looked unavailable while another torrent was being located in it. Two torrents located at once, or one located while another moves there, can no longer own the same file.
 - Never run a removal again after it failed. A deletion refused because its drive was unplugged came back at the next start and could delete the files of a torrent kept or added again since, and the app did not open while the drive was missing. Only a removal interrupted by a crash now completes at the next start, for the exact torrent it was for.
 - Open the app when an interrupted move, rename or repair of shared data cannot finish, for example because an old file changed since. Only the torrents it concerns stay stopped, with the reason, until **Retry storage** succeeds or the torrent is removed. Before it deletes a copy, Tofu checks that another one is in place with the expected size, but does not compare their contents. The other torrents of the same move start normally, and a torrent marked as shared only because of files left by the move can be written again.
 - Start torrents that list more than 16 trackers: the first 16 are announced and the full list is kept. Previously such a torrent made adding others fail and stopped the app from opening at the next launch.

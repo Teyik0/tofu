@@ -17,6 +17,7 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuseFile } from "./reuse";
+import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
@@ -459,18 +460,22 @@ export function torrentVerification(
   }
 
   /** Checks the location again once stopped; a refused or failed check restarts the torrent. */
-  async function recheckLocation(entry: Entry, path: string) {
+  async function claimLocation(entry: Entry, path: string, root: StorageIdentity) {
     await using restart = new AsyncDisposableStack();
     restart.defer(async () => {
       if (!(entry.paused || entry.queued || entry.detail.storageIssue)) {
         await startTorrent(entry);
       }
     });
-    const checked = assertLocation(entry, path);
-    if (checked instanceof ElysiaStatus) {
-      return checked;
+    const refused = assertLocation(entry, path);
+    if (refused instanceof ElysiaStatus) {
+      return refused;
     }
     restart.move();
+    entry.detail.savePath = path;
+    entry.storageRoot = root;
+    entry.storageFiles = [];
+    entry.storageClaimed = true;
   }
 
   function locate(id: string, downloadPath: string) {
@@ -488,14 +493,10 @@ export function torrentVerification(
         return root;
       }
       await stop(entry);
-      const checked = await recheckLocation(entry, path);
-      if (checked instanceof ElysiaStatus) {
-        return checked;
+      const refused = await claimLocation(entry, path, root);
+      if (refused instanceof ElysiaStatus) {
+        return refused;
       }
-      entry.detail.savePath = path;
-      entry.storageRoot = root;
-      entry.storageFiles = [];
-      entry.storageClaimed = true;
       const verified = await verifyData(entry);
       if (verified instanceof ElysiaStatus) {
         return verified;
