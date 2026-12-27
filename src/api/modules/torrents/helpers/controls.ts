@@ -434,11 +434,11 @@ export function torrentControls(
             return deleted;
           }
         }
+        await dropStagedCopies(entry);
+        forget(entry, deleteFiles, operationKey);
         if (entry.detail.finalPath !== null && (deleteFiles || !entry.storageClaimed)) {
           await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
         }
-        await dropStagedCopies(entry);
-        forget(entry, deleteFiles, operationKey);
       },
       { allowHeld: true },
     );
