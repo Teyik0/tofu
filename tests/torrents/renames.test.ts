@@ -249,6 +249,8 @@ test("folder renames update all torrent paths atomically while preserving unrela
     "New folder/first.txt",
     "New folder/nested/second.txt",
   ]);
+  expect(success(await client.torrents({ id: parsed.infoHash }).get()).name).toBe("New folder");
+  expect(success(await client.state.get()).torrents[0]?.name).toBe("New folder");
   expect(await Bun.file(join(folder, "unrelated.txt")).text()).toBe("Keep this file");
   expect(await Bun.file(join(app.downloadPath, "New folder", "first.txt")).text()).toBe(
     "First file",
