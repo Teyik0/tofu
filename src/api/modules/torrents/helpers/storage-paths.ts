@@ -159,6 +159,16 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(recorded) || recorded.success;
   }
 
+  function incomingKeys({ incoming }: Entry) {
+    if (!incoming) {
+      return [];
+    }
+    const root = storageKeyRoot(incoming.savePath);
+    return root instanceof ElysiaStatus
+      ? root
+      : incoming.paths.map((path) => resolvePath(root, path));
+  }
+
   function protectedKeys(entry: Entry) {
     const { files, pieces, savePath } = entry.detail;
     if (entry.storageClaimed) {
@@ -181,12 +191,13 @@ export function storagePaths(ctx: EngineContext) {
       if (excluded.has(entry)) {
         continue;
       }
-      const keys = protectedKeys(entry);
-      if (keys instanceof ElysiaStatus) {
-        return keys;
-      }
-      for (const key of keys) {
-        reserved.set(key, entry);
+      for (const keys of [incomingKeys(entry), protectedKeys(entry)]) {
+        if (keys instanceof ElysiaStatus) {
+          return keys;
+        }
+        for (const key of keys) {
+          reserved.set(key, entry);
+        }
       }
     }
     return reserved;

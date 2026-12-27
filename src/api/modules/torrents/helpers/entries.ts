@@ -27,10 +27,16 @@ interface OperationHold {
   storageIssue: TorrentStorageIssue | null;
 }
 
+export interface StorageClaim {
+  paths: string[];
+  savePath: string;
+}
+
 export interface Entry {
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   hold?: OperationHold;
+  incoming?: StorageClaim;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
