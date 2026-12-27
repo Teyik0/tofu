@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import type { Engine } from "@zigtorrent/sdk";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
@@ -18,7 +18,7 @@ import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
 import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
-import { buildDetail, summarizeTorrent } from "./entries";
+import { buildDetail, mayTransfer, summarizeTorrent } from "./entries";
 import { fileReads } from "./file-reads";
 import { torrentMoves } from "./moves";
 import { resolveTorrentNetwork } from "./network";
@@ -226,11 +226,11 @@ export async function openTorrentEngine(
   const storageParts = { paths, persistence, queue, storage, telemetry, transfers };
   const moves = torrentMoves(ctx, storageParts);
   const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
-  const controls = torrentControls(ctx, storageParts);
+  const controls = torrentControls(ctx, { ...storageParts, moves });
   const verification = torrentVerification(ctx, storageParts);
   const reads = fileReads(ctx, { persistence, storage, transfers });
   const adding = torrentAdd(ctx, { moves, network, paths, persistence, queue });
-  const reuse = reuseOperations(ctx, { add: adding, persistence, queue, transfers });
+  const reuse = reuseOperations(ctx, { add: adding, paths, persistence, queue, transfers });
   const { updateSettings } = engineSettingsUpdate(ctx, {
     moves,
     network,
@@ -324,14 +324,14 @@ export async function openTorrentEngine(
     const seconds = (at - state.lastTick) / 1000;
     state.lastTick = at;
     for (const entry of state.entries.values()) {
-      if (!entry.paused && entry.torrent) {
-        state.clockedEntries.add(entry);
-        entry.detail.activeSeconds += seconds;
-        // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
-        if (entry.torrent.done) {
-          entry.detail.seedSeconds += seconds;
-          entry.detail.seedIdleSeconds += seconds;
-        }
+      if (!mayTransfer(entry)) {
+        continue;
+      }
+      state.clockedEntries.add(entry);
+      entry.detail.activeSeconds += seconds;
+      if (entry.torrent?.done) {
+        entry.detail.seedSeconds += seconds;
+        entry.detail.seedIdleSeconds += seconds;
       }
       summarizeTorrent(entry);
     }
@@ -418,13 +418,16 @@ export async function openTorrentEngine(
   /** Reconciles one durable operation receipt left pending by an interrupted run. */
   async function recoverReceipt(receipt: typeof operationReceipts.$inferSelect) {
     if (receipt.kind === "reuse") {
-      return await reuse.finishReuseJournal(receipt.id);
+      await reuse.finishReuseJournal(receipt.id);
+      return;
     }
     if (receipt.kind === "detach") {
-      return await verification.finishDetachJournal(receipt.id);
+      await verification.finishDetachJournal(receipt.id);
+      return;
     }
     if (receipt.kind === "move") {
-      return await moves.finishMoveJournal(receipt.id);
+      await moves.finishMoveJournal(receipt.id);
+      return;
     }
     if (receipt.kind === "add") {
       db.update(operationReceipts)
@@ -441,6 +444,33 @@ export async function openTorrentEngine(
     }
   }
 
+  async function repair(id: string) {
+    const entry = persistence.get(id);
+    if (entry instanceof ElysiaStatus || !entry.hold) {
+      return await verification.repair(id);
+    }
+    const receipts = db
+      .select()
+      .from(operationReceipts)
+      .where(inArray(operationReceipts.id, entry.hold.operationIds))
+      .all();
+    const retried = await transfers.serial(
+      entry,
+      async () => {
+        for (const receipt of receipts) {
+          // biome-ignore lint/performance/noAwaitInLoops: Each interrupted operation finishes before the next one.
+          await recoverReceipt(receipt);
+        }
+        if (entry.hold) {
+          return transfers.heldProblem(entry);
+        }
+      },
+      { allowHeld: true },
+    );
+    const settled = retried ?? (await queue.reconcileQueue());
+    return settled instanceof ElysiaStatus ? settled : { ok: true };
+  }
+
   startup.move();
   await using recovery = new AsyncDisposableStack();
   recovery.defer(close);
@@ -451,10 +481,7 @@ export async function openTorrentEngine(
     .where(eq(operationReceipts.status, "pending"))
     .all()) {
     // biome-ignore lint/performance/noAwaitInLoops: Recover each durable operation before starting any torrent.
-    const recovered = await recoverReceipt(receipt);
-    if (recovered instanceof ElysiaStatus) {
-      throw new Error(recovered.response.detail);
-    }
+    await recoverReceipt(receipt);
   }
   if (state.entries.size === 0) {
     await mkdir(engineSettings.downloadPath, { recursive: true });
@@ -509,7 +536,7 @@ export async function openTorrentEngine(
     remove: controls.remove,
     removeDestination: moves.removeDestination,
     rename: moves.rename,
-    repair: verification.repair,
+    repair,
     replaceTrackers: controls.replaceTrackers,
     resume: controls.resume,
     reuseProgress: reuse.reuseProgress,

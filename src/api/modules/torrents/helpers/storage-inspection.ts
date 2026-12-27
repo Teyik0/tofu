@@ -1,10 +1,12 @@
+import { stat } from "node:fs/promises";
+
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
-import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import { buildDetail, mayTransfer, refreshFiles, summarizeTorrent } from "./entries";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
@@ -15,6 +17,7 @@ import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
+const inactiveTorrentsPerSweep = 64;
 
 /** Resolves when a checking torrent is ready, closes, or exceeds the verification timeout. */
 function verificationOutcome(torrent: Torrent) {
@@ -56,6 +59,7 @@ export function storageInspection(
   const { save } = parts.persistence;
   const { attachTorrent, startableClient } = parts.start;
   const { blockStorage, serial, stop } = parts.transfers;
+  let inactiveTorrentsSwept = 0;
 
   async function inspectFiles(entry: Entry) {
     const { detail } = entry;
@@ -407,12 +411,51 @@ export function storageInspection(
     );
   }
 
+  async function folderIdentity(savePath: string) {
+    const observed = await Effect.runPromise(
+      Effect.result(Effect.tryPromise(() => stat(savePath))),
+    );
+    return Result.isSuccess(observed) ? `${observed.success.dev}:${observed.success.ino}` : null;
+  }
+
+  async function foldersThatChanged(entries: Entry[]) {
+    const savePaths = [...new Set(entries.map((entry) => entry.detail.savePath))];
+    const identities = new Map(
+      await Promise.all(savePaths.map(async (path) => [path, await folderIdentity(path)] as const)),
+    );
+    return (entry: Entry) => {
+      const observed = identities.get(entry.detail.savePath) ?? null;
+      if (entry.detail.storageIssue) {
+        return entry.detail.storageIssue.kind === "storage-unavailable" && observed !== null;
+      }
+      return observed !== `${entry.storageRoot?.dev}:${entry.storageRoot?.ino}`;
+    };
+  }
+
+  function checkable(entry: Entry) {
+    return Boolean(
+      entry.metadata && entry.storageClaimed && !(entry.moving || entry.verifying || entry.hold),
+    );
+  }
+
+  async function entriesToCheck() {
+    const entries = [...state.entries.values()].filter(checkable);
+    const inactive = entries.filter((entry) => !mayTransfer(entry));
+    const first = inactiveTorrentsSwept < inactive.length ? inactiveTorrentsSwept : 0;
+    inactiveTorrentsSwept = first + inactiveTorrentsPerSweep;
+    const swept = new Set(inactive.slice(first, inactiveTorrentsSwept));
+    const folderChanged = await foldersThatChanged(inactive);
+    return entries.filter(
+      (entry) => mayTransfer(entry) || swept.has(entry) || folderChanged(entry),
+    );
+  }
+
   async function checkStorage() {
-    for (const entry of state.entries.values()) {
+    for (const entry of await entriesToCheck()) {
       if (state.closed) {
         return;
       }
-      if (!(entry.metadata && entry.storageClaimed) || entry.moving || entry.verifying) {
+      if (!checkable(entry)) {
         continue;
       }
       // Serialize filesystem checks with pause, removal, and other lifecycle operations.

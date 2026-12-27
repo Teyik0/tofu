@@ -4,7 +4,7 @@ import type * as v from "valibot";
 
 import type { queueActionSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
-import { summarizeTorrent } from "./entries";
+import { mayTransfer, summarizeTorrent } from "./entries";
 import type { TorrentPersistence } from "./persistence";
 import { alternateSpeedActive, queuedTransfers, seedingStopReason } from "./policy";
 import type { TorrentStart } from "./start";
@@ -66,7 +66,7 @@ export function torrentQueue(
   /** Pauses completed torrents whose seeding limit was reached. */
   function stopReachedSeeding(entries: Entry[]) {
     for (const entry of entries) {
-      const detail = summarizeTorrent(entry);
+      const detail = mayTransfer(entry) ? summarizeTorrent(entry) : entry.detail;
       const complete = entry.torrent?.ready ? entry.torrent.done : detail.completedAt !== null;
       if (complete && !entry.paused && !entry.queued && !detail.forceStart) {
         const reached = seedingStopReason(detail, engineSettings.seeding);
@@ -108,7 +108,7 @@ export function torrentQueue(
     const starting: Entry[] = [];
     const resuming: Entry[] = [];
     for (const entry of entries) {
-      if (entry.moving || entry.verifying) {
+      if (entry.moving || entry.verifying || entry.hold) {
         continue;
       }
       const queued = queuedIds.has(entry.detail.id);

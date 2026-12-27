@@ -13,11 +13,30 @@ import type { Settings } from "./settings-model";
 import { peers } from "./stats";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
-import type { EngineChange, SpeedSample, TorrentDetail, TrackerStats } from "./types";
+import type {
+  EngineChange,
+  SpeedSample,
+  TorrentDetail,
+  TorrentStorageIssue,
+  TrackerStats,
+} from "./types";
+
+interface OperationHold {
+  error: string | null;
+  operationIds: string[];
+  storageIssue: TorrentStorageIssue | null;
+}
+
+export interface StorageClaim {
+  paths: string[];
+  savePath: string;
+}
 
 export interface Entry {
   detail: TorrentDetail;
   filePaths: Record<string, string>;
+  hold?: OperationHold;
+  incoming?: StorageClaim;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
@@ -39,6 +58,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   readOnly?: boolean;
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
+  hold?: OperationHold;
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
@@ -178,7 +198,7 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   if (entry.detail.error) {
     return "error";
   }
-  if (entry.queued) {
+  if (entry.queued || entry.torrent?.waitingInEngineQueue) {
     return "queued";
   }
   if (!entry.torrent?.ready) {
@@ -189,6 +209,10 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
     return "seeding";
   }
   return entry.torrent.downloadSpeed > 0 ? "downloading" : "idle";
+}
+
+export function mayTransfer(entry: Entry) {
+  return !entry.paused && entry.torrent !== null && !entry.torrent.waitingInEngineQueue;
 }
 
 function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {

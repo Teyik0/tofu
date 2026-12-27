@@ -231,6 +231,7 @@ export class NativeClient extends EventEmitter {
   private readonly services = { dht: false, listening: false };
   private ticking = false;
   private ticks = 0;
+  private droppedAlerts = 0n;
   private closing: Promise<void> | undefined;
 
   constructor(engine: Engine, options: OpenOptions) {
@@ -291,6 +292,7 @@ export class NativeClient extends EventEmitter {
         "ip_block",
         "performance_warning",
       ]),
+      alert_queue_size: 4096,
       connections_limit: options.maxConnections ?? 200,
       enable_dht: options.dht !== false,
       enable_incoming_tcp: options.enableIncomingTcp !== false,
@@ -430,6 +432,11 @@ export class NativeClient extends EventEmitter {
   }
 
   private async tick() {
+    this.ticks += 1;
+    const everySecond = this.ticks % 4 === 0;
+    if (!everySecond && [...this.handles.values()].every((torrent) => torrent.settled)) {
+      return;
+    }
     // The engine ticks on its own; one state_update alert per changed torrent selects the refreshes.
     const posted = await this.engine.post_torrent_updates();
     if (posted.error?.code === "EngineClosed") {
@@ -442,12 +449,17 @@ export class NativeClient extends EventEmitter {
       }
       return;
     }
+    if (batch.data.dropped_total !== this.droppedAlerts) {
+      this.droppedAlerts = batch.data.dropped_total;
+      for (const torrent of this.handles.values()) {
+        torrent.forgetEngineQueue();
+      }
+    }
     // Torrents that changed on Tofu's side (start, admission) are refreshed without waiting for an alert,
     // and unfinished transfers once per second in case a completion update was coalesced away.
-    const sweep = this.ticks % 4 === 0;
     const changed = new Set(
       [...this.handles.values()].filter(
-        (torrent) => torrent.due || (sweep && !torrent.paused && !torrent.done),
+        (torrent) => torrent.due || (everySecond && !torrent.settled),
       ),
     );
     for (const alert of batch.data.alerts) {
@@ -464,8 +476,7 @@ export class NativeClient extends EventEmitter {
     }
     // Issue the commands together: the SDK pipelines them through its native command slots.
     await Promise.all([...changed].map((torrent) => torrent.refresh()));
-    this.ticks += 1;
-    if (this.ticks % 4 === 0) {
+    if (everySecond) {
       const stats = await this.engine.session_stats();
       if (stats.error === null) {
         this.snapshot.dhtNodes = Number(stats.data["dht.dht_nodes"]);
@@ -633,6 +644,7 @@ export class NativeTorrent extends EventEmitter {
   verifying = false;
   /** The next client tick refreshes this torrent even when the engine posts no update. */
   due = true;
+  waitingInEngineQueue = false;
   metadata = false;
   torrentFile = Buffer.alloc(0);
   name = "";
@@ -673,6 +685,8 @@ export class NativeTorrent extends EventEmitter {
   private verifiedPieces = -1;
   private wantedDone = -1n;
   private trackersDue = true;
+  private refreshing = false;
+  private engineQueueReported = false;
 
   constructor(client: NativeClient, parsed: ParsedTorrent, options: TorrentOptions) {
     super();
@@ -809,6 +823,7 @@ export class NativeTorrent extends EventEmitter {
       return null;
     }
     this.handle = handle;
+    this.forgetEngineQueue();
     this.client.handles.set(handle, this);
     if (this.limits) {
       this.client.command("torrent rate limits", engine.set_rate_limits(this.limits, handle));
@@ -919,6 +934,10 @@ export class NativeTorrent extends EventEmitter {
     if (this.destroyed) {
       return;
     }
+    if (alert.type === "state_update") {
+      this.engineQueueReported = true;
+      this.waitingInEngineQueue = alert.status.paused && alert.status.auto_managed;
+    }
     // Metadata and lifecycle alerts only mark the torrent for refresh; statuses carry the state.
     if (alert.type.startsWith("tracker_") || alert.type === "scrape_reply") {
       this.trackersDue = true;
@@ -939,12 +958,34 @@ export class NativeTorrent extends EventEmitter {
     });
   }
 
+  get settled() {
+    return !this.due && (this.waitingInEngineQueue || (this.ready && (this.paused || this.done)));
+  }
+
+  forgetEngineQueue() {
+    this.engineQueueReported = false;
+    this.due = true;
+  }
+
+  refreshOnceObserved() {
+    setImmediate(() => this.background(() => this.refresh()));
+  }
+
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Publish one coherent engine status before emitting lifecycle events.
   async refresh() {
     const { handle } = this;
     if (handle === null || this.destroyed) {
       return;
     }
+    if (this.refreshing) {
+      this.due = true;
+      return;
+    }
+    this.refreshing = true;
+    using reading = new DisposableStack();
+    reading.defer(() => {
+      this.refreshing = false;
+    });
     const { engine } = this.client;
     this.due = false;
     const status = await engine.torrent_status(handle);
@@ -952,6 +993,9 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     const current = status.data;
+    if (!this.engineQueueReported) {
+      this.waitingInEngineQueue = current.paused && current.auto_managed;
+    }
     const piecesChanged = current.pieces_verified !== this.verifiedPieces;
     const filesChanged = current.total_wanted_done_bytes !== this.wantedDone;
     const [availability, progress, peers, trackers] = await Promise.all([
@@ -970,7 +1014,7 @@ export class NativeTorrent extends EventEmitter {
           await this.loadMetadata(handle);
         }
         await this.admit();
-        this.due = true;
+        await this.refresh();
       });
       return;
     }
@@ -1350,6 +1394,7 @@ export class NativeTorrent extends EventEmitter {
 
   pause() {
     this.paused = true;
+    this.due = true;
     if (this.handle === null) {
       return;
     }
@@ -1360,6 +1405,7 @@ export class NativeTorrent extends EventEmitter {
 
   resume() {
     this.paused = false;
+    this.due = true;
     if (this.handle === null) {
       return;
     }

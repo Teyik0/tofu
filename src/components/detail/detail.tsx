@@ -10,6 +10,7 @@ import {
   percent,
   ratio,
   RELEASE_MARKER,
+  repairLabel,
   speed,
   torrentStatusLabel,
 } from "../format";
@@ -81,9 +82,7 @@ export const Detail = memo(function DetailView({
         ["Peers", String(torrent.peers)],
         ["Ratio", ratio(torrent.ratio)],
       ];
-  const damaged =
-    torrent.storageIssue?.kind === "missing-files" ||
-    torrent.storageIssue?.kind === "modified-files";
+  const unfinished = torrent.storageIssue?.kind === "unfinished-operation";
   return (
     <section
       aria-label="Torrent details"
@@ -118,7 +117,10 @@ export const Detail = memo(function DetailView({
               <AlertDescription className="[&_p]:mb-0!">
                 <p>{torrent.error}</p>
                 {manage && host?.storageIssue ? (
-                  <ul className="mt-1 font-mono text-[11px]">
+                  <ul
+                    aria-label={unfinished ? "Listed files" : undefined}
+                    className="mt-1 font-mono text-[11px]"
+                  >
                     {host.storageIssue.paths.slice(0, LISTED_PATHS).map((path) => (
                       <li className="break-all" key={path}>
                         {path}
@@ -129,7 +131,13 @@ export const Detail = memo(function DetailView({
                     ) : null}
                   </ul>
                 ) : null}
-                {manage && torrent.storageIssue && torrent.status === "paused" ? (
+                {manage && unfinished ? (
+                  <p>
+                    Until then this torrent stays stopped and Tofu keeps every copy. You can also
+                    remove the torrent: its files stay on disk.
+                  </p>
+                ) : null}
+                {manage && torrent.storageIssue && !unfinished && torrent.status === "paused" ? (
                   <p>Repair checks the remaining data and keeps this torrent paused.</p>
                 ) : null}
               </AlertDescription>
@@ -199,14 +207,12 @@ export const Detail = memo(function DetailView({
               >
                 <Icon name={stopped ? "play" : "pause"} />
                 {torrent.storageIssue
-                  ? damaged
-                    ? "Repair download"
-                    : "Retry storage"
+                  ? repairLabel(torrent.storageIssue)
                   : stopped
                     ? "Resume"
                     : "Pause"}
               </Button>
-              {torrent.storageIssue && capabilities.owner ? (
+              {torrent.storageIssue && !unfinished && capabilities.owner ? (
                 <Button
                   disabled={busy || torrent.status === "checking"}
                   onClick={() => open({ torrent, type: "locate" })}
