@@ -649,10 +649,13 @@ export function torrentMoves(
   }
 
   async function dropStagedCopies(entry: Entry) {
+    if (!entry.hold) {
+      return;
+    }
     const receipts = db
       .select()
       .from(operationReceipts)
-      .where(inArray(operationReceipts.id, entry.hold?.operationIds ?? []))
+      .where(inArray(operationReceipts.id, entry.hold.operationIds))
       .all();
     const library = libraryFiles();
     for (const receipt of receipts.filter(({ kind }) => kind === "move")) {

@@ -398,10 +398,10 @@ export function torrentControls(
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
     state.entries.delete(id);
-    const stillHeld = new Set(
-      [...state.entries.values()].flatMap((other) => other.hold?.operationIds ?? []),
+    const abandoned = (entry.hold?.operationIds ?? []).filter(
+      (held) =>
+        ![...state.entries.values()].some((other) => other.hold?.operationIds.includes(held)),
     );
-    const abandoned = entry.hold?.operationIds.filter((held) => !stillHeld.has(held)) ?? [];
     state.dirtyEntries.delete(entry);
     state.clockedEntries.delete(entry);
     state.persistedEntries.delete(entry);
