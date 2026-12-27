@@ -8,11 +8,21 @@ export const searchOnlyCaps = `<caps><searching><search available="yes" supporte
 export function torznabProvider(source?: Awaited<ReturnType<typeof peer>>) {
   const state: {
     caps: string;
+    declaration: string;
     error: { body?: string; headers?: Record<string, string>; status: number } | null;
+    extraItems: string;
     key: string;
     magnetRedirect: boolean;
     queries: Record<string, string>[];
-  } = { caps: standardCaps, error: null, key: torznabKey, magnetRedirect: false, queries: [] };
+  } = {
+    caps: standardCaps,
+    declaration: "",
+    error: null,
+    extraItems: "",
+    key: torznabKey,
+    magnetRedirect: false,
+    queries: [],
+  };
   const server: Bun.Server<undefined> = Bun.serve({
     fetch(request): Response {
       const url = new URL(request.url);
@@ -44,7 +54,7 @@ export function torznabProvider(source?: Awaited<ReturnType<typeof peer>>) {
       }
       const download = `${url.origin}/1/download?apikey=${state.key}&amp;file=1`;
       return xml(
-        `<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><item><title>Example S01E02 VOSTFR 1080p x264</title><guid>${download}</guid><link>${download}</link><enclosure url="${download}" length="65536" type="application/x-bittorrent"/><torznab:attr name="seeders" value="12"/>${source ? `<torznab:attr name="infohash" value="${source.id}"/>` : ""}</item></channel></rss>`,
+        `${state.declaration}<rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel><item><title>Example S01E02 VOSTFR 1080p x264</title><guid>${download}</guid><link>${download}</link><enclosure url="${download}" length="65536" type="application/x-bittorrent"/><torznab:attr name="seeders" value="12"/>${source ? `<torznab:attr name="infohash" value="${source.id}"/>` : ""}</item>${state.extraItems}</channel></rss>`,
       );
     },
     hostname: "127.0.0.1",

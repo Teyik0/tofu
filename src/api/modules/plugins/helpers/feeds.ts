@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import type { FeedRelease } from "../../discovery/model";
 import type { SourcePluginId } from "../model";
@@ -67,6 +67,7 @@ const rssItem = Schema.Struct({
     Schema.Union([xmlAttribute, Schema.Array(xmlAttribute).pipe(Schema.mutable)]),
   ),
 });
+const decodeRssItem = Schema.decodeUnknownOption(rssItem);
 const decodeRss = Schema.decodeUnknownEffect(
   Schema.Struct({
     rss: Schema.optional(
@@ -75,9 +76,7 @@ const decodeRss = Schema.decodeUnknownEffect(
           Schema.Union([
             Schema.Literal(""),
             Schema.Struct({
-              item: Schema.optional(
-                Schema.Union([rssItem, Schema.Array(rssItem).pipe(Schema.mutable)]),
-              ),
+              item: Schema.optional(Schema.Unknown),
             }),
           ]),
         ),
@@ -188,6 +187,13 @@ function date(value: string | undefined) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+export function parseXml(body: string) {
+  if (body.includes("<!ENTITY")) {
+    throw new Error("XML documents that declare entities are not accepted");
+  }
+  return Bun.XML.parse(body);
+}
+
 export const parseRss = Effect.fn("Feeds.parseRss")(function* (
   body: string,
   sourceId: SourcePluginId,
@@ -197,7 +203,7 @@ export const parseRss = Effect.fn("Feeds.parseRss")(function* (
   }
   const parsed = yield* Effect.try({
     catch: (cause) => new FeedError({ cause, message: "Invalid RSS feed" }),
-    try: () => Bun.XML.parse(body),
+    try: () => parseXml(body),
   });
   const document = yield* decodeRss(parsed).pipe(
     Effect.mapError((cause) => new FeedError({ cause, message: "Invalid RSS feed" })),
@@ -208,8 +214,12 @@ export const parseRss = Effect.fn("Feeds.parseRss")(function* (
   if (document.rss.channel === "") {
     return [];
   }
-  const items = document.rss.channel.item;
-  return asArray(items).flatMap((item) => {
+  const received = asArray(document.rss.channel.item);
+  const items = received.flatMap((item) => Option.toArray(decodeRssItem(item)));
+  if (received.length > 0 && items.length === 0) {
+    return yield* new FeedError({ message: "Invalid RSS feed" });
+  }
+  return items.flatMap((item) => {
     const attributes = asArray(item["torznab:attr"]);
     const attribute = (name: string) =>
       attributes.find((entry) => entry["@name"] === name)?.["@value"];

@@ -81,6 +81,37 @@ test("a Torznab indexer is searched by season and episode, downloads and survive
   expect(await flushedLogs(app.directory, server.url)).not.toContain(torznabKey);
 });
 
+test("a malformed result is left out, and a document that declares entities is refused", async () => {
+  await using upstream = torznabProvider();
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  const [indexer] = success(
+    await client.plugins.torznab.post({
+      apiKey: torznabKey,
+      enabled: true,
+      name: "Indexer",
+      url: upstream.url,
+    }),
+  );
+  if (!indexer) {
+    throw new Error("The indexer was not created");
+  }
+  const search = async (query: string) =>
+    success(await client.discover.post({ query, sources: [indexer.id] }));
+  upstream.state.extraItems =
+    "<item><title><b>Nested</b><b>title</b></title><guid>broken</guid></item><item>text</item>";
+  const partial = await search("Partial");
+  expect(partial.errors).toEqual([]);
+  expect(partial.releases.map((release) => release.title)).toEqual([
+    "Example S01E02 VOSTFR 1080p x264",
+  ]);
+  upstream.state.extraItems = "";
+  upstream.state.declaration = '<!DOCTYPE rss [<!ENTITY a "expanded">]>';
+  const refused = await search("Entities");
+  expect(refused.releases).toEqual([]);
+  expect(refused.errors).toHaveLength(1);
+});
+
 test("an indexer without season search receives plain queries, also from automation rules", async () => {
   await using upstream = torznabProvider();
   upstream.state.caps = searchOnlyCaps;

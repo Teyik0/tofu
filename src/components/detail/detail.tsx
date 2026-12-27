@@ -10,6 +10,7 @@ import {
   percent,
   ratio,
   RELEASE_MARKER,
+  repairLabel,
   speed,
   torrentStatusLabel,
 } from "../format";
@@ -81,9 +82,7 @@ export const Detail = memo(function DetailView({
         ["Peers", String(torrent.peers)],
         ["Ratio", ratio(torrent.ratio)],
       ];
-  const damaged =
-    torrent.storageIssue?.kind === "missing-files" ||
-    torrent.storageIssue?.kind === "modified-files";
+  const unfinished = torrent.storageIssue?.kind === "unfinished-operation";
   return (
     <section
       aria-label="Torrent details"
@@ -129,7 +128,13 @@ export const Detail = memo(function DetailView({
                     ) : null}
                   </ul>
                 ) : null}
-                {manage && torrent.storageIssue && torrent.status === "paused" ? (
+                {manage && unfinished ? (
+                  <p>
+                    This torrent stays stopped and every copy is kept. Restore the original file or
+                    folder and retry, or remove the torrent without deleting its files.
+                  </p>
+                ) : null}
+                {manage && torrent.storageIssue && !unfinished && torrent.status === "paused" ? (
                   <p>Repair checks the remaining data and keeps this torrent paused.</p>
                 ) : null}
               </AlertDescription>
@@ -208,14 +213,12 @@ export const Detail = memo(function DetailView({
               >
                 <Icon name={stopped ? "play" : "pause"} />
                 {torrent.storageIssue
-                  ? damaged
-                    ? "Repair download"
-                    : "Retry storage"
+                  ? repairLabel(torrent.storageIssue)
                   : stopped
                     ? "Resume"
                     : "Pause"}
               </Button>
-              {torrent.storageIssue && capabilities.owner ? (
+              {torrent.storageIssue && !unfinished && capabilities.owner ? (
                 <Button
                   disabled={busy || torrent.status === "checking"}
                   onClick={() => open({ torrent, type: "locate" })}

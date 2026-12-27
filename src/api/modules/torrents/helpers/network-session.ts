@@ -230,10 +230,13 @@ export function networkSession(
         await closeNetwork();
       }
     });
-    state.completionMove?.abort();
+    const connected = state.client !== null;
+    if (connected) {
+      state.completionMove?.abort();
+      await Promise.allSettled([state.destinationOperation]);
+    }
     await Promise.allSettled([
       state.queueOperation,
-      state.destinationOperation,
       ...[...state.entries.values()].map((entry) => entry.operation),
     ]);
     await Promise.all([...state.entries.values()].map((entry) => stop(entry)));

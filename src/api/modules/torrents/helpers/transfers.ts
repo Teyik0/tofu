@@ -1,3 +1,4 @@
+import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
@@ -10,6 +11,7 @@ import type { TorrentStorageIssue } from "./types";
 export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersistence) {
   const { options: engineOptions, state } = ctx;
   const { save } = persistence;
+  let settling = Promise.resolve();
 
   function cancelRange(request: string) {
     state.ranges.get(request)?.controller.abort();
@@ -49,10 +51,10 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
-  async function serial<Result>(
+  async function serial<Outcome>(
     entry: Entry,
-    action: () => Result,
-    options?: { checkpoint: boolean },
+    action: () => Outcome,
+    options?: { allowHeld?: boolean; checkpoint?: boolean },
   ) {
     if (state.reuseTransition || state.networkOperation) {
       return problem(409, {
@@ -71,6 +73,9 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     if (state.entries.get(entry.detail.id) !== entry) {
       return problem(404, { detail: "Torrent not found" });
     }
+    if (entry.hold && !options?.allowHeld) {
+      return heldProblem(entry);
+    }
     const result = await action();
     if (result instanceof ElysiaStatus) {
       return result;
@@ -83,6 +88,90 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       }
     }
     return result;
+  }
+
+  function heldProblem({ detail }: Entry) {
+    return problem(409, {
+      detail: `An interrupted file operation is not finished for this torrent. ${detail.error}`,
+    });
+  }
+
+  function hold(entry: Entry, operationId: string, message: string, paths: string[]) {
+    const { detail } = entry;
+    entry.hold ??= { error: detail.error, operationIds: [], storageIssue: detail.storageIssue };
+    entry.hold.operationIds = [...new Set([...entry.hold.operationIds, operationId])];
+    detail.error = message;
+    detail.storageIssue = {
+      detectedAt: Date.now(),
+      kind: "unfinished-operation",
+      message,
+      paths,
+    };
+    save(entry);
+  }
+
+  function release(entry: Entry, operationId: string) {
+    if (!entry.hold?.operationIds.includes(operationId)) {
+      return;
+    }
+    const { error, storageIssue } = entry.hold;
+    const operationIds = entry.hold.operationIds.filter((id) => id !== operationId);
+    if (operationIds.length > 0) {
+      entry.hold = { error, operationIds, storageIssue };
+    } else {
+      entry.hold = undefined;
+      entry.detail.error = error;
+      entry.detail.storageIssue = storageIssue;
+    }
+    save(entry);
+  }
+
+  async function settleJournal(
+    operationId: string,
+    finish: (
+      unfinished: Map<Entry, string[]>,
+    ) => Promise<ElysiaStatus<409, { detail: string }> | undefined>,
+  ) {
+    const previous = settling;
+    const reserved = Promise.withResolvers<void>();
+    settling = reserved.promise;
+    using reservation = new DisposableStack();
+    reservation.defer(() => reserved.resolve());
+    await previous;
+    const unfinished = new Map<Entry, string[]>();
+    const settled = await Effect.runPromise(
+      Effect.result(Effect.tryPromise({ catch: (cause) => cause, try: () => finish(unfinished) })),
+    );
+    const refused = Result.isFailure(settled)
+      ? problem(409, {
+          detail:
+            "Tofu could not finish moving or separating these files. Check that their drive is connected and writable, then retry.",
+        })
+      : settled.success;
+    if (!refused) {
+      for (const entry of state.entries.values()) {
+        release(entry, operationId);
+      }
+      return;
+    }
+    const { detail } = refused.response;
+    logOperation("error", {
+      component: "storage",
+      context: { operationId },
+      dataDir: engineOptions.dataDir,
+      error: Result.isFailure(settled) ? settled.failure : detail,
+      operation: "settle-journal",
+    });
+    for (const entry of state.entries.values()) {
+      const paths = unfinished.get(entry);
+      if (paths) {
+        hold(entry, operationId, detail, paths);
+      } else {
+        release(entry, operationId);
+      }
+    }
+    await Promise.all([...unfinished.keys()].map((entry) => stop(entry)));
+    return refused;
   }
 
   function applyRuntimeOptions(entry: Entry) {
@@ -152,9 +241,11 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     blockStorage,
     cancelRange,
     cancelRanges,
+    heldProblem,
     markStorageIssue,
     selectFiles,
     serial,
+    settleJournal,
     stop,
   };
 }

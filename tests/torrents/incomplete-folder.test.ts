@@ -7,7 +7,8 @@ import parseTorrent from "parse-torrent";
 
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
-import { interruptedCompletionMove, pendingMoves } from "../helpers/completion-recovery";
+import { interruptedMove, moveServer } from "../helpers/interrupted-move";
+import { journalStatuses } from "../helpers/journal-recovery";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import {
@@ -191,9 +192,21 @@ test("a partial selection moves with its shared pieces and finishes in the final
   success(
     await server.client.torrents({ id: infoHash }).files({ index: "2" }).put({ priority: "skip" }),
   );
+  const partsFile = ".zigtorrent.parts";
+  const occupied = join(library, "Season", partsFile);
+  await Bun.write(occupied, "Another parts file");
   const { port } = success(await owner.client.host.get()).session;
   success(await server.client.torrents({ id: infoHash }).resume.post());
   success(await server.client.torrents({ id: infoHash }).peers.post({ peer: `127.0.0.1:${port}` }));
+  await postponed(server.client, infoHash, "already in the final folder");
+  expect(await Bun.file(occupied).text()).toBe("Another parts file");
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 1,
+  );
+  await server.stop();
+  await rm(occupied);
+  server = await app.start();
   await waitFor(
     async () => success(await server.client.torrents({ id: infoHash }).host.get()),
     (host) => host.finalPath === null,
@@ -202,14 +215,15 @@ test("a partial selection moves with its shared pieces and finishes in the final
     Array.from(episodes[0]?.bytes ?? []),
   );
   expect(await readdir(incomplete)).toEqual([]);
-  const partsFile = ".zigtorrent.parts";
   expect(await readdir(join(library, "Season"))).toContain(partsFile);
-  await waitFor(
-    () => receiver.state.deliveries.length,
-    (count) => count === 1,
-  );
   expect(receiver.state.deliveries[0]?.body).toMatchObject({
-    torrent: { category: "Series", contentPath: join(library, "Season"), files: 1, size: 70_000 },
+    torrent: {
+      category: "Series",
+      contentPath: join(incomplete, infoHash, "Season"),
+      files: 1,
+      pendingMoveTo: library,
+      size: 70_000,
+    },
   });
   success(
     await waitFor(
@@ -278,54 +292,40 @@ test("a partial selection moves with its shared pieces and finishes in the final
   expect(receiver.state.deliveries).toHaveLength(1);
 }, 60_000);
 
-test.each([
-  { committed: false, name: "before" },
-  { committed: true, name: "after" },
-])(
-  "a move interrupted $name its commit finishes without losing or replacing files",
-  async ({ committed }) => {
-    await using source = await peer();
-    await using receiver = webhookReceiver();
-    await using app = await application();
-    let server = await app.start();
-    const incomplete = join(app.directory, "incomplete");
-    success(await server.client["completion-webhook"].put({ url: receiver.url }));
-    success(await server.client.settings.patch({ incompletePath: incomplete }));
-    const existing = join(app.downloadPath, source.filename);
-    await mkdir(app.downloadPath, { recursive: true });
-    await Bun.write(existing, "Another file of the user");
-    success(await server.client.torrents.post({ paused: false, source: source.magnet }));
-    const waiting = await postponed(server.client, source.id, "already in the final folder");
-    expect(waiting.savePath).toBe(join(incomplete, source.id));
-    expect(await Bun.file(existing).text()).toBe("Another file of the user");
-    expect(await bytesOf(join(incomplete, source.id, source.filename))).toEqual(
-      Array.from(source.bytes),
-    );
-    await waitFor(
-      () => receiver.state.deliveries.length,
-      (count) => count === 1,
-    );
-    expect(receiver.state.deliveries[0]?.body).toMatchObject({
-      torrent: { pendingMoveTo: app.downloadPath, savePath: join(incomplete, source.id) },
-    });
-
-    await server.stop();
-    await rm(existing);
-    const interrupted = await interruptedCompletionMove(app.directory, source.id, { committed });
-    expect(pendingMoves(app.directory)).toHaveLength(1);
-    server = await app.start();
-    await moved(server.client, source.id);
-    expect(await bytesOf(interrupted.target)).toEqual(Array.from(source.bytes));
-    expect(existsSync(interrupted.source)).toBe(false);
-    expect(await readdir(incomplete)).toEqual([]);
-    expect(await names(app.downloadPath)).toEqual([source.filename]);
-    expect(pendingMoves(app.directory)).toEqual([]);
-    await readable(server.client, source.id, source.bytes);
-    await Bun.sleep(1500);
-    expect(receiver.state.deliveries).toHaveLength(1);
-  },
-  60_000,
-);
+test("a file that already uses the final name is never overwritten", async () => {
+  await using source = await peer();
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  let server = await app.start();
+  const incomplete = join(app.directory, "incomplete");
+  success(await server.client["completion-webhook"].put({ url: receiver.url }));
+  success(await server.client.settings.patch({ incompletePath: incomplete }));
+  const existing = join(app.downloadPath, source.filename);
+  await mkdir(app.downloadPath, { recursive: true });
+  await Bun.write(existing, "Another file of the user");
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  const waiting = await postponed(server.client, source.id, "already in the final folder");
+  expect(waiting.savePath).toBe(join(incomplete, source.id));
+  expect(await Bun.file(existing).text()).toBe("Another file of the user");
+  expect(await bytesOf(join(incomplete, source.id, source.filename))).toEqual(
+    Array.from(source.bytes),
+  );
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 1,
+  );
+  expect(receiver.state.deliveries[0]?.body).toMatchObject({
+    torrent: { pendingMoveTo: app.downloadPath, savePath: join(incomplete, source.id) },
+  });
+  await server.stop();
+  await rm(existing);
+  server = await app.start();
+  await moved(server.client, source.id);
+  expect(await bytesOf(existing)).toEqual(Array.from(source.bytes));
+  expect(await readdir(incomplete)).toEqual([]);
+  await Bun.sleep(1500);
+  expect(receiver.state.deliveries).toHaveLength(1);
+}, 60_000);
 
 test.skipIf(!smallVolumeSupported)(
   "a full or disconnected final drive postpones the move and keeps the download",
@@ -381,69 +381,83 @@ test.skipIf(!smallVolumeSupported)(
 );
 
 test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported)).each([
-  { copied: "reserved" as const, committed: false, state: "with a reserved name" },
-  { copied: "published" as const, committed: false, state: "before its commit" },
-  { copied: "published" as const, committed: true, state: "after its commit" },
-  { copied: "published" as const, committed: false, replaced: true, state: "and then replaced" },
+  { control: "reserved" as const, state: "with a reserved name" },
+  { control: "before-commit" as const, state: "before its commit" },
+  { control: "after-commit" as const, state: "after its commit" },
+  { control: "before-commit" as const, replaced: true, state: "and then replaced" },
 ])(
   "a drive without hard links receives one verified copy, also interrupted $state",
-  async ({ committed, copied, replaced }) => {
+  async ({ control, replaced }) => {
     await using source = await peer(3 * 1024 * 1024, "Movie.mkv");
     await using drive = await smallVolume({ hardLinks: false });
-    await using app = await application();
+    await using app = await application({ entry: moveServer });
     const probe = join(drive.path, "probe");
     await Bun.write(probe, "probe");
     await expect(link(probe, `${probe}-link`)).rejects.toThrow();
-    let server = await app.start();
-    const incomplete = join(app.directory, "incomplete");
+    const { library, original, target } = await interruptedMove(
+      app,
+      source,
+      [control],
+      join(drive.path, "library"),
+    );
+    expect(journalStatuses(app.directory)).toEqual(["pending"]);
+    if (replaced) {
+      const other = new Uint8Array(source.bytes.length).fill(9);
+      await Bun.write(target, other);
+      const { client } = await app.start();
+      await postponed(client, source.id, "already in the final folder");
+      expect(Buffer.compare(await Bun.file(target).bytes(), other)).toBe(0);
+      expect(Buffer.compare(await Bun.file(original).bytes(), source.bytes)).toBe(0);
+      expect(journalStatuses(app.directory)).toEqual(["failed"]);
+      return;
+    }
+    const { client } = await app.start();
+    await moved(client, source.id);
+    expect(Buffer.compare(await Bun.file(target).bytes(), source.bytes)).toBe(0);
+    expect(existsSync(original)).toBe(false);
+    expect(await names(library)).toEqual([source.filename]);
+    expect(journalStatuses(app.directory)).not.toContain("pending");
+    success(
+      await client
+        .torrents({ id: source.id })
+        .rename.post({ name: "Renamed.mkv", path: source.filename }),
+    );
+    expect(await names(library)).toEqual(["Renamed.mkv"]);
+    await readable(client, source.id, source.bytes);
+  },
+  60_000,
+);
+
+test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported))(
+  "a move within a drive without hard links waits for enough space before writing",
+  async () => {
+    await using source = await peer(4 * 1024 * 1024, "Movie.mkv");
+    await using drive = await smallVolume({ hardLinks: false });
+    await using app = await application();
+    const { client } = await app.start();
+    await Bun.write(join(drive.path, "filler.bin"), new Uint8Array(9 * 1024 * 1024));
+    const incomplete = join(drive.path, "incomplete");
     const library = join(drive.path, "library");
     const destination = success(
-      await server.client.destinations.post({
+      await client.destinations.post({
         downloadPath: library,
         incompletePath: incomplete,
         name: "Drive",
       }),
     );
-    const target = join(library, source.filename);
-    await Bun.write(target, "Another file of the user");
     success(
-      await server.client.torrents.post({
+      await client.torrents.post({
         destinationId: destination.id,
         paused: false,
         source: source.magnet,
       }),
     );
-    await postponed(server.client, source.id, "already in the final folder");
-    expect(await Bun.file(target).text()).toBe("Another file of the user");
-    await server.stop();
-    await rm(target);
-    const interrupted = await interruptedCompletionMove(app.directory, source.id, {
-      committed,
-      copied,
-    });
-    if (replaced) {
-      const other = new Uint8Array(source.bytes.length).fill(9);
-      await Bun.write(target, other);
-      server = await app.start();
-      await postponed(server.client, source.id, "already in the final folder");
-      expect(Buffer.compare(await Bun.file(target).bytes(), other)).toBe(0);
-      expect(Buffer.compare(await Bun.file(interrupted.source).bytes(), source.bytes)).toBe(0);
-      expect(pendingMoves(app.directory)).toEqual([]);
-      return;
-    }
-    server = await app.start();
-    await moved(server.client, source.id);
-    expect(Buffer.compare(await Bun.file(target).bytes(), source.bytes)).toBe(0);
-    expect(existsSync(interrupted.source)).toBe(false);
-    expect(await names(library)).toEqual([source.filename]);
-    expect(pendingMoves(app.directory)).toEqual([]);
-    success(
-      await server.client
-        .torrents({ id: source.id })
-        .rename.post({ name: "Renamed.mkv", path: source.filename }),
-    );
-    expect(await names(library)).toEqual(["Renamed.mkv"]);
-    await readable(server.client, source.id, source.bytes);
+    await postponed(client, source.id, "Not enough space");
+    expect(await readdir(library)).toEqual([]);
+    const original = join(incomplete, source.id, source.filename);
+    expect(Buffer.compare(await Bun.file(original).bytes(), source.bytes)).toBe(0);
+    expect(journalStatuses(app.directory)).toEqual(["failed"]);
+    expect(success(await client.torrents({ id: source.id }).get()).error).toBeNull();
   },
   60_000,
 );

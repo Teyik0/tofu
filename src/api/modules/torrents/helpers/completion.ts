@@ -1,17 +1,16 @@
 import { lstatSync, statfsSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
-import { and, eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
-import { operationReceipts } from "../../../../db/schema";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { storageRoot } from "./storage";
+import { entryPartsPath } from "./storage-paths";
 import type { TorrentCompletion } from "./types";
 
 const playbackPauseMs = 120_000;
@@ -34,18 +33,22 @@ function existingFolder(path: string): string {
 }
 
 async function finalFolderProblem(entry: Entry, finalPath: string) {
+  if (entry.detail.finalPath !== finalPath) {
+    return problem(409, { detail: "The final folder changed." });
+  }
   const folder = existingFolder(finalPath);
   const { dev } = statSync(folder);
   if (entry.finalRoot && dev !== entry.finalRoot.dev) {
     await storageRoot(finalPath, entry.finalRoot);
   }
-  if (
-    entry.detail.files.some((file) =>
-      lstatSync(join(finalPath, file.path), { throwIfNoEntry: false }),
-    )
-  ) {
+  const partsPath = entryPartsPath(entry, finalPath);
+  const occupied = [
+    ...entry.detail.files.map((file) => join(finalPath, file.path)),
+    ...(partsPath ? [partsPath] : []),
+  ].find((path) => lstatSync(path, { throwIfNoEntry: false }));
+  if (occupied) {
     return problem(409, {
-      detail: "A file with the same name is already in the final folder. It was not overwritten.",
+      detail: `${basename(occupied)} is already in the final folder. It was not overwritten.`,
     });
   }
   const disk = statfsSync(folder);
@@ -59,8 +62,8 @@ export function torrentCompletion(
   ctx: EngineContext,
   parts: { moves: TorrentMoves; persistence: TorrentPersistence },
 ) {
-  const { db, options: engineOptions, state } = ctx;
-  const { finishMoveJournal, moveCompleted } = parts.moves;
+  const { options: engineOptions, state } = ctx;
+  const { moveCompleted, retryUnavailableMoves } = parts.moves;
   const { save } = parts.persistence;
   const retries = new Map<Entry, { at: number; failures: number; finalPath: string }>();
   let recoveredAt = Date.now();
@@ -88,19 +91,7 @@ export function torrentCompletion(
       return;
     }
     recoveredAt = Date.now();
-    const pending = db
-      .select({ id: operationReceipts.id })
-      .from(operationReceipts)
-      .where(and(eq(operationReceipts.kind, "move"), eq(operationReceipts.status, "pending")))
-      .all();
-    for (const { id } of pending) {
-      // biome-ignore lint/performance/noAwaitInLoops: Each interrupted move is reconciled on its own, so one unavailable drive does not block the others.
-      await Effect.runPromise(
-        Effect.ignore(
-          Effect.tryPromise({ catch: (cause) => cause, try: () => finishMoveJournal(id) }),
-        ),
-      );
-    }
+    await retryUnavailableMoves();
   }
 
   const relocate = Effect.fn("TorrentCompletion.relocate")(function* (
@@ -118,7 +109,11 @@ export function torrentCompletion(
     state.completionMove = controller;
     return yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => moveCompleted(entry, finalPath, controller.signal),
+      try: () =>
+        moveCompleted(entry, finalPath, {
+          ready: () => finalFolderProblem(entry, finalPath),
+          signal: controller.signal,
+        }),
     }).pipe(
       Effect.ensuring(
         Effect.sync(() => {
@@ -139,7 +134,7 @@ export function torrentCompletion(
       return;
     }
     const moved = await Effect.runPromise(Effect.result(relocate(entry, finalPath)));
-    if (entry.detail.finalPath === null) {
+    if (entry.detail.finalPath !== finalPath || state.entries.get(entry.detail.id) !== entry) {
       retries.delete(entry);
       return;
     }
@@ -192,6 +187,15 @@ export function torrentCompletion(
     state.completionListener?.(completionOf(entry));
   }
 
+  function idle({ completion, detail, moving, verifying }: Entry) {
+    return (
+      completion === "pending" ||
+      (completion === "announced" && detail.finalPath === null) ||
+      moving ||
+      verifying
+    );
+  }
+
   async function advance() {
     await finishPendingMoves();
     for (const entry of state.entries.values()) {
@@ -199,17 +203,15 @@ export function torrentCompletion(
       if (state.closed || operationRunning()) {
         return;
       }
-      if (
-        entry.completion === "pending" ||
-        (entry.completion === "announced" && finalPath === null) ||
-        entry.moving ||
-        entry.verifying
-      ) {
+      if (idle(entry)) {
         continue;
       }
       if (finalPath !== null && selectionComplete(entry)) {
         // biome-ignore lint/performance/noAwaitInLoops: Completed downloads move one at a time to keep disk and network usage low.
         await moveToFinalFolder(entry, finalPath);
+      }
+      if (state.closed) {
+        return;
       }
       if (entry.completion === "reached" && state.entries.get(entry.detail.id) === entry) {
         announce(entry);

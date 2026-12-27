@@ -4,7 +4,7 @@ import { FetchHttpClient, HttpClient } from "effect/http";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { StoredPlugin, TorznabCapabilities, TorznabSourceInput } from "../model";
-import { parseRss } from "./feeds";
+import { parseRss, parseXml } from "./feeds";
 
 const seasonMarker = /\bS(?<season>\d{1,3})(?:E(?<episode>\d{1,4}))?\b/iu;
 const repeatedSpaces = /\s+/gu;
@@ -204,7 +204,7 @@ const requestDocument = Effect.fn("Torznab.requestDocument")(function* (
   }
   const { body, response } = fetched.success;
   const document = yield* Effect.result(
-    Effect.try(() => Bun.XML.parse(body)).pipe(Effect.flatMap(decodeError)),
+    Effect.try(() => parseXml(body)).pipe(Effect.flatMap(decodeError)),
   );
   const retryAfter = response.headers["retry-after"];
   if (Result.isSuccess(document)) {
@@ -260,7 +260,7 @@ const readCapabilities = Effect.fn("Torznab.readCapabilities")(function* (
     return body;
   }
   const decoded = yield* Effect.result(
-    Effect.try(() => Bun.XML.parse(body)).pipe(Effect.flatMap(decodeCapabilities)),
+    Effect.try(() => parseXml(body)).pipe(Effect.flatMap(decodeCapabilities)),
   );
   if (Result.isFailure(decoded)) {
     return problem(502, {

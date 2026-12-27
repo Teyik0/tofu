@@ -18,16 +18,24 @@ import type {
   SpeedSample,
   TorrentCompletion,
   TorrentDetail,
+  TorrentStorageIssue,
   TrackerStats,
 } from "./types";
 
 export type CompletionState = "pending" | "reached" | "announced";
+
+interface OperationHold {
+  error: string | null;
+  operationIds: string[];
+  storageIssue: TorrentStorageIssue | null;
+}
 
 export interface Entry {
   completion: CompletionState;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   finalRoot: StorageIdentity | null;
+  hold?: OperationHold;
   lastReadAt?: number;
   metadata: string | null;
   moving?: boolean;
@@ -52,6 +60,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   readOnly?: boolean;
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
+  hold?: OperationHold;
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];

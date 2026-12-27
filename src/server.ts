@@ -2,6 +2,7 @@ import { pathToFileURL } from "node:url";
 
 import { furin } from "@teyik0/furin";
 import { desktopApp, getApplicationRuntime } from "@teyik0/furin-electrobun/server";
+import { invalidateSync } from "@teyik0/furin/sync";
 import { Cause, Context, Effect, Result } from "effect";
 import { Elysia, ElysiaStatus } from "elysia";
 import { createLogger, initLogger, toLoggerConfig, toMiddlewareOptions } from "evlog";
@@ -158,6 +159,13 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
       if (Context.get(services, TorrentClient).settings().notifyOnCompletion) {
         notify(runtime.desktop, "torrent-completion", { body: name, title: "Download complete" });
       }
+    });
+  })
+  .onStart(() => {
+    Context.get(services, TorrentCompletions).events.on("webhook", () => {
+      Effect.runFork(
+        Effect.ignore(Effect.tryPromise(() => invalidateSync(sync, "/api/completion-webhook"))),
+      );
     });
   })
   .onStart(() => Context.get(services, TorrentCompletions).start())

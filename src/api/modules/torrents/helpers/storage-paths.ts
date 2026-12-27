@@ -85,6 +85,13 @@ export function enginePartsPath(savePath: string, id: string, path: string, rena
   return join(savePath, root, renamed ? `.zigtorrent-${id}.parts` : ".zigtorrent.parts");
 }
 
+export function entryPartsPath({ detail, filePaths }: Entry, folder: string) {
+  const [first] = detail.files;
+  return first
+    ? enginePartsPath(folder, detail.id, first.path, Object.keys(filePaths).length > 0)
+    : null;
+}
+
 export async function enginePartsFiles(savePath: string, id: string, paths: string[]) {
   const listed = await Promise.all(
     parentDirectories(savePath, paths, true)
@@ -178,7 +185,24 @@ export function storagePaths(ctx: EngineContext) {
     return reserved;
   }
 
-  return { storageKey, storageReservations };
+  function libraryFiles() {
+    const files = new Map<string, Entry>();
+    for (const entry of state.entries.values()) {
+      const { savePath } = entry.detail;
+      for (const root of new Set([savePath, entry.storageRoot?.canonicalPath ?? savePath])) {
+        for (const file of entry.detail.files) {
+          files.set(resolvePath(root, file.path), entry);
+        }
+        const partsPath = entryPartsPath(entry, root);
+        if (partsPath) {
+          files.set(resolvePath(partsPath), entry);
+        }
+      }
+    }
+    return files;
+  }
+
+  return { libraryFiles, storageKey, storageReservations };
 }
 
 export type StoragePaths = ReturnType<typeof storagePaths>;

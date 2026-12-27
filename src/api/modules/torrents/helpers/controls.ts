@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
@@ -58,7 +58,7 @@ export function torrentControls(
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
-  const { applyRuntimeOptions, selectFiles, serial, stop } = parts.transfers;
+  const { applyRuntimeOptions, heldProblem, selectFiles, serial, stop } = parts.transfers;
 
   async function pause(id: string) {
     const entry = get(id);
@@ -286,6 +286,26 @@ export function torrentControls(
     }
   }
 
+  function beginRemoval({ detail }: Entry, deleteFiles: boolean, operationKey: string) {
+    const pending = {
+      completedAt: null,
+      createdAt: Date.now(),
+      result: JSON.stringify({ addedAt: detail.addedAt, deleteFiles }),
+      status: "pending" as const,
+    };
+    db.insert(operationReceipts)
+      .values({ ...pending, id: operationKey, kind: "remove", target: detail.id })
+      .onConflictDoUpdate({ set: pending, target: operationReceipts.id })
+      .run();
+  }
+
+  function failPendingRemoval(operationKey: string) {
+    db.update(operationReceipts)
+      .set({ completedAt: Date.now(), status: "failed" })
+      .where(and(eq(operationReceipts.id, operationKey), eq(operationReceipts.status, "pending")))
+      .run();
+  }
+
   /** Deletes the torrent's files that no other torrent claims. */
   async function deleteOwnedFiles(entry: Entry) {
     const root = await Effect.runPromise(
@@ -327,6 +347,10 @@ export function torrentControls(
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
     state.entries.delete(id);
+    const stillHeld = new Set(
+      [...state.entries.values()].flatMap((other) => other.hold?.operationIds ?? []),
+    );
+    const abandoned = entry.hold?.operationIds.filter((held) => !stillHeld.has(held)) ?? [];
     state.dirtyEntries.delete(entry);
     state.clockedEntries.delete(entry);
     state.persistedEntries.delete(entry);
@@ -355,6 +379,10 @@ export function torrentControls(
         tx.delete(operationReceipts).where(eq(operationReceipts.id, retainedKey)).run();
       }
       tx.delete(torrentRecords).where(eq(torrentRecords.id, id)).run();
+      tx.update(operationReceipts)
+        .set({ completedAt: Date.now(), status: "failed" })
+        .where(inArray(operationReceipts.id, abandoned))
+        .run();
       if (operationKey) {
         tx.update(operationReceipts)
           .set({
@@ -383,32 +411,31 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    using attempt = new DisposableStack();
     if (operationKey) {
-      db.insert(operationReceipts)
-        .values({
-          createdAt: Date.now(),
-          id: operationKey,
-          kind: "remove",
-          result: JSON.stringify({ deleteFiles }),
-          status: "pending",
-          target: id,
-        })
-        .onConflictDoNothing()
-        .run();
+      beginRemoval(entry, deleteFiles, operationKey);
+      attempt.defer(() => failPendingRemoval(operationKey));
     }
-    const removed = await serial(entry, async () => {
-      await stop(entry);
-      if (deleteFiles && entry.storageClaimed) {
-        const deleted = await deleteOwnedFiles(entry);
-        if (deleted instanceof ElysiaStatus) {
-          return deleted;
+    const removed = await serial(
+      entry,
+      async () => {
+        if (deleteFiles && entry.hold) {
+          return heldProblem(entry);
         }
-      }
-      if (entry.detail.finalPath !== null && (deleteFiles || !entry.storageClaimed)) {
-        await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
-      }
-      forget(entry, deleteFiles, operationKey);
-    });
+        await stop(entry);
+        if (deleteFiles && entry.storageClaimed) {
+          const deleted = await deleteOwnedFiles(entry);
+          if (deleted instanceof ElysiaStatus) {
+            return deleted;
+          }
+        }
+        if (entry.detail.finalPath !== null && (deleteFiles || !entry.storageClaimed)) {
+          await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
+        }
+        forget(entry, deleteFiles, operationKey);
+      },
+      { allowHeld: true },
+    );
     if (removed instanceof ElysiaStatus) {
       return removed;
     }
@@ -417,6 +444,7 @@ export function torrentControls(
 
   return {
     addPeer,
+    failPendingRemoval,
     pause,
     reannounce,
     remove,

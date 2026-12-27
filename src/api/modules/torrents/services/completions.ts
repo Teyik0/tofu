@@ -30,7 +30,7 @@ const make = Effect.gen(function* () {
   const scope = yield* Effect.scope;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const slots = yield* Semaphore.make(4);
-  const events = new EventEmitter<{ completed: [TorrentCompletion] }>();
+  const events = new EventEmitter<{ completed: [TorrentCompletion]; webhook: [] }>();
 
   const stored = db.select().from(torrentConfig).where(eq(torrentConfig.key, configKey)).get();
   const webhook: { url: string | null } = stored ? JSON.parse(stored.value) : { url: null };
@@ -52,6 +52,7 @@ const make = Effect.gen(function* () {
       status.lastDelivery = null;
     }
     webhook.url = url;
+    events.emit("webhook");
     return snapshot();
   }
 
@@ -78,6 +79,7 @@ const make = Effect.gen(function* () {
   function record(url: string, error: string | null) {
     if (webhook.url === url) {
       status.lastDelivery = { at: Date.now(), error };
+      events.emit("webhook");
     }
   }
 

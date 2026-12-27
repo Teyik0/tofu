@@ -20,7 +20,6 @@ export const completionWebhookPlugin = new Elysia({
   .put("/completion-webhook", { body: completionWebhookSchema }, ({ body, torrentCompletions }) =>
     torrentCompletions.configure(body.url),
   )
-  .post("/completion-webhook/test", ({ invalidate, torrentCompletions }) => {
-    invalidate("/api/completion-webhook");
-    return Effect.runPromise(torrentCompletions.test());
-  });
+  .post("/completion-webhook/test", ({ torrentCompletions }) =>
+    Effect.runPromise(torrentCompletions.test()),
+  );

@@ -76,6 +76,38 @@ test("a download completes once across rechecks, restarts, upgrades and re-added
   expect(receiver.state.deliveries).toHaveLength(1);
 });
 
+test("an unfinished download blocked during the upgrade still announces its completion", async () => {
+  await using source = await peer();
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  let server = await app.start();
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(server.client, source.id);
+  await server.stop();
+  using database = new Database(join(app.directory, "state", "tofu.sqlite"));
+  database.run(
+    `UPDATE torrents SET value = json_set(
+      json_remove(value, '$.completion', '$.finalRoot', '$.detail.finalPath'),
+      '$.detail.completedAt', NULL,
+      '$.detail.seedSeconds', 0,
+      '$.detail.error', 'The files changed',
+      '$.detail.storageIssue', json('{"detectedAt":1,"kind":"modified-files","message":"The files changed","paths":[]}')
+    )`,
+  );
+  database.close();
+  server = await app.start();
+  success(await server.client["completion-webhook"].put({ url: receiver.url }));
+  await waitFor(
+    async () => await server.client.torrents({ id: source.id }).repair.post(),
+    (repaired) => repaired.status !== 409,
+  );
+  await seeding(server.client, source.id);
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 1,
+  );
+}, 60_000);
+
 test("webhook deliveries time out and retry without affecting the torrent", async () => {
   await using source = await peer();
   await using refused = await peer(undefined, "Refused.mkv");

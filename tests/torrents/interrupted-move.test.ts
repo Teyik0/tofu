@@ -1,0 +1,312 @@
+import { expect, test } from "bun:test";
+import { existsSync, statSync } from "node:fs";
+import { readdir, rename, rm } from "node:fs/promises";
+import { join } from "node:path";
+
+import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
+import { application } from "../helpers/app";
+import { expectBytes, success } from "../helpers/assert";
+import type { MoveControl } from "../helpers/interrupted-move";
+import { controlMoves, interruptedMove, moveServer } from "../helpers/interrupted-move";
+import { journalStatuses } from "../helpers/journal-recovery";
+import { peer } from "../helpers/peer";
+import { waitFor } from "../helpers/poll";
+import { webhookReceiver } from "../helpers/webhook-receiver";
+
+type Application = Awaited<ReturnType<typeof application>>;
+type Server = Awaited<ReturnType<Application["start"]>>;
+type Peer = Awaited<ReturnType<typeof peer>>;
+
+const filesystems: { controls: MoveControl[]; name: string }[] = [
+  { controls: [], name: "with hard links" },
+  { controls: ["copy"], name: "with copies" },
+];
+
+const names = async (folder: string) =>
+  (await readdir(folder)).filter((name) => !name.endsWith(".parts"));
+
+const stagingFolders = async (folder: string) =>
+  (await readdir(folder)).filter((name) => name.startsWith(".tofu-move-"));
+
+async function expectContent(path: string, bytes: Uint8Array) {
+  expect(Buffer.compare(await Bun.file(path).bytes(), bytes)).toBe(0);
+}
+
+async function expectHeld({ client }: Server, { id }: Peer) {
+  const torrent = success(await client.torrents({ id }).get());
+  expect(torrent.status).toBe("error");
+  expect(torrent.storageIssue?.kind).toBe("unfinished-operation");
+}
+
+async function moved({ client }: Server, { id }: Peer) {
+  await waitFor(
+    async () => success(await client.torrents({ id }).host.get()),
+    (host) => host.finalPath === null,
+  );
+  return await waitFor(
+    async () => success(await client.torrents({ id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+}
+
+async function repaired({ client }: Server, { id }: Peer) {
+  return await waitFor(
+    async () => await client.torrents({ id }).repair.post(),
+    (result) => result.status !== 409,
+  );
+}
+
+async function moving(
+  app: Application,
+  controls: MoveControl[],
+  source: Peer,
+  network?: typeof defaultTorrentNetwork,
+) {
+  await controlMoves(app, ["hold", ...controls]);
+  const server = await app.start();
+  const incomplete = join(app.directory, "incomplete");
+  success(await server.client.settings.patch({ incompletePath: incomplete, network }));
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await waitFor(
+    async () => (existsSync(app.downloadPath) ? await stagingFolders(app.downloadPath) : []),
+    (staging) => staging.length === 1,
+  );
+  return {
+    incomplete,
+    original: join(incomplete, source.id, source.filename),
+    server,
+    target: join(app.downloadPath, source.filename),
+  };
+}
+
+test.each(
+  filesystems
+    .flatMap(({ controls, name }) => [
+      { controls: [...controls, "before-commit" as const], name: `${name} before its commit` },
+      { controls: [...controls, "after-commit" as const], name: `${name} after its commit` },
+    ])
+    .concat({ controls: ["copy", "reserved"], name: "while its name is reserved" }),
+)(
+  "a move interrupted $name leaves one complete file",
+  async ({ controls }) => {
+    await using source = await peer();
+    await using app = await application({ entry: moveServer });
+    const { incomplete, library, original, target } = await interruptedMove(app, source, controls);
+    expect(journalStatuses(app.directory)).toEqual(["pending"]);
+    const server = await app.start();
+    await moved(server, source);
+    await expectContent(target, source.bytes);
+    expect(existsSync(original)).toBe(false);
+    expect(await readdir(incomplete)).toEqual([]);
+    expect(await names(library)).toEqual([source.filename]);
+    expect(statSync(target).nlink).toBe(1);
+    expect(journalStatuses(app.directory)).not.toContain("pending");
+    expectBytes(
+      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+      source.bytes,
+    );
+  },
+  60_000,
+);
+
+test.each(filesystems)(
+  "a rollback $name keeps the only copy when the original is missing",
+  async ({ controls }) => {
+    await using source = await peer();
+    await using app = await application({ entry: moveServer });
+    const { library, original, target } = await interruptedMove(app, source, [
+      ...controls,
+      "before-commit",
+    ]);
+    await rename(original, `${original}.away`);
+    let server = await app.start();
+    await expectHeld(server, source);
+    await server.stop();
+    server = await app.start();
+    await expectHeld(server, source);
+    await expectContent(target, source.bytes);
+    expect(await stagingFolders(library)).toHaveLength(1);
+    expect(journalStatuses(app.directory)).toEqual(["pending"]);
+
+    await rename(`${original}.away`, original);
+    success(await repaired(server, source));
+    await moved(server, source);
+    await expectContent(target, source.bytes);
+    expect(await names(library)).toEqual([source.filename]);
+    expect(journalStatuses(app.directory)).toEqual(["failed", "done"]);
+  },
+  60_000,
+);
+
+test.each(filesystems)(
+  "a rollback $name keeps every copy when another file of the same size took the original's place",
+  async ({ controls }) => {
+    await using source = await peer();
+    await using app = await application({ entry: moveServer });
+    const { original, target } = await interruptedMove(app, source, [...controls, "before-commit"]);
+    const other = new Uint8Array(source.bytes.length).fill(9);
+    await rm(original);
+    await Bun.write(original, other);
+    const server = await app.start();
+    await expectHeld(server, source);
+    await expectContent(target, source.bytes);
+    await expectContent(original, other);
+
+    const torrent = server.client.torrents({ id: source.id });
+    expect((await torrent.delete({ deleteFiles: true })).status).toBe(409);
+    success(await torrent.delete({ deleteFiles: false }));
+    await expectContent(target, source.bytes);
+    await expectContent(original, other);
+    expect(journalStatuses(app.directory)).toEqual(["failed"]);
+  },
+  60_000,
+);
+
+test("a committed move keeps its staged copy while the final file is missing or different", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: moveServer });
+  const { library, original, target } = await interruptedMove(app, source, ["after-commit"]);
+  await rm(original);
+  await rename(target, `${target}.away`);
+  await Bun.write(target, new Uint8Array(source.bytes.length).fill(9));
+  const server = await app.start();
+  await expectHeld(server, source);
+  const [staging] = await stagingFolders(library);
+  const [staged] = await readdir(join(library, String(staging)));
+  await expectContent(join(library, String(staging), String(staged)), source.bytes);
+
+  await rm(target);
+  await rename(`${target}.away`, target);
+  success(await repaired(server, source));
+  await moved(server, source);
+  await expectContent(target, source.bytes);
+  expect(statSync(target).nlink).toBe(1);
+  expect(await names(library)).toEqual([source.filename]);
+  expect(journalStatuses(app.directory)).toEqual(["done"]);
+}, 60_000);
+
+test.each(filesystems)(
+  "a torrent $name does not move again before its interrupted move is settled",
+  async ({ controls }) => {
+    await using source = await peer();
+    await using app = await application({ entry: moveServer });
+    const { destination, library, original, target } = await interruptedMove(app, source, [
+      ...controls,
+      "before-commit",
+    ]);
+    await rename(library, `${library}-away`);
+    const server = await app.start();
+    await expectHeld(server, source);
+    const elsewhere = join(app.directory, "elsewhere");
+    const retried = await server.client
+      .destinations({ id: destination.id })
+      .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" });
+    expect(retried.status).toBe(409);
+    expect((await server.client.torrents({ id: source.id }).repair.post()).status).toBe(409);
+    await expectContent(original, source.bytes);
+    expect(journalStatuses(app.directory)).toEqual(["pending"]);
+
+    await rename(`${library}-away`, library);
+    success(await repaired(server, source));
+    await moved(server, source);
+    await expectContent(target, source.bytes);
+    expect(existsSync(original)).toBe(false);
+    expect(await names(library)).toEqual([source.filename]);
+    expect(journalStatuses(app.directory)).toEqual(["failed", "done"]);
+  },
+  60_000,
+);
+
+test.each(filesystems)(
+  "quitting during a move $name announces the download once, after the restart",
+  async ({ controls }) => {
+    await using source = await peer();
+    await using receiver = webhookReceiver();
+    await using app = await application({ entry: moveServer });
+    const { server: first, target } = await moving(app, controls, source);
+    success(await first.client["completion-webhook"].put({ url: receiver.url }));
+    const stopping = first.stop();
+    await Bun.sleep(1000);
+    await controlMoves(app, controls);
+    await stopping;
+    expect(receiver.state.deliveries).toHaveLength(0);
+
+    const server = await app.start();
+    await moved(server, source);
+    await waitFor(
+      () => receiver.state.deliveries.length,
+      (count) => count === 1,
+    );
+    expect(receiver.state.deliveries[0]?.body).toMatchObject({
+      torrent: { contentPath: target, infoHash: source.id, pendingMoveTo: null },
+    });
+    await expectContent(target, source.bytes);
+    await Bun.sleep(2500);
+    expect(receiver.state.deliveries).toHaveLength(1);
+  },
+  60_000,
+);
+
+test("removing a torrent during its automatic move is refused and never runs again by itself", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: moveServer });
+  const { original, server: first, target } = await moving(app, ["copy"], source);
+  const remove = async ({ client }: Server, key: string) =>
+    await client
+      .torrents({ id: source.id })
+      .delete({ deleteFiles: true }, { headers: { "idempotency-key": key } });
+  expect((await remove(first, "during-the-move")).status).toBe(409);
+  await controlMoves(app, []);
+  await moved(first, source);
+  await expectContent(target, source.bytes);
+  expect(existsSync(original)).toBe(false);
+  await first.stop();
+
+  const server = await app.start();
+  await moved(server, source);
+  await expectContent(target, source.bytes);
+  success(await remove(server, "after-the-move"));
+  expect(existsSync(target)).toBe(false);
+}, 60_000);
+
+test("a finished download moves while the network is down, and reconnecting does not interrupt it", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: moveServer });
+  const {
+    original,
+    server: online,
+    target,
+  } = await moving(app, ["copy"], source, {
+    ...defaultTorrentNetwork,
+    bindInterface: "tofu-test-interface",
+    dht: false,
+    lsd: false,
+    natPmp: false,
+    natUpnp: false,
+  });
+  const stopping = online.stop();
+  await Bun.sleep(1000);
+  await controlMoves(app, ["copy"]);
+  await stopping;
+  await expectContent(original, source.bytes);
+  expect(existsSync(target)).toBe(false);
+  expect(journalStatuses(app.directory)).toEqual(["failed"]);
+
+  await Bun.write(join(app.directory, "state", "binding-unavailable"), "unavailable");
+  await controlMoves(app, ["hold", "copy"]);
+  const { client } = await app.start();
+  await waitFor(
+    async () => await stagingFolders(app.downloadPath),
+    (staging) => staging.length === 1,
+  );
+  await Bun.sleep(7000);
+  await controlMoves(app, ["copy"]);
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).host.get()),
+    (host) => host.finalPath === null,
+  );
+  expect(success(await client.host.get()).session.networkError).not.toBeNull();
+  await expectContent(target, source.bytes);
+  expect(existsSync(original)).toBe(false);
+  expect(journalStatuses(app.directory)).toEqual(["failed", "done"]);
+}, 60_000);
