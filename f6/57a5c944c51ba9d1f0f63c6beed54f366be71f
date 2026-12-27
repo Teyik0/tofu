@@ -1,0 +1,49 @@
+CHANGELOG.md
+  s_f37e331b4d60b9::t_58e6f06e7d537e 48
+src/api/modules/torrents/helpers/engine.ts
+  s_f37e331b4d60b9::t_714f7f1aa045be 159-161,175-176,214,218,376-378,386,404-408,507-567,572,576,581-585,592
+src/api/modules/torrents/helpers/entries.ts
+  s_f37e331b4d60b9::t_6f3c91096f6d47 130,140
+src/api/modules/torrents/helpers/interrupted-files.ts
+  s_f37e331b4d60b9::t_fdea521ef0c9a8 17,170-175,177,184-190,194-195,198-203,212-216,219-223,230-232,235-240,245,249-252,254-256,264,269,281,290,292,302-306,309,311,315,326,331,337,346-361
+src/api/modules/torrents/helpers/moves.ts
+  s_f37e331b4d60b9::t_094768f6043eaa 24,30,52,81-95,195-196,198-203,205-227,259,726,861-1014,1026-1027,1029-1040,1042-1047,1049,1052,1055-1066,1072-1079,1102-1106,1116,1118,1123-1125,1131-1137,1139-1143,1150,1154,1719
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_f37e331b4d60b9::t_4306febf6c2e5d 598
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_f37e331b4d60b9::t_1f26e93fc9a2eb 103-110
+src/api/modules/torrents/helpers/transfers.ts
+  s_f37e331b4d60b9::t_7d719c72bb0fc5 134-139,165-167,169
+src/api/modules/torrents/helpers/verification.ts
+  s_f37e331b4d60b9::t_bec766957fa04c 155,162
+tests/helpers/interrupted-move.ts
+  s_f37e331b4d60b9::t_fb19bc3a2e04a5 8-14,28-40
+tests/helpers/journal-recovery.ts
+  s_f37e331b4d60b9::t_24f5658fda96d4 80-86
+tests/helpers/servers/interrupted-move.ts
+  s_f37e331b4d60b9::t_73e76e42ce8fab 1,4,7,10,19-84,105-110,126-133
+tests/library/journal-recovery.test.ts
+  s_f37e331b4d60b9::t_aba968e8d374d5 7,53-56,354,356,360-366,369,374-418,513-517,555-558
+tests/torrents/interrupted-move.test.ts
+  s_f37e331b4d60b9::t_580efa13329a30 3,10-17,42-45,214-224,226,232,236,245,248-256,258-259,261-358,360-364,369-423,437-439,444-447
+tests/torrents/renames.test.ts
+  s_f37e331b4d60b9::t_32df479c51cf8b 299-303,305,314
+src/api/modules/torrents/helpers/completion.ts
+  s_f37e331b4d60b9::t_4334e028c83311 90-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f657a5c944c51ba9d1f0f63c6beed54f366be71f",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
