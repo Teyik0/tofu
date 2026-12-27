@@ -178,7 +178,7 @@ class Tofu(Client):
         self.json("POST", f"/api/torrents/{torrent.info_hash}/locate", {"downloadPath": torrent.directory}, 300)
 
     def begin_library(self):
-        """A file in the staging folder stops the engine from deleting it between two adds."""
+        """Tofu adds every torrent to an empty staging folder first; a file keeps that folder from being empty."""
         staging = self.state / "staging"
         staging.mkdir()
         (staging / "keep").touch()
@@ -193,18 +193,20 @@ class Tofu(Client):
         self.json("POST", "/api/bulk", {"action": "resume"}, 900)
 
     def application_errors(self):
-        """The first errors that Tofu wrote to its own log, which holds consecutive JSON objects."""
+        """The first errors in Tofu's own log. A request event is a warning that lists its failed operations."""
         found, decoder = [], json.JSONDecoder()
-        for path in sorted((self.state / "data").rglob("logs/*")):
-            text = path.read_text(errors="replace").strip() if path.is_file() else ""
-            while text.startswith("{") and len(found) < 5:
+        for path in sorted((self.state / "data").rglob("logs/*.jsonl")):
+            text, position = path.read_text(errors="replace"), 0
+            while len(found) < 5:
+                position = text.find("{", position)
+                if position < 0:
+                    break
                 try:
-                    event, end = decoder.raw_decode(text)
+                    event, position = decoder.raw_decode(text, position)
                 except ValueError:
                     break
-                text = text[end:].lstrip()
-                if event.get("level") == "error":
-                    found.append(json.dumps(event)[:1500])
+                if any(item.get("level") == "error" for item in [event, *event.get("operations", [])]):
+                    found.append(json.dumps(event)[:3000])
         return found
 
     def problems(self):
