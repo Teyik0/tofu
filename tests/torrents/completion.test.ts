@@ -131,6 +131,8 @@ test("only the owner reads, changes and tests the completion webhook", async () 
   receiver.state.answers = [302];
   expect((await client["completion-webhook"].test.post()).status).toBe(502);
   expect(receiver.state.deliveries).toHaveLength(2);
+  expect(success(await client["completion-webhook"].put({ url: null })).url).toBeNull();
+  success(await client["completion-webhook"].put({ url: receiver.url }));
 
   const invitation = success(
     await client.access.invitations.post({
@@ -140,15 +142,13 @@ test("only the owner reads, changes and tests the completion webhook", async () 
       role: "administration",
     }),
   );
-  const sharing = await client.connections.put({
-    enabled: true,
-    proxyOrigin: "https://tofu.example.test",
-    transport: "proxy",
-  });
-  success(sharing);
-  const owner = treaty<Api>(url, {
-    headers: { cookie: sessionCookie(sharing.response), origin: url },
-  }).api;
+  success(
+    await client.connections.put({
+      enabled: true,
+      proxyOrigin: "https://tofu.example.test",
+      transport: "proxy",
+    }),
+  );
   const paired = await client.auth.pair.post(
     {
       kind: "browser",
@@ -169,7 +169,6 @@ test("only the owner reads, changes and tests the completion webhook", async () 
   expect(JSON.stringify(success(await administrator.settings.get()))).not.toContain(
     "private-webhook-token",
   );
-  expect(success(await owner["completion-webhook"].put({ url: null })).url).toBeNull();
   const folder = join(app.directory, "state", "logs");
   const names = await readdir(folder);
   const written = await Promise.all(names.map((name) => readFile(join(folder, name), "utf8")));
