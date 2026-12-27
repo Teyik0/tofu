@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_54826580f867cf::t_0f6903de673590 38
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_1f9877e4f5cf82 255
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1eba7bb517b1c3789bcd7c7dc4e7ce10687a11af",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
