@@ -83,7 +83,8 @@ function CompletionWebhook() {
         <FieldLabel htmlFor="completion-webhook">Webhook</FieldLabel>
         <FieldDescription id="completion-webhook-description">
           Tofu sends a JSON POST request to this address with the torrent&apos;s name, size, tags
-          and folder. Leave empty to turn it off.
+          and folder, and retries for about 30 seconds if it fails. A request that is still waiting
+          is lost when Tofu closes. Leave empty to turn it off.
         </FieldDescription>
       </FieldContent>
       <div className="flex w-full gap-2">

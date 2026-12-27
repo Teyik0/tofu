@@ -1,10 +1,14 @@
 import { Database } from "bun:sqlite";
-import { link, lstat, mkdir, mkdtemp, readdir, stat } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
 
-export async function interruptedCompletionMove(directory: string, id: string, committed: boolean) {
+export async function interruptedCompletionMove(
+  directory: string,
+  id: string,
+  { committed, copied }: { committed: boolean; copied?: "published" | "reserved" },
+) {
   using database = new Database(join(directory, "state", "tofu.sqlite"));
   const row = database
     .query<{ value: string }, [string]>("SELECT value FROM torrents WHERE id = ?")
@@ -34,10 +38,20 @@ export async function interruptedCompletionMove(directory: string, id: string, c
         staged: join(staging, name),
         target: join(finalPath, name),
       };
-      await link(paths.source, paths.staged);
-      await link(paths.staged, paths.target);
       const { dev: device, ino: inode, mtimeMs, size } = await lstat(paths.source);
-      return { ...paths, dev: device, ino: inode, mtimeMs, size };
+      const journaled = { ...paths, dev: device, ino: inode, mtimeMs, size };
+      if (!copied) {
+        await link(paths.source, paths.staged);
+        await link(paths.staged, paths.target);
+        return journaled;
+      }
+      if (copied === "published") {
+        await copyFile(paths.source, paths.target);
+      } else {
+        await copyFile(paths.source, paths.staged);
+        await Bun.write(paths.target, "");
+      }
+      return { ...journaled, sha256: Bun.SHA256.hash(await readFile(paths.source), "hex") };
     }),
   );
   const { birthtimeMs, dev, ino } = await stat(finalPath);

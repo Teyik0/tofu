@@ -31,8 +31,8 @@ export function TorznabSources() {
       <FieldLegend>Torznab indexers</FieldLegend>
       <FieldDescription>
         Connect Prowlarr, Jackett or any Torznab indexer, then select it in search or automation
-        preferences. Tofu searches the whole indexer, by season and episode when it supports them.
-        API keys stay on this server.
+        preferences. Tofu searches the whole indexer, by season and episode when it supports them,
+        and reads the first page of results in every category. API keys stay on this server.
       </FieldDescription>
       {error ? (
         <Alert variant="destructive">

@@ -8,6 +8,10 @@ function run(...command: string[]) {
   }
 }
 
+export const hardLinklessVolumeSupported =
+  process.platform === "darwin" ||
+  (process.platform === "linux" && Bun.which("mkfs.vfat") !== null);
+
 export const smallVolumeSupported =
   process.platform === "darwin" ||
   (process.platform === "linux" &&
@@ -15,24 +19,43 @@ export const smallVolumeSupported =
     Bun.which("mkfs.ext4") !== null &&
     Bun.spawnSync(["sudo", "-n", "true"]).exitCode === 0);
 
-export async function smallVolume(directory: string) {
+export async function smallVolume(directory: string, { hardLinks } = { hardLinks: true }) {
   const image = join(directory, "drive.dmg");
   const path = join(directory, "drive");
   let connected = false;
   await mkdir(path);
   const macOS = process.platform === "darwin";
   if (macOS) {
-    run("hdiutil", "create", "-size", "16m", "-fs", "HFS+", "-volname", "TofuDrive", image);
+    run(
+      "hdiutil",
+      "create",
+      "-size",
+      "16m",
+      "-fs",
+      hardLinks ? "HFS+" : "ExFAT",
+      "-volname",
+      "TofuDrive",
+      image,
+    );
   } else {
     run("truncate", "-s", "16M", image);
-    run("mkfs.ext4", "-q", "-m", "0", image);
+    if (hardLinks) {
+      run("mkfs.ext4", "-q", "-m", "0", image);
+    } else {
+      run("mkfs.vfat", image);
+    }
   }
   function connect() {
     if (macOS) {
       run("hdiutil", "attach", "-nobrowse", "-mountpoint", path, image);
     } else {
-      run("sudo", "-n", "mount", "-o", "loop", image, path);
-      run("sudo", "-n", "chown", String(process.getuid?.() ?? 0), path);
+      const owner = String(process.getuid?.() ?? 0);
+      if (hardLinks) {
+        run("sudo", "-n", "mount", "-o", "loop", image, path);
+        run("sudo", "-n", "chown", owner, path);
+      } else {
+        run("sudo", "-n", "mount", "-o", `loop,uid=${owner}`, image, path);
+      }
     }
     connected = true;
   }

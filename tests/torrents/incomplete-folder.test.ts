@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, rm } from "node:fs/promises";
+import { link, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import parseTorrent from "parse-torrent";
@@ -10,7 +10,11 @@ import { expectBytes, success } from "../helpers/assert";
 import { interruptedCompletionMove, pendingMoves } from "../helpers/completion-recovery";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { smallVolume, smallVolumeSupported } from "../helpers/small-volume";
+import {
+  hardLinklessVolumeSupported,
+  smallVolume,
+  smallVolumeSupported,
+} from "../helpers/small-volume";
 import { webhookReceiver } from "../helpers/webhook-receiver";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
@@ -190,6 +194,8 @@ test("a partial selection moves with its shared pieces and finishes in the final
     Array.from(episodes[0]?.bytes ?? []),
   );
   expect(await readdir(incomplete)).toEqual([]);
+  const partsFile = ".zigtorrent.parts";
+  expect(await readdir(join(library, "Season"))).toContain(partsFile);
   await waitFor(
     () => receiver.state.deliveries.length,
     (count) => count === 1,
@@ -197,6 +203,13 @@ test("a partial selection moves with its shared pieces and finishes in the final
   expect(receiver.state.deliveries[0]?.body).toMatchObject({
     torrent: { category: "Series", contentPath: join(library, "Season"), files: 1, size: 70_000 },
   });
+  success(
+    await server.client
+      .torrents({ id: infoHash })
+      .rename.post({ name: "Renamed season", path: "Season" }),
+  );
+  expect(await readdir(library)).toEqual(["Renamed season"]);
+  expect(await readdir(join(library, "Renamed season"))).toContain(partsFile);
   await server.stop();
   server = await app.start();
   success(
@@ -210,9 +223,24 @@ test("a partial selection moves with its shared pieces and finishes in the final
     async () => success(await server.client.torrents({ id: infoHash }).get()),
     (torrent) => torrent.progress === 1 && torrent.status === "seeding",
   );
-  expect(await bytesOf(join(library, "Season", "Episode 2.mkv"))).toEqual(
+  expect(await bytesOf(join(library, "Renamed season", "Episode 2.mkv"))).toEqual(
     Array.from(episodes[1]?.bytes ?? []),
   );
+  const foreign = Buffer.concat([Buffer.alloc(4), Buffer.alloc(20, 7), Buffer.alloc(64, 1)]);
+  const foreignPath = join(library, `.zigtorrent-${"07".repeat(20)}.parts`);
+  await Bun.write(foreignPath, foreign);
+  success(
+    await server.client
+      .destinations({ id: destination.id })
+      .put({ downloadPath: join(app.directory, "archive"), moveFiles: true, name: "Series" }),
+  );
+  expect(await names(join(app.directory, "archive", "Renamed season"))).toEqual(
+    episodes.map(({ name }) => name),
+  );
+  expect(await readdir(library, { recursive: true })).not.toContain(
+    join("Renamed season", partsFile),
+  );
+  expect(await bytesOf(foreignPath)).toEqual(Array.from(foreign));
   await Bun.sleep(1500);
   expect(receiver.state.deliveries).toHaveLength(1);
 }, 60_000);
@@ -250,7 +278,7 @@ test.each([
 
     await server.stop();
     await rm(existing);
-    const interrupted = await interruptedCompletionMove(app.directory, source.id, committed);
+    const interrupted = await interruptedCompletionMove(app.directory, source.id, { committed });
     expect(pendingMoves(app.directory)).toHaveLength(1);
     server = await app.start();
     await moved(server.client, source.id);
@@ -324,4 +352,77 @@ test.skipIf(!smallVolumeSupported)(
     await server.stop();
   },
   90_000,
+);
+
+test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported)).each([
+  { copied: "reserved" as const, committed: false, state: "with a reserved name" },
+  { copied: "published" as const, committed: false, state: "before its commit" },
+  { copied: "published" as const, committed: true, state: "after its commit" },
+  { copied: "published" as const, committed: false, replaced: true, state: "and then replaced" },
+])(
+  "a drive without hard links receives one verified copy, also interrupted $state",
+  async ({ committed, copied, replaced }) => {
+    await using source = await peer(3 * 1024 * 1024, "Movie.mkv");
+    await using app = await application();
+    using drive = await smallVolume(app.directory, { hardLinks: false });
+    const probe = join(drive.path, "probe");
+    await Bun.write(probe, "probe");
+    await expect(link(probe, `${probe}-link`)).rejects.toThrow();
+    let server = await app.start();
+    const incomplete = join(app.directory, "incomplete");
+    const library = join(drive.path, "library");
+    const destination = success(
+      await server.client.destinations.post({
+        downloadPath: library,
+        incompletePath: incomplete,
+        name: "Drive",
+      }),
+    );
+    const target = join(library, source.filename);
+    await Bun.write(target, "Another file of the user");
+    success(
+      await server.client.torrents.post({
+        destinationId: destination.id,
+        paused: false,
+        source: source.magnet,
+      }),
+    );
+    await postponed(server.client, source.id, "already in the final folder");
+    expect(await Bun.file(target).text()).toBe("Another file of the user");
+    await server.stop();
+    await rm(target);
+    const interrupted = await interruptedCompletionMove(app.directory, source.id, {
+      committed,
+      copied,
+    });
+    if (replaced) {
+      const other = new Uint8Array(source.bytes.length).fill(9);
+      await Bun.write(target, other);
+      server = await app.start();
+      await postponed(server.client, source.id, "already in the final folder");
+      expect(Buffer.compare(await Bun.file(target).bytes(), other)).toBe(0);
+      expect(Buffer.compare(await Bun.file(interrupted.source).bytes(), source.bytes)).toBe(0);
+      expect(pendingMoves(app.directory)).toEqual([]);
+      await server.stop();
+      return;
+    }
+    server = await app.start();
+    await moved(server.client, source.id);
+    expect(Buffer.compare(await Bun.file(target).bytes(), source.bytes)).toBe(0);
+    expect(existsSync(interrupted.source)).toBe(false);
+    expect(await names(library)).toEqual([source.filename]);
+    expect(pendingMoves(app.directory)).toEqual([]);
+    success(
+      await server.client
+        .torrents({ id: source.id })
+        .rename.post({ name: "Renamed.mkv", path: source.filename }),
+    );
+    expect(await names(library)).toEqual(["Renamed.mkv"]);
+    expectBytes(
+      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+      source.bytes,
+    );
+    await server.stop();
+  },
+  60_000,
 );

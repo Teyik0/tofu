@@ -1,5 +1,6 @@
-import { createReadStream, createWriteStream, lstatSync } from "node:fs";
-import { link, lstat, mkdir, mkdtemp, open, rm } from "node:fs/promises";
+import type { Stats } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, lstatSync } from "node:fs";
+import { link, lstat, mkdir, mkdtemp, open, rename as replaceFile, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
 import { pipeline } from "node:stream/promises";
 
@@ -28,6 +29,7 @@ import type { StoragePaths } from "./storage-paths";
 import {
   enginePartsFiles,
   missingPath,
+  ownsPartsFile,
   parentDirectories,
   storagePath,
   storedFile,
@@ -42,12 +44,25 @@ interface RelocatedFile {
   target: string;
 }
 
-type JournaledFile = RelocatedFile & { dev: number; ino: number; size: number; mtimeMs: number };
+type JournaledFile = RelocatedFile & {
+  dev: number;
+  ino: number;
+  mtimeMs: number;
+  published?: { ino: number; mtimeMs: number };
+  sha256?: string;
+  size: number;
+};
+
+interface PartsFile {
+  id: string;
+  path: string;
+}
 
 interface MoveJournal {
   committed: boolean;
   directories?: string[];
   files: JournaledFile[];
+  leftovers?: PartsFile[];
   rollbackDirectories?: string[];
   roots?: { identity: StorageIdentity; path: string }[];
   staging: string;
@@ -71,24 +86,28 @@ interface MoveProgress {
   committed: boolean;
   files: RelocatedFile[];
   journalId: string | null;
-  published: string[];
+  leftovers: PartsFile[];
   running: Entry[];
   staging: string | null;
 }
+
+const copyChunkBytes = 4 * 1024 * 1024;
 
 const moveMessages: Record<string, string> = {
   EACCES: "Permission denied while moving files",
   EDQUOT: "Not enough space in the destination folder",
   EEXIST: "A file already exists in the destination folder",
+  EIO: "A drive failed to read or store the files correctly",
   ENOSPC: "Not enough space in the destination folder",
-  ENOTSUP: "The destination drive cannot hold hard links, which Tofu needs to move files safely",
-  EOPNOTSUPP: "The destination drive cannot hold hard links, which Tofu needs to move files safely",
   EPERM: "Permission denied while moving files",
 };
 
+function moveErrorCode(cause: unknown) {
+  return cause instanceof Error && "code" in cause ? String(cause.code) : "";
+}
+
 function moveError(cause: unknown) {
-  const code = cause instanceof Error && "code" in cause ? String(cause.code) : "";
-  const message = moveMessages[code] ?? "Unable to move files";
+  const message = moveMessages[moveErrorCode(cause)] ?? "Unable to move files";
   return problem(409, { detail: `${message}. The original files are preserved.` });
 }
 
@@ -97,36 +116,95 @@ async function syncPath(path: string, flags: "r" | "r+") {
   await handle.sync();
 }
 
+async function fileDigest(path: string, signal?: AbortSignal) {
+  const hasher = new Bun.CryptoHasher("sha256");
+  await pipeline(
+    createReadStream(path, { highWaterMark: copyChunkBytes }),
+    async (chunks: AsyncIterable<Uint8Array>) => {
+      for await (const chunk of chunks) {
+        hasher.update(chunk);
+      }
+    },
+    { signal },
+  );
+  return hasher.digest("hex");
+}
+
+async function copyVerified(source: string, staged: string, signal?: AbortSignal) {
+  const hasher = new Bun.CryptoHasher("sha256");
+  await pipeline(
+    createReadStream(source, { highWaterMark: copyChunkBytes }),
+    async function* hashed(chunks: AsyncIterable<Uint8Array>) {
+      for await (const chunk of chunks) {
+        hasher.update(chunk);
+        yield chunk;
+      }
+    },
+    createWriteStream(staged, { flags: "wx" }),
+    { signal },
+  );
+  await syncPath(staged, "r+");
+  const sha256 = hasher.digest("hex");
+  if ((await fileDigest(staged, signal)) !== sha256) {
+    throw Object.assign(new Error("The copied file differs from its source"), { code: "EIO" });
+  }
+  return sha256;
+}
+
+async function hardLinkFailure(existing: string, path: string) {
+  const linked = await Effect.runPromise(
+    Effect.result(Effect.tryPromise({ catch: (cause) => cause, try: () => link(existing, path) })),
+  );
+  return Result.isFailure(linked) ? { cause: linked.failure } : null;
+}
+
 async function stageFile(
   file: JournaledFile & { nlink: number },
   targetDevice: number,
   options: MoveOptions | undefined,
-) {
-  if (options?.rename || (file.dev === targetDevice && file.nlink === 1)) {
-    await link(file.source, file.staged);
-    return;
+): Promise<JournaledFile> {
+  if (
+    (options?.rename || (file.dev === targetDevice && file.nlink === 1)) &&
+    (await hardLinkFailure(file.source, file.staged)) === null
+  ) {
+    return file;
   }
-  await pipeline(
-    createReadStream(file.source, { highWaterMark: 4 * 1024 * 1024 }),
-    createWriteStream(file.staged, { flags: "wx" }),
-    { signal: options?.completion },
-  );
-  await syncPath(file.staged, "r+");
+  return { ...file, sha256: await copyVerified(file.source, file.staged, options?.completion) };
+}
+
+async function replaceReservedName(file: JournaledFile) {
+  const reserved = await open(file.target, "wx");
+  await reserved.close();
+  const current = await lstat(file.target);
+  if (!current.isFile() || current.size > 0) {
+    throw Object.assign(new Error("Another file took the destination name"), { code: "EEXIST" });
+  }
+  await replaceFile(file.staged, file.target);
+}
+
+async function publishFile(file: JournaledFile): Promise<JournaledFile> {
+  await mkdir(dirname(file.target), { recursive: true });
+  const refused = await hardLinkFailure(file.staged, file.target);
+  if (refused === null) {
+    return file;
+  }
+  if (file.sha256 === undefined || moveErrorCode(refused.cause) === "EEXIST") {
+    throw refused.cause;
+  }
+  await replaceReservedName(file);
+  const { ino, mtimeMs } = await lstat(file.target);
+  return { ...file, published: { ino, mtimeMs } };
 }
 
 /** Publishes staged copies on the same volume without overwriting any file. */
-async function publishMove(files: RelocatedFile[], published: string[]) {
-  const results = await Promise.allSettled(
-    files.map(async (file) => {
-      await mkdir(dirname(file.target), { recursive: true });
-      await link(file.staged, file.target);
-      published.push(file.target);
-    }),
-  );
-  const failure = results.find((result) => result.status === "rejected");
-  if (failure?.status === "rejected") {
-    throw failure.reason;
-  }
+async function publishMove(files: JournaledFile[]) {
+  const results = await Promise.allSettled(files.map(publishFile));
+  return results.map((result) => {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    return result.value;
+  });
 }
 
 /** The file's identity, or null once the journaled path no longer exists. */
@@ -138,6 +216,43 @@ async function journaledFile(path: string) {
   );
 }
 
+function sameInode(left: Stats, right: Stats | null) {
+  return left.ino !== 0 && left.dev === right?.dev && left.ino === right.ino;
+}
+
+async function sameContent(file: JournaledFile, path: string, current: Stats) {
+  return (
+    file.sha256 !== undefined &&
+    current.isFile() &&
+    current.size === file.size &&
+    (await fileDigest(path)) === file.sha256
+  );
+}
+
+async function targetRetained(file: JournaledFile) {
+  const [target, staged] = await Promise.all([
+    journaledFile(file.target),
+    journaledFile(file.staged),
+  ]);
+  if (!target?.isFile() || target.size !== file.size) {
+    return false;
+  }
+  return (
+    sameInode(target, staged) ||
+    (target.ino === file.published?.ino && target.mtimeMs === file.published.mtimeMs) ||
+    (await sameContent(file, file.target, target))
+  );
+}
+
+async function targetPublishedByMove(file: JournaledFile, current: Stats) {
+  if (file.sha256 === undefined) {
+    return sameInode(current, await journaledFile(file.staged));
+  }
+  return (
+    (current.isFile() && current.size === 0) || (await sameContent(file, file.target, current))
+  );
+}
+
 /** Reconciles one journaled file, removing only the copy whose inode the move owns. */
 async function reconcileMovedFile(journal: MoveJournal, file: JournaledFile) {
   const path = journal.committed ? file.source : file.target;
@@ -145,40 +260,24 @@ async function reconcileMovedFile(journal: MoveJournal, file: JournaledFile) {
   if (!current) {
     return;
   }
-  if (journal.committed) {
-    const retained = await Effect.runPromise(
-      Effect.result(
-        Effect.tryPromise(async () => {
-          const [target, staged] = await Promise.all([lstat(file.target), lstat(file.staged)]);
-          return (
-            target.isFile() &&
-            target.dev === staged.dev &&
-            target.ino === staged.ino &&
-            target.size === file.size
-          );
-        }),
-      ),
-    );
-    if (Result.isFailure(retained) || !retained.success) {
-      return problem(409, {
-        detail: "The renamed or moved destination changed. The original source was preserved",
-      });
+  if (!journal.committed) {
+    if (await targetPublishedByMove(file, current)) {
+      await rm(path);
     }
-    if (
-      current.ino !== file.ino ||
-      current.size !== file.size ||
-      current.mtimeMs !== file.mtimeMs
-    ) {
-      return problem(409, {
-        detail:
-          "Files moved successfully, but an old source changed. It was preserved for owner review.",
-      });
-    }
-  } else {
-    const staged = await journaledFile(file.staged);
-    if (!staged || current.dev !== staged.dev || current.ino !== staged.ino) {
-      return;
-    }
+    return;
+  }
+  if (!(await targetRetained(file))) {
+    return problem(409, {
+      detail: "The renamed or moved destination changed. The original source was preserved",
+    });
+  }
+  const unchanged =
+    current.ino === file.ino && current.size === file.size && current.mtimeMs === file.mtimeMs;
+  if (!(unchanged || (await sameContent(file, path, current)))) {
+    return problem(409, {
+      detail:
+        "Files moved successfully, but an old source changed. It was preserved for owner review.",
+    });
   }
   await rm(path);
 }
@@ -657,6 +756,35 @@ export function torrentMoves(
     }
   }
 
+  async function plannedPartsFiles(
+    { detail }: Entry,
+    downloadPath: string,
+    staging: string,
+    renamed?: ReadonlyMap<string, string>,
+  ) {
+    const [first] = detail.files;
+    const found = await enginePartsFiles(
+      detail.savePath,
+      detail.id,
+      detail.files.map((file) => file.path),
+    );
+    if (detail.files.every((file) => file.length === 0 || file.progress === 1)) {
+      return { files: [], leftovers: found.map((path) => ({ id: detail.id, path })) };
+    }
+    const files = found.flatMap((source) => {
+      const path = relative(detail.savePath, source);
+      const root = first && dirname(path) !== "." ? renamed?.get(first.path) : undefined;
+      const target = join(
+        downloadPath,
+        root === undefined ? path : join(root.split("/")[0] ?? "", basename(path)),
+      );
+      return target === source
+        ? []
+        : [{ source, staged: join(staging, `${detail.id}-${basename(source)}`), target }];
+    });
+    return { files, leftovers: [] };
+  }
+
   async function planMove(
     entries: Entry[],
     downloadPath: string,
@@ -694,21 +822,13 @@ export function torrentMoves(
         resolved.push(file);
       }
     }
-    if (renamed) {
-      return resolved;
-    }
-    const engineFiles = await Promise.all(
-      entries.map(async ({ detail }) => {
-        const paths = detail.files.map((file) => file.path);
-        const found = await enginePartsFiles(detail.savePath, detail.id, paths);
-        return found.map((source) => ({
-          source,
-          staged: join(staging, `${detail.id}-${basename(source)}`),
-          target: join(downloadPath, relative(detail.savePath, source)),
-        }));
-      }),
+    const partsFiles = await Promise.all(
+      entries.map((entry) => plannedPartsFiles(entry, downloadPath, staging, renamed)),
     );
-    return [...resolved, ...engineFiles.flat()];
+    return {
+      files: [...resolved, ...partsFiles.flatMap((item) => item.files)],
+      leftovers: partsFiles.flatMap((item) => item.leftovers),
+    };
   }
 
   /** Reconcile a persisted move using inode ownership before removing any old or published copy. */
@@ -739,6 +859,15 @@ export function torrentMoves(
     const failed = results.find((result) => result instanceof ElysiaStatus);
     if (failed) {
       return failed;
+    }
+    if (journal.committed) {
+      await Promise.all(
+        (journal.leftovers ?? []).map(async ({ id: owner, path }) => {
+          if (existsSync(path) && (await ownsPartsFile(path, owner))) {
+            await rm(path, { force: true });
+          }
+        }),
+      );
     }
     await Effect.runPromise(
       pruneRenameDirectories(
@@ -866,7 +995,8 @@ export function torrentMoves(
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
-    move.files = planned;
+    move.files = planned.files;
+    move.leftovers = planned.leftovers;
   });
 
   function relocateEntry(
@@ -922,7 +1052,7 @@ export function torrentMoves(
     const organizationUpdate = options?.organization
       ? { ...options.organization, destinationId: id }
       : undefined;
-    const { files } = move;
+    const { files, leftovers } = move;
     const sourceIdentities = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () =>
@@ -971,7 +1101,8 @@ export function torrentMoves(
             ),
           )
         : (options?.rename?.directories ?? []),
-      files: sourceIdentities,
+      files: sourceIdentities as JournaledFile[],
+      leftovers,
       rollbackDirectories: options?.rename?.rollbackDirectories ?? [],
       roots: [...sourceRoots, { identity: movedRoot, path: downloadPath }],
       staging: move.staging,
@@ -1003,18 +1134,34 @@ export function torrentMoves(
         ),
       { concurrency: 4 },
     );
-    const failure = copies.find((copy) => Result.isFailure(copy));
-    if (failure) {
-      return yield* Effect.fail(failure.failure);
+    journal.files = [];
+    for (const copy of copies) {
+      if (Result.isFailure(copy)) {
+        return yield* Effect.fail(copy.failure);
+      }
+      journal.files.push(copy.success);
     }
-    yield* Effect.tryPromise({
+    yield* Effect.try({
       catch: (cause) => cause,
-      try: () => publishMove(files, move.published),
+      try: () =>
+        db
+          .update(operationReceipts)
+          .set({ result: JSON.stringify(journal) })
+          .where(eq(operationReceipts.id, moveId))
+          .run(),
+    });
+    journal.files = yield* Effect.tryPromise({
+      catch: (cause) => cause,
+      try: () => publishMove(journal.files),
     });
     if (process.platform !== "win32") {
       yield* Effect.promise(() =>
         Promise.allSettled(
-          parentDirectories(downloadPath, move.published, true).map((path) => syncPath(path, "r")),
+          parentDirectories(
+            downloadPath,
+            files.map((file) => file.target),
+            true,
+          ).map((path) => syncPath(path, "r")),
         ),
       );
     }
@@ -1080,7 +1227,7 @@ export function torrentMoves(
       committed: false,
       files: [],
       journalId: null,
-      published: [],
+      leftovers: [],
       running: [],
       staging: null,
     };

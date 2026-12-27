@@ -140,13 +140,15 @@ test("only the owner reads, changes and tests the completion webhook", async () 
       role: "administration",
     }),
   );
-  success(
-    await client.connections.put({
-      enabled: true,
-      proxyOrigin: "https://tofu.example.test",
-      transport: "proxy",
-    }),
-  );
+  const sharing = await client.connections.put({
+    enabled: true,
+    proxyOrigin: "https://tofu.example.test",
+    transport: "proxy",
+  });
+  success(sharing);
+  const owner = treaty<Api>(url, {
+    headers: { cookie: sessionCookie(sharing.response), origin: url },
+  }).api;
   const paired = await client.auth.pair.post(
     {
       kind: "browser",
@@ -167,7 +169,7 @@ test("only the owner reads, changes and tests the completion webhook", async () 
   expect(JSON.stringify(success(await administrator.settings.get()))).not.toContain(
     "private-webhook-token",
   );
-  expect(success(await client["completion-webhook"].put({ url: null })).url).toBeNull();
+  expect(success(await owner["completion-webhook"].put({ url: null })).url).toBeNull();
   const folder = join(app.directory, "state", "logs");
   const names = await readdir(folder);
   const written = await Promise.all(names.map((name) => readFile(join(folder, name), "utf8")));

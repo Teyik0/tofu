@@ -48,11 +48,11 @@ Optional and disabled by default; enable them from **Plugins** in the sidebar.
 | V3X           | Torznab search with your API key                     |
 | AniList       | Track selected anime from Watching and Plan to Watch |
 
-**Settings → Plugins → Torznab indexers** connects Prowlarr, Jackett or any other Torznab indexer, including on your local network: paste the indexer's Torznab address and API key. Tofu reads what the indexer supports and searches by season and episode when it can. The key stays on the server and is only sent to that indexer.
+**Settings → Plugins → Torznab indexers** connects Prowlarr, Jackett or any other Torznab indexer, including on your local network: paste the indexer's Torznab address and API key. Tofu reads what the indexer supports and searches by season and episode when it can. The key stays on the server and is only sent to that indexer. Each search reads the first page of results, up to 100, in every category.
 
 ## 📥 When a download finishes
 
-**Settings → Downloads** has a folder for incomplete downloads, off by default. Each tab can use the general setting, download directly to its folder, or use its own incomplete folder. New downloads stay there until they finish, then move and keep seeding. Tofu never overwrites a file: if the final folder is full, disconnected or already has a file with that name, the torrent keeps seeding from the incomplete folder, its details show the reason, and Tofu tries again. The final folder must be on a drive that supports hard links (not FAT or exFAT).
+**Settings → Downloads** has a folder for incomplete downloads, off by default. Each tab can use the general setting, download directly to its folder, or use its own incomplete folder. New downloads stay there until they finish, then move and keep seeding. Tofu never overwrites a file: if the final folder is full, disconnected or already has a file with that name, the torrent keeps seeding from the incomplete folder, its details show the reason, and Tofu tries again. On drives without hard links, such as exFAT, FAT and some network folders, Tofu copies the file, checks the copy and only then removes the original.
 
 The owner can also set a webhook address there. Tofu sends one `POST` request with a JSON body per torrent, the first time it completes, and not after a recheck, a restart or when you add data you already have:
 
@@ -75,7 +75,7 @@ The owner can also set a webhook address there. Tofu sends one `POST` request wi
 }
 ```
 
-`completedAt` is in milliseconds, and `size` and `files` count the selected files. `pendingMoveTo` is the final folder when the move had to be postponed. **Send a test** sends `"event": "test"` with `"torrent": null`. Any 2xx answer is a success. Each attempt times out after 10 seconds. Network errors and HTTP 408, 429 and 5xx answers are tried again up to 3 times, after about 1, 5 and 25 seconds, with the same `id`; redirects are not followed. Retries stop when Tofu closes. A failure is shown in the settings and never affects the torrent.
+`completedAt` is in milliseconds, and `size` and `files` count the selected files. `pendingMoveTo` is the final folder when the move had to be postponed. **Send a test** sends `"event": "test"` with `"torrent": null`. Any 2xx answer is a success. Each attempt times out after 10 seconds. Network errors and HTTP 408, 429 and 5xx answers are tried again up to 3 times, after about 1, 5 and 25 seconds, with the same `id`; redirects are not followed. Waiting retries are lost when Tofu closes, and an event is lost, never repeated, if Tofu stops at the moment a download finishes. A failure is shown in the settings and never affects the torrent.
 
 ## 🛠️ Development
 

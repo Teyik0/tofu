@@ -70,8 +70,12 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
 
 const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
 
+export async function ownsPartsFile(path: string, id: string) {
+  const header = await Bun.file(path).slice(4, 24).bytes();
+  return Buffer.compare(header, Buffer.from(id, "hex")) === 0;
+}
+
 export async function enginePartsFiles(savePath: string, id: string, paths: string[]) {
-  const infoHash = Buffer.from(id, "hex");
   const listed = await Promise.all(
     parentDirectories(savePath, paths, true)
       .filter((folder) => existsSync(folder))
@@ -83,8 +87,7 @@ export async function enginePartsFiles(savePath: string, id: string, paths: stri
       .filter(({ name }) => enginePartsFile.test(name))
       .map(async ({ folder, name }) => {
         const path = join(folder, name);
-        const header = await Bun.file(path).slice(4, 24).bytes();
-        return Buffer.compare(header, infoHash) === 0 ? [path] : [];
+        return (await ownsPartsFile(path, id)) ? [path] : [];
       }),
   );
   return owned.flat();
