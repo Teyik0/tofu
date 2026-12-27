@@ -140,6 +140,13 @@ export function storagePaths(ctx: EngineContext) {
     return resolvePath(root, filePath);
   }
 
+  function reachableRoot(savePath: string) {
+    const root = Effect.runSync(
+      Effect.result(Effect.try({ catch: (cause) => cause, try: () => storageKeyRoot(savePath) })),
+    );
+    return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
+  }
+
   function verifiedOwner(entry: Entry, { downloaded, path }: FileStats, key: string) {
     if (downloaded === 0) {
       return false;
@@ -152,22 +159,34 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(recorded) || recorded.success;
   }
 
+  function protectedKeys(entry: Entry) {
+    const { files, pieces, savePath } = entry.detail;
+    if (entry.storageClaimed) {
+      const root = storageKeyRoot(savePath);
+      return root instanceof ElysiaStatus ? root : files.map(({ path }) => resolvePath(root, path));
+    }
+    const verified = pieces !== 0 && entry.storageFiles.length > 0;
+    const root = verified ? reachableRoot(savePath) : null;
+    if (root === null) {
+      return [];
+    }
+    return files
+      .filter((file) => verifiedOwner(entry, file, resolvePath(root, file.path)))
+      .map(({ path }) => resolvePath(root, path));
+  }
+
   function storageReservations(excluded: Set<Entry>) {
     const reserved = new Map<string, Entry>();
     for (const entry of state.entries.values()) {
-      if (excluded.has(entry) || !(entry.storageClaimed || entry.storageFiles.length > 0)) {
+      if (excluded.has(entry)) {
         continue;
       }
-      // Every file of an entry shares its save path, so its root is resolved once.
-      const root = storageKeyRoot(entry.detail.savePath);
-      if (root instanceof ElysiaStatus) {
-        return root;
+      const keys = protectedKeys(entry);
+      if (keys instanceof ElysiaStatus) {
+        return keys;
       }
-      for (const file of entry.detail.files) {
-        const key = resolvePath(root, file.path);
-        if (entry.storageClaimed || verifiedOwner(entry, file, key)) {
-          reserved.set(key, entry);
-        }
+      for (const key of keys) {
+        reserved.set(key, entry);
       }
     }
     return reserved;

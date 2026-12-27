@@ -98,18 +98,12 @@ export function torrentStart(
     return client;
   }
 
-  /** Whether the file is absent, or is the exact file this entry already claims. */
   function ownsExistingFile(entry: Entry, filePath: string, path: string) {
     // A missing file has no owner; other filesystem failures propagate to the metadata handler.
     if (!lstatSync(path, { throwIfNoEntry: false })) {
       return true;
     }
-    const localPath = canonicalPath(filePath);
-    const file = entry.detail.files.find((item) => item.path === localPath);
-    return (
-      (entry.storageClaimed || (file !== undefined && file.downloaded !== 0)) &&
-      recordedFile(entry, localPath, path)
-    );
+    return recordedFile(entry, canonicalPath(filePath), path);
   }
 
   function storageCollision(entry: Entry, torrent: Torrent) {
@@ -135,7 +129,7 @@ export function torrentStart(
         continue;
       }
       if (!ownsExistingFile(entry, file.path, path)) {
-        return `The file ${canonicalPath(file.path)} is already used by another torrent. Choose another folder.`;
+        return `A file already exists at ${canonicalPath(file.path)}. Choose another folder.`;
       }
     }
   }
