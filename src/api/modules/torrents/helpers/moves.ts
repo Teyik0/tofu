@@ -710,6 +710,7 @@ export function torrentMoves(
   async function plannedCopy(
     { file, source, target }: { file: FileStats; source: string; target: string },
     staged: string,
+    inPartsFile: boolean,
   ) {
     const [existing, stored] = await Promise.all([storedFile(target), storedFile(source)]);
     if (existing) {
@@ -718,8 +719,7 @@ export function torrentMoves(
       });
     }
     if (!stored) {
-      const inPartsFile = file.priority === "skip" && file.progress !== 1;
-      if (inPartsFile) {
+      if (file.progress !== 1 && (inPartsFile || file.priority === "skip")) {
         return null;
       }
       if ((file.downloaded ?? 0) > 0 || (file.progress === 1 && file.length > 0)) {
@@ -773,7 +773,11 @@ export function torrentMoves(
       detail.files.map((file) => file.path),
     );
     if (detail.files.every((file) => file.length === 0 || file.progress === 1)) {
-      return { files: [], leftovers: found.map((path) => ({ id: detail.id, path })) };
+      return {
+        files: [],
+        found: found.length > 0,
+        leftovers: found.map((path) => ({ id: detail.id, path })),
+      };
     }
     const files = found.flatMap((source) => {
       const path = relative(detail.savePath, source);
@@ -786,7 +790,7 @@ export function torrentMoves(
         ? []
         : [{ source, staged: join(staging, `${detail.id}-${basename(source)}`), target }];
     });
-    return { files, leftovers: [] };
+    return { files, found: found.length > 0, leftovers: [] };
   }
 
   async function planMove(
@@ -814,8 +818,16 @@ export function torrentMoves(
         detail: `The file ${conflict.file.path} is already used by another torrent. Choose another folder.`,
       });
     }
+    const partsFiles = await Promise.all(
+      entries.map((entry) => plannedPartsFiles(entry, downloadPath, staging, renamed)),
+    );
+    const partial = new Set(
+      entries.flatMap((entry, index) => (partsFiles[index]?.found ? entry.detail.files : [])),
+    );
     const files = await Promise.all(
-      planned.map((item, index) => plannedCopy(item, join(staging, String(index)))),
+      planned.map((item, index) =>
+        plannedCopy(item, join(staging, String(index)), partial.has(item.file)),
+      ),
     );
     const resolved: RelocatedFile[] = [];
     for (const file of files) {
@@ -826,9 +838,6 @@ export function torrentMoves(
         resolved.push(file);
       }
     }
-    const partsFiles = await Promise.all(
-      entries.map((entry) => plannedPartsFiles(entry, downloadPath, staging, renamed)),
-    );
     return {
       files: [...resolved, ...partsFiles.flatMap((item) => item.files)],
       leftovers: partsFiles.flatMap((item) => item.leftovers),

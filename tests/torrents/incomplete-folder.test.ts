@@ -227,6 +227,11 @@ test("a partial selection moves with its shared pieces and finishes in the final
       .files({ index: "1" })
       .put({ priority: "normal" }),
   );
+  const selected = await waitFor(
+    async () => success(await server.client.torrents({ id: infoHash }).get()),
+    (torrent) => torrent.error !== null || torrent.status === "downloading",
+  );
+  expect(selected.error).toBeNull();
   success(await server.client.torrents({ id: infoHash }).peers.post({ peer: `127.0.0.1:${port}` }));
   await waitFor(
     async () => success(await server.client.torrents({ id: infoHash }).get()),
