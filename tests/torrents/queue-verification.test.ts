@@ -92,6 +92,7 @@ test("torrents that wait for a free engine slot are shown as queued and start wh
         ),
       30_000,
     );
+    expect(rows.filter((torrent) => torrent.progress !== 1)).toEqual([]);
     return rows;
   }
 
