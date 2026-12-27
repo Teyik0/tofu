@@ -42,6 +42,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 ### Fixed
 
 - Save the totals and activity times of all torrents before stopping them. When the app was closed by force while many torrents were stopping, up to a minute of them was lost.
+- Verify torrents of any size: a verification stops after 60 seconds without progress instead of 60 seconds in all, which failed near 24 GiB on a fast drive. Pausing or removing the torrent, changing the network, reusing files and quitting end it at once, and other changes to the torrent are refused until it ends. **Verify files** in a torrent's menu now runs in the background like the verification of a selection.
 - Protect a file that an earlier version let two torrents claim. Neither torrent can write to it or delete it, and each one names the other. Remove one of them and keep its files, then resume the other. Resuming a torrent in error now tries again.
 - Refuse to add a removed torrent again when another torrent has claimed its kept files since. Both used to claim them, so the other torrent could fail at the next start and lose its files when the first one was removed with its data.
 - Never run a removal again after it failed. A deletion refused because its drive was unplugged came back at the next start and could delete the files of a torrent kept or added again since, and the app did not open while the drive was missing. Only a removal interrupted by a crash now completes at the next start, for the exact torrent it was for.

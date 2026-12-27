@@ -75,7 +75,7 @@ export function reuseOperations(
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
   const { changed } = parts.telemetry;
-  const { settleJournal, stop } = parts.transfers;
+  const { interruptVerifications, settleJournal, stop } = parts.transfers;
 
   function reuseSource(input: ReuseSource) {
     if (Boolean(input.sourceId) === Boolean(input.sourceDirectory)) {
@@ -628,6 +628,7 @@ export function reuseOperations(
       }
       await finishReuseJournal(id);
     });
+    interruptVerifications();
     await Promise.allSettled([
       state.queueOperation,
       state.storageCheck,

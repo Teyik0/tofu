@@ -199,7 +199,7 @@ export function useTorrentLibrary({
       } else if (input.action === "verify") {
         setReport({
           failures: [],
-          message: `Verification started for ${torrentCount(input.ids.length)}. Files are checked one torrent at a time, and a torrent that fails says so in the list. Quitting Tofu cancels the checks still waiting.`,
+          message: `Verification started for ${torrentCount(input.ids.length)}. Files are checked one torrent at a time, and a torrent that fails says so in the list. Quitting Tofu stops the running check and cancels those still waiting.`,
           tone: "info",
         });
       }

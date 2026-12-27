@@ -16,19 +16,33 @@ import type { TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
 
-/** Resolves when a checking torrent is ready, closes, or exceeds the verification timeout. */
-function verificationOutcome(torrent: Torrent) {
+function verificationOutcome(
+  torrent: Torrent,
+  interruption: AbortSignal | undefined,
+  progress: () => unknown[],
+) {
   return new Promise<"ready" | "timeout" | "closed">((resolve, reject) => {
+    let previous = progress();
+    let idleTicks = 0;
     const cleanup = () => {
-      clearTimeout(timeout);
+      clearInterval(timer);
+      interruption?.removeEventListener("abort", closed);
       torrent.off("error", failed);
       torrent.off("ready", ready);
       torrent.off("close", closed);
     };
-    const timeout = setTimeout(() => {
-      cleanup();
-      resolve("timeout");
-    }, 60_000);
+    const timer = setInterval(() => {
+      const current = progress();
+      const idle =
+        current.length === previous.length &&
+        current.every((value, index) => value === previous[index]);
+      previous = current;
+      idleTicks = idle ? idleTicks + 1 : 0;
+      if (idleTicks === 120) {
+        cleanup();
+        resolve("timeout");
+      }
+    }, 500);
     const ready = () => {
       cleanup();
       resolve("ready");
@@ -44,6 +58,10 @@ function verificationOutcome(torrent: Torrent) {
     torrent.once("ready", ready);
     torrent.once("error", failed);
     torrent.once("close", closed);
+    interruption?.addEventListener("abort", closed);
+    if (interruption?.aborted) {
+      closed();
+    }
   });
 }
 
@@ -157,17 +175,43 @@ export function storageInspection(
     }
   });
 
+  function interruptedProblem() {
+    return problem(409, { detail: "Verification stopped before completion" });
+  }
+
+  function progressOfEveryCheck() {
+    return [...state.entries.values()].flatMap(({ torrent }) =>
+      torrent && !torrent.ready ? [torrent.progress, torrent.pieces] : [],
+    );
+  }
+
   /** Hashes the checking torrent, then records the identity of every verified file. */
-  const awaitVerification = Effect.fnUntraced(function* (entry: Entry, torrent: Torrent) {
+  const awaitVerification = Effect.fnUntraced(function* (
+    entry: Entry,
+    torrent: Torrent,
+    recovering: boolean,
+  ) {
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => verificationOutcome(torrent),
+      try: () =>
+        verificationOutcome(
+          torrent,
+          entry.verifying?.signal,
+          recovering ? () => [] : progressOfEveryCheck,
+        ),
     });
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
-      return outcome === "timeout"
-        ? problem(408, { detail: "Verification exceeded the 60-second timeout" })
-        : problem(409, { detail: "Verification stopped before completion" });
+      const { downloaded, length } = entry.detail;
+      entry.detail.progress = downloaded === null || length === 0 ? null : downloaded / length;
+      if (outcome === "closed") {
+        return interruptedProblem();
+      }
+      return problem(408, {
+        detail: recovering
+          ? "Verification exceeded the 60-second timeout"
+          : "Verification stopped after 60 seconds without progress",
+      });
     }
     buildDetail(entry);
     entry.storageFiles = [];
@@ -194,7 +238,7 @@ export function storageInspection(
     entry.detail.verificationError = null;
   });
 
-  async function verifyData(entry: Entry) {
+  async function verifyData(entry: Entry, recovering = false) {
     // Unavailable or unreadable storage becomes a storage issue instead of a failed request.
     const preflight = await Effect.runPromise(Effect.result(preflightVerification(entry)));
     if (Result.isFailure(preflight)) {
@@ -215,6 +259,9 @@ export function storageInspection(
       return preflight.success;
     }
     await stop(entry);
+    if (entry.verifying?.signal.aborted) {
+      return interruptedProblem();
+    }
     const client = startableClient();
     if (client) {
       await attachTorrent(entry, client, true);
@@ -225,7 +272,7 @@ export function storageInspection(
     }
     // A native verification failure stops the torrent and records its error before propagating.
     return await Effect.runPromise(
-      awaitVerification(entry, torrent).pipe(
+      awaitVerification(entry, torrent, recovering).pipe(
         Effect.tapError((cause) =>
           Effect.promise(async () => {
             await stop(entry);
@@ -288,7 +335,7 @@ export function storageInspection(
       return expected;
     }
     const { verifying } = entry;
-    entry.verifying = true;
+    entry.verifying ??= new AbortController();
     using verification = new DisposableStack();
     verification.defer(() => {
       entry.verifying = verifying;
@@ -297,7 +344,7 @@ export function storageInspection(
     entry.storageRoot = root;
     entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, dev: root.dev }));
     // Hash existing pieces with networking paused before accepting the new device identity.
-    const verified = await verifyData(entry);
+    const verified = await verifyData(entry, true);
     if (verified instanceof ElysiaStatus) {
       return verified;
     }
