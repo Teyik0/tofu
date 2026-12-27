@@ -74,6 +74,16 @@ export function storagePath(savePath: string, filePath: string) {
   return path;
 }
 
+export function sharesFiles({ detail }: Entry) {
+  return detail.files.some((file) => {
+    const path = storagePath(detail.savePath, file.path);
+    return (
+      !(path instanceof ElysiaStatus) &&
+      (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
+    );
+  });
+}
+
 /** The parent directories of each path below the root, deepest first. */
 export function parentDirectories(root: string, paths: string[], includeRoot: boolean) {
   const directories = new Set<string>(includeRoot ? [root] : []);
@@ -165,29 +175,34 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(recorded) || recorded.success;
   }
 
-  function protectedKeys(entry: Entry) {
+  function protectedKeys(entry: Entry, roots: Map<string, string>) {
     const { files, pieces, savePath } = entry.detail;
-    if (entry.storageClaimed) {
-      const root = storageKeyRoot(savePath);
-      return root instanceof ElysiaStatus ? root : files.map(({ path }) => resolvePath(root, path));
+    const claimed = entry.storageClaimed;
+    if (!claimed && (pieces === 0 || entry.storageFiles.length === 0)) {
+      return [];
     }
-    const verified = pieces !== 0 && entry.storageFiles.length > 0;
-    const root = verified ? reachableRoot(savePath) : null;
+    const root =
+      roots.get(savePath) ?? (claimed ? storageKeyRoot(savePath) : reachableRoot(savePath));
     if (root === null) {
       return [];
     }
+    if (root instanceof ElysiaStatus) {
+      return root;
+    }
+    roots.set(savePath, root);
     return files
-      .filter((file) => verifiedOwner(entry, file, resolvePath(root, file.path)))
+      .filter((file) => claimed || verifiedOwner(entry, file, resolvePath(root, file.path)))
       .map(({ path }) => resolvePath(root, path));
   }
 
   function storageReservations(excluded: Set<Entry>) {
     const reserved = new Map<string, Entry>();
+    const roots = new Map<string, string>();
     for (const entry of state.entries.values()) {
       if (excluded.has(entry)) {
         continue;
       }
-      const keys = protectedKeys(entry);
+      const keys = protectedKeys(entry, roots);
       if (keys instanceof ElysiaStatus) {
         return keys;
       }

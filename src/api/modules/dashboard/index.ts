@@ -3,6 +3,7 @@ import { furinSync } from "@teyik0/furin/sync";
 import { Elysia, ElysiaStatus } from "elysia";
 import * as v from "valibot";
 
+import { TORRENT_CURSOR_HEADER } from "../../../lib/protocol";
 import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
 import { accessPlugin } from "../access/plugin";
@@ -36,7 +37,7 @@ export const dashboardPlugin = new Elysia({
       playback: true,
       query: v.strictObject({ detail: v.optional(v.string()), selected: v.optional(v.string()) }),
     },
-    async ({ access, caller, desktop, plugins, torrents, query }) => {
+    async ({ access, caller, desktop, plugins, torrents, query, request }) => {
       const state = await torrents.refreshSnapshot(1000);
       const selected = query.selected ?? state.torrents[0]?.id;
       const detail =
@@ -53,7 +54,9 @@ export const dashboardPlugin = new Elysia({
         caller.kind === "owner" ||
         (caller.kind === "device" && caller.device.role === "administration");
       return {
-        ...libraryState(state, detail, { id: identity.serverId, name: identity.name }),
+        ...libraryState(state, detail, { id: identity.serverId, name: identity.name }, (library) =>
+          torrents.libraryChanges(library, request.headers.get(TORRENT_CURSOR_HEADER)),
+        ),
         detailHost: host && detail ? hostDetail(detail) : null,
         host: host ? hostState(state, plugins.snapshot()) : null,
         viewer:

@@ -228,6 +228,25 @@ test("saved servers keep their threads and permissions independent when one goes
       name: source.filename,
     }),
   );
+
+  const other = "c".repeat(40);
+  const remoteIds = async () => {
+    const state = success(
+      await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get(),
+    );
+    return state.snapshot?.torrents.map((torrent) => torrent.id).toSorted();
+  };
+  success(
+    await firstFixture.owner.torrents.post({
+      paused: true,
+      source: `magnet:?xt=urn:btih:${other}`,
+    }),
+  );
+  await waitFor(remoteIds, (ids) => ids?.includes(other) === true);
+  expect(await remoteIds()).toEqual([source.id, other].toSorted());
+  success(await firstFixture.owner.torrents({ id: other }).delete({ deleteFiles: false }));
+  await waitFor(remoteIds, (ids) => ids?.includes(other) === false);
+  expect(await remoteIds()).toEqual([source.id]);
   const serialized = JSON.stringify(updated.snapshot);
   expect(serialized).not.toContain(firstApp.directory);
   expect(serialized).not.toContain(firstFixture.connection.token);

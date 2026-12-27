@@ -108,6 +108,62 @@ test("a committed move whose old source changed holds only its torrent until it 
   expect(journalStatuses(app.directory)).toEqual(["done"]);
 }, 60_000);
 
+test("bulk actions refuse a held torrent with its reason, keep its files and change the others", async () => {
+  await using blocked = await peer();
+  await using other = await peer(undefined, "Example - 02.mkv");
+  await using app = await application();
+  await downloaded(app, [blocked, other]);
+  const [kept, finished] = await interruptedMove(app.directory, [blocked.id, other.id]);
+  if (!(kept && finished)) {
+    throw new Error("The move must relocate both torrents");
+  }
+  await replacedByStranger(kept.source);
+
+  const server = await app.start();
+  await seeding(server, other);
+  const { client } = server;
+  const { bulk, torrents } = client;
+  const ids = [blocked.id, other.id];
+  const [held, free] = await Promise.all(
+    ids.map(async (id) => success(await torrents({ id }).get())),
+  );
+  if (!(held && free)) {
+    throw new Error("Both torrents must be in the library");
+  }
+  const refused = {
+    detail: expect.stringContaining("Its details explain what to do"),
+    id: blocked.id,
+    outcome: "failed" as const,
+    status: 409,
+  };
+
+  expect((await bulk.post({ action: "resume", ids })).data?.results).toEqual([
+    refused,
+    { id: other.id, outcome: "done" },
+  ]);
+  expect((await bulk.post({ action: "verify", ids })).data?.results).toEqual([
+    refused,
+    { id: other.id, outcome: "started" },
+  ]);
+  expect(success(await torrents({ id: blocked.id }).get())).toMatchObject({
+    awaitingVerification: false,
+    verificationError: null,
+  });
+  const removed = await bulk.post({
+    action: "remove",
+    deleteFiles: true,
+    torrents: [held, free].map(({ addedAt, id }) => ({ addedAt, id })),
+  });
+  expect(removed.data?.results).toEqual([refused, { id: other.id, outcome: "done" }]);
+  await expectHeld(server, blocked);
+  expect(await exists(kept.source)).toBe(true);
+  expect(await exists(kept.target)).toBe(true);
+  expect(await exists(finished.target)).toBe(false);
+  expect(success(await bulk.post({ action: "pause", ids: [blocked.id] })).results).toEqual([
+    { id: blocked.id, outcome: "done" },
+  ]);
+}, 60_000);
+
 test("removing a held torrent keeps both copies, even once the rest of its move finishes", async () => {
   await using removed = await peer();
   await using other = await peer(undefined, "Example - 02.mkv");
