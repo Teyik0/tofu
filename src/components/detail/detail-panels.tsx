@@ -9,7 +9,7 @@ import type { DetailActionsProps, useDetailActions } from "../../hooks/use-detai
 import { api } from "../../lib/client";
 import { sessionAtom } from "../../state/workspace";
 import { ActionTooltip } from "../action-tooltip";
-import { bytes, date, duration, percent, speed, useDateZone } from "../format";
+import { bytes, date, duration, percent, ratio, speed, useDateZone } from "../format";
 import { Icon } from "../icon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -68,6 +68,7 @@ export function DetailFiles({
             const play =
               (file.progress === 1 || torrent.status !== "paused") && playable.test(file.name);
             const path = host?.files[file.index]?.path;
+            const folder = path?.split("/").slice(1, -1).join("/");
             const manage = capabilities?.manage === true;
             return (
               <li className={ROW} key={file.index}>
@@ -103,7 +104,8 @@ export function DetailFiles({
                   >
                     {file.name}
                   </span>
-                  <span className={cn(META, "flex items-center gap-2")}>
+                  <span className={cn(META, "flex items-center gap-2 whitespace-nowrap")}>
+                    {folder ? <span className="min-w-0 truncate">{folder}</span> : null}
                     {bytes(file.length)}
                     {file.progress === 1 ? null : (
                       <>
@@ -390,6 +392,7 @@ export function DetailInformation({
     host ? ["Folder", host.savePath] : null,
     ["Downloaded", bytes(torrent.downloaded)],
     ["Uploaded", bytes(torrent.uploaded)],
+    ["Ratio", ratio(torrent.ratio)],
     ["Swarm · seeds / peers", `${torrent.swarmSeeds ?? "—"} / ${torrent.swarmPeers ?? "—"}`],
     ["Active time", duration(torrent.activeSeconds)],
     ["Seeding time", duration(torrent.seedSeconds)],

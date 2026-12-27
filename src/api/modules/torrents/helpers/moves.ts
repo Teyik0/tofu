@@ -17,6 +17,7 @@ import type { torrentOrganizationSchema, TorrentRenameInput } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { entryStatus } from "./entries";
 import type { TorrentPersistence } from "./persistence";
+import { localName } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories, renamedPaths } from "./renames";
 import type { StorageIdentity } from "./storage";
@@ -444,23 +445,24 @@ export function torrentMoves(
       return problem(404, { detail: "Torrent not found" });
     }
     const status = entryStatus(entry);
+    const name = localName(entry.detail.files, entry.detail.name);
     if (
       status === "checking" ||
       entry.verifying ||
       (entry.torrent?.metadata && !entry.torrent.ready)
     ) {
       return problem(409, {
-        detail: `${entry.detail.name} is being verified. Try again after verification completes.`,
+        detail: `${name} is being verified. Try again after verification completes.`,
       });
     }
     if (!entry.metadata || status === "metadata") {
       return problem(409, {
-        detail: `The metadata for ${entry.detail.name} is not available yet.`,
+        detail: `The metadata for ${name} is not available yet.`,
       });
     }
     if (entry.detail.error) {
       return problem(409, {
-        detail: `Unable to move ${entry.detail.name} : ${entry.detail.error}`,
+        detail: `Unable to move ${name} : ${entry.detail.error}`,
       });
     }
   }

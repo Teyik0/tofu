@@ -51,6 +51,10 @@ export const Detail = memo(function DetailView({
   const marker = RELEASE_MARKER.exec(torrent.name);
   const split = marker && marker.index > 0 ? marker.index : torrent.name.length;
   const ratioLimit = torrent.seeding.ratio ?? data.host?.settings.seeding.ratio ?? -1;
+  const remaining = torrent.files.reduce(
+    (sum, file) => (file.priority === "skip" ? sum : sum + file.length - (file.downloaded ?? 0)),
+    0,
+  );
   const outlook = seeding
     ? ratioLimit >= 0 && !torrent.forceStart
       ? `stops at ${ratio(ratioLimit)}`
@@ -58,7 +62,9 @@ export const Detail = memo(function DetailView({
     : complete || torrent.downloaded === null
       ? null
       : stopped
-        ? `${bytes(torrent.length - torrent.downloaded)} remaining`
+        ? remaining > 0
+          ? `${bytes(remaining)} remaining`
+          : null
         : torrent.status === "downloading" && torrent.eta !== null
           ? `${duration(torrent.eta)} left`
           : null;
@@ -178,7 +184,7 @@ export const Detail = memo(function DetailView({
                 className={
                   stopped ? "bg-foreground text-background hover:bg-foreground/90" : undefined
                 }
-                disabled={busy || torrent.status === "checking"}
+                disabled={busy || (torrent.storageIssue !== null && torrent.status === "checking")}
                 onClick={() =>
                   void act(torrent.id, () =>
                     torrent.storageIssue

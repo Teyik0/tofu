@@ -76,7 +76,7 @@ export function TorrentMenuItems({
           {torrent.name}
         </DropdownMenuLabel>
         <DropdownMenuItem
-          disabled={busy || torrent.status === "checking"}
+          disabled={busy || (torrent.storageIssue !== null && torrent.status === "checking")}
           onClick={() => void act(torrent.id, () => transfer.mutateAsync())}
         >
           <Icon name={stopped ? "play" : "pause"} />
@@ -191,7 +191,7 @@ export function TorrentMenuItems({
 }
 
 export function TorrentLibraryMenu({
-  model: { act, destinations, pending, setModal, torrents },
+  model: { act, destinations, pending, scoped, setModal },
   children,
 }: {
   children: ReactElement;
@@ -200,7 +200,7 @@ export function TorrentLibraryMenu({
   const manage = useAtomValue(sessionAtom)?.capabilities.manage === true;
   const [pointed, setPointed] = useState<string | null>(null);
   const items = (id: string | null | undefined) => {
-    const torrent = torrents.find((item) => item.id === id);
+    const torrent = scoped.find((item) => item.id === id);
     return torrent ? (
       <TorrentMenuItems
         act={act}
