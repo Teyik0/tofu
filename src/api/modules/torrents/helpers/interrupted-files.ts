@@ -112,26 +112,32 @@ export async function publishFile(file: JournaledFile): Promise<JournaledFile> {
 
 async function identity(path: string) {
   return await Effect.runPromise(
-    Effect.tryPromise({ catch: (cause) => cause, try: () => lstat(path) }).pipe(
-      Effect.catchIf(missingPath, () => Effect.succeed(null)),
-    ),
+    Effect.tryPromise({
+      catch: (cause) => cause,
+      try: async () => {
+        const { ino } = await lstat(path, { bigint: true });
+        return Object.assign(await lstat(path), { exactIno: ino });
+      },
+    }).pipe(Effect.catchIf(missingPath, () => Effect.succeed(null))),
   );
 }
 
-function sameFile(first: FileIdentity | null, second: FileIdentity | null) {
+type ObservedFile = Stats & { exactIno: bigint };
+
+function sameFile(first: ObservedFile | null, second: ObservedFile | null) {
   return (
     first !== null &&
     second !== null &&
-    first.ino !== 0 &&
+    first.exactIno !== 0n &&
     first.dev === second.dev &&
-    first.ino === second.ino
+    first.exactIno === second.exactIno
   );
 }
 
 interface Copies {
-  source: Stats | null;
-  staged: Stats | null;
-  target: Stats | null;
+  source: ObservedFile | null;
+  staged: ObservedFile | null;
+  target: ObservedFile | null;
 }
 
 async function observe(file: JournaledFile): Promise<Copies> {

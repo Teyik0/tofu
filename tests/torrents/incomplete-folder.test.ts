@@ -428,7 +428,7 @@ test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported)).each([
   60_000,
 );
 
-test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported))(
+test.skipIf(process.platform !== "linux" || !hardLinklessVolumeSupported)(
   "a move within a drive without hard links waits for enough space before writing",
   async () => {
     await using source = await peer(4 * 1024 * 1024, "Movie.mkv");
