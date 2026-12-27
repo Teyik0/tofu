@@ -27,7 +27,7 @@ import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, storagePath, storedFile } from "./storage-paths";
+import { missingPath, sharesFiles, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
@@ -561,16 +561,6 @@ export function torrentMoves(
       }
     }
     return resolved;
-  }
-
-  function sharesFiles({ detail }: Entry) {
-    return detail.files.some((file) => {
-      const path = storagePath(detail.savePath, file.path);
-      return (
-        !(path instanceof ElysiaStatus) &&
-        (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
-      );
-    });
   }
 
   function refreshSharing(entries: Entry[]) {

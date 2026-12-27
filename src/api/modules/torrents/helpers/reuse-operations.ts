@@ -19,7 +19,13 @@ import { pruneRenameDirectories } from "./renames";
 import { inspectReuse, inspectReuseFile, verifyReuse } from "./reuse";
 import { storageRoot } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
+import {
+  missingPath,
+  parentDirectories,
+  sharesFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 
 type ReusePlan = Effect.Success<ReturnType<typeof inspectReuse>>;
@@ -54,6 +60,17 @@ function selectedSources(input: ReuseTorrentInput, plan: ReusePlan) {
     selected.push({ ...candidate, path: target.path, sourcePath: mapping.sourcePath });
   }
   return { identities, selected };
+}
+
+function ownsFile({ detail }: Entry, identities: Set<string>) {
+  return detail.files.some((file) => {
+    const path = storagePath(detail.savePath, file.path);
+    if (path instanceof ElysiaStatus) {
+      return false;
+    }
+    const observed = lstatSync(path, { throwIfNoEntry: false });
+    return observed !== undefined && identities.has(`${observed.dev}:${observed.ino}`);
+  });
 }
 
 /** Shared data: reusing verified files of another torrent or folder through hard links. */
@@ -238,6 +255,21 @@ export function reuseOperations(
     markVerified(entry, entry.detail.length, journal.progress.total, journal.files);
   }
 
+  function clearSharedMarks({ files }: ReuseJournal) {
+    const identities = new Set(files.map(({ dev, ino }) => `${dev}:${ino}`));
+    for (const entry of state.entries.values()) {
+      const unshared = Effect.runSync(
+        Effect.result(
+          Effect.try(() => entry.readOnly && ownsFile(entry, identities) && !sharesFiles(entry)),
+        ),
+      );
+      if (Result.isSuccess(unshared) && unshared.success) {
+        entry.readOnly = false;
+        save(entry);
+      }
+    }
+  }
+
   /** Reconcile only recorded links and their empty parent directories. */
   async function reconcileReuse(id: string, unfinished: Map<Entry, Unsettled[]>) {
     const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
@@ -258,6 +290,7 @@ export function reuseOperations(
       if (removed instanceof ElysiaStatus) {
         return removed;
       }
+      clearSharedMarks(journal);
     }
     if (committed) {
       journal.progress.stage = "done";
@@ -306,23 +339,7 @@ export function reuseOperations(
     const affected: Entry[] = [];
     for (const entry of state.entries.values()) {
       // An unreadable path of another torrent prevents establishing who owns the files.
-      const matching = Effect.runSync(
-        Effect.result(
-          Effect.try(() =>
-            entry.detail.files.some((file) => {
-              const path = storagePath(entry.detail.savePath, file.path);
-              if (path instanceof ElysiaStatus) {
-                return false;
-              }
-              const observed = Effect.runSync(Effect.result(Effect.try(() => lstatSync(path))));
-              return (
-                Result.isSuccess(observed) &&
-                identities.has(`${observed.success.dev}:${observed.success.ino}`)
-              );
-            }),
-          ),
-        ),
-      );
+      const matching = Effect.runSync(Effect.result(Effect.try(() => ownsFile(entry, identities))));
       if (Result.isFailure(matching)) {
         return problem(409, { detail: "Unable to establish ownership of the selected files" });
       }
@@ -369,7 +386,10 @@ export function reuseOperations(
         });
       }
       yield* Effect.tryPromise(() => mkdir(dirname(target), { recursive: true }));
-      yield* Effect.tryPromise(() => link(join(directory, file.sourcePath), target));
+      yield* Effect.tryPromise({
+        catch: (cause) => cause,
+        try: () => link(join(directory, file.sourcePath), target),
+      });
       const linked = yield* inspectReuseFile(root, file.path);
       if (linked.dev !== file.dev || linked.ino !== file.ino) {
         return problem(409, {
@@ -558,6 +578,20 @@ export function reuseOperations(
     const sources = selectedSources(input, plan);
     if (sources instanceof ElysiaStatus) {
       return sources;
+    }
+    const root = await Effect.runPromise(
+      Effect.result(Effect.tryPromise(() => storageRoot(destination.downloadPath, null))),
+    );
+    if (Result.isFailure(root)) {
+      return problem(409, {
+        detail: "The destination folder is unavailable. Connect its drive or choose another one.",
+      });
+    }
+    if (sources.selected.some((file) => file.dev !== root.success.dev)) {
+      return problem(409, {
+        detail:
+          "The files are on another drive than the destination. Choose a destination on the same drive.",
+      });
     }
     return { destination, directory: source.directory, plan, ...sources };
   }

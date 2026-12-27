@@ -68,6 +68,16 @@ export function storagePath(savePath: string, filePath: string) {
   return path;
 }
 
+export function sharesFiles({ detail }: Entry) {
+  return detail.files.some((file) => {
+    const path = storagePath(detail.savePath, file.path);
+    return (
+      !(path instanceof ElysiaStatus) &&
+      (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
+    );
+  });
+}
+
 /** The parent directories of each path below the root, deepest first. */
 export function parentDirectories(root: string, paths: string[], includeRoot: boolean) {
   const directories = new Set<string>(includeRoot ? [root] : []);
