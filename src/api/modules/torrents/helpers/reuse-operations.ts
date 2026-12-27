@@ -19,7 +19,7 @@ import { pruneRenameDirectories } from "./renames";
 import { inspectReuse, inspectReuseFile, verifyReuse } from "./reuse";
 import { storageRoot } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, parentDirectories, storagePath } from "./storage-paths";
+import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -162,7 +162,7 @@ export function reuseOperations(
         detail: "A provisional file changed; it was preserved for owner review",
       });
     }
-    if (current.success.dev !== file.dev || current.success.ino !== file.ino) {
+    if (current.success.ino !== file.ino) {
       return problem(409, {
         detail: "A provisional file was replaced; it was preserved for owner review",
       });
@@ -181,7 +181,7 @@ export function reuseOperations(
       ),
     );
     if (Result.isFailure(root)) {
-      if (!missingPath(root.failure)) {
+      if (!(missingPath(root.failure) && (await storedFile(dirname(journal.root))))) {
         return problem(409, {
           detail: "Restore the original shared data folder before recovering the operation",
         });
