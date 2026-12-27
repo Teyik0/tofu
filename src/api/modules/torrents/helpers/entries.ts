@@ -62,6 +62,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
+  validateRetained?: boolean;
 };
 
 export interface EngineOpenOptions {

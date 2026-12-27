@@ -110,21 +110,27 @@ function holdsFolder(entry: Entry, savePath: string) {
   );
 }
 
-function hasVerifiedFiles({ detail, storageFiles }: Entry) {
-  return detail.pieces !== 0 && storageFiles.length > 0;
+const caseInsensitive = process.platform === "darwin" || process.platform === "win32";
+
+function foldedPath(path: string) {
+  return caseInsensitive ? path.normalize("NFC").toLowerCase().toUpperCase() : path;
 }
 
-function verifiedOwner(entry: Entry, filePath: string, path: string) {
-  const file = entry.detail.files.find((candidate) => normalize(candidate.path) === filePath);
-  if (!(file && file.downloaded !== 0 && hasVerifiedFiles(entry))) {
-    return false;
+export function fileEvidence(entry: Entry, filePath: string, path: string) {
+  const file = entry.detail.files.find((candidate) => candidate.path === filePath);
+  if (!file || file.downloaded === 0 || entry.detail.pieces === 0) {
+    return "none";
+  }
+  const present = Effect.runSync(
+    Effect.result(Effect.try(() => lstatSync(path, { throwIfNoEntry: false }) !== undefined)),
+  );
+  if (Result.isSuccess(present) && !present.success) {
+    return "none";
   }
   const recorded = Effect.runSync(
-    Effect.result(
-      Effect.try({ catch: (cause) => cause, try: () => recordedFile(entry, file.path, path) }),
-    ),
+    Effect.result(Effect.try(() => recordedFile(entry, filePath, path))),
   );
-  return Result.isFailure(recorded) || recorded.success;
+  return Result.isFailure(recorded) || recorded.success ? "verified" : "changed";
 }
 
 function samePaths(before: FileStats[], after: FileStats[]) {
@@ -157,17 +163,22 @@ export interface StorageReservations {
   get: (key: string) => Entry | undefined;
   has: (key: string) => boolean;
   key: (savePath: string, filePath: string) => string | ElysiaStatus<409, { detail: string }>;
-  keys: () => string[];
+  unconfirmed: (key: string) => Entry | undefined;
 }
 
 interface FileOwner {
   entry: Entry;
   held: boolean;
+  path: string;
 }
 
 interface ClaimedFolder {
   entries: Set<Entry>;
   owners: Map<string, FileOwner[]>;
+}
+
+function ownerKey(filePath: string) {
+  return foldedPath(normalize(filePath));
 }
 
 function ownershipIndex(state: EngineState) {
@@ -181,7 +192,7 @@ function ownershipIndex(state: EngineState) {
       if (!folder) {
         continue;
       }
-      for (const path of claim.paths.map(normalize)) {
+      for (const path of claim.paths.map(ownerKey)) {
         const remaining = folder.owners.get(path)?.filter((owner) => owner.entry !== entry);
         if (remaining?.length) {
           folder.owners.set(path, remaining);
@@ -206,8 +217,12 @@ function ownershipIndex(state: EngineState) {
       };
       folders.set(claim.savePath, folder);
       folder.entries.add(entry);
-      for (const path of claim.paths.map(normalize)) {
-        folder.owners.set(path, [...(folder.owners.get(path) ?? []), { entry, held: claim.held }]);
+      for (const path of claim.paths) {
+        const key = ownerKey(path);
+        folder.owners.set(key, [
+          ...(folder.owners.get(key) ?? []),
+          { entry, held: claim.held, path },
+        ]);
       }
     }
     indexed.set(entry, {
@@ -321,13 +336,13 @@ export function storagePaths(ctx: EngineContext) {
     if (others().some((entry) => holdsFolder(entry, savePath))) {
       return storageKeyRoot(savePath);
     }
-    return others().some(hasVerifiedFiles) ? reachableRoot(savePath) : null;
+    return others().some((entry) => entry.detail.pieces !== 0) ? reachableRoot(savePath) : null;
   }
 
   function storageReservations(excluded: Set<Entry>) {
     reconcile();
     const observedRoots = new Map<string, ReturnType<typeof storageKeyRoot>>();
-    const claimedRoots = new Map<string, ClaimedFolder["owners"][]>();
+    const claimedRoots = new Map<string, { owners: ClaimedFolder["owners"]; root: string }[]>();
 
     for (const [savePath, { entries, owners }] of folders) {
       const root = protectedRoot(savePath, entries, excluded);
@@ -336,7 +351,8 @@ export function storagePaths(ctx: EngineContext) {
       }
       if (root !== null) {
         observedRoots.set(savePath, root);
-        claimedRoots.set(root, [...(claimedRoots.get(root) ?? []), owners]);
+        const folder = foldedPath(root);
+        claimedRoots.set(folder, [...(claimedRoots.get(folder) ?? []), { owners, root }]);
       }
     }
 
@@ -346,44 +362,39 @@ export function storagePaths(ctx: EngineContext) {
       return root instanceof ElysiaStatus ? root : resolvePath(root, filePath);
     }
 
-    function ownerIn(owners: ClaimedFolder["owners"], filePath: string, path: string) {
-      return owners
-        .get(filePath)
-        ?.find(
-          ({ entry, held }) =>
-            !excluded.has(entry) && (held || verifiedOwner(entry, filePath, path)),
-        )?.entry;
-    }
-
-    function get(path: string) {
+    function ownerOf(target: string, accepted: (owner: FileOwner, root: string) => boolean) {
+      const path = foldedPath(target);
       let folder = path;
       while (dirname(folder) !== folder) {
         folder = dirname(folder);
-        for (const owners of claimedRoots.get(folder) ?? []) {
-          const owner = ownerIn(owners, relative(folder, path), path);
+        for (const { owners, root } of claimedRoots.get(folder) ?? []) {
+          const owner = owners
+            .get(relative(folder, path))
+            ?.find((candidate) => !excluded.has(candidate.entry) && accepted(candidate, root));
           if (owner) {
-            return owner;
+            return owner.entry;
           }
         }
       }
+    }
+
+    function evidence({ entry, path }: FileOwner, root: string) {
+      return fileEvidence(entry, path, resolvePath(root, path));
+    }
+
+    function get(path: string) {
+      return ownerOf(path, (owner, root) => owner.held || evidence(owner, root) === "verified");
     }
 
     function has(path: string) {
       return get(path) !== undefined;
     }
 
-    function keys() {
-      return [...claimedRoots].flatMap(([root, claims]) =>
-        claims.flatMap((owners) =>
-          [...owners.keys()].flatMap((filePath) => {
-            const path = resolvePath(root, filePath);
-            return ownerIn(owners, filePath, path) ? [path] : [];
-          }),
-        ),
-      );
+    function unconfirmed(path: string) {
+      return ownerOf(path, (owner, root) => !owner.held && evidence(owner, root) === "changed");
     }
 
-    return { get, has, key, keys } satisfies StorageReservations;
+    return { get, has, key, unconfirmed } satisfies StorageReservations;
   }
 
   function libraryFiles() {

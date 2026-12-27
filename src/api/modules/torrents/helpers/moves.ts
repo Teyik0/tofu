@@ -535,16 +535,11 @@ export function torrentMoves(
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
-    const insensitiveRename =
-      renamed !== undefined && (process.platform === "darwin" || process.platform === "win32");
-    const folded = (path: string) =>
-      insensitiveRename ? path.normalize("NFC").toLowerCase() : path;
-    const reservedNames = insensitiveRename ? new Set(reserved.keys().map(folded)) : reserved;
     const planned = plannedFiles(entries, downloadPath, reserved, renamed);
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
-    const conflict = conflictingFile(planned, (path) => reservedNames.has(folded(path)));
+    const conflict = conflictingFile(planned, reserved.has);
     if (conflict) {
       return problem(409, {
         detail: `The file ${conflict.file.path} is already used by another torrent. Choose another folder.`,

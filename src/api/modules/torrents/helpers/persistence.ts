@@ -91,6 +91,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       storageClaimed: entry.storageClaimed,
       storageFiles: entry.storageFiles,
       storageRoot: entry.storageRoot,
+      validateRetained: entry.validateRetained,
     } satisfies StoredEntry);
     const metadataSaved =
       state.persistedMetadata.has(entry) && state.persistedMetadata.get(entry) === metadata;

@@ -35,6 +35,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Protect the files of a torrent in four more cases. On macOS and Windows, a name that differs only by case or Unicode form is now the same file. Removing a torrent with its data is refused when a file may belong to another torrent, or changed since a torrent that no longer owns it used it, and otherwise deletes the file instead of leaving it. A magnet added again and restarted before its metadata no longer accepts a replaced file.
 - Show torrents that wait for a free engine slot as queued instead of checking, let them be moved, and stop counting their waiting time as active time. Queued and stopped torrents no longer use the processor every second, and their files are checked in turns unless their folder changes.
 - Add, locate and start torrents faster: Tofu reads a torrent's state as soon as the engine accepted it instead of at its next periodic check.
 - Open large libraries much faster. Each torrent compared its files with every other torrent and read their folders again, so the start time grew with the cube of the library.
