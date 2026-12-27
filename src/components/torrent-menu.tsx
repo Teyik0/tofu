@@ -11,6 +11,7 @@ import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
 import { sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
+import { repairLabel } from "./format";
 import { Icon } from "./icon";
 import { Button } from "./ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./ui/context-menu";
@@ -81,7 +82,7 @@ export function TorrentMenuItems({
           onClick={() => void act(torrent.id, () => transfer.mutateAsync())}
         >
           <Icon name={stopped ? "play" : "pause"} />
-          {torrent.storageIssue ? "Repair download" : stopped ? "Resume" : "Pause"}
+          {torrent.storageIssue ? repairLabel(torrent.storageIssue) : stopped ? "Resume" : "Pause"}
         </DropdownMenuItem>
         {capabilities?.hostNative ? (
           <DropdownMenuItem onClick={() => void act(torrent.id, () => reveal.mutateAsync())}>

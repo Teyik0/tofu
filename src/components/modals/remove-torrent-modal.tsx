@@ -22,6 +22,8 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
   const count = torrentCount(torrents.length);
   const several = modal.torrents.length > 1;
   const deleteFiles = field.input === true;
+  const held =
+    !several && torrents[0]?.storageIssue?.kind === "unfinished-operation" ? torrents[0] : null;
   const submit = submission.submit(
     () => ({
       action: "remove",
@@ -50,24 +52,31 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
           Remove <strong>{modal.torrents[0]?.name}</strong> from Tofu?
         </p>
       )}
-      <Field data-disabled={!mayDelete} orientation="horizontal">
-        <Checkbox
-          checked={deleteFiles}
-          disabled={form.isSubmitting || !mayDelete}
-          id="remove-files"
-          onCheckedChange={(value) => field.onChange(value === true)}
-        />
-        <FieldContent>
-          <FieldLabel htmlFor="remove-files">
-            {several
-              ? `Also delete the downloaded files of ${count}`
-              : "Also delete downloaded files"}
-          </FieldLabel>
-          {mayDelete ? null : (
-            <FieldDescription>This device is not allowed to delete files.</FieldDescription>
-          )}
-        </FieldContent>
-      </Field>
+      {held ? (
+        <>
+          <p>A file operation is not finished for this torrent, so all of its files are kept.</p>
+          <p>{held.error}</p>
+        </>
+      ) : (
+        <Field data-disabled={!mayDelete} orientation="horizontal">
+          <Checkbox
+            checked={deleteFiles}
+            disabled={form.isSubmitting || !mayDelete}
+            id="remove-files"
+            onCheckedChange={(value) => field.onChange(value === true)}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor="remove-files">
+              {several
+                ? `Also delete the downloaded files of ${count}`
+                : "Also delete downloaded files"}
+            </FieldLabel>
+            {mayDelete ? null : (
+              <FieldDescription>This device is not allowed to delete files.</FieldDescription>
+            )}
+          </FieldContent>
+        </Field>
+      )}
       {deleteFiles ? (
         <Alert variant="destructive">
           <AlertDescription>

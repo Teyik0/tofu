@@ -145,7 +145,20 @@ export function storagePaths(ctx: EngineContext) {
     return reserved;
   }
 
-  return { storageKey, storageReservations };
+  function libraryFiles() {
+    const files = new Map<string, Entry>();
+    for (const entry of state.entries.values()) {
+      const { savePath } = entry.detail;
+      for (const root of new Set([savePath, entry.storageRoot?.canonicalPath ?? savePath])) {
+        for (const file of entry.detail.files) {
+          files.set(resolvePath(root, file.path), entry);
+        }
+      }
+    }
+    return files;
+  }
+
+  return { libraryFiles, storageKey, storageReservations };
 }
 
 export type StoragePaths = ReturnType<typeof storagePaths>;

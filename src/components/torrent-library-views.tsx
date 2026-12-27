@@ -30,6 +30,7 @@ import {
   percent,
   ratio,
   RELEASE_MARKER,
+  repairLabel,
   speed,
   torrentStatusLabel,
 } from "./format";
@@ -612,7 +613,7 @@ function TorrentActions({
         <span className="relative z-1 flex gap-0.5 transition-[opacity,translate] duration-150 ease-[ease] not-pointer-coarse:translate-x-[calc((1-var(--reveal))*6px)] not-pointer-coarse:opacity-(--reveal) pointer-coarse:hidden">
           <ActionTooltip>
             <Button
-              aria-label={`${torrent.storageIssue ? "Repair download" : stopped ? "Resume" : "Pause"} ${torrent.name}`}
+              aria-label={`${torrent.storageIssue ? repairLabel(torrent.storageIssue) : stopped ? "Resume" : "Pause"} ${torrent.name}`}
               className="[&:not(:hover,:focus-visible)]:text-muted-foreground"
               disabled={pending.has(torrent.id)}
               onClick={() =>
