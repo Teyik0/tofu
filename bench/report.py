@@ -1,6 +1,7 @@
 """Merges raw result files into medians with their spread, as Markdown."""
 
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -22,7 +23,6 @@ SEEDING = [
     ("Threads", "idle.threads", 0),
     ("RSS after the sweep, MiB", "after_sweep.rss_mib", 0),
     ("Idle CPU, % of one core", "idle.cpu_percent_of_one_core", 2),
-    ("Idle context switches per s", "idle.context_switches_per_s", 0),
     ("Random seeds that served", "random_seed.served", 0),
     ("Random seeds asked", "random_seed.asked", 0),
     ("Random seed, first data, s", "random_seed.first_data_median_s", 2),
@@ -88,7 +88,7 @@ def table(case, samples, metrics):
         [row for row in samples if (row["client"], row["variant"]) == column and not row["warmup"]]
         for column in columns
     ]
-    lines.append("| Successful samples | " + " | ".join(
+    lines.append("| Samples measured to the end | " + " | ".join(
         f"{sum(row['status'] == 'ok' for row in rows)} of {len(rows)}" for rows in grouped
     ) + " |")
     for label, path, digits in metrics:
@@ -109,7 +109,9 @@ def report(documents):
         host = document["environment"]
         lines.append(
             f"- {', '.join(document['cases'])}: {host['cpu_model']}, {host['cpu_count']} vCPU, {host['image']}, "
-            f"Linux {host['kernel']}, commit `{(host['commit'] or 'local')[:12]}`, profile {document['profile']}, "
+            f"Linux {host['kernel']}, commit `{(host['commit'] or 'local')[:12]}`, "
+            f"Tofu {host['tofu']['version']} with zigtorrent SDK {host['tofu']['zigtorrent_sdk']}, "
+            f"profile {document['profile']}, "
             f"RTT {', '.join(f'{value} ms' for value in document['rtt_ms'].values())}"
         )
     lines.append("")
@@ -130,5 +132,8 @@ def report(documents):
 
 
 if __name__ == "__main__":
-    found = sorted(path for item in sys.argv[1:] for path in Path(item).rglob("results-*.json"))
+    found = sorted(
+        (path for item in sys.argv[1:] for path in Path(item).rglob("results-*.json")),
+        key=lambda path: [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", path.name)],
+    )
     print(report(load(found)))

@@ -36,6 +36,11 @@ PLANS = {
         "sizes": [40, 60], "import": 45, "warmup_size": 0, "peers": [1, 50, 200],
     },
 }
+# One profiled Tofu process per case. Profiling costs time, so these numbers are not a benchmark.
+PLANS["diagnose"] = {
+    **PLANS["full"], "sizes": [1000], "warmups": 0, "clients": [("tofu", "defaults")],
+    "repetitions": {"download": 1, "import": 1, "seeding": 1, "upload": 1},
+}
 ORDER = [("tofu", "defaults"), ("qbittorrent", "defaults"), ("tofu", "tuned"), ("qbittorrent", "tuned")]
 CONTROL = [("qbittorrent-ubuntu", "tuned")]
 
@@ -93,7 +98,8 @@ def environment(cpus):
             ),
             "server_sha256": payload.file_sha256(root / ".furin/build/bun/server.js"),
             "version": json.loads((root / "package.json").read_text())["version"],
-            "zigtorrent_sdk": json.loads((root / "package.json").read_text())["dependencies"]["@zigtorrent/sdk"],
+            "zigtorrent_sdk": os.environ.get("BENCH_SDK")
+            or json.loads((root / "package.json").read_text())["dependencies"]["@zigtorrent/sdk"],
         },
     }
 
@@ -125,6 +131,8 @@ def measure(bench, identifier, case, client_name, variant, repetition):
     if sample["warmup"] and case["scenario"] == "seeding":
         case = {**case, "restart": False, "torrents": min(case["torrents"], bench.plan["warmup_size"])}
     client = CLIENTS[client_name](variant, bench.disk / "client", bench.cpus["client"])
+    if bench.profiles:
+        client.profiles = bench.profiles / identifier
     print(f"::group::{identifier} {client_name} {variant} #{repetition}", flush=True)
     started = time.monotonic()
     try:
@@ -178,7 +186,9 @@ def main():
     cpus = system.cpu_split()
     os.sched_setaffinity(0, cpus["peers"])
     bench = SimpleNamespace(
-        cpus=cpus, disk=root, library=[], memory=memory, payloads={}, plan=plan, scratch=memory / "scratch",
+        cpus=cpus, disk=root, library=[], memory=memory, payloads={}, plan=plan,
+        profiles=arguments.output.resolve().parent / "profiles" if arguments.profile == "diagnose" else None,
+        scratch=memory / "scratch",
         tracker=system.Tracker(cpus["peers"], root / "tracker"),
     )
     bench.scratch.mkdir()
@@ -199,7 +209,7 @@ def main():
             system.set_rtt(case["rtt_ms"])
             result["rtt_ms"][identifier] = system.measured_rtt_ms()
             repetitions = plan["warmups"] + plan["repetitions"][case["scenario"]]
-            order = ORDER + (CONTROL if case["scenario"] in ("download", "upload") else [])
+            order = plan.get("clients") or ORDER + (CONTROL if case["scenario"] in ("download", "upload") else [])
             for repetition in range(repetitions):
                 for client_name, variant in order if repetition % 2 == 0 else order[::-1]:
                     if time.monotonic() > deadline:

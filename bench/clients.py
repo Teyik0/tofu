@@ -36,6 +36,7 @@ class Client:
     name: str
     port: int
     health: str
+    profiles: Path | None = None
     stop_signal = signal.SIGTERM
 
     def __init__(self, variant: str, state: Path, cpus):
@@ -128,7 +129,17 @@ class Tofu(Client):
     primary_latency = "state"
 
     def command(self):
-        return [os.environ["BENCH_BUN"], ".furin/build/bun/server.js"]
+        flags = []
+        if self.profiles:
+            # Every process of the sample writes its own profile when it exits.
+            self.launches = getattr(self, "launches", 0) + 1
+            self.profiles.mkdir(parents=True, exist_ok=True)
+            flags = [
+                "--cpu-prof", f"--cpu-prof-dir={self.profiles}", f"--cpu-prof-name={self.launches}.cpuprofile",
+                "--cpu-prof-interval=2000",
+                "--heap-prof-md", f"--heap-prof-dir={self.profiles}", f"--heap-prof-name={self.launches}.heap.md",
+            ]
+        return [os.environ["BENCH_BUN"], *flags, ".furin/build/bun/server.js"]
 
     def cwd(self):
         return os.environ["BENCH_TOFU_ROOT"]

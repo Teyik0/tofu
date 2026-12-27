@@ -66,8 +66,9 @@ def set_rtt(milliseconds: int):
 
 
 def measured_rtt_ms():
+    """The fastest of five pings: the first one can also pay for the address lookup."""
     output = run("ping", "-c", "5", "-i", "0.2", "-q", TRACKER_IP)
-    return float(re.search(r"= [\d.]+/([\d.]+)/", output).group(1))
+    return float(re.search(r"= ([\d.]+)/", output).group(1))
 
 
 def cpu_split():
@@ -114,19 +115,14 @@ class Cgroup:
                 pass
 
     def resources(self):
-        """Memory in MiB, threads, and context switches summed over the whole tree."""
+        """Memory in MiB and threads summed over the whole tree."""
         total = {"rss_mib": 0.0, "pss_mib": 0.0, "anonymous_mib": 0.0, "peak_rss_mib": 0.0,
-                 "threads": 0, "processes": 0, "context_switches": 0, "read_chars": 0}
+                 "threads": 0, "processes": 0, "read_chars": 0}
         for pid in self.pids():
             root = Path(f"/proc/{pid}")
             try:
                 smaps = dict(re.findall(r"^(\w+):\s+(\d+) kB", (root / "smaps_rollup").read_text(), re.M))
                 status = dict(re.findall(r"^(\w+):\s+(\d+)", (root / "status").read_text(), re.M))
-                switches = sum(
-                    int(count)
-                    for task in (root / "task").iterdir()
-                    for count in re.findall(r"ctxt_switches:\s+(\d+)", (task / "status").read_text())
-                )
                 read_chars = int(re.search(r"rchar: (\d+)", (root / "io").read_text()).group(1))
             except (FileNotFoundError, ProcessLookupError):
                 continue
@@ -136,7 +132,6 @@ class Cgroup:
             total["peak_rss_mib"] += int(status["VmHWM"]) / 1024
             total["threads"] += int(status["Threads"])
             total["processes"] += 1
-            total["context_switches"] += switches
             total["read_chars"] += read_chars
         return {name: round(value, 2) for name, value in total.items()}
 

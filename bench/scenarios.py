@@ -148,10 +148,8 @@ def idle(client, seconds):
         name: statistics.mean(sample[name] for sample in samples)
         for name in ("rss_mib", "pss_mib", "anonymous_mib", "threads", "processes")
     }
-    switches = samples[1]["context_switches"] - samples[0]["context_switches"]
     return {
         **{name: round(value, 2) for name, value in middle.items()},
-        "context_switches_per_s": round(switches / window, 1),
         "cpu_percent_of_one_core": round(100 * used / window, 3),
         "window_s": round(window, 2),
     }

@@ -1,15 +1,22 @@
 name: Benchmark
 
 # Never part of the normal checks. A manual run needs this file on the default branch; until then,
-# pushes to bench/** run the smoke profile, or the full one when the commit message says [bench full].
+# pushes to bench/** run the smoke profile. The head commit's message can change that with
+# [bench full] or [bench diagnose], [bench cases=...] and [bench sdk=...], like the inputs below.
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Measurement profile
         type: choice
-        options: [full, smoke]
+        options: [full, smoke, diagnose]
         default: full
+      cases:
+        description: Comma-separated cases, or prefixes ending in *; empty runs the whole profile
+        type: string
+      sdk:
+        description: Another engine, as an SDK tarball URL or a zigtorrent commit; empty uses the locked one
+        type: string
   push:
     branches: ["bench/**"]
     paths: ["bench/*.py", ".github/workflows/bench.yml", "package.json", "bun.lock", "src/**"]
@@ -32,16 +39,28 @@ jobs:
     outputs:
       profile: ${{ steps.plan.outputs.profile }}
       matrix: ${{ steps.plan.outputs.matrix }}
+      sdk: ${{ steps.plan.outputs.sdk }}
     steps:
       - name: Choose the profile
         id: plan
         env:
           MESSAGE: ${{ github.event.head_commit.message }}
           REQUESTED: ${{ inputs.profile }}
+          CASES: ${{ inputs.cases }}
+          SDK: ${{ inputs.sdk }}
         run: |
           profile="${REQUESTED:-smoke}"
-          if [[ "$MESSAGE" == *"[bench full]"* ]]; then profile=full; fi
-          if [[ "$profile" == full ]]; then
+          if [[ "$MESSAGE" =~ \[bench\ (full|diagnose)\] ]]; then profile="${BASH_REMATCH[1]}"; fi
+          if [[ "$MESSAGE" =~ \[bench\ cases=([^]]+)\] ]]; then CASES="${BASH_REMATCH[1]}"; fi
+          if [[ "$MESSAGE" =~ \[bench\ sdk=([^]]+)\] ]]; then SDK="${BASH_REMATCH[1]}"; fi
+          if [[ -n "$SDK" && ! "$SDK" =~ ^(https://[^[:space:]]+|[0-9a-f]{40})$ ]]; then
+            echo "The SDK must be an https URL or a full zigtorrent commit" >&2
+            exit 1
+          fi
+          if [[ "$profile" == diagnose ]]; then CASES="${CASES:-seeding-*}"; fi
+          if [[ -n "$CASES" ]]; then
+            matrix="$(jq -n --arg cases "$CASES" '[{name: "selected", cases: $cases}]')"
+          elif [[ "$profile" == full ]]; then
             matrix='[
               {"name":"seeding-100","cases":"seeding-100,import-*"},
               {"name":"seeding-300","cases":"seeding-300"},
@@ -62,6 +81,7 @@ jobs:
             ]'
           fi
           echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "matrix=$(jq -c . <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +95,38 @@ jobs:
         with:
           bun-version: 1.5.0
 
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        if: steps.plan.outputs.sdk != '' && !startsWith(steps.plan.outputs.sdk, 'https://')
+        with:
+          version: 0.17.0
+
+      - name: Prepare the requested engine
+        if: steps.plan.outputs.sdk != ''
+        env:
+          SDK: ${{ steps.plan.outputs.sdk }}
+        run: |
+          if [[ "$SDK" == https://* ]]; then
+            curl -fsSL --retry 3 -o "$RUNNER_TEMP/sdk.tgz" "$SDK"
+          else
+            git init -q "$RUNNER_TEMP/zigtorrent"
+            cd "$RUNNER_TEMP/zigtorrent"
+            git fetch -q --depth 1 https://github.com/Teyik0/zigtorrent.git "$SDK"
+            git checkout -q FETCH_HEAD
+            (cd sdk && bun install --frozen-lockfile)
+            zig build sdk -Doptimize=ReleaseSafe -Dtarget=x86_64-linux-gnu.2.28
+            mkdir -p sdk/native/linux-x64
+            cp zig-out/lib/zigtorrent.node sdk/native/linux-x64/zigtorrent.node
+            (cd sdk && bun pm pack --ignore-scripts --filename "$RUNNER_TEMP/sdk.tgz")
+          fi
+
       - run: bun install --frozen-lockfile
+
+      - name: Use the requested engine
+        if: steps.plan.outputs.sdk != ''
+        run: &use-engine |
+          rm -rf node_modules/@zigtorrent/sdk
+          mkdir -p node_modules/@zigtorrent/sdk
+          tar -xzf "$RUNNER_TEMP/sdk.tgz" --strip-components=1 -C node_modules/@zigtorrent/sdk
 
       - name: Build the production server without its desktop shell
         env:
@@ -89,6 +140,13 @@ jobs:
         run: |
           rm -rf node_modules
           bun install --frozen-lockfile --production --ignore-scripts
+
+      - name: Use the requested engine at run time
+        if: steps.plan.outputs.sdk != ''
+        run: *use-engine
+
+      - name: Pack the server
+        run: |
           tar --zstd -cf "$RUNNER_TEMP/tofu-server.tar.zst" package.json .furin/build node_modules
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -137,6 +195,7 @@ jobs:
           BENCH_CASES: ${{ matrix.cases }}
           BENCH_NAME: ${{ matrix.name }}
           BENCH_PROFILE: ${{ needs.build.outputs.profile }}
+          BENCH_SDK: ${{ needs.build.outputs.sdk }}
         run: |
           export BENCH_BUN="$(command -v bun)"
           export BENCH_QBITTORRENT="$RUNNER_TEMP/qbittorrent-nox"
@@ -144,7 +203,7 @@ jobs:
           export BENCH_TOFU_ROOT="$RUNNER_TEMP/tofu"
           mkdir -p bench-results
           sudo /usr/bin/python3 bench/system.py
-          sudo --preserve-env=BENCH_BUN,BENCH_QBITTORRENT,BENCH_QBITTORRENT_UBUNTU,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \
+          sudo --preserve-env=BENCH_BUN,BENCH_QBITTORRENT,BENCH_QBITTORRENT_UBUNTU,BENCH_SDK,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \
             bash -c 'ulimit -n 65536; exec nsenter --net=/run/netns/bench-client /usr/bin/python3 -u bench/run.py "$@"' bench \
             --profile "$BENCH_PROFILE" --cases "$BENCH_CASES" --output "bench-results/results-$BENCH_NAME.json"
 

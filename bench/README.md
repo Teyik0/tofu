@@ -8,8 +8,17 @@ APIs.
 ## Run it
 
 The [Benchmark workflow](../.github/workflows/bench.yml) runs on GitHub-hosted Linux runners and never
-on normal pull requests. Start it manually with the `full` or `smoke` profile. Pushes to `bench/**` run
-`smoke`, or `full` when the commit message contains `[bench full]`.
+on normal pull requests. Start it manually once the workflow is on the default branch. Until then, push to a
+`bench/**` branch: that runs `smoke`, and the head commit's message can choose something else.
+
+| Manual input           | In the commit message         | Effect                                                     |
+| ---------------------- | ----------------------------- | ---------------------------------------------------------- |
+| `profile` = `full`     | `[bench full]`                | Every case with all repetitions, about five hours          |
+| `profile` = `diagnose` | `[bench diagnose]`            | One Tofu sample per case with CPU and heap profiles        |
+| `cases`                | `[bench cases=download-1-*]`  | Only these cases, in one job                               |
+| `sdk`                  | `[bench sdk=<commit or URL>]` | Another engine: a zigtorrent commit, or an SDK tarball URL |
+
+`diagnose` explains a result and never measures one: profiling slows Tofu down.
 
 Every job uploads its raw samples as `bench-results-<name>`, and the final job uploads the merged
 report. To rebuild the tables from downloaded artifacts:
@@ -38,9 +47,11 @@ DHT, local discovery and port mapping are off in both clients. The peers accept 
 ## Variants
 
 - **defaults**: the settings each application ships with, plus a fixed port and the isolation above.
+  qBittorrent's default queue keeps only 3 uploads active, so it parks the rest of a seeding library.
 - **tuned**: the same limits for both. 2000 connections, 1000 per torrent, TCP only, no application queue,
-  and in qBittorrent unlimited upload slots and eight parallel hash checks, like the import script. Tofu has no setting for its engine's own ceilings
-  (active torrents, download peers, upload slots), so those stay as shipped.
+  and in qBittorrent unlimited upload slots and eight parallel hash checks, like the import script.
+  Tofu has no setting for its engine's own ceilings (active torrents, download peers, upload slots),
+  so those stay as shipped.
 
 Complete settings and versions are stored in every sample.
 
@@ -72,13 +83,21 @@ uses a new profile and process, and the order of the clients is reversed on ever
 
 ## Reading the results
 
+The first full run is in [results/2026-12-27.md](results/2026-12-27.md).
+
 - `failed` means that the client did not finish or reported an error. The sample stays in the raw file
   and in the report, with the partial values it reached.
+- _Samples measured to the end_ says nothing about quality: a seeding sample counts even when the client
+  leaves most torrents inactive. Read _Announced_ and _Served_ for that.
 - `harness-error` and `skipped` say nothing about a client, and make the job fail.
 - When _Peers' share of their CPUs_ is close to 1, the peers were the limit and the real client may be faster.
 - Hosted runners are shared virtual machines. Compare columns of the same case, which ran on one
   machine; do not compare absolute numbers between jobs or runs.
-- RSS includes shared file pages, which libtorrent maps. _Anonymous memory_ excludes them.
+- RSS includes the files that a process maps. libtorrent maps the files it transfers, so qBittorrent's RSS grows with
+  the payload, up to 2 GiB in the downloads, without being memory that the system cannot take back. _Anonymous memory_
+  in the seeding cases excludes mapped files.
+- qBittorrent answers an add at once and hashes later. Compare its _All ready after_ with Tofu's _Load time_, which
+  includes hashing.
 - Tofu's web server waits five seconds after SIGTERM for load balancers. The harness stops Tofu with
   SIGINT, which skips that wait; the desktop application does not have it.
 - With uTP, the sender controls the speed: libtorrent when the client downloads, the client when it uploads.
