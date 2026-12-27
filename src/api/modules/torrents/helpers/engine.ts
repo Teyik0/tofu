@@ -14,6 +14,7 @@ import {
   torrentRecords,
 } from "../../../../db/schema";
 import type { DatabaseInstance as Database } from "../../../lib/db";
+import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
 import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
@@ -388,20 +389,31 @@ export async function openTorrentEngine(
     persistence.config("traffic", { received: state.received, uploaded: state.uploaded });
   }
 
-  /** Finishes a removal that was interrupted, or records it as done when the torrent is gone. */
   async function recoverRemoval(receipt: typeof operationReceipts.$inferSelect) {
-    const deleteFiles = JSON.parse(receipt.result ?? "{}").deleteFiles === true;
-    if (state.entries.has(receipt.target)) {
-      return await controls.remove(receipt.target, deleteFiles, receipt.id);
+    const { addedAt, deleteFiles } = JSON.parse(receipt.result ?? "{}");
+    const entry = state.entries.get(receipt.target);
+    const interruptedForThisTorrent = entry !== undefined && entry.detail.addedAt === addedAt;
+    if (!interruptedForThisTorrent) {
+      controls.failPendingRemoval(receipt.id);
+      return;
     }
-    db.update(operationReceipts)
-      .set({
-        completedAt: Date.now(),
-        result: JSON.stringify({ deleteFiles, ok: true }),
-        status: "done",
-      })
-      .where(eq(operationReceipts.id, receipt.id))
-      .run();
+    const recovered = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: async () => controls.remove(receipt.target, deleteFiles === true, receipt.id),
+        }),
+      ),
+    );
+    const failure = Result.isFailure(recovered) ? recovered.failure : recovered.success;
+    if (Result.isFailure(recovered) || failure instanceof ElysiaStatus) {
+      logOperation("error", {
+        component: "torrent-removal",
+        dataDir: engineOptions.dataDir,
+        error: failure instanceof ElysiaStatus ? failure.response.detail : failure,
+        operation: "recover",
+      });
+    }
   }
 
   /** Reconciles one durable operation receipt left pending by an interrupted run. */

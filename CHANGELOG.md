@@ -40,6 +40,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Never run a removal again after it failed. A deletion refused because its drive was unplugged came back at the next start and could delete the files of a torrent kept or added again since, and the app did not open while the drive was missing. Only a removal interrupted by a crash now completes at the next start, for the exact torrent it was for.
 - Start torrents that list more than 16 trackers: the first 16 are announced and the full list is kept. Previously such a torrent made adding others fail and stopped the app from opening at the next launch.
 - Report a torrent the engine refuses as an error on that torrent instead of stopping startup, the queue and other additions. An action on one torrent no longer fails because the engine could not start or stop another.
 - Show the app's standard spinner and one consistent label while an update downloads, and keep the button's color. The previous ring suggested a progress that the updater does not report.
