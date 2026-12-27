@@ -69,6 +69,7 @@ function CompletionWebhook() {
   const webhook = data && "lastDelivery" in data ? data : undefined;
   const address = useAutosaveField(addressSchema, webhook?.url ?? "", async (url) => {
     const saved = await save.mutateAsync({ url });
+    test.reset();
     return saved?.url ?? "";
   });
   const busy = save.isPending || test.isPending;
@@ -106,7 +107,8 @@ function CompletionWebhook() {
           value={address.field.input ?? ""}
         />
         <Button
-          disabled={!webhook?.url || busy}
+          className="text-foreground"
+          disabled={!webhook?.url || busy || Boolean(address.field.errors)}
           onClick={() => test.mutate()}
           type="button"
           variant="outline"
