@@ -1,0 +1,21 @@
+tests/helpers/reuse-recovery.ts
+  s_54826580f867cf::t_f23285bcd04c9f 93-99
+tests/torrents/reuse.test.ts
+  s_54826580f867cf::t_105fa4fa516858 2,9,240-315
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fc35b0e14caeb848d038d0547dded76a8e42a3cc",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}
