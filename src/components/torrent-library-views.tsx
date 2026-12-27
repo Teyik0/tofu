@@ -307,6 +307,7 @@ const REVEAL =
   "hover:[--reveal:1] focus-visible:[--reveal:1] has-focus-visible:[--reveal:1] has-data-popup-open:[--reveal:1]";
 const OPENED =
   "shadow-(--raised-shadow) not-aria-selected:bg-(--panel) after:absolute after:-left-1.5 after:w-[3px] after:rounded-[3px] after:bg-(--status)";
+const ROW_FACT = "contents max-w-full items-center gap-x-2 @max-[420px]/library:flex";
 const STRETCHED = "before:absolute before:inset-0 before:rounded-[inherit]";
 const LIST_ROW_HEIGHT = 62;
 const HEADING_HEIGHT = 38;
@@ -448,19 +449,26 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
                       {torrentStatusLabel(torrent)}
                     </span>
                     <VerificationState torrent={torrent} />
-                    {activeDestination === null ? (
-                      <>
-                        {SEPARATOR}
-                        <span className="max-w-[35%] min-w-0 truncate" title={destinationName}>
-                          {destinationName ?? "—"}
+                    <span className="contents h-[1lh] min-w-0 flex-wrap gap-x-2 overflow-hidden @max-[420px]/library:flex">
+                      {activeDestination === null ? (
+                        <span className={ROW_FACT}>
+                          {SEPARATOR}
+                          <span
+                            className="max-w-[35%] shrink-0 truncate @max-[420px]/library:max-w-full @max-[420px]/library:shrink"
+                            title={destinationName}
+                          >
+                            {destinationName ?? "—"}
+                          </span>
                         </span>
-                      </>
-                    ) : null}
-                    {SEPARATOR}
-                    <span className="min-w-0 shrink-[100] truncate font-mono tabular-nums">
-                      {torrent.downloaded === null || torrent.progress === 1
-                        ? bytes(torrent.length)
-                        : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}
+                      ) : null}
+                      <span className={ROW_FACT}>
+                        {SEPARATOR}
+                        <span className="min-w-0 truncate font-mono tabular-nums">
+                          {torrent.downloaded === null || torrent.progress === 1
+                            ? bytes(torrent.length)
+                            : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}
+                        </span>
+                      </span>
                     </span>
                     {torrent.tags.length ? (
                       <span
