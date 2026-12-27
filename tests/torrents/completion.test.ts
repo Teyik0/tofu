@@ -1,6 +1,5 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
@@ -8,6 +7,7 @@ import { treaty } from "@elysia/eden";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
+import { flushedLogs } from "../helpers/logs";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { webhookReceiver } from "../helpers/webhook-receiver";
@@ -169,8 +169,7 @@ test("only the owner reads, changes and tests the completion webhook", async () 
   expect(JSON.stringify(success(await administrator.settings.get()))).not.toContain(
     "private-webhook-token",
   );
-  const folder = join(app.directory, "state", "logs");
-  const names = await readdir(folder);
-  const written = await Promise.all(names.map((name) => readFile(join(folder, name), "utf8")));
-  expect(written.join("\n")).not.toContain("private-webhook-token");
+  const logs = await flushedLogs(app.directory, url);
+  expect(logs).toContain("/api/completion-webhook");
+  expect(logs).not.toContain("private-webhook-token");
 });

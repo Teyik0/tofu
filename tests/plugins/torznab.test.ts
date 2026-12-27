@@ -1,6 +1,4 @@
 import { expect, test } from "bun:test";
-import { readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
 
@@ -8,17 +6,11 @@ import type { Api } from "../../src/api";
 import { defaultAutomationPreferences } from "../../src/api/modules/automation/helpers/rules";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
+import { flushedLogs } from "../helpers/logs";
 import { peer } from "../helpers/peer";
 import { searchOnlyCaps, torznabKey, torznabProvider } from "../helpers/torznab-provider";
 
 const entry = "tests/helpers/servers/providers-server.ts";
-
-async function logs(directory: string) {
-  const folder = join(directory, "state", "logs");
-  const names = await readdir(folder);
-  const contents = await Promise.all(names.map((name) => readFile(join(folder, name), "utf8")));
-  return contents.join("\n");
-}
 
 test("a Torznab indexer is searched by season and episode, downloads and survives a restart", async () => {
   await using source = await peer();
@@ -86,7 +78,7 @@ test("a Torznab indexer is searched by season and episode, downloads and survive
     source.filename,
   );
   expect(success(await server.client.plugins.torznab({ id: indexer.id }).delete())).toEqual([]);
-  expect(await logs(app.directory)).not.toContain(torznabKey);
+  expect(await flushedLogs(app.directory, server.url)).not.toContain(torznabKey);
 });
 
 test("an indexer without season search receives plain queries, also from automation rules", async () => {
@@ -150,7 +142,7 @@ test("Torznab failures are explicit and never reveal the API key", async () => {
   await using upstream = torznabProvider();
   await using other = torznabProvider();
   await using app = await application({ entry });
-  const { client } = await app.start();
+  const { client, url } = await app.start();
   const input = { apiKey: torznabKey, enabled: true, name: "Indexer", url: upstream.url };
   const wrongKey = await client.plugins.torznab.post({ ...input, apiKey: "wrong-torznab-key" });
   expect(wrongKey.status).toBe(400);
@@ -201,7 +193,8 @@ test("Torznab failures are explicit and never reveal the API key", async () => {
   expect((await search("Available again")).releases).toHaveLength(1);
   upstream.state.key = "rotated-torznab-key";
   expect(JSON.stringify((await search("Rotated")).errors)).toContain("rejected the API key");
-  const written = await logs(app.directory);
+  const written = await flushedLogs(app.directory, url);
+  expect(written).toContain("/api/plugins/torznab");
   expect(written).not.toContain(torznabKey);
   expect(written).not.toContain("wrong-torznab-key");
 });
