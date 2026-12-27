@@ -1,0 +1,34 @@
+verify/lib.mjs
+  s_a0bba9a6ed8763::t_b555f36fefe970 1-220
+  s_a0bba9a6ed8763::t_cc87c66671d985 221-281
+verify/limit.mjs
+  s_a0bba9a6ed8763::t_c682bdf69e9716 1-66
+  s_a0bba9a6ed8763::t_9026c7f5cedb08 67-108
+verify/seeds.ts
+  s_a0bba9a6ed8763::t_b555f36fefe970 1-77
+verify/ui.mjs
+  s_a0bba9a6ed8763::t_c682bdf69e9716 1-669
+  s_a0bba9a6ed8763::t_1c58cd1468db05 670-908
+.github/workflows/verify-library-scale.yml
+  s_a0bba9a6ed8763::t_fc354c7825dff5 1-73
+biome.jsonc
+  s_a0bba9a6ed8763::t_8e9438a3b714d0 9
+verify/bench.mjs
+  s_a0bba9a6ed8763::t_a83028f9f6304b 1-493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "10928e216788190e7b0be334793ea37b465f86c4",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
