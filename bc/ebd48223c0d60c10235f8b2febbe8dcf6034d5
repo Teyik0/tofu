@@ -1,0 +1,18 @@
+.github/verify/screens.mjs.txt
+  h_a2cbd1b0e3ae6e 1-567
+.github/verify/sqlite.mjs.txt
+  h_a2cbd1b0e3ae6e 1-33
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 1-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bcebd48223c0d60c10235f8b2febbe8dcf6034d5",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
