@@ -1,0 +1,327 @@
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+
+import parseTorrent from "parse-torrent";
+
+import { application } from "../helpers/app";
+import { expectBytes, success } from "../helpers/assert";
+import { interruptedCompletionMove, pendingMoves } from "../helpers/completion-recovery";
+import { peer } from "../helpers/peer";
+import { waitFor } from "../helpers/poll";
+import { smallVolume, smallVolumeSupported } from "../helpers/small-volume";
+import { webhookReceiver } from "../helpers/webhook-receiver";
+
+type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
+
+async function moved(client: Client, id: string) {
+  await waitFor(
+    async () => success(await client.torrents({ id }).host.get()),
+    (host) => host.finalPath === null,
+  );
+  return await waitFor(
+    async () => success(await client.torrents({ id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+}
+
+async function postponed(client: Client, id: string, reason: string) {
+  return await waitFor(
+    async () => success(await client.torrents({ id }).host.get()),
+    (host) => host.moveError?.includes(reason) ?? false,
+  );
+}
+
+async function names(folder: string) {
+  const found = await readdir(folder);
+  return found.filter((name) => !name.endsWith(".parts"));
+}
+
+async function bytesOf(path: string) {
+  return Array.from(await Bun.file(path).bytes());
+}
+
+test("finished downloads leave the incomplete folder and keep seeding, streaming and renaming", async () => {
+  await using early = await peer(undefined, "Early.mkv");
+  await using source = await peer(512 * 1024, "Movie.mkv");
+  await using direct = await peer(undefined, "Direct.mkv");
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  const { client } = await app.start();
+  const incomplete = join(app.directory, "incomplete");
+  success(await client["completion-webhook"].put({ url: receiver.url }));
+  expect(success(await client.settings.get())).toMatchObject({
+    incompletePath: null,
+    notifyOnCompletion: true,
+  });
+  success(await client.torrents.post({ paused: false, source: early.magnet }));
+  await moved(client, early.id);
+  success(await client.settings.patch({ downloadLimit: 128 * 1024, incompletePath: incomplete }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    (torrent) => (torrent.downloaded ?? 0) > 0,
+  );
+  expect(success(await client.torrents({ id: source.id }).host.get())).toMatchObject({
+    finalPath: app.downloadPath,
+    moveError: null,
+    savePath: join(incomplete, source.id),
+  });
+  expect(await readdir(app.downloadPath)).not.toContain(source.filename);
+  success(await client.settings.patch({ downloadLimit: -1 }));
+  await moved(client, source.id);
+  expect(await bytesOf(join(app.downloadPath, source.filename))).toEqual(Array.from(source.bytes));
+  expect(await readdir(incomplete)).toEqual([]);
+  expect((await readdir(app.downloadPath)).filter((name) => name.startsWith(".tofu-move"))).toEqual(
+    [],
+  );
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 2,
+  );
+  expect(receiver.state.deliveries[1]?.body).toMatchObject({
+    torrent: {
+      contentPath: join(app.downloadPath, source.filename),
+      infoHash: source.id,
+      pendingMoveTo: null,
+      savePath: app.downloadPath,
+    },
+  });
+  expectBytes(
+    await client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+    source.bytes,
+  );
+  success(
+    await client
+      .torrents({ id: source.id })
+      .rename.post({ name: "Renamed.mkv", path: source.filename }),
+  );
+  await moved(client, source.id);
+  const {
+    session: { port },
+  } = success(await client.host.get());
+  await using leecher = await application();
+  const { client: remote } = await leecher.start();
+  success(
+    await remote.torrents.file.post({
+      file: new File([new Uint8Array(source.torrentFile)], "movie.torrent"),
+      paused: "false",
+    }),
+  );
+  success(await remote.torrents({ id: source.id }).peers.post({ peer: `127.0.0.1:${port}` }));
+  await moved(remote, source.id);
+  expect(await bytesOf(join(leecher.downloadPath, source.filename))).toEqual(
+    Array.from(source.bytes),
+  );
+
+  const directPath = join(app.directory, "direct");
+  const destination = success(
+    await client.destinations.post({
+      downloadPath: directPath,
+      incompletePath: "",
+      name: "Direct",
+    }),
+  );
+  success(
+    await client.torrents.post({
+      destinationId: destination.id,
+      paused: true,
+      source: direct.magnet,
+    }),
+  );
+  expect(success(await client.torrents({ id: direct.id }).host.get())).toMatchObject({
+    finalPath: null,
+    savePath: directPath,
+  });
+}, 60_000);
+
+test("a partial selection moves with its shared pieces and finishes in the final folder", async () => {
+  await using seed = await application();
+  const owner = await seed.start();
+  const folder = join(seed.downloadPath, "Season");
+  const episodes = ["Episode 1.mkv", "Episode 2.mkv"].map((name, index) => ({
+    bytes: Buffer.alloc(70_000, index + 1),
+    name,
+  }));
+  await Promise.all(episodes.map(({ bytes, name }) => Bun.write(join(folder, name), bytes)));
+  const created = success(
+    await owner.client["torrent-creation"].post({
+      comment: "",
+      path: folder,
+      pieceSize: "16384",
+      private: false,
+      startSeeding: true,
+      trackers: [],
+    }),
+  );
+  const { infoHash } = await parseTorrent(new Uint8Array(await created.torrent.arrayBuffer()));
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  let server = await app.start();
+  success(await server.client["completion-webhook"].put({ url: receiver.url }));
+  const incomplete = join(app.directory, "incomplete");
+  const library = join(app.directory, "series");
+  const destination = success(
+    await server.client.destinations.post({
+      downloadPath: library,
+      incompletePath: incomplete,
+      name: "Series",
+    }),
+  );
+  success(
+    await server.client.torrents.file.post({
+      destinationId: destination.id,
+      file: created.torrent,
+      paused: "true",
+    }),
+  );
+  success(
+    await server.client.torrents({ id: infoHash }).files({ index: "1" }).put({ priority: "skip" }),
+  );
+  const { port } = success(await owner.client.host.get()).session;
+  success(await server.client.torrents({ id: infoHash }).resume.post());
+  success(await server.client.torrents({ id: infoHash }).peers.post({ peer: `127.0.0.1:${port}` }));
+  await waitFor(
+    async () => success(await server.client.torrents({ id: infoHash }).host.get()),
+    (host) => host.finalPath === null,
+  );
+  expect(await bytesOf(join(library, "Season", "Episode 1.mkv"))).toEqual(
+    Array.from(episodes[0]?.bytes ?? []),
+  );
+  expect(await readdir(incomplete)).toEqual([]);
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 1,
+  );
+  expect(receiver.state.deliveries[0]?.body).toMatchObject({
+    torrent: { category: "Series", contentPath: join(library, "Season"), files: 1, size: 70_000 },
+  });
+  await server.stop();
+  server = await app.start();
+  success(
+    await server.client
+      .torrents({ id: infoHash })
+      .files({ index: "1" })
+      .put({ priority: "normal" }),
+  );
+  success(await server.client.torrents({ id: infoHash }).peers.post({ peer: `127.0.0.1:${port}` }));
+  await waitFor(
+    async () => success(await server.client.torrents({ id: infoHash }).get()),
+    (torrent) => torrent.progress === 1 && torrent.status === "seeding",
+  );
+  expect(await bytesOf(join(library, "Season", "Episode 2.mkv"))).toEqual(
+    Array.from(episodes[1]?.bytes ?? []),
+  );
+  await Bun.sleep(1500);
+  expect(receiver.state.deliveries).toHaveLength(1);
+}, 60_000);
+
+test.each([
+  { committed: false, name: "before" },
+  { committed: true, name: "after" },
+])(
+  "a move interrupted $name its commit finishes without losing or replacing files",
+  async ({ committed }) => {
+    await using source = await peer();
+    await using receiver = webhookReceiver();
+    await using app = await application();
+    let server = await app.start();
+    const incomplete = join(app.directory, "incomplete");
+    success(await server.client["completion-webhook"].put({ url: receiver.url }));
+    success(await server.client.settings.patch({ incompletePath: incomplete }));
+    const existing = join(app.downloadPath, source.filename);
+    await mkdir(app.downloadPath, { recursive: true });
+    await Bun.write(existing, "Another file of the user");
+    success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+    const waiting = await postponed(server.client, source.id, "already in the final folder");
+    expect(waiting.savePath).toBe(join(incomplete, source.id));
+    expect(await Bun.file(existing).text()).toBe("Another file of the user");
+    expect(await bytesOf(join(incomplete, source.id, source.filename))).toEqual(
+      Array.from(source.bytes),
+    );
+    await waitFor(
+      () => receiver.state.deliveries.length,
+      (count) => count === 1,
+    );
+    expect(receiver.state.deliveries[0]?.body).toMatchObject({
+      torrent: { pendingMoveTo: app.downloadPath, savePath: join(incomplete, source.id) },
+    });
+
+    await server.stop();
+    await rm(existing);
+    const interrupted = await interruptedCompletionMove(app.directory, source.id, committed);
+    expect(pendingMoves(app.directory)).toHaveLength(1);
+    server = await app.start();
+    await moved(server.client, source.id);
+    expect(await bytesOf(interrupted.target)).toEqual(Array.from(source.bytes));
+    expect(existsSync(interrupted.source)).toBe(false);
+    expect(await readdir(incomplete)).toEqual([]);
+    expect(await names(app.downloadPath)).toEqual([source.filename]);
+    expect(pendingMoves(app.directory)).toEqual([]);
+    expectBytes(
+      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+      source.bytes,
+    );
+    await Bun.sleep(1500);
+    expect(receiver.state.deliveries).toHaveLength(1);
+  },
+  60_000,
+);
+
+test.skipIf(!smallVolumeSupported)(
+  "a full or disconnected final drive postpones the move and keeps the download",
+  async () => {
+    await using source = await peer(4 * 1024 * 1024, "Movie.mkv");
+    await using app = await application();
+    using drive = await smallVolume(app.directory);
+    let server = await app.start();
+    const incomplete = join(app.directory, "incomplete");
+    const library = join(drive.path, "library");
+    const destination = success(
+      await server.client.destinations.post({
+        downloadPath: library,
+        incompletePath: incomplete,
+        name: "Drive",
+      }),
+    );
+    const filler = join(drive.path, "filler.bin");
+    await Bun.write(filler, new Uint8Array(12 * 1024 * 1024));
+    success(
+      await server.client.torrents.post({
+        destinationId: destination.id,
+        paused: false,
+        source: source.magnet,
+      }),
+    );
+    await postponed(server.client, source.id, "Not enough space");
+    const kept = join(incomplete, source.id, source.filename);
+    expect(await Bun.file(kept).bytes()).toEqual(new Uint8Array(source.bytes));
+    expect(await names(library)).toEqual([]);
+    expect(success(await server.client.torrents({ id: source.id }).get()).status).toBe("seeding");
+
+    await server.stop();
+    drive.disconnect();
+    server = await app.start();
+    await postponed(server.client, source.id, "unavailable");
+    expect(await Bun.file(kept).exists()).toBe(true);
+    expect(await readdir(drive.path)).toEqual([]);
+
+    await server.stop();
+    drive.connect();
+    await rm(filler);
+    server = await app.start();
+    await moved(server.client, source.id);
+    expect(await Bun.file(join(library, source.filename)).bytes()).toEqual(
+      new Uint8Array(source.bytes),
+    );
+    expect(existsSync(kept)).toBe(false);
+    expect(await names(library)).toEqual([source.filename]);
+    expectBytes(
+      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+      source.bytes,
+    );
+    await server.stop();
+  },
+  90_000,
+);

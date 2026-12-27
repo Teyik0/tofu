@@ -119,15 +119,27 @@ export const addTorrentFormSchema = v.pipe(
     ["source"],
   ),
 );
-export const destinationFormSchema = v.strictObject({
-  autoAddTorrentFiles: v.boolean(),
-  deleteTorrentFile: v.picklist(["inherit", "always", "never"]),
-  destinationIcon: updateDestinationSchema.entries.icon.wrapped,
-  moveFiles: v.boolean(),
-  name: updateDestinationSchema.entries.name,
-  path: updateDestinationSchema.entries.downloadPath,
-  pinned: v.boolean(),
-});
+export const destinationFormSchema = v.pipe(
+  v.strictObject({
+    autoAddTorrentFiles: v.boolean(),
+    deleteTorrentFile: v.picklist(["inherit", "always", "never"]),
+    destinationIcon: updateDestinationSchema.entries.icon.wrapped,
+    incompleteMode: v.picklist(["inherit", "direct", "custom"]),
+    incompletePath: v.pipe(v.string(), v.trim(), v.maxLength(4096)),
+    moveFiles: v.boolean(),
+    name: updateDestinationSchema.entries.name,
+    path: updateDestinationSchema.entries.downloadPath,
+    pinned: v.boolean(),
+  }),
+  v.forward(
+    v.partialCheck(
+      [["incompleteMode"], ["incompletePath"]],
+      (input) => input.incompleteMode !== "custom" || input.incompletePath !== "",
+      "Enter the folder for incomplete downloads",
+    ),
+    ["incompletePath"],
+  ),
+);
 export const dropTorrentFormSchema = v.pipe(
   v.strictObject({ destinationId: v.string(), name: v.string(), path: v.string() }),
   v.forward(
@@ -299,3 +311,19 @@ export interface DetachJournal {
   root: string;
   rootIdentity: { dev: number; ino: number };
 }
+
+export const completionWebhookSchema = v.strictObject({
+  url: v.nullable(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.maxLength(4096),
+      v.check((value) => {
+        const url = URL.parse(value);
+        return Boolean(
+          url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password,
+        );
+      }, "Enter an HTTP or HTTPS address without username/password credentials"),
+    ),
+  ),
+});

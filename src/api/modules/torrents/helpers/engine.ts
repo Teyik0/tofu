@@ -14,7 +14,9 @@ import {
   torrentRecords,
 } from "../../../../db/schema";
 import type { DatabaseInstance as Database } from "../../../lib/db";
+import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
+import { torrentCompletion } from "./completion";
 import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
 import { buildDetail, summarizeTorrent } from "./entries";
@@ -51,7 +53,9 @@ function loadSettings(db: Database, downloadPath: string): Settings {
     deleteTorrentFileAfterAdd: false,
     downloadLimit: -1,
     downloadPath,
+    incompletePath: null,
     network: structuredClone(defaultTorrentNetwork),
+    notifyOnCompletion: true,
     queue: { enabled: false, maxActive: 5, maxDownloads: 3, maxSeeds: 3 },
     runInBackground: false,
     seeding: { inactiveMinutes: -1, minutes: -1, ratio: -1 },
@@ -100,9 +104,15 @@ function restoredEntry(
   detail.strategy ??= "sequential";
   detail.firstLastPriority ??= false;
   detail.superSeeding ??= false;
+  detail.finalPath ??= null;
+  detail.moveError ??= null;
   return {
     ...stored,
+    completion:
+      stored.completion ??
+      (detail.completedAt === null && detail.storageIssue === null ? "pending" : "announced"),
     filePaths: stored.filePaths ?? {},
+    finalRoot: stored.finalRoot ?? null,
     metadata,
     operation: Promise.resolve(),
     storageClaimed: stored.storageClaimed ?? detail.error === null,
@@ -129,6 +139,7 @@ function restoreDestinations(ctx: EngineContext, persistence: TorrentPersistence
       downloadPath: settings.downloadPath,
       icon: "folder",
       id: "default",
+      incompletePath: null,
       name: "Downloads",
       pinned: false,
     });
@@ -163,6 +174,9 @@ export async function openTorrentEngine(
     client: null,
     clockedEntries: new Set(),
     closed: false,
+    completionListener: null,
+    completionMove: null,
+    completionOperation: null,
     destinationOperation: null,
     destinations: new Map(),
     dirtyEntries: new Set(),
@@ -224,6 +238,7 @@ export async function openTorrentEngine(
   const queue = torrentQueue(ctx, { persistence, start, storage, telemetry, transfers });
   const storageParts = { paths, persistence, queue, storage, telemetry, transfers };
   const moves = torrentMoves(ctx, storageParts);
+  const completion = torrentCompletion(ctx, { moves, persistence });
   const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
   const controls = torrentControls(ctx, storageParts);
   const verification = torrentVerification(ctx, storageParts);
@@ -348,6 +363,7 @@ export async function openTorrentEngine(
       telemetry.diskSpace();
     }
     storage.sweepStorage(at);
+    completion.manageCompletions();
   }
 
   async function close() {
@@ -360,6 +376,7 @@ export async function openTorrentEngine(
       await state.reuseTransition.done;
     }
     transfers.cancelRanges();
+    state.completionMove?.abort();
     await using lifetime = new AsyncDisposableStack();
     lifetime.defer(network.closeNetwork);
     clearInterval(state.timer);
@@ -371,7 +388,7 @@ export async function openTorrentEngine(
     await state.storageCheck;
     await state.queueOperation;
     await state.networkOperation;
-    await Promise.allSettled(state.destinationOperation ? [state.destinationOperation] : []);
+    await Promise.allSettled([state.destinationOperation, state.completionOperation]);
     await Promise.allSettled([...state.entries.values()].map((entry) => entry.operation));
     // Drain torrent stores before bounding cleanup of remote router mappings.
     const stopped = await Promise.allSettled(
@@ -403,6 +420,24 @@ export async function openTorrentEngine(
       .run();
   }
 
+  async function recoverMove(id: string) {
+    const recovered = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({ catch: (cause) => cause, try: () => moves.finishMoveJournal(id) }),
+      ),
+    );
+    const error = Result.isFailure(recovered) ? recovered.failure : recovered.success?.response;
+    if (error) {
+      logOperation("error", {
+        component: "storage",
+        context: { receiptId: id },
+        dataDir: engineOptions.dataDir,
+        error,
+        operation: "move-recovery",
+      });
+    }
+  }
+
   /** Reconciles one durable operation receipt left pending by an interrupted run. */
   async function recoverReceipt(receipt: typeof operationReceipts.$inferSelect) {
     if (receipt.kind === "reuse") {
@@ -412,7 +447,7 @@ export async function openTorrentEngine(
       return await verification.finishDetachJournal(receipt.id);
     }
     if (receipt.kind === "move") {
-      return await moves.finishMoveJournal(receipt.id);
+      return await recoverMove(receipt.id);
     }
     if (receipt.kind === "add") {
       db.update(operationReceipts)
@@ -506,6 +541,9 @@ export async function openTorrentEngine(
     snapshot: telemetry.snapshot,
     startReuse: reuse.startReuse,
     stateRevision: telemetry.stateRevision,
+    startCompletions: (listener: NonNullable<EngineState["completionListener"]>) => {
+      state.completionListener = listener;
+    },
     subscribeChanges: telemetry.subscribeChanges,
     telemetryRevision: telemetry.telemetryRevision,
     updateDestinationPresentation: moves.updateDestinationPresentation,

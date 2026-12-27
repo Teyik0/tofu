@@ -1,0 +1,175 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { treaty } from "@elysia/eden";
+
+import type { Api } from "../../src/api";
+import { application } from "../helpers/app";
+import { sessionCookie, success } from "../helpers/assert";
+import { peer } from "../helpers/peer";
+import { waitFor } from "../helpers/poll";
+import { webhookReceiver } from "../helpers/webhook-receiver";
+
+type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
+
+async function seeding(client: Client, id: string) {
+  return await waitFor(
+    async () => success(await client.torrents({ id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+}
+
+test("a download completes once across rechecks, restarts, upgrades and re-added data", async () => {
+  await using source = await peer();
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  let server = await app.start();
+  expect(success(await server.client["completion-webhook"].get())).toEqual({
+    lastDelivery: null,
+    url: null,
+  });
+  success(await server.client["completion-webhook"].put({ url: receiver.url }));
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(server.client, source.id);
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 1,
+  );
+  expect(receiver.state.deliveries[0]).toEqual({
+    body: {
+      event: "torrent.completed",
+      id: expect.any(String),
+      torrent: {
+        category: "Downloads",
+        completedAt: expect.any(Number),
+        contentPath: join(app.downloadPath, source.filename),
+        files: 1,
+        infoHash: source.id,
+        name: source.filename,
+        pendingMoveTo: null,
+        savePath: app.downloadPath,
+        size: source.bytes.length,
+        tags: [],
+      },
+    },
+    contentType: "application/json",
+  });
+  success(await server.client.torrents({ id: source.id }).verify.post());
+  await seeding(server.client, source.id);
+  await server.stop();
+  using database = new Database(join(app.directory, "state", "tofu.sqlite"));
+  database.run(
+    "UPDATE torrents SET value = json_remove(value, '$.completion', '$.finalRoot', '$.detail.finalPath')",
+  );
+  database.close();
+  server = await app.start();
+  expect(success(await server.client["completion-webhook"].get()).url).toBe(receiver.url);
+  await seeding(server.client, source.id);
+  success(await server.client.torrents({ id: source.id }).verify.post());
+  await seeding(server.client, source.id);
+  success(await server.client.torrents({ id: source.id }).delete({ deleteFiles: false }));
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(server.client, source.id);
+  await Bun.sleep(2500);
+  expect(receiver.state.deliveries).toHaveLength(1);
+});
+
+test("webhook deliveries time out and retry without affecting the torrent", async () => {
+  await using source = await peer();
+  await using refused = await peer(undefined, "Refused.mkv");
+  await using receiver = webhookReceiver();
+  receiver.state.answers = ["hang", 503, 204, 410];
+  await using app = await application();
+  const { client } = await app.start();
+  success(await client["completion-webhook"].put({ url: receiver.url }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 1,
+  );
+  expect((await seeding(client, source.id)).error).toBeNull();
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 3,
+    25_000,
+  );
+  const sent = receiver.state.deliveries.map((delivery) => JSON.stringify(delivery.body));
+  expect(new Set(sent).size).toBe(1);
+  await waitFor(
+    async () => success(await client["completion-webhook"].get()).lastDelivery,
+    (delivery) => delivery?.error === null,
+  );
+  success(await client.torrents.post({ paused: false, source: refused.magnet }));
+  const failed = await waitFor(
+    async () => success(await client["completion-webhook"].get()).lastDelivery,
+    (delivery) => typeof delivery?.error === "string",
+  );
+  expect(failed?.error).toBe("The webhook answered HTTP 410");
+  expect((await seeding(client, refused.id)).error).toBeNull();
+  await Bun.sleep(1500);
+  expect(receiver.state.deliveries).toHaveLength(4);
+}, 60_000);
+
+test("only the owner reads, changes and tests the completion webhook", async () => {
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  const { client, url } = await app.start();
+  expect((await client["completion-webhook"].test.post()).status).toBe(409);
+  for (const invalid of ["file:///etc/passwd", "https://user:password@example.org/hook"]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each rejected address is checked against the same unchanged setting.
+    expect((await client["completion-webhook"].put({ url: invalid })).status).toBe(422);
+  }
+  success(await client["completion-webhook"].put({ url: receiver.url }));
+  success(await client["completion-webhook"].test.post());
+  expect(receiver.state.deliveries[0]?.body).toEqual({
+    event: "test",
+    id: expect.any(String),
+    torrent: null,
+  });
+  receiver.state.answers = [302];
+  expect((await client["completion-webhook"].test.post()).status).toBe(502);
+  expect(receiver.state.deliveries).toHaveLength(2);
+
+  const invitation = success(
+    await client.access.invitations.post({
+      canDeleteFiles: true,
+      expiresInMinutes: 10,
+      label: "Administrator",
+      role: "administration",
+    }),
+  );
+  success(
+    await client.connections.put({
+      enabled: true,
+      proxyOrigin: "https://tofu.example.test",
+      transport: "proxy",
+    }),
+  );
+  const paired = await client.auth.pair.post(
+    {
+      kind: "browser",
+      label: "Administrator",
+      nonce: crypto.randomUUID().replaceAll("-", ""),
+      secret: invitation.secret,
+    },
+    { headers: { origin: url } },
+  );
+  success(paired);
+  const administrator = treaty<Api>(url, {
+    headers: { cookie: sessionCookie(paired.response), origin: url },
+  }).api;
+  expect((await administrator["completion-webhook"].get()).status).toBe(403);
+  expect((await administrator["completion-webhook"].put({ url: null })).status).toBe(403);
+  expect((await administrator["completion-webhook"].test.post()).status).toBe(403);
+  expect((await administrator.settings.patch({ incompletePath: app.directory })).status).toBe(403);
+  expect(JSON.stringify(success(await administrator.settings.get()))).not.toContain(
+    "private-webhook-token",
+  );
+  expect(success(await client["completion-webhook"].put({ url: null })).url).toBeNull();
+  const folder = join(app.directory, "state", "logs");
+  const names = await readdir(folder);
+  const written = await Promise.all(names.map((name) => readFile(join(folder, name), "utf8")));
+  expect(written.join("\n")).not.toContain("private-webhook-token");
+});

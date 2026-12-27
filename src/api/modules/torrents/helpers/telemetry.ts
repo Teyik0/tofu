@@ -160,6 +160,8 @@ export function engineTelemetry(ctx: EngineContext) {
           seeding,
           lastTransferAt,
           files,
+          finalPath,
+          moveError,
           trackers,
           peerList,
           payloadUploaded,

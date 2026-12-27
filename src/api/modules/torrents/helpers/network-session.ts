@@ -230,6 +230,7 @@ export function networkSession(
         await closeNetwork();
       }
     });
+    state.completionMove?.abort();
     await Promise.allSettled([
       state.queueOperation,
       state.destinationOperation,

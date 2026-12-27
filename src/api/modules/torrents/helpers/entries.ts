@@ -13,11 +13,22 @@ import type { Settings } from "./settings-model";
 import { peers } from "./stats";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
-import type { EngineChange, SpeedSample, TorrentDetail, TrackerStats } from "./types";
+import type {
+  EngineChange,
+  SpeedSample,
+  TorrentCompletion,
+  TorrentDetail,
+  TrackerStats,
+} from "./types";
+
+export type CompletionState = "pending" | "reached" | "announced";
 
 export interface Entry {
+  completion: CompletionState;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
+  finalRoot: StorageIdentity | null;
+  lastReadAt?: number;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
@@ -36,6 +47,8 @@ export interface Entry {
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
+  completion?: CompletionState;
+  finalRoot?: StorageIdentity | null;
   readOnly?: boolean;
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
@@ -74,6 +87,9 @@ export interface EngineState {
   /** Entries whose only change is their activity clock, persisted less often. */
   clockedEntries: Set<Entry>;
   closed: boolean;
+  completionListener: ((completion: TorrentCompletion) => void) | null;
+  completionMove: AbortController | null;
+  completionOperation: Promise<void> | null;
   /** The running destination move or rename; other storage operations wait for it. */
   destinationOperation: Promise<unknown> | null;
   destinations: Map<string, Destination>;

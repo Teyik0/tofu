@@ -458,7 +458,15 @@ export function torrentVerification(
       entry.storageRoot = root;
       entry.storageFiles = [];
       entry.storageClaimed = true;
+      entry.detail.finalPath = null;
+      entry.detail.moveError = null;
+      entry.finalRoot = null;
+      const { completion } = entry;
+      entry.completion = "announced";
       const verified = await verifyData(entry);
+      if (verified instanceof ElysiaStatus || !verifiedSelection(entry)) {
+        entry.completion = completion;
+      }
       if (verified instanceof ElysiaStatus) {
         return verified;
       }

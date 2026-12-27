@@ -1,5 +1,5 @@
-import { constants, lstatSync, realpathSync, statSync } from "node:fs";
-import { access, lstat } from "node:fs/promises";
+import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { access, lstat, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 
 import { Effect } from "effect";
@@ -66,6 +66,28 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
     }
   }
   return [...directories].sort((a, b) => b.length - a.length);
+}
+
+const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
+
+export async function enginePartsFiles(savePath: string, id: string, paths: string[]) {
+  const infoHash = Buffer.from(id, "hex");
+  const listed = await Promise.all(
+    parentDirectories(savePath, paths, true)
+      .filter((folder) => existsSync(folder))
+      .map(async (folder) => (await readdir(folder)).map((name) => ({ folder, name }))),
+  );
+  const owned = await Promise.all(
+    listed
+      .flat()
+      .filter(({ name }) => enginePartsFile.test(name))
+      .map(async ({ folder, name }) => {
+        const path = join(folder, name);
+        const header = await Bun.file(path).slice(4, 24).bytes();
+        return Buffer.compare(header, infoHash) === 0 ? [path] : [];
+      }),
+  );
+  return owned.flat();
 }
 
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);

@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
 
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
@@ -14,16 +13,15 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, databaseFullMessage, trackerStats, trackerUrls } from "./entries";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
+import { pruneRenameDirectories } from "./renames";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { storagePath } from "./storage-paths";
+import { enginePartsFiles, parentDirectories, storagePath } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FilePriority } from "./types";
-
-const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
 
 /**
  * Deletes the engine's parts file for a removed torrent and the folders its data leaves empty. The engine keeps
@@ -31,31 +29,10 @@ const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
  * save folder); its header holds the info hash, so another torrent's parts file is never touched.
  */
 async function removeEngineLeftovers(savePath: string, id: string, paths: { path: string }[]) {
-  const folders = new Set<string>();
-  for (const { path } of paths) {
-    for (let folder = dirname(path); relative(savePath, folder); folder = dirname(folder)) {
-      folders.add(folder);
-    }
-  }
-  const infoHash = Buffer.from(id, "hex");
-  const listed = await Promise.all(
-    [savePath, ...folders]
-      .filter((folder) => existsSync(folder))
-      .map(async (folder) => ({ folder, names: await readdir(folder) })),
-  );
-  await Promise.all(
-    listed.flatMap(({ folder, names }) =>
-      names
-        .filter((name) => enginePartsFile.test(name))
-        .map(async (name) => {
-          const header = await Bun.file(join(folder, name)).slice(4, 24).bytes();
-          if (Buffer.compare(header, infoHash) === 0) {
-            await rm(join(folder, name), { force: true });
-          }
-        }),
-    ),
-  );
-  for (const folder of [...folders].sort((a, b) => b.length - a.length)) {
+  const files = paths.map(({ path }) => path);
+  const leftovers = await enginePartsFiles(savePath, id, files);
+  await Promise.all(leftovers.map((path) => rm(path, { force: true })));
+  for (const folder of parentDirectories(savePath, files, false)) {
     // biome-ignore lint/performance/noAwaitInLoops: Deepest folders go first so a parent left empty by its children is removed too.
     if (existsSync(folder) && (await readdir(folder)).length === 0) {
       await rm(folder, { force: true, recursive: true });
@@ -426,6 +403,9 @@ export function torrentControls(
         if (deleted instanceof ElysiaStatus) {
           return deleted;
         }
+      }
+      if (entry.detail.finalPath !== null && (deleteFiles || !entry.storageClaimed)) {
+        await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
       }
       forget(entry, deleteFiles, operationKey);
     });

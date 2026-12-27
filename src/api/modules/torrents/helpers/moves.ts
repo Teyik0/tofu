@@ -1,6 +1,7 @@
-import { lstatSync } from "node:fs";
-import { copyFile, link, lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
+import { createReadStream, createWriteStream, lstatSync } from "node:fs";
+import { link, lstat, mkdir, mkdtemp, open, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
+import { pipeline } from "node:stream/promises";
 
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
@@ -24,7 +25,13 @@ import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, storagePath, storedFile } from "./storage-paths";
+import {
+  enginePartsFiles,
+  missingPath,
+  parentDirectories,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
@@ -42,10 +49,12 @@ interface MoveJournal {
   directories?: string[];
   files: JournaledFile[];
   rollbackDirectories?: string[];
+  roots?: { identity: StorageIdentity; path: string }[];
   staging: string;
 }
 
 interface MoveOptions {
+  completion?: AbortSignal;
   entries: Entry[];
   organization?: v.InferOutput<typeof torrentOrganizationSchema>;
   rename?: {
@@ -69,8 +78,11 @@ interface MoveProgress {
 
 const moveMessages: Record<string, string> = {
   EACCES: "Permission denied while moving files",
+  EDQUOT: "Not enough space in the destination folder",
   EEXIST: "A file already exists in the destination folder",
   ENOSPC: "Not enough space in the destination folder",
+  ENOTSUP: "The destination drive cannot hold hard links, which Tofu needs to move files safely",
+  EOPNOTSUPP: "The destination drive cannot hold hard links, which Tofu needs to move files safely",
   EPERM: "Permission denied while moving files",
 };
 
@@ -78,6 +90,28 @@ function moveError(cause: unknown) {
   const code = cause instanceof Error && "code" in cause ? String(cause.code) : "";
   const message = moveMessages[code] ?? "Unable to move files";
   return problem(409, { detail: `${message}. The original files are preserved.` });
+}
+
+async function syncPath(path: string, flags: "r" | "r+") {
+  await using handle = await open(path, flags);
+  await handle.sync();
+}
+
+async function stageFile(
+  file: JournaledFile & { nlink: number },
+  targetDevice: number,
+  options: MoveOptions | undefined,
+) {
+  if (options?.rename || (file.dev === targetDevice && file.nlink === 1)) {
+    await link(file.source, file.staged);
+    return;
+  }
+  await pipeline(
+    createReadStream(file.source, { highWaterMark: 4 * 1024 * 1024 }),
+    createWriteStream(file.staged, { flags: "wx" }),
+    { signal: options?.completion },
+  );
+  await syncPath(file.staged, "r+");
 }
 
 /** Publishes staged copies on the same volume without overwriting any file. */
@@ -131,7 +165,6 @@ async function reconcileMovedFile(journal: MoveJournal, file: JournaledFile) {
       });
     }
     if (
-      current.dev !== file.dev ||
       current.ino !== file.ino ||
       current.size !== file.size ||
       current.mtimeMs !== file.mtimeMs
@@ -170,10 +203,15 @@ export function torrentMoves(
   const { changed, diskSpace } = parts.telemetry;
   const { cancelRanges, serial, stop } = parts.transfers;
 
+  function finalFolder(entry: Entry) {
+    return resolvePath(entry.detail.finalPath ?? entry.detail.savePath);
+  }
+
   async function prepareDestination(path: string) {
-    const bound = [...state.entries.values()].filter(
-      (entry) => entry.storageRoot && resolvePath(entry.detail.savePath) === resolvePath(path),
-    );
+    const bound = [...state.entries.values()].flatMap((entry) => {
+      const identity = entry.detail.finalPath === null ? entry.storageRoot : entry.finalRoot;
+      return identity && finalFolder(entry) === resolvePath(path) ? [identity] : [];
+    });
     if (!bound.length) {
       await mkdir(path, { recursive: true });
       return;
@@ -188,13 +226,12 @@ export function torrentMoves(
           });
           if (
             !bound.some(
-              (entry) =>
-                entry.storageRoot?.dev === observed.dev && entry.storageRoot.ino === observed.ino,
+              (identity) => identity.dev === observed.dev && identity.ino === observed.ino,
             )
           ) {
             yield* Effect.tryPromise({
               catch: (cause) => cause,
-              try: () => storageRoot(path, bound[0]?.storageRoot ?? null),
+              try: () => storageRoot(path, bound[0] ?? null),
             });
           }
         }),
@@ -204,7 +241,7 @@ export function torrentMoves(
       return problem(409, {
         detail: storageFailure(root.failure, [], {
           dataDir: engineOptions.dataDir,
-          expected: bound[0]?.storageRoot,
+          expected: bound[0],
           savePath: path,
         }).message,
       });
@@ -242,8 +279,40 @@ export function torrentMoves(
     };
   }
 
+  async function prepareIncompleteFolder(path: string | null | undefined) {
+    if (!path) {
+      return;
+    }
+    if (!isAbsolute(path)) {
+      return problem(400, {
+        detail: "The folder for incomplete downloads must be an absolute path",
+      });
+    }
+    const created = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: () => mkdir(resolvePath(path), { recursive: true }),
+        }),
+      ),
+    );
+    if (Result.isFailure(created)) {
+      return problem(409, {
+        detail:
+          "The folder for incomplete downloads cannot be created. Check its drive and permissions.",
+      });
+    }
+  }
+
   /** Runs a move as the destination operation that other storage changes wait for. */
   async function reserveMove(destination: Destination, options?: MoveOptions) {
+    while (state.destinationOperation) {
+      // biome-ignore lint/performance/noAwaitInLoops: A completed download may be moving, and another caller may reserve the next move first.
+      await Promise.allSettled([state.destinationOperation]);
+    }
+    if (state.movingDestinations.size > 0) {
+      return problem(409, { detail: "A move is already in progress for this tab" });
+    }
     const operation = moveDestination(destination, options);
     state.destinationOperation = operation;
     using reservation = new DisposableStack();
@@ -283,6 +352,10 @@ export function torrentMoves(
       downloadPath,
       icon: input.icon ?? previous?.icon ?? "folder",
       id,
+      incompletePath:
+        input.incompletePath === undefined
+          ? (previous?.incompletePath ?? null)
+          : input.incompletePath && resolvePath(input.incompletePath),
       name: input.name.trim(),
       pinned: input.pinned ?? previous?.pinned ?? false,
     };
@@ -326,13 +399,16 @@ export function torrentMoves(
     if (fileOptions instanceof ElysiaStatus) {
       return fileOptions;
     }
+    const incomplete = await prepareIncompleteFolder(input.incompletePath);
+    if (incomplete instanceof ElysiaStatus) {
+      return incomplete;
+    }
     const autoManaged = [...state.entries.values()].filter(
       (entry) => entry.detail.autoManaged && (entry.detail.categoryId ?? "default") === id,
     );
     if (
       id &&
-      (input.moveFiles ||
-        autoManaged.some((entry) => resolvePath(entry.detail.savePath) !== downloadPath))
+      (input.moveFiles || autoManaged.some((entry) => finalFolder(entry) !== downloadPath))
     ) {
       const destination = destinationRecord(id, input, downloadPath, fileOptions);
       const result = await reserveMove(
@@ -618,7 +694,21 @@ export function torrentMoves(
         resolved.push(file);
       }
     }
-    return resolved;
+    if (renamed) {
+      return resolved;
+    }
+    const engineFiles = await Promise.all(
+      entries.map(async ({ detail }) => {
+        const paths = detail.files.map((file) => file.path);
+        const found = await enginePartsFiles(detail.savePath, detail.id, paths);
+        return found.map((source) => ({
+          source,
+          staged: join(staging, `${detail.id}-${basename(source)}`),
+          target: join(downloadPath, relative(detail.savePath, source)),
+        }));
+      }),
+    );
+    return [...resolved, ...engineFiles.flat()];
   }
 
   /** Reconcile a persisted move using inode ownership before removing any old or published copy. */
@@ -628,6 +718,21 @@ export function torrentMoves(
       return;
     }
     const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
+    const available = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: () =>
+            Promise.all((journal.roots ?? []).map((root) => storageRoot(root.path, root.identity))),
+        }),
+      ),
+    );
+    if (Result.isFailure(available)) {
+      return problem(409, {
+        detail:
+          "A drive used by this move is unavailable. Every file is preserved, and Tofu finishes the move once the drive is back.",
+      });
+    }
     const results = await Promise.all(
       journal.files.map((file) => reconcileMovedFile(journal, file)),
     );
@@ -648,13 +753,16 @@ export function torrentMoves(
   }
 
   /** Captures what a failed move restores before its journal is committed. */
-  function rollbackPoint(entries: Entry[], id: string) {
+  function rollbackPoint(entries: Entry[], id: string, options?: MoveOptions) {
     const originals = new Map(
       entries.map((entry) => [
         entry,
         {
           files: entry.detail.files,
           filePaths: entry.filePaths,
+          finalPath: entry.detail.finalPath,
+          finalRoot: entry.finalRoot,
+          moveError: entry.detail.moveError,
           organization: {
             autoManaged: entry.detail.autoManaged,
             categoryId: entry.detail.categoryId,
@@ -675,10 +783,18 @@ export function torrentMoves(
         entry.detail.savePath = original.savePath;
         entry.filePaths = original.filePaths;
         entry.detail.files = original.files;
-        Object.assign(entry.detail, original.organization);
+        entry.detail.finalPath = original.finalPath;
+        entry.detail.moveError = original.moveError;
+        entry.finalRoot = original.finalRoot;
+        if (options?.organization) {
+          Object.assign(entry.detail, original.organization);
+        }
         entry.storageRoot = original.root;
         entry.readOnly = original.readOnly;
         entry.storageFiles = original.storageFiles;
+      }
+      if (options?.updateDestination === false) {
+        return;
       }
       if (originalDestination) {
         state.destinations.set(id, originalDestination);
@@ -727,7 +843,13 @@ export function torrentMoves(
     }
     const prepared = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => prepareDestination(downloadPath),
+      try: async () => {
+        if (options?.completion) {
+          await mkdir(downloadPath, { recursive: true });
+          return;
+        }
+        return await prepareDestination(downloadPath);
+      },
     });
     if (prepared instanceof ElysiaStatus) {
       return prepared;
@@ -767,14 +889,30 @@ export function torrentMoves(
     entry.storageRoot = movedRoot;
     if (!renamed) {
       entry.readOnly = false;
+      entry.detail.finalPath = null;
+      entry.detail.moveError = null;
+      entry.finalRoot = null;
     }
     entry.storageFiles = [];
+  }
+
+  function retargetEntry(
+    entry: Entry,
+    downloadPath: string,
+    finalRoot: StorageIdentity,
+    organizationUpdate: object | undefined,
+  ) {
+    entry.detail.finalPath = downloadPath;
+    entry.detail.moveError = null;
+    entry.finalRoot = finalRoot;
+    Object.assign(entry.detail, organizationUpdate);
   }
 
   /** Journals, copies and publishes the staged files, then commits the new paths together. */
   const commitMove = Effect.fnUntraced(function* (
     destination: Destination,
     entries: Entry[],
+    waiting: Entry[],
     move: MoveProgress,
     options?: MoveOptions,
   ) {
@@ -796,17 +934,46 @@ export function torrentMoves(
               dev: stats.dev,
               ino: stats.ino,
               mtimeMs: stats.mtimeMs,
+              nlink: stats.nlink,
               size: stats.size,
             };
           }),
         ),
     });
+    const movedRoot = yield* Effect.tryPromise({
+      catch: (cause) => cause,
+      try: () => storageRoot(downloadPath, null),
+    });
+    const sourceFolders = new Set(
+      entries.map((entry) =>
+        options?.completion ? dirname(entry.detail.savePath) : entry.detail.savePath,
+      ),
+    );
+    const sourceRoots = yield* Effect.tryPromise({
+      catch: (cause) => cause,
+      try: () =>
+        Promise.all(
+          [...sourceFolders].map(async (path) => ({
+            identity: await storageRoot(path, null),
+            path,
+          })),
+        ),
+    });
     const moveId = `move:${crypto.randomUUID()}`;
     const journal = {
       committed: false,
-      directories: options?.rename?.directories ?? [],
+      directories: options?.completion
+        ? entries.flatMap((entry) =>
+            parentDirectories(
+              entry.detail.savePath,
+              entry.detail.files.map((file) => file.path),
+              true,
+            ),
+          )
+        : (options?.rename?.directories ?? []),
       files: sourceIdentities,
       rollbackDirectories: options?.rename?.rollbackDirectories ?? [],
+      roots: [...sourceRoots, { identity: movedRoot, path: downloadPath }],
       staging: move.staging,
     };
     yield* Effect.try({
@@ -825,25 +992,32 @@ export function torrentMoves(
           .run(),
     });
     move.journalId = moveId;
-    const copies = yield* Effect.promise(() =>
-      Promise.allSettled(
-        files.map((file) =>
-          options?.rename ? link(file.source, file.staged) : copyFile(file.source, file.staged),
+    const copies = yield* Effect.forEach(
+      sourceIdentities,
+      (file) =>
+        Effect.result(
+          Effect.tryPromise({
+            catch: (cause) => cause,
+            try: () => stageFile(file, movedRoot.dev, options),
+          }),
         ),
-      ),
+      { concurrency: 4 },
     );
-    const failure = copies.find((result) => result.status === "rejected");
-    if (failure?.status === "rejected") {
-      return yield* Effect.fail(failure.reason);
+    const failure = copies.find((copy) => Result.isFailure(copy));
+    if (failure) {
+      return yield* Effect.fail(failure.failure);
     }
     yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => publishMove(files, move.published),
     });
-    const movedRoot = yield* Effect.tryPromise({
-      catch: (cause) => cause,
-      try: () => storageRoot(downloadPath, null),
-    });
+    if (process.platform !== "win32") {
+      yield* Effect.promise(() =>
+        Promise.allSettled(
+          parentDirectories(downloadPath, move.published, true).map((path) => syncPath(path, "r")),
+        ),
+      );
+    }
     // Commit the journal, paths and organization together before removing any source.
     yield* Effect.try({
       catch: (cause) => cause,
@@ -855,6 +1029,10 @@ export function torrentMoves(
             .run();
           for (const entry of entries) {
             relocateEntry(entry, downloadPath, movedRoot, options, organizationUpdate);
+            save(entry, tx);
+          }
+          for (const entry of waiting.filter((item) => state.entries.has(item.detail.id))) {
+            retargetEntry(entry, downloadPath, movedRoot, organizationUpdate);
             save(entry, tx);
           }
           if (updateDestination) {
@@ -879,16 +1057,21 @@ export function torrentMoves(
 
   async function moveDestination(destination: Destination, options?: MoveOptions) {
     const { id, downloadPath } = destination;
-    const entries = (options?.entries ?? [...state.entries.values()]).filter(
+    const relocated = options?.rename !== undefined || options?.completion !== undefined;
+    const affected = (options?.entries ?? [...state.entries.values()]).filter(
       (entry) =>
         (options !== undefined || entry.detail.destinationId === id) &&
-        (options?.rename !== undefined || resolvePath(entry.detail.savePath) !== downloadPath),
+        (relocated || finalFolder(entry) !== downloadPath),
     );
+    const entries = affected.filter((entry) => relocated || entry.detail.finalPath === null);
+    const waiting = affected.filter((entry) => !entries.includes(entry));
     const invalid = validateMove(entries);
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }
-    state.movingDestinations.add(id);
+    if (!options?.completion) {
+      state.movingDestinations.add(id);
+    }
     for (const entry of entries) {
       entry.moving = true;
       cancelRanges(entry.detail.id);
@@ -901,7 +1084,7 @@ export function torrentMoves(
       running: [],
       staging: null,
     };
-    const rollback = rollbackPoint(entries, id);
+    const rollback = rollbackPoint(affected, id, options);
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await diskSpace();
@@ -931,7 +1114,7 @@ export function torrentMoves(
           if (staged instanceof ElysiaStatus) {
             return staged;
           }
-          return yield* commitMove(destination, entries, move, options);
+          return yield* commitMove(destination, entries, waiting, move, options);
         }),
       ),
     );
@@ -967,10 +1150,7 @@ export function torrentMoves(
         detail: "Wait for the current move to finish before changing organization",
       });
     }
-    if (
-      input.autoManaged &&
-      resolvePath(entry.detail.savePath) !== resolvePath(destination.downloadPath)
-    ) {
+    if (input.autoManaged && finalFolder(entry) !== resolvePath(destination.downloadPath)) {
       const moved = await reserveMove(destination, {
         entries: [entry],
         organization: input,
@@ -1070,9 +1250,22 @@ export function torrentMoves(
     return { ok: true };
   }
 
+  async function moveCompleted(entry: Entry, downloadPath: string, completion: AbortSignal) {
+    const destination = state.destinations.get(entry.detail.destinationId);
+    if (!destination) {
+      return problem(404, { detail: "Tab not found" });
+    }
+    return await reserveMove(
+      { ...destination, downloadPath },
+      { completion, entries: [entry], updateDestination: false },
+    );
+  }
+
   return {
     finishMoveJournal,
+    moveCompleted,
     prepareDestination,
+    prepareIncompleteFolder,
     removeDestination,
     rename,
     saveDestination,

@@ -19,7 +19,8 @@ Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn
 - **Watch anywhere**: browse your library, play media, and sync AniList progress from another device.
 - **Control it from an AI assistant**: Tofu is an MCP server. **Settings → Connections → Add an assistant** creates a token with the access you choose and the command that connects Claude Code.
 - **Network options**: interface binding, HTTP CONNECT and SOCKS5 proxies, encryption, and IP filters.
-- **Follow releases**: Nyaa, Tsundere-Raws, C411, V3X and RSS/Torznab feeds, with optional AniList automation.
+- **Follow releases**: Nyaa, Tsundere-Raws, C411, V3X, RSS feeds and any Torznab indexer (Prowlarr, Jackett), with optional AniList automation.
+- **Tidy finished downloads**: keep incomplete downloads in their own folder, move them to their final folder when they finish, and get a desktop notification or a webhook call.
 - **Drive a Transmission daemon**: enable the Transmission plugin, connect a `transmission-daemon` RPC endpoint (both configured by administrators) and manage its torrents from the Transmission page, with session limits restricted to administrators.
 - **Safe by default**: files are only deleted when you ask, and everything survives restarts.
 
@@ -46,6 +47,35 @@ Optional and disabled by default; enable them from **Plugins** in the sidebar.
 | C411          | Torznab search with your API key                     |
 | V3X           | Torznab search with your API key                     |
 | AniList       | Track selected anime from Watching and Plan to Watch |
+
+**Settings → Plugins → Torznab indexers** connects Prowlarr, Jackett or any other Torznab indexer, including on your local network: paste the indexer's Torznab address and API key. Tofu reads what the indexer supports and searches by season and episode when it can. The key stays on the server and is only sent to that indexer.
+
+## 📥 When a download finishes
+
+**Settings → Downloads** has a folder for incomplete downloads, off by default. Each tab can use the general setting, download directly to its folder, or use its own incomplete folder. New downloads stay there until they finish, then move and keep seeding. Tofu never overwrites a file: if the final folder is full, disconnected or already has a file with that name, the torrent keeps seeding from the incomplete folder, its details show the reason, and Tofu tries again. The final folder must be on a drive that supports hard links (not FAT or exFAT).
+
+The owner can also set a webhook address there. Tofu sends one `POST` request with a JSON body per torrent, the first time it completes, and not after a recheck, a restart or when you add data you already have:
+
+```json
+{
+  "event": "torrent.completed",
+  "id": "5f0c7a52-6a53-4e0e-9a3c-3d1f5f0f7f1e",
+  "torrent": {
+    "category": "Movies",
+    "completedAt": 1798387200000,
+    "contentPath": "/media/movies/Example.mkv",
+    "files": 1,
+    "infoHash": "0123456789abcdef0123456789abcdef01234567",
+    "name": "Example.mkv",
+    "pendingMoveTo": null,
+    "savePath": "/media/movies",
+    "size": 734003200,
+    "tags": []
+  }
+}
+```
+
+`completedAt` is in milliseconds, and `size` and `files` count the selected files. `pendingMoveTo` is the final folder when the move had to be postponed. **Send a test** sends `"event": "test"` with `"torrent": null`. Any 2xx answer is a success. Each attempt times out after 10 seconds. Network errors and HTTP 408, 429 and 5xx answers are tried again up to 3 times, after about 1, 5 and 25 seconds, with the same `id`; redirects are not followed. Retries stop when Tofu closes. A failure is shown in the settings and never affects the torrent.
 
 ## 🛠️ Development
 
