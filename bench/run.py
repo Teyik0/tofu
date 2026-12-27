@@ -26,14 +26,14 @@ PLANS = {
         "rest": 10, "transfer_timeout": 300,
         "repetitions": {"download": 5, "seeding": 3, "upload": 5}, "warmups": 1,
         "download_bytes": 2 * GIB, "upload_bytes": {1: GIB, 50: 64 * MIB, 200: 16 * MIB},
-        "sizes": [100, 300, 500, 1000], "warmup_size": 30, "peers": [1, 50, 200],
+        "sizes": [100, 300, 500, 1000], "import": 100, "warmup_size": 30, "peers": [1, 50, 200],
     },
     "smoke": {
         "idle": 5, "limit": 60, "plateau": 15, "probe_timeout": 5, "random": 3, "requests": 10,
         "rest": 2, "transfer_timeout": 60,
         "repetitions": {"download": 1, "seeding": 1, "upload": 1}, "warmups": 0,
         "download_bytes": 256 * MIB, "upload_bytes": {1: 128 * MIB, 50: 8 * MIB, 200: 2 * MIB},
-        "sizes": [40, 60], "warmup_size": 0, "peers": [1, 50, 200],
+        "sizes": [40, 60], "import": 20, "warmup_size": 0, "peers": [1, 50, 200],
     },
 }
 ORDER = [("tofu", "defaults"), ("qbittorrent", "defaults"), ("tofu", "tuned"), ("qbittorrent", "tuned")]
@@ -45,7 +45,11 @@ def cases(plan):
     for size in plan["sizes"]:
         table[f"seeding-{size}"] = {
             "scenario": "seeding", "torrents": size, "rtt_ms": 0, "restart": size == max(plan["sizes"]),
+            "check": False,
         }
+    table[f"import-{plan['import']}"] = {
+        "scenario": "seeding", "torrents": plan["import"], "rtt_ms": 0, "check": True,
+    }
     for peers in plan["peers"]:
         for rtt in (0, 50):
             table[f"download-{peers}-peers-{rtt}ms"] = {
@@ -183,6 +187,7 @@ def main():
               "environment": environment(cpus), "samples": []}
     print(json.dumps(result, indent=2, default=str), flush=True)
     prepare_payloads(bench, selected)
+    bench.tracker.torrents = [item.info_hash for item in (*bench.library, *bench.payloads.values())]
     result["payloads"] = {name: describe(item) for name, item in bench.payloads.items()}
     result["rtt_ms"] = {}
     deadline = time.monotonic() + arguments.budget_minutes * 60

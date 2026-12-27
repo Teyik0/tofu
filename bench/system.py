@@ -206,14 +206,18 @@ class Tracker:
     def __init__(self, cpus, directory: Path):
         self.cpus, self.directory = cpus, directory
         self.cgroup, self.process = Cgroup("bench-tracker"), None
+        self.torrents = []
 
     def restart(self):
+        """The packaged build only accepts listed torrents, read from its root directory."""
         self.stop()
         self.directory.mkdir(parents=True, exist_ok=True)
+        (self.directory / "whitelist").write_text("".join(f"{item}\n" for item in self.torrents))
         self.process = spawn(
-            ["opentracker", "-i", TRACKER_IP, "-p", "6969", "-P", "6969", "-d", str(self.directory)],
+            ["opentracker", "-i", TRACKER_IP, "-p", "6969", "-P", "6969", "-d", str(self.directory),
+             "-w", "whitelist"],
             self.cgroup, self.cpus, PEERS_NS,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            cwd=self.directory, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         deadline = time.monotonic() + 10
         while True:

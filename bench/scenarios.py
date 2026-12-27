@@ -184,7 +184,7 @@ def latency(client, count, interval=0.25, warmup=10):
     return results
 
 
-def probe(bench, torrents, *, fresh, concurrency, timeout):
+def probe(bench, client, torrents, *, fresh, concurrency, timeout):
     addresses = [f"10.77.2.{host}" for host in range(1, 201)]
     config = {
         "addresses": addresses,
@@ -194,6 +194,7 @@ def probe(bench, torrents, *, fresh, concurrency, timeout):
         "directory": str(bench.memory / "probes"),
         "fresh": fresh,
         "timeout": timeout,
+        "utp": client.variant == "defaults",
         "torrents": [{"bare": item.bare, "name": item.name} for item in torrents],
     }
     with Fleet("probe", config, bench) as fleet:
@@ -209,18 +210,19 @@ def probe(bench, torrents, *, fresh, concurrency, timeout):
     }
 
 
-def load(client, torrents):
+def load(client, torrents, check):
     """Adds every torrent through eight parallel API clients, like an import script."""
     durations, failures = [], []
 
     def one(torrent):
         started = time.monotonic()
         try:
-            client.seed_existing(torrent)
+            client.seed_existing(torrent, check)
         except (ClientError, OSError) as error:
             failures.append(f"{torrent.name}: {error}")
         durations.append(round(time.monotonic() - started, 4))
 
+    began = time.monotonic()
     with ThreadPoolExecutor(8) as workers:
         list(workers.map(one, torrents))
     return {
@@ -228,6 +230,7 @@ def load(client, torrents):
         "add_failure_examples": failures[:5],
         "add_p50_s": percentile(durations, 0.5),
         "add_p95_s": percentile(durations, 0.95),
+        "seconds": round(time.monotonic() - began, 2),
     }
 
 
@@ -239,15 +242,16 @@ def seeding(bench, client, case, repetition, sample):
     sample |= {"settings": client.settings(), "version": client.version()}
     sample["empty"] = client.cgroup.resources()
     started = time.monotonic()
-    sample["load"] = load(client, torrents)
-    sample["load"]["seconds"] = round(time.monotonic() - started, 2)
+    sample["load"] = load(client, torrents, check=case["check"])
     sample["ready"] = follow(client, bench.tracker, hashes, started, plan["plateau"], plan["limit"])
+    if case["check"]:
+        return
     time.sleep(plan["rest"])
     sample["idle"] = idle(client, plan["idle"])
     sample["latency"] = latency(client, plan["requests"])
     chosen = random.Random(1000 * case["torrents"] + repetition).sample(torrents, min(plan["random"], len(torrents)))
-    sample["random_seed"] = probe(bench, chosen, fresh=True, concurrency=1, timeout=plan["probe_timeout"])
-    sample["sweep"] = probe(bench, torrents, fresh=False, concurrency=40, timeout=plan["probe_timeout"])
+    sample["random_seed"] = probe(bench, client, chosen, fresh=True, concurrency=1, timeout=plan["probe_timeout"])
+    sample["sweep"] = probe(bench, client, torrents, fresh=False, concurrency=40, timeout=plan["probe_timeout"])
     sample["announced_after_sweep"] = len(bench.tracker.announced(hashes))
     sample["states_after_sweep"] = tally(client.states())
     if case.get("restart"):
@@ -296,6 +300,7 @@ def download(bench, client, case, _repetition, sample):
         "allowed": [CLIENT_IP, TRACKER_IP],
         "directory": torrent.directory,
         "torrent": torrent.announced,
+        "utp": client.variant == "defaults",
     }
     try:
         with Fleet("seeds", config, bench) as fleet:
@@ -344,7 +349,7 @@ def upload(bench, client, case, _repetition, sample):
     torrent = bench.payloads[f"upload-{case['leechers']}"]
     client.prepare()
     sample |= {"settings": client.settings(), "version": client.version()}
-    client.seed_existing(torrent)
+    client.seed_existing(torrent, check=True)
     if not await_seeds(bench.tracker, torrent, 1):
         raise ClientError("The client did not announce its only seed within 60 s")
     config = {
@@ -354,6 +359,7 @@ def upload(bench, client, case, _repetition, sample):
         "directory": str(bench.memory / "leechers"),
         "timeout": bench.plan["transfer_timeout"],
         "torrent": {"bare": torrent.bare, "name": torrent.name},
+        "utp": client.variant == "defaults",
     }
     with Fleet("leech", config, bench) as fleet:
         with WireMeter("tx") as wire, Usage(client, fleet, bench.cpus["peers"]) as usage:

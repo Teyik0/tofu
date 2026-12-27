@@ -131,6 +131,7 @@ class Tofu(Client):
         return {
             **super().environment(),
             "NODE_ENV": "production",
+            "PORT": str(self.port),
             "TOFU_DISCOVERY": "0",
             "XDG_DATA_HOME": str(self.state / "data"),
         }
@@ -159,8 +160,8 @@ class Tofu(Client):
         )
         self.call("POST", "/api/torrents/file", body, content_type)
 
-    def seed_existing(self, torrent):
-        """Tofu refuses to adopt existing files on add, so they are located and then resumed."""
+    def seed_existing(self, torrent, check):
+        """Tofu adopts existing files by locating them, which always hashes every piece."""
         self.add(torrent, self.state / "staging", paused=True)
         self.json("POST", f"/api/torrents/{torrent.info_hash}/locate", {"downloadPath": torrent.directory}, 300)
         self.json("POST", f"/api/torrents/{torrent.info_hash}/resume")
@@ -236,14 +237,16 @@ class QBittorrent(Client):
             "build": self.json("GET", "/api/v2/app/buildInfo"),
         }
 
-    def add(self, torrent, directory):
-        body, content_type = multipart({"savepath": str(directory)}, {"torrents": torrent.announced})
+    def add(self, torrent, directory, options=None):
+        body, content_type = multipart(
+            {"savepath": str(directory), **(options or {})}, {"torrents": torrent.announced}
+        )
         reply = self.call("POST", "/api/v2/torrents/add", body, content_type)
         if b"Fails" in reply:
             raise ClientError(f"qBittorrent refused {torrent.name}: {reply[:200]!r}")
 
-    def seed_existing(self, torrent):
-        self.add(torrent, torrent.directory)
+    def seed_existing(self, torrent, check):
+        self.add(torrent, torrent.directory, {} if check else {"skip_checking": "true"})
 
     def download(self, torrent, directory):
         self.add(torrent, directory)

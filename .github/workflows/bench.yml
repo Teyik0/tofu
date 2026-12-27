@@ -43,7 +43,7 @@ jobs:
           if [[ "$MESSAGE" == *"[bench full]"* ]]; then profile=full; fi
           if [[ "$profile" == full ]]; then
             matrix='[
-              {"name":"seeding-100","cases":"seeding-100"},
+              {"name":"seeding-100","cases":"seeding-100,import-100"},
               {"name":"seeding-300","cases":"seeding-300"},
               {"name":"seeding-500","cases":"seeding-500"},
               {"name":"seeding-1000","cases":"seeding-1000"},
@@ -56,7 +56,7 @@ jobs:
             ]'
           else
             matrix='[
-              {"name":"seeding","cases":"seeding-*"},
+              {"name":"seeding","cases":"seeding-*,import-*"},
               {"name":"download","cases":"download-*"},
               {"name":"upload","cases":"upload-*"}
             ]'

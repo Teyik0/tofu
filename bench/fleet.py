@@ -23,8 +23,8 @@ def reply(value):
     print(json.dumps(value), flush=True)
 
 
-def open_session(address, allowed):
-    """One independent peer with its own address, able to talk only to `allowed` addresses."""
+def open_session(address, config):
+    """One independent peer with its own address, able to talk only to the allowed addresses."""
     session = lt.session({
         "aio_threads": 1,
         "alert_mask": 0,
@@ -33,6 +33,8 @@ def open_session(address, allowed):
         "enable_dht": False,
         "enable_lsd": False,
         "enable_natpmp": False,
+        "enable_incoming_utp": config["utp"],
+        "enable_outgoing_utp": config["utp"],
         "enable_upnp": False,
         "hashing_threads": 1,
         "listen_interfaces": f"{address}:6881",
@@ -48,7 +50,7 @@ def open_session(address, allowed):
     })
     rules = lt.ip_filter()
     rules.add_rule("0.0.0.0", "255.255.255.255", 1)
-    for item in allowed:
+    for item in config["allowed"]:
         rules.add_rule(item, item, 0)
     session.set_ip_filter(rules)
     return session
@@ -77,7 +79,7 @@ def seeds(config):
     """Complete peers that announce to the tracker and wait for the client to connect."""
     sessions, handles = [], []
     for address in config["addresses"]:
-        session = open_session(address, config["allowed"])
+        session = open_session(address, config)
         sessions.append(session)
         handles.append(add(session, config["torrent"], config["directory"], lt.torrent_flags.seed_mode))
     reply({"ready": len(handles)})
@@ -93,7 +95,7 @@ class Fetch:
         self.session, self.directory, self.client = session, Path(directory), client
         self.name = torrent["name"]
         self.handle = add(session, torrent["bare"], directory)
-        self.row = {"name": self.name, "connected_s": None, "first_data_s": None, "complete_s": None, "bytes": 0}
+        self.row = {"name": self.name, "first_data_s": None, "complete_s": None, "bytes": 0}
         self.started = None
 
     def connect(self):
@@ -105,8 +107,6 @@ class Fetch:
         elapsed = round(now - self.started, 3)
         status = self.handle.status()
         self.row["bytes"] = status.total_payload_download
-        if status.num_peers and self.row["connected_s"] is None:
-            self.row["connected_s"] = elapsed
         if status.total_payload_download and self.row["first_data_s"] is None:
             self.row["first_data_s"] = elapsed
         if status.is_seeding:
@@ -135,7 +135,7 @@ def leech(config):
     """Many independent leechers of one torrent that can reach only the client."""
     client = tuple(config["client"])
     fetches = [
-        Fetch(open_session(address, config["allowed"]), config["torrent"], Path(config["directory"]) / address, client)
+        Fetch(open_session(address, config), config["torrent"], Path(config["directory"]) / address, client)
         for address in config["addresses"]
     ]
     reply({"ready": len(fetches)})
@@ -167,13 +167,13 @@ def probe(config):
     client, rows = tuple(config["client"]), []
     addresses = config["addresses"]
     waiting = list(config["torrents"])[::-1]
-    shared = None if config["fresh"] else open_session(addresses[0], config["allowed"])
+    shared = None if config["fresh"] else open_session(addresses[0], config)
     active, index = [], 0
     reply({"ready": len(waiting)})
     sys.stdin.readline()
     while waiting or active:
         while waiting and len(active) < config["concurrency"]:
-            session = shared or open_session(addresses[index % len(addresses)], config["allowed"])
+            session = shared or open_session(addresses[index % len(addresses)], config)
             item = Fetch(session, waiting.pop(), Path(config["directory"]) / str(index), client)
             index += 1
             item.connect()
