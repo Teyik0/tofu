@@ -279,6 +279,34 @@ test("folder renames update all torrent paths atomically while preserving unrela
   expect(success(await client.torrents({ id: parsed.infoHash }).get()).storageIssue).toBeNull();
 });
 
+test("a renamed torrent restarts once while the queue is reconciled", async () => {
+  await using source = await peer();
+  await using app = await application();
+  const { client } = await app.start();
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const torrent = client.torrents({ id: source.id });
+  const seeding = () =>
+    waitFor(
+      async () => success(await torrent.get()),
+      ({ error, status }) => status === "seeding" || error !== null,
+    );
+  await seeding();
+  let path = source.filename;
+  for (const name of ["First.mkv", "Second.mkv", "Third.mkv", "Fourth.mkv", "Fifth.mkv"]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each rename starts from the previous name.
+    const [renamed] = await Promise.all([
+      torrent.rename.post({ name, path }),
+      ...Array.from({ length: 100 }, async (_, index) => {
+        await Bun.sleep(index * 10);
+        await torrent.queue.post({ position: "top" });
+      }),
+    ]);
+    success(renamed);
+    path = name;
+    expect(await seeding()).toMatchObject({ error: null, status: "seeding" });
+  }
+}, 60_000);
+
 test("startup rolls back unpublished rename paths and completes committed rename cleanup without losing data", async () => {
   await using source = await peer(undefined, "Journal.mkv");
   await using app = await application();

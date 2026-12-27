@@ -951,7 +951,9 @@ export function torrentMoves(
         entry.moving = false;
       }
       await Promise.all(
-        move.running.filter((entry) => !entry.torrent).map((entry) => startTorrent(entry)),
+        move.running
+          .filter((entry) => !entry.torrent)
+          .map((entry) => serial(entry, () => startTorrent(entry))),
       );
       changed("state");
     });
