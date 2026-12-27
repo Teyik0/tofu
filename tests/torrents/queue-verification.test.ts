@@ -80,18 +80,7 @@ test("torrents that wait for a free engine slot are shown as queued and start wh
     success(await server.client.torrents.file.post({ file, paused: "true" }));
     success(await server.client.torrents({ id }).locate.post({ downloadPath: library }));
   }
-  let resumed = false;
-  async function resumeAll() {
-    success(await server.client.bulk.post({ action: "resume" }));
-    resumed = true;
-  }
-  const resuming = resumeAll();
-  await waitFor(
-    async () => success(await server.client.state.get({ query: { detail: "false" } })),
-    () => resumed,
-    30_000,
-  );
-  await resuming;
+  success(await server.client.bulk.post({ action: "resume" }));
 
   async function settledStatuses(expected: Record<string, number>) {
     const { torrents: rows } = await waitFor(
@@ -107,7 +96,20 @@ test("torrents that wait for a free engine slot are shown as queued and start wh
     return rows;
   }
 
-  await settledStatuses({ queued: 2, seeding: 28 });
+  const first = await settledStatuses({ queued: 2, seeding: 28 });
+  const [resumed] = first.filter((torrent) => torrent.status === "queued");
+  if (!resumed) {
+    throw new Error("No torrent waits for a slot");
+  }
+  for (let round = 0; round < 10; round += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each round resumes the torrent that the previous one left waiting.
+    success(await server.client.torrents({ id: resumed.id }).pause.post());
+    const resuming = server.client.torrents({ id: resumed.id }).resume.post();
+    await settledStatuses({ paused: 0, queued: 2, seeding: 28 });
+    success(await resuming);
+    success(await server.client.torrents({ id: resumed.id }).get());
+    await settledStatuses({ paused: 0, queued: 2, seeding: 28 });
+  }
   await server.stop();
   server = await app.start();
   const rows = await settledStatuses({ queued: 2, seeding: 28 });
