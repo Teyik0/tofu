@@ -9,6 +9,10 @@ export function redactPaths(message: string | null) {
   return message === null ? null : message.replaceAll(HOST_PATH, "…");
 }
 
+export function localName(files: { path: string }[], name: string) {
+  return files[0]?.path.split("/")[0] ?? name;
+}
+
 /** Explicit allowlist projection of a torrent summary; new engine fields stay private. */
 export function libraryTorrent(torrent: TorrentSummary) {
   return {
@@ -27,7 +31,7 @@ export function libraryTorrent(torrent: TorrentSummary) {
     forceStart: torrent.forceStart,
     id: torrent.id,
     length: torrent.length,
-    name: torrent.name,
+    name: torrent.localName,
     peers: torrent.peers,
     progress: torrent.progress,
     queuePosition: torrent.queuePosition,
@@ -53,7 +57,11 @@ export function libraryTorrent(torrent: TorrentSummary) {
 
 export function libraryDetail(detail: TorrentDetail) {
   return {
-    ...libraryTorrent({ ...detail, fileCount: detail.files.length }),
+    ...libraryTorrent({
+      ...detail,
+      fileCount: detail.files.length,
+      localName: localName(detail.files, detail.name),
+    }),
     activeSeconds: detail.activeSeconds,
     comment: detail.comment,
     createdBy: detail.createdBy,

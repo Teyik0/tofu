@@ -34,6 +34,7 @@ import {
 import { Icon } from "./icon";
 import { OptionSelect } from "./option-select";
 import { StatusGlyph } from "./status-glyph";
+import { TorrentLibraryMenu, TorrentLibraryMenuTrigger } from "./torrent-menu";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -307,154 +308,156 @@ export function TorrentLibraryList({ model }: { model: ReturnType<typeof useTorr
   }
   return (
     // One flat keyed list: a torrent changing group moves instead of remounting.
-    <ul
-      aria-label="Torrents"
-      className="m-0 flex min-h-0 flex-1 [scrollbar-width:thin] list-none flex-col gap-px overflow-auto px-3 pt-1 pb-6"
-    >
-      {/* Queue order is one sequence across states, so it is never split into groups. */}
-      {(model.sort === "queue"
-        ? [{ items: torrents, name: null }]
-        : GROUPS.map((name) => ({
-            items: torrents.filter((torrent) => groupOf(torrent) === name),
-            name,
-          }))
-      ).flatMap(({ items, name }) => [
-        name && items.length ? (
-          <li key={`group:${name}`}>
-            <h2 className="text-muted-foreground flex items-center gap-2 px-2 pt-3.5 pb-1.5 text-[11px] font-semibold tracking-[0.06em] uppercase">
-              {name}
-              <span className="font-mono font-normal tabular-nums">{items.length}</span>
-              <span aria-hidden="true" className="h-px flex-1 bg-(--line)" />
-            </h2>
-          </li>
-        ) : null,
-        ...items.map((torrent) => {
-          const destination = destinations.find((item) => item.id === torrent.destinationId);
-          const selected = selectedId === torrent.id;
-          const marker = RELEASE_MARKER.exec(torrent.name);
-          const split = marker && marker.index > 0 ? marker.index : torrent.name.length;
-          const downloading = torrent.status === "downloading";
-          return (
-            <li
-              className={cn(
-                "group/row relative isolate flex items-center rounded-xl transition-[background-color,box-shadow] duration-150 ease-[ease] [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]",
-                selected &&
-                  "bg-(--panel) shadow-(--raised-shadow) after:absolute after:inset-y-3.5 after:-left-1.5 after:w-[3px] after:rounded-[3px] after:bg-(--status)",
-              )}
-              data-id={torrent.id}
-              data-status={torrent.status}
-              key={torrent.id}
-              ref={followSelection}
-              style={{ "--progress": `${(torrent.progress ?? 0) * 100}%` } as CSSProperties}
-            >
-              {downloading || torrent.status === "checking" ? (
-                <span
-                  aria-hidden="true"
-                  className="progress-wash absolute inset-0 -z-1 rounded-[inherit]"
-                />
-              ) : null}
-              <button
-                aria-current={selected}
-                className="text-foreground grid min-w-0 flex-1 grid-cols-[36px_minmax(0,1fr)_150px] items-center gap-3.5 border-0 bg-transparent py-2.5 pl-2.5 text-left @max-[560px]/library:grid-cols-[32px_minmax(0,1fr)] @max-[560px]/library:gap-2.5"
-                onClick={() => void showTorrent(router, serverId, activeDestination, torrent.id)}
-                type="button"
-              >
-                <StatusGlyph progress={torrent.progress} size={36} status={torrent.status} />
-                <span className="min-w-0">
-                  <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em]">
-                    {torrent.name.slice(0, split)}
-                    <span className="text-muted-foreground font-normal">
-                      {torrent.name.slice(split)}
-                    </span>
-                  </span>
-                  <span className="text-muted-foreground mt-[3px] flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] whitespace-nowrap">
-                    <span className="max-w-[45%] shrink-0 truncate font-semibold text-(--status)">
-                      {torrentStatusLabel(torrent)}
-                    </span>
-                    {activeDestination === null ? (
-                      <>
-                        {SEPARATOR}
-                        <span className="max-w-[35%] shrink-0 truncate" title={destination?.name}>
-                          {destination?.name ?? "—"}
-                        </span>
-                      </>
-                    ) : null}
-                    {SEPARATOR}
-                    <span className="min-w-0 truncate font-mono tabular-nums">
-                      {torrent.downloaded === null || torrent.progress === 1
-                        ? bytes(torrent.length)
-                        : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}
-                    </span>
-                    {torrent.tags.length ? (
-                      <span className="flex min-w-0 gap-1 overflow-hidden">
-                        {torrent.tags.map((tag) => (
-                          <span
-                            className="shrink-0 rounded-[5px] border border-(--line) bg-(--soft) px-1.5 text-[10.5px] text-(--text-secondary)"
-                            key={tag}
-                          >
-                            {tag}
-                          </span>
-                        ))}
-                      </span>
-                    ) : null}
-                  </span>
-                </span>
-                <span className="flex flex-col gap-1.5 @max-[560px]/library:hidden">
-                  <span className="text-muted-foreground flex justify-between font-mono text-[11.5px] tabular-nums">
-                    <b className="text-foreground font-medium">{percent(torrent.progress)}</b>
-                    {downloading ? (
-                      <span>
-                        {torrent.seeds} seed{torrent.seeds === 1 ? "" : "s"}
-                      </span>
-                    ) : null}
-                  </span>
-                  <Progress
-                    aria-label={`Progress for ${torrent.name}`}
-                    className={cn(
-                      "**:data-[slot=progress-indicator]:rounded-full **:data-[slot=progress-indicator]:bg-(--status) **:data-[slot=progress-indicator]:duration-800 **:data-[slot=progress-track]:h-1 **:data-[slot=progress-track]:bg-(--progress-track)",
-                      downloading && "**:data-[slot=progress-indicator]:sheen",
-                    )}
-                    value={torrent.progress === null ? null : torrent.progress * 100}
-                  />
-                </span>
-              </button>
-              <TorrentActions
-                className="w-[124px] pr-3 pl-1.5 @max-[420px]/library:w-[96px]"
-                model={model}
-                torrent={torrent}
-              >
-                {torrent.storageIssue ? (
-                  <>
-                    <b className="text-destructive font-semibold">Repair</b>
-                    <small className="max-w-full truncate">{torrentStatusLabel(torrent)}</small>
-                  </>
-                ) : torrent.status === "error" ? (
-                  <b className="text-destructive font-semibold">Error</b>
-                ) : torrent.status === "seeding" ? (
-                  <>
-                    <b className="text-(--outbound)">↑ {speed(torrent.uploadSpeed)}</b>
-                    <small>ratio {ratio(torrent.ratio)}</small>
-                  </>
-                ) : torrent.status === "paused" ? (
-                  <small>—</small>
-                ) : torrent.status === "checking" ? (
-                  <small>Verifying…</small>
-                ) : torrent.status === "queued" ? (
-                  <small>Queued</small>
-                ) : torrent.status === "moving" ? (
-                  <small>Moving…</small>
-                ) : (
-                  <>
-                    <b className="text-(--inbound)">↓ {speed(torrent.downloadSpeed)}</b>
-                    <small>{torrent.eta === null ? "—" : `${duration(torrent.eta)} left`}</small>
-                  </>
-                )}
-              </TorrentActions>
+    <TorrentLibraryMenu model={model}>
+      <ul
+        aria-label="Torrents"
+        className="m-0 flex min-h-0 flex-1 [scrollbar-width:thin] list-none flex-col gap-px overflow-auto px-3 pt-1 pb-6"
+      >
+        {/* Queue order is one sequence across states, so it is never split into groups. */}
+        {(model.sort === "queue"
+          ? [{ items: torrents, name: null }]
+          : GROUPS.map((name) => ({
+              items: torrents.filter((torrent) => groupOf(torrent) === name),
+              name,
+            }))
+        ).flatMap(({ items, name }) => [
+          name && items.length ? (
+            <li key={`group:${name}`}>
+              <h2 className="text-muted-foreground flex items-center gap-2 px-2 pt-3.5 pb-1.5 text-[11px] font-semibold tracking-[0.06em] uppercase">
+                {name}
+                <span className="font-mono font-normal tabular-nums">{items.length}</span>
+                <span aria-hidden="true" className="h-px flex-1 bg-(--line)" />
+              </h2>
             </li>
-          );
-        }),
-      ])}
-    </ul>
+          ) : null,
+          ...items.map((torrent) => {
+            const destination = destinations.find((item) => item.id === torrent.destinationId);
+            const selected = selectedId === torrent.id;
+            const marker = RELEASE_MARKER.exec(torrent.name);
+            const split = marker && marker.index > 0 ? marker.index : torrent.name.length;
+            const downloading = torrent.status === "downloading";
+            return (
+              <li
+                className={cn(
+                  "group/row relative isolate flex items-center rounded-xl transition-[background-color,box-shadow] duration-150 ease-[ease] [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1] has-data-popup-open:[--reveal:1]",
+                  selected &&
+                    "bg-(--panel) shadow-(--raised-shadow) after:absolute after:inset-y-3.5 after:-left-1.5 after:w-[3px] after:rounded-[3px] after:bg-(--status)",
+                )}
+                data-id={torrent.id}
+                data-status={torrent.status}
+                key={torrent.id}
+                ref={followSelection}
+                style={{ "--progress": `${(torrent.progress ?? 0) * 100}%` } as CSSProperties}
+              >
+                {downloading || torrent.status === "checking" ? (
+                  <span
+                    aria-hidden="true"
+                    className="progress-wash absolute inset-0 -z-1 rounded-[inherit]"
+                  />
+                ) : null}
+                <button
+                  aria-current={selected}
+                  className="text-foreground grid min-w-0 flex-1 grid-cols-[36px_minmax(0,1fr)_150px] items-center gap-3.5 border-0 bg-transparent py-2.5 pl-2.5 text-left @max-[560px]/library:grid-cols-[32px_minmax(0,1fr)] @max-[560px]/library:gap-2.5"
+                  onClick={() => void showTorrent(router, serverId, activeDestination, torrent.id)}
+                  type="button"
+                >
+                  <StatusGlyph progress={torrent.progress} size={36} status={torrent.status} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em]">
+                      {torrent.name.slice(0, split)}
+                      <span className="text-muted-foreground font-normal">
+                        {torrent.name.slice(split)}
+                      </span>
+                    </span>
+                    <span className="text-muted-foreground mt-[3px] flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] whitespace-nowrap">
+                      <span className="max-w-[45%] shrink-0 truncate font-semibold text-(--status)">
+                        {torrentStatusLabel(torrent)}
+                      </span>
+                      {activeDestination === null ? (
+                        <>
+                          {SEPARATOR}
+                          <span className="max-w-[35%] shrink-0 truncate" title={destination?.name}>
+                            {destination?.name ?? "—"}
+                          </span>
+                        </>
+                      ) : null}
+                      {SEPARATOR}
+                      <span className="min-w-0 truncate font-mono tabular-nums">
+                        {torrent.downloaded === null || torrent.progress === 1
+                          ? bytes(torrent.length)
+                          : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}
+                      </span>
+                      {torrent.tags.length ? (
+                        <span className="flex min-w-0 gap-1 overflow-hidden">
+                          {torrent.tags.map((tag) => (
+                            <span
+                              className="shrink-0 rounded-[5px] border border-(--line) bg-(--soft) px-1.5 text-[10.5px] text-(--text-secondary)"
+                              key={tag}
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </span>
+                  </span>
+                  <span className="flex flex-col gap-1.5 @max-[560px]/library:hidden">
+                    <span className="text-muted-foreground flex justify-between font-mono text-[11.5px] tabular-nums">
+                      <b className="text-foreground font-medium">{percent(torrent.progress)}</b>
+                      {downloading ? (
+                        <span>
+                          {torrent.seeds} seed{torrent.seeds === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                    </span>
+                    <Progress
+                      aria-label={`Progress for ${torrent.name}`}
+                      className={cn(
+                        "**:data-[slot=progress-indicator]:rounded-full **:data-[slot=progress-indicator]:bg-(--status) **:data-[slot=progress-indicator]:duration-800 **:data-[slot=progress-track]:h-1 **:data-[slot=progress-track]:bg-(--progress-track)",
+                        downloading && "**:data-[slot=progress-indicator]:sheen",
+                      )}
+                      value={torrent.progress === null ? null : torrent.progress * 100}
+                    />
+                  </span>
+                </button>
+                <TorrentActions
+                  className="w-[124px] pr-3 pl-1.5 @max-[420px]/library:w-[108px]"
+                  model={model}
+                  torrent={torrent}
+                >
+                  {torrent.storageIssue ? (
+                    <>
+                      <b className="text-destructive font-semibold">Repair</b>
+                      <small className="max-w-full truncate">{torrentStatusLabel(torrent)}</small>
+                    </>
+                  ) : torrent.status === "error" ? (
+                    <b className="text-destructive font-semibold">Error</b>
+                  ) : torrent.status === "seeding" ? (
+                    <>
+                      <b className="text-(--outbound)">↑ {speed(torrent.uploadSpeed)}</b>
+                      <small>ratio {ratio(torrent.ratio)}</small>
+                    </>
+                  ) : torrent.status === "paused" ? (
+                    <small>—</small>
+                  ) : torrent.status === "checking" ? (
+                    <small>Verifying…</small>
+                  ) : torrent.status === "queued" ? (
+                    <small>Queued</small>
+                  ) : torrent.status === "moving" ? (
+                    <small>Moving…</small>
+                  ) : (
+                    <>
+                      <b className="text-(--inbound)">↓ {speed(torrent.downloadSpeed)}</b>
+                      <small>{torrent.eta === null ? "—" : `${duration(torrent.eta)} left`}</small>
+                    </>
+                  )}
+                </TorrentActions>
+              </li>
+            );
+          }),
+        ])}
+      </ul>
+    </TorrentLibraryMenu>
   );
 }
 
@@ -545,6 +548,7 @@ function TorrentActions({
             <Icon name="trash" size={15} />
           </Button>
         </ActionTooltip>
+        <TorrentLibraryMenuTrigger torrent={torrent} />
       </span>
     </span>
   );
@@ -619,168 +623,170 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
   }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <ul
-        aria-label="Torrents"
-        className={cn(
-          "m-0 min-h-0 flex-1 [scrollbar-width:thin] list-none overflow-auto px-3 pt-2 pb-6 text-[13px]",
-          checked.length > 0 && "pb-16",
-        )}
-      >
-        {roots.map((root) => {
-          const open = !toggled.has(root.id);
-          const items = torrents.filter((torrent) => torrent.destinationId === root.id);
-          const folders = items.some((torrent) => torrent.fileCount > 1);
-          const count = items.filter((torrent) => picked.has(torrent.id)).length;
-          const path = host?.destinations.find((item) => item.id === root.id)?.downloadPath;
-          const RootIcon = open ? FolderOpenIcon : FolderIcon;
-          return (
-            <li key={root.id}>
-              <div className="group/row flex h-9 items-center gap-1.5 rounded-[10px] pr-2 pl-1 transition-colors duration-150 [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]">
-                <button
-                  aria-expanded={open}
-                  aria-label={`${open ? "Collapse" : "Expand"} ${root.name}`}
-                  className="text-muted-foreground hover:text-foreground grid size-5 shrink-0 place-items-center rounded-md hover:bg-(--surface-hover)"
-                  onClick={() => toggle(root.id)}
-                  type="button"
-                >
-                  <ChevronRightIcon
-                    className={cn(
-                      "size-3.5 transition-transform duration-200",
-                      open && "rotate-90",
-                    )}
-                  />
-                </button>
-                <span className={checkboxCell}>
-                  <Checkbox
-                    aria-label={`Select every torrent in ${root.name}`}
-                    checked={count > 0 && count === items.length}
-                    className={cn("after:-inset-x-1", checked.length === 0 && hiddenCheckbox)}
-                    indeterminate={count > 0 && count < items.length}
-                    onCheckedChange={(on) =>
-                      pick(
-                        items.map((torrent) => torrent.id),
-                        on,
-                      )
-                    }
-                  />
-                  <RootIcon className={cn("text-muted-foreground", iconClass)} />
-                </span>
-                <span className="shrink-0 font-semibold">{root.name}</span>
-                <span
-                  className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]"
-                  title={path}
-                >
-                  {path}
-                </span>
-                <span className="text-muted-foreground shrink-0 font-mono text-[11.5px] tabular-nums">
-                  {bytes(items.reduce((total, torrent) => total + torrent.length, 0))}
-                </span>
-              </div>
-              {open && (
-                <ul className="m-0 list-none p-0">
-                  {items.map((torrent) => {
-                    const expanded = toggled.has(torrent.id);
-                    const marker = RELEASE_MARKER.exec(torrent.name);
-                    const split = marker && marker.index > 0 ? marker.index : torrent.name.length;
-                    const selected = selectedId === torrent.id;
-                    const TorrentIcon =
-                      torrent.fileCount <= 1
-                        ? videoFile.test(torrent.name)
-                          ? FilePlayIcon
-                          : FileIcon
-                        : expanded
-                          ? FolderOpenIcon
-                          : FolderIcon;
-                    return (
-                      <li data-status={torrent.status} key={torrent.id}>
-                        <div
-                          className={cn(
-                            "group/row relative flex h-9 items-center gap-1.5 rounded-[10px] pr-1.5 pl-1 transition-[background-color,box-shadow] duration-150 [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]",
-                            selected &&
-                              "bg-(--panel) shadow-(--raised-shadow) after:absolute after:inset-y-2 after:-left-1.5 after:w-[3px] after:rounded-[3px] after:bg-(--status)",
-                          )}
-                          data-id={torrent.id}
-                          ref={followSelection}
-                        >
-                          <span aria-hidden="true" className={indentGuide} />
-                          {torrent.fileCount <= 1 ? (
-                            <span
-                              aria-hidden="true"
-                              className={cn("shrink-0", folders ? "w-5" : "w-2.5")}
-                            />
-                          ) : (
+      <TorrentLibraryMenu model={model}>
+        <ul
+          aria-label="Torrents"
+          className={cn(
+            "m-0 min-h-0 flex-1 [scrollbar-width:thin] list-none overflow-auto px-3 pt-2 pb-6 text-[13px]",
+            checked.length > 0 && "pb-16",
+          )}
+        >
+          {roots.map((root) => {
+            const open = !toggled.has(root.id);
+            const items = torrents.filter((torrent) => torrent.destinationId === root.id);
+            const folders = items.some((torrent) => torrent.fileCount > 1);
+            const count = items.filter((torrent) => picked.has(torrent.id)).length;
+            const path = host?.destinations.find((item) => item.id === root.id)?.downloadPath;
+            const RootIcon = open ? FolderOpenIcon : FolderIcon;
+            return (
+              <li key={root.id}>
+                <div className="group/row flex h-9 items-center gap-1.5 rounded-[10px] pr-2 pl-1 transition-colors duration-150 [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1]">
+                  <button
+                    aria-expanded={open}
+                    aria-label={`${open ? "Collapse" : "Expand"} ${root.name}`}
+                    className="text-muted-foreground hover:text-foreground grid size-5 shrink-0 place-items-center rounded-md hover:bg-(--surface-hover)"
+                    onClick={() => toggle(root.id)}
+                    type="button"
+                  >
+                    <ChevronRightIcon
+                      className={cn(
+                        "size-3.5 transition-transform duration-200",
+                        open && "rotate-90",
+                      )}
+                    />
+                  </button>
+                  <span className={checkboxCell}>
+                    <Checkbox
+                      aria-label={`Select every torrent in ${root.name}`}
+                      checked={count > 0 && count === items.length}
+                      className={cn("after:-inset-x-1", checked.length === 0 && hiddenCheckbox)}
+                      indeterminate={count > 0 && count < items.length}
+                      onCheckedChange={(on) =>
+                        pick(
+                          items.map((torrent) => torrent.id),
+                          on,
+                        )
+                      }
+                    />
+                    <RootIcon className={cn("text-muted-foreground", iconClass)} />
+                  </span>
+                  <span className="shrink-0 font-semibold">{root.name}</span>
+                  <span
+                    className="text-muted-foreground min-w-0 flex-1 truncate font-mono text-[11px]"
+                    title={path}
+                  >
+                    {path}
+                  </span>
+                  <span className="text-muted-foreground shrink-0 font-mono text-[11.5px] tabular-nums">
+                    {bytes(items.reduce((total, torrent) => total + torrent.length, 0))}
+                  </span>
+                </div>
+                {open && (
+                  <ul className="m-0 list-none p-0">
+                    {items.map((torrent) => {
+                      const expanded = toggled.has(torrent.id);
+                      const marker = RELEASE_MARKER.exec(torrent.name);
+                      const split = marker && marker.index > 0 ? marker.index : torrent.name.length;
+                      const selected = selectedId === torrent.id;
+                      const TorrentIcon =
+                        torrent.fileCount <= 1
+                          ? videoFile.test(torrent.name)
+                            ? FilePlayIcon
+                            : FileIcon
+                          : expanded
+                            ? FolderOpenIcon
+                            : FolderIcon;
+                      return (
+                        <li data-status={torrent.status} key={torrent.id}>
+                          <div
+                            className={cn(
+                              "group/row relative flex h-9 items-center gap-1.5 rounded-[10px] pr-1.5 pl-1 transition-[background-color,box-shadow] duration-150 [--reveal:0] hover:bg-(--surface-hover) hover:[--reveal:1] has-focus-visible:[--reveal:1] has-data-popup-open:[--reveal:1]",
+                              selected &&
+                                "bg-(--panel) shadow-(--raised-shadow) after:absolute after:inset-y-2 after:-left-1.5 after:w-[3px] after:rounded-[3px] after:bg-(--status)",
+                            )}
+                            data-id={torrent.id}
+                            ref={followSelection}
+                          >
+                            <span aria-hidden="true" className={indentGuide} />
+                            {torrent.fileCount <= 1 ? (
+                              <span
+                                aria-hidden="true"
+                                className={cn("shrink-0", folders ? "w-5" : "w-2.5")}
+                              />
+                            ) : (
+                              <button
+                                aria-expanded={expanded}
+                                aria-label={`${expanded ? "Hide" : "Show"} files of ${torrent.name}`}
+                                className="text-muted-foreground hover:text-foreground grid size-5 shrink-0 place-items-center rounded-md hover:bg-(--surface-hover)"
+                                onClick={() => toggle(torrent.id)}
+                                type="button"
+                              >
+                                <ChevronRightIcon
+                                  className={cn(
+                                    "size-3.5 transition-transform duration-200",
+                                    expanded && "rotate-90",
+                                  )}
+                                />
+                              </button>
+                            )}
+                            <span className={checkboxCell}>
+                              <Checkbox
+                                aria-label={`Select ${torrent.name}`}
+                                checked={picked.has(torrent.id)}
+                                className={cn(
+                                  "after:-inset-x-1",
+                                  checked.length === 0 && hiddenCheckbox,
+                                )}
+                                onCheckedChange={(on) => pick([torrent.id], on)}
+                              />
+                              <TorrentIcon className={cn("text-muted-foreground", iconClass)} />
+                            </span>
                             <button
-                              aria-expanded={expanded}
-                              aria-label={`${expanded ? "Hide" : "Show"} files of ${torrent.name}`}
-                              className="text-muted-foreground hover:text-foreground grid size-5 shrink-0 place-items-center rounded-md hover:bg-(--surface-hover)"
-                              onClick={() => toggle(torrent.id)}
+                              aria-current={selected}
+                              className="text-foreground min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left"
+                              onClick={() =>
+                                void showTorrent(router, serverId, activeDestination, torrent.id)
+                              }
                               type="button"
                             >
-                              <ChevronRightIcon
-                                className={cn(
-                                  "size-3.5 transition-transform duration-200",
-                                  expanded && "rotate-90",
-                                )}
-                              />
-                            </button>
-                          )}
-                          <span className={checkboxCell}>
-                            <Checkbox
-                              aria-label={`Select ${torrent.name}`}
-                              checked={picked.has(torrent.id)}
-                              className={cn(
-                                "after:-inset-x-1",
-                                checked.length === 0 && hiddenCheckbox,
-                              )}
-                              onCheckedChange={(on) => pick([torrent.id], on)}
-                            />
-                            <TorrentIcon className={cn("text-muted-foreground", iconClass)} />
-                          </span>
-                          <button
-                            aria-current={selected}
-                            className="text-foreground min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left"
-                            onClick={() =>
-                              void showTorrent(router, serverId, activeDestination, torrent.id)
-                            }
-                            type="button"
-                          >
-                            <span className="block truncate font-medium">
-                              {torrent.name.slice(0, split)}
-                              <span className="text-muted-foreground font-normal">
-                                {torrent.name.slice(split)}
+                              <span className="block truncate font-medium">
+                                {torrent.name.slice(0, split)}
+                                <span className="text-muted-foreground font-normal">
+                                  {torrent.name.slice(split)}
+                                </span>
                               </span>
+                            </button>
+                            <StatusGlyph
+                              progress={torrent.progress}
+                              size={20}
+                              status={torrent.status}
+                            />
+                            <span className="text-muted-foreground w-[76px] shrink-0 text-right font-mono text-[11.5px] whitespace-nowrap tabular-nums @max-[420px]/library:hidden">
+                              {bytes(torrent.length)}
                             </span>
-                          </button>
-                          <StatusGlyph
-                            progress={torrent.progress}
-                            size={20}
-                            status={torrent.status}
-                          />
-                          <span className="text-muted-foreground w-[76px] shrink-0 text-right font-mono text-[11.5px] whitespace-nowrap tabular-nums @max-[420px]/library:hidden">
-                            {bytes(torrent.length)}
-                          </span>
-                          <TorrentActions className="w-[88px]" model={model} torrent={torrent}>
-                            {torrent.status === "seeding" && torrent.uploadSpeed ? (
-                              <b className="text-(--outbound)">↑ {speed(torrent.uploadSpeed)}</b>
-                            ) : torrent.status !== "seeding" && torrent.downloadSpeed ? (
-                              <b className="text-(--inbound)">↓ {speed(torrent.downloadSpeed)}</b>
-                            ) : null}
-                          </TorrentActions>
-                        </div>
-                        {expanded && (
-                          <ul className="m-0 list-none p-0">
-                            <TorrentFiles id={torrent.id} />
-                          </ul>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                            <TorrentActions className="w-[88px]" model={model} torrent={torrent}>
+                              {torrent.status === "seeding" && torrent.uploadSpeed ? (
+                                <b className="text-(--outbound)">↑ {speed(torrent.uploadSpeed)}</b>
+                              ) : torrent.status !== "seeding" && torrent.downloadSpeed ? (
+                                <b className="text-(--inbound)">↓ {speed(torrent.downloadSpeed)}</b>
+                              ) : null}
+                            </TorrentActions>
+                          </div>
+                          {expanded && (
+                            <ul className="m-0 list-none p-0">
+                              <TorrentFiles id={torrent.id} />
+                            </ul>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </TorrentLibraryMenu>
       {checked.length > 0 && (
         <div
           aria-label="Selected torrents"

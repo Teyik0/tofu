@@ -83,6 +83,7 @@ export interface TorrentSummary {
   forceStart: boolean;
   id: string;
   length: number;
+  localName: string;
   name: string;
   peers: number;
   progress: number | null;
@@ -105,7 +106,7 @@ export interface TorrentSummary {
 }
 
 /** The file list replaces the summary's derived `fileCount`. */
-export interface TorrentDetail extends Omit<TorrentSummary, "fileCount"> {
+export interface TorrentDetail extends Omit<TorrentSummary, "fileCount" | "localName"> {
   activeSeconds: number;
   comment: string;
   createdBy: string;
