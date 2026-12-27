@@ -252,7 +252,7 @@ export function torrentAdd(
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,
   ) {
-    const reserved = options.claimExisting ? storageReservations(new Set()) : null;
+    const reserved = entry.storageClaimed ? storageReservations(new Set()) : null;
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
