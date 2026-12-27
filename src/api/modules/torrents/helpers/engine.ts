@@ -2,7 +2,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 
 import type { Engine } from "@zigtorrent/sdk";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
@@ -14,6 +14,7 @@ import {
   torrentRecords,
 } from "../../../../db/schema";
 import type { DatabaseInstance as Database } from "../../../lib/db";
+import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
 import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
@@ -225,11 +226,11 @@ export async function openTorrentEngine(
   const storageParts = { paths, persistence, queue, storage, telemetry, transfers };
   const moves = torrentMoves(ctx, storageParts);
   const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
-  const controls = torrentControls(ctx, storageParts);
+  const controls = torrentControls(ctx, { ...storageParts, moves });
   const verification = torrentVerification(ctx, storageParts);
   const reads = fileReads(ctx, { persistence, storage, transfers });
   const adding = torrentAdd(ctx, { moves, network, paths, persistence, queue });
-  const reuse = reuseOperations(ctx, { add: adding, persistence, queue, transfers });
+  const reuse = reuseOperations(ctx, { add: adding, paths, persistence, queue, transfers });
   const { updateSettings } = engineSettingsUpdate(ctx, {
     moves,
     network,
@@ -387,32 +388,46 @@ export async function openTorrentEngine(
     persistence.config("traffic", { received: state.received, uploaded: state.uploaded });
   }
 
-  /** Finishes a removal that was interrupted, or records it as done when the torrent is gone. */
   async function recoverRemoval(receipt: typeof operationReceipts.$inferSelect) {
-    const deleteFiles = JSON.parse(receipt.result ?? "{}").deleteFiles === true;
-    if (state.entries.has(receipt.target)) {
-      return await controls.remove(receipt.target, deleteFiles, receipt.id);
+    const { addedAt, deleteFiles } = JSON.parse(receipt.result ?? "{}");
+    const entry = state.entries.get(receipt.target);
+    const interruptedForThisTorrent = entry !== undefined && entry.detail.addedAt === addedAt;
+    if (!interruptedForThisTorrent) {
+      controls.failPendingRemoval(receipt.id);
+      return;
     }
-    db.update(operationReceipts)
-      .set({
-        completedAt: Date.now(),
-        result: JSON.stringify({ deleteFiles, ok: true }),
-        status: "done",
-      })
-      .where(eq(operationReceipts.id, receipt.id))
-      .run();
+    const recovered = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: async () => controls.remove(receipt.target, deleteFiles === true, receipt.id),
+        }),
+      ),
+    );
+    const failure = Result.isFailure(recovered) ? recovered.failure : recovered.success;
+    if (Result.isFailure(recovered) || failure instanceof ElysiaStatus) {
+      logOperation("error", {
+        component: "torrent-removal",
+        dataDir: engineOptions.dataDir,
+        error: failure instanceof ElysiaStatus ? failure.response.detail : failure,
+        operation: "recover",
+      });
+    }
   }
 
   /** Reconciles one durable operation receipt left pending by an interrupted run. */
   async function recoverReceipt(receipt: typeof operationReceipts.$inferSelect) {
     if (receipt.kind === "reuse") {
-      return await reuse.finishReuseJournal(receipt.id);
+      await reuse.finishReuseJournal(receipt.id);
+      return;
     }
     if (receipt.kind === "detach") {
-      return await verification.finishDetachJournal(receipt.id);
+      await verification.finishDetachJournal(receipt.id);
+      return;
     }
     if (receipt.kind === "move") {
-      return await moves.finishMoveJournal(receipt.id);
+      await moves.finishMoveJournal(receipt.id);
+      return;
     }
     if (receipt.kind === "add") {
       db.update(operationReceipts)
@@ -429,6 +444,33 @@ export async function openTorrentEngine(
     }
   }
 
+  async function repair(id: string) {
+    const entry = persistence.get(id);
+    if (entry instanceof ElysiaStatus || !entry.hold) {
+      return await verification.repair(id);
+    }
+    const receipts = db
+      .select()
+      .from(operationReceipts)
+      .where(inArray(operationReceipts.id, entry.hold.operationIds))
+      .all();
+    const retried = await transfers.serial(
+      entry,
+      async () => {
+        for (const receipt of receipts) {
+          // biome-ignore lint/performance/noAwaitInLoops: Each interrupted operation finishes before the next one.
+          await recoverReceipt(receipt);
+        }
+        if (entry.hold) {
+          return transfers.heldProblem(entry);
+        }
+      },
+      { allowHeld: true },
+    );
+    const settled = retried ?? (await queue.reconcileQueue());
+    return settled instanceof ElysiaStatus ? settled : { ok: true };
+  }
+
   startup.move();
   await using recovery = new AsyncDisposableStack();
   recovery.defer(close);
@@ -439,10 +481,7 @@ export async function openTorrentEngine(
     .where(eq(operationReceipts.status, "pending"))
     .all()) {
     // biome-ignore lint/performance/noAwaitInLoops: Recover each durable operation before starting any torrent.
-    const recovered = await recoverReceipt(receipt);
-    if (recovered instanceof ElysiaStatus) {
-      throw new Error(recovered.response.detail);
-    }
+    await recoverReceipt(receipt);
   }
   if (state.entries.size === 0) {
     await mkdir(engineSettings.downloadPath, { recursive: true });
@@ -497,7 +536,7 @@ export async function openTorrentEngine(
     remove: controls.remove,
     removeDestination: moves.removeDestination,
     rename: moves.rename,
-    repair: verification.repair,
+    repair,
     replaceTrackers: controls.replaceTrackers,
     resume: controls.resume,
     reuseProgress: reuse.reuseProgress,

@@ -12,12 +12,14 @@ import type { ReuseJournal, ReuseSource, ReuseTorrentInput } from "../model";
 import type { TorrentAdd } from "./add";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
+import type { Unsettled } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuse, inspectReuseFile, verifyReuse } from "./reuse";
 import { storageRoot } from "./storage";
-import { missingPath, parentDirectories, storagePath } from "./storage-paths";
+import type { StoragePaths } from "./storage-paths";
+import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 
 type ReusePlan = Effect.Success<ReturnType<typeof inspectReuse>>;
@@ -59,6 +61,7 @@ export function reuseOperations(
   ctx: EngineContext,
   parts: {
     add: TorrentAdd;
+    paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
     transfers: TorrentTransfers;
@@ -66,9 +69,10 @@ export function reuseOperations(
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { add } = parts.add;
+  const { libraryFiles } = parts.paths;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
-  const { stop } = parts.transfers;
+  const { settleJournal, stop } = parts.transfers;
 
   function reuseSource(input: ReuseSource) {
     if (Boolean(input.sourceId) === Boolean(input.sourceDirectory)) {
@@ -155,7 +159,7 @@ export function reuseOperations(
         detail: "A provisional file changed; it was preserved for owner review",
       });
     }
-    if (current.success.dev !== file.dev || current.success.ino !== file.ino) {
+    if (current.success.ino !== file.ino) {
       return problem(409, {
         detail: "A provisional file was replaced; it was preserved for owner review",
       });
@@ -166,17 +170,23 @@ export function reuseOperations(
   /** Removes the provisional links of an uncommitted operation, preserving any that changed. */
   async function removeProvisionalLinks(journal: ReuseJournal) {
     const root = await Effect.runPromise(
-      Effect.result(Effect.tryPromise(() => storageRoot(journal.root, journal.rootIdentity))),
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: () => storageRoot(journal.root, journal.rootIdentity),
+        }),
+      ),
     );
     if (Result.isFailure(root)) {
-      if (!missingPath(root.failure)) {
+      if (!(missingPath(root.failure) && (await storedFile(dirname(journal.root))))) {
         return problem(409, {
           detail: "Restore the original shared data folder before recovering the operation",
         });
       }
       return;
     }
-    for (const file of journal.files) {
+    const library = libraryFiles();
+    for (const file of journal.files.filter(({ path }) => !library.has(join(journal.root, path)))) {
       // biome-ignore lint/performance/noAwaitInLoops: Reconcile ownership before removing each provisional link.
       const removed = await removeProvisionalLink(journal.root, file);
       if (removed instanceof ElysiaStatus) {
@@ -217,7 +227,10 @@ export function reuseOperations(
   /** Marks a committed torrent's shared files as completely verified. */
   function completeCommittedReuse(entry: Entry, journal: ReuseJournal) {
     if (journal.progress.verified !== journal.progress.total || journal.progress.total <= 0) {
-      return problem(409, { detail: "The shared data journal has no completed verification" });
+      return problem(409, {
+        detail:
+          "The verification of this shared data was never recorded as complete. Remove this torrent without deleting its files, then add it again.",
+      });
     }
     entry.readOnly = true;
     entry.paused = journal.paused;
@@ -226,7 +239,7 @@ export function reuseOperations(
   }
 
   /** Reconcile only recorded links and their empty parent directories. */
-  async function finishReuseJournal(id: string) {
+  async function reconcileReuse(id: string, unfinished: Map<Entry, Unsettled[]>) {
     const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
     if (receipt?.status !== "pending") {
       return;
@@ -237,6 +250,7 @@ export function reuseOperations(
     if (committed && entry) {
       const completed = completeCommittedReuse(entry, journal);
       if (completed) {
+        unfinished.set(entry, [{ paths: [], reason: completed.response.detail }]);
         return completed;
       }
     } else {
@@ -258,6 +272,10 @@ export function reuseOperations(
       })
       .where(eq(operationReceipts.id, id))
       .run();
+  }
+
+  function finishReuseJournal(id: string) {
+    return settleJournal(id, (unfinished) => reconcileReuse(id, unfinished));
   }
 
   /** The result of an operation ID that already ran, or null for a new operation. */
@@ -604,15 +622,7 @@ export function reuseOperations(
       if (!progress.journal) {
         return;
       }
-      const recovered = await finishReuseJournal(id);
-      if (recovered instanceof ElysiaStatus) {
-        logOperation("error", {
-          component: "storage",
-          dataDir: engineOptions.dataDir,
-          error: recovered.response.detail,
-          operation: "reuse-cleanup",
-        });
-      }
+      await finishReuseJournal(id);
     });
     await Promise.allSettled([
       state.queueOperation,

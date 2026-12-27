@@ -43,6 +43,14 @@ export function torrentQueue(
     await attachTorrent(entry, client, false);
   }
 
+  function startAdmitted(entry: Entry) {
+    return serial(entry, async () => {
+      if (!(entry.paused || entry.queued || entry.detail.error || state.closed)) {
+        await startTorrent(entry);
+      }
+    });
+  }
+
   function applyBandwidth(now: number) {
     if (!state.client) {
       return;
@@ -108,7 +116,7 @@ export function torrentQueue(
     const starting: Entry[] = [];
     const resuming: Entry[] = [];
     for (const entry of entries) {
-      if (entry.moving || entry.verifying) {
+      if (entry.moving || entry.verifying || entry.hold) {
         continue;
       }
       const queued = queuedIds.has(entry.detail.id);
@@ -183,13 +191,7 @@ export function torrentQueue(
       return failed;
     }
     const started = await Promise.all([
-      ...starting.map((entry) =>
-        serial(entry, async () => {
-          if (!(entry.paused || entry.queued || entry.detail.error || state.closed)) {
-            await startTorrent(entry);
-          }
-        }),
-      ),
+      ...starting.map((entry) => startAdmitted(entry)),
       ...resuming.map((entry) => serial(entry, () => resumeTorrent(entry))),
     ]);
     return started.find((result) => result instanceof ElysiaStatus);
@@ -229,7 +231,7 @@ export function torrentQueue(
     return { ok: true };
   }
 
-  return { applyBandwidth, moveQueue, reconcileQueue, startTorrent };
+  return { applyBandwidth, moveQueue, reconcileQueue, startAdmitted, startTorrent };
 }
 
 export type TorrentQueue = ReturnType<typeof torrentQueue>;

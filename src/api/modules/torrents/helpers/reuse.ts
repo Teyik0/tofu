@@ -10,6 +10,12 @@ import { ReadonlyStore } from "./readonly-store";
 const drivePath = /^[a-z]:/iu;
 
 /** Resolve each component without following symlinks, including the selected root. */
+const inspect = (path: string) =>
+  Effect.tryPromise({
+    catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+    try: () => lstat(path),
+  });
+
 export const inspectReuseFile = Effect.fn("Torrent.reuse.inspectFile")(function* (
   root: string,
   path: string,
@@ -20,19 +26,19 @@ export const inspectReuseFile = Effect.fn("Torrent.reuse.inspectFile")(function*
     return yield* Effect.fail(new Error("Choose files inside the selected source folder"));
   }
   let parent = resolve(root);
-  const directory = yield* Effect.tryPromise(() => lstat(parent));
+  const directory = yield* inspect(parent);
   if (directory.isSymbolicLink() || !directory.isDirectory()) {
     return yield* Effect.fail(new Error("Symbolic links are not supported for shared data"));
   }
   for (const part of within.split(sep)) {
     const component = join(parent, part);
     parent = component;
-    const observed = yield* Effect.tryPromise(() => lstat(component));
+    const observed = yield* inspect(component);
     if (observed.isSymbolicLink()) {
       return yield* Effect.fail(new Error("Symbolic links are not supported for shared data"));
     }
   }
-  const observed = yield* Effect.tryPromise(() => lstat(target));
+  const observed = yield* inspect(target);
   if (!observed.isFile()) {
     return yield* Effect.fail(new Error("The selected source is not a regular file"));
   }

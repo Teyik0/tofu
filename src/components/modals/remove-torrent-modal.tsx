@@ -36,15 +36,22 @@ export function RemoveTorrentModal({ modal, close, done }: OperationProps<"remov
       <p>
         Remove <strong>{modal.torrent.name}</strong> from Tofu?
       </p>
-      <Field orientation="horizontal">
-        <Checkbox
-          checked={field.input === true}
-          disabled={form.isSubmitting}
-          id="remove-files"
-          onCheckedChange={(value) => field.onChange(value === true)}
-        />
-        <FieldLabel htmlFor="remove-files">Also delete downloaded files</FieldLabel>
-      </Field>
+      {modal.torrent.storageIssue?.kind === "unfinished-operation" ? (
+        <>
+          <p>A file operation is not finished for this torrent, so all of its files are kept.</p>
+          <p>{modal.torrent.error}</p>
+        </>
+      ) : (
+        <Field orientation="horizontal">
+          <Checkbox
+            checked={field.input === true}
+            disabled={form.isSubmitting}
+            id="remove-files"
+            onCheckedChange={(value) => field.onChange(value === true)}
+          />
+          <FieldLabel htmlFor="remove-files">Also delete downloaded files</FieldLabel>
+        </Field>
+      )}
       {field.input ? (
         <Alert variant="destructive">
           <AlertDescription>Deleting these files is permanent.</AlertDescription>

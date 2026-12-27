@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+
+import parseTorrent from "parse-torrent";
 
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { idlePeer } from "../helpers/idle-peer";
-import { peer } from "../helpers/peer";
+import { downloadFrom, peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 
 test("protocol-only peers cannot satisfy a seed ratio or reset its inactivity limit", async () => {
@@ -152,6 +156,59 @@ test("global and per-torrent seeding limits pause without deleting data and pers
     await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
     source.bytes,
   );
+});
+
+test("a seed without limits keeps serving peers after sharing three times its size, until a ratio is set", async () => {
+  await using other = await peer();
+  await using app = await application();
+  const { client } = await app.start();
+  const bytes = new Uint8Array(randomBytes(65_536));
+  const path = join(app.downloadPath, "Shared often.bin");
+  await Bun.write(path, bytes);
+  const created = success(
+    await client["torrent-creation"].post({
+      comment: "",
+      path,
+      pieceSize: "16384",
+      private: false,
+      startSeeding: true,
+      trackers: [],
+    }),
+  );
+  const metadata = new Uint8Array(await created.torrent.arrayBuffer());
+  const { infoHash: id } = await parseTorrent(metadata);
+  await waitFor(
+    async () => success(await client.torrents({ id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+  const {
+    session: { port },
+  } = success(await client.host.get());
+  const address = `127.0.0.1:${port}`;
+  expect(await downloadFrom(address, metadata)).toEqual(bytes);
+  expect(await downloadFrom(address, metadata)).toEqual(bytes);
+  expect(await downloadFrom(address, metadata)).toEqual(bytes);
+  await waitFor(
+    async () => success(await client.torrents({ id }).get()),
+    (torrent) => (torrent.ratio ?? 0) >= 3,
+  );
+  success(await client.torrents.post({ paused: false, source: other.magnet }));
+  await waitFor(
+    async () => success(await client.torrents({ id: other.id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+  const engineQueueRoundsMs = 2500;
+  await Bun.sleep(engineQueueRoundsMs);
+  expect(success(await client.torrents({ id }).get()).status).toBe("seeding");
+  expect(await downloadFrom(address, metadata)).toEqual(bytes);
+  success(
+    await client
+      .torrents({ id })
+      .options.patch({ seeding: { inactiveMinutes: -1, minutes: -1, ratio: 2 } }),
+  );
+  const stopped = success(await client.torrents({ id }).get());
+  expect(stopped.status).toBe("paused");
+  expect(stopped.seedLimitReached).toBe("ratio");
 });
 
 test("alternative bandwidth limits and weekly overnight schedules control real transfers", async () => {
