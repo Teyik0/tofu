@@ -14,7 +14,8 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
+import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
   return cause instanceof Error && "code" in cause ? String(cause.code) : null;
@@ -38,18 +39,28 @@ export async function storedFile(path: string) {
   return stored;
 }
 
-export function recordedFile(entry: Entry, filePath: string, path: string) {
-  const recorded = entry.storageFiles.find((file) => file.path === filePath);
-  if (!recorded) {
-    return false;
-  }
-  const stored = lstatSync(path, { throwIfNoEntry: false });
+export function recordedFiles({ storageFiles }: Entry) {
+  return new Map(storageFiles.map((file) => [file.path, file]));
+}
+
+export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
+  const stored = recorded && lstatSync(path, { throwIfNoEntry: false });
   return (
     stored !== undefined &&
-    stored.ino === recorded.ino &&
+    stored.ino === recorded?.ino &&
     stored.size === recorded.size &&
     stored.mtimeMs === recorded.mtimeMs
   );
+}
+
+function replacedFile(recorded: StoredFileIdentity | undefined, path: string) {
+  const stored = recorded && lstatSync(path, { throwIfNoEntry: false });
+  if (!stored) {
+    return false;
+  }
+  return recorded.complete
+    ? !recordedFile(recorded, path)
+    : stored.ino !== recorded.ino || stored.size < recorded.size;
 }
 
 /** Resolves a torrent file inside its save path, refusing traversal and symbolic links. */
@@ -92,10 +103,17 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
 
 const caseInsensitive = process.platform === "darwin" || process.platform === "win32";
 
+function foldedName(path: string) {
+  return path.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
+}
+
 function foldedPath(path: string) {
-  return caseInsensitive
-    ? path.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC")
-    : path;
+  return caseInsensitive ? foldedName(path) : path;
+}
+
+function sameFile(first: string, second: string) {
+  const [one, other] = [first, second].map((path) => lstatSync(path, { throwIfNoEntry: false }));
+  return one !== undefined && one.dev === other?.dev && one.ino === other.ino;
 }
 
 function canonicalFile(path: string) {
@@ -105,9 +123,15 @@ function canonicalFile(path: string) {
   return Result.isSuccess(folder) ? join(folder.success, basename(path)) : path;
 }
 
-export function fileEvidence(entry: Entry, filePath: string, path: string) {
-  const file = entry.detail.files.find((candidate) => candidate.path === filePath);
-  if (!file || file.downloaded === 0 || entry.detail.pieces === 0) {
+export type FileEvidence = "changed" | "none" | "unreadable" | "verified";
+
+function fileEvidence(
+  entry: Entry,
+  file: FileStats,
+  recorded: StoredFileIdentity | undefined,
+  path: string,
+): FileEvidence {
+  if (!entry.validateRetained && (file.downloaded === 0 || entry.detail.pieces === 0)) {
     return "none";
   }
   const present = Effect.runSync(
@@ -116,16 +140,51 @@ export function fileEvidence(entry: Entry, filePath: string, path: string) {
   if (Result.isSuccess(present) && !present.success) {
     return "none";
   }
-  const recorded = Effect.runSync(
-    Effect.result(Effect.try(() => recordedFile(entry, filePath, path))),
-  );
-  return Result.isFailure(recorded) || recorded.success ? "verified" : "changed";
+  const unchanged = Effect.runSync(Effect.result(Effect.try(() => recordedFile(recorded, path))));
+  if (Result.isFailure(unchanged)) {
+    return "unreadable";
+  }
+  return unchanged.success ? "verified" : "changed";
+}
+
+export function deletionEvidence(
+  entry: Entry,
+  file: FileStats,
+  recorded: StoredFileIdentity | undefined,
+  path: string,
+): FileEvidence {
+  if (!entry.storageClaimed || entry.validateRetained) {
+    return fileEvidence(entry, file, recorded, path);
+  }
+  const replaced = Effect.runSync(Effect.result(Effect.try(() => replacedFile(recorded, path))));
+  if (Result.isFailure(replaced)) {
+    return "unreadable";
+  }
+  return replaced.success ? "changed" : "verified";
 }
 
 export interface StorageReservations {
   get: (key: string) => Entry | undefined;
   has: (key: string) => boolean;
+  keys: () => string[];
   unconfirmed: (key: string) => Entry | undefined;
+}
+
+export function sameFileKeys(shared: StorageReservations) {
+  const names = new Map<string, string[]>();
+  for (const key of caseInsensitive ? [] : shared.keys()) {
+    const name = foldedName(key);
+    const keys = names.get(name);
+    if (keys) {
+      keys.push(key);
+    } else {
+      names.set(name, [key]);
+    }
+  }
+  return (key: string) => [
+    key,
+    ...(names.get(foldedName(key)) ?? []).filter((other) => other !== key && sameFile(key, other)),
+  ];
 }
 
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);
@@ -207,9 +266,13 @@ export function storagePaths(ctx: EngineContext) {
     if (root === null) {
       return [];
     }
-    return files.map(({ path }) => {
-      const target = resolvePath(root, path);
-      return { evidence: fileEvidence(entry, path, target), key: foldedPath(target) };
+    const recorded = recordedFiles(entry);
+    return files.map((file) => {
+      const target = resolvePath(root, file.path);
+      return {
+        evidence: fileEvidence(entry, file, recorded.get(file.path), target),
+        key: foldedPath(target),
+      };
     });
   }
 
@@ -226,13 +289,14 @@ export function storagePaths(ctx: EngineContext) {
       }
       for (const { evidence, key } of files) {
         if (evidence !== "none") {
-          (evidence === "verified" ? reserved : changed).set(key, entry);
+          (evidence === "changed" ? changed : reserved).set(key, entry);
         }
       }
     }
     return {
       get: (key) => reserved.get(foldedPath(key)),
       has: (key) => reserved.has(foldedPath(key)),
+      keys: () => [...reserved.keys(), ...changed.keys()],
       unconfirmed: (key) => changed.get(foldedPath(key)),
     } satisfies StorageReservations;
   }
@@ -246,7 +310,10 @@ export function storagePaths(ctx: EngineContext) {
       reachable.set(savePath, root);
       for (const folder of new Set([savePath, root, entry.storageRoot?.canonicalPath ?? root])) {
         for (const file of entry.detail.files) {
-          files.set(foldedPath(resolvePath(folder, file.path)), entry);
+          const key = foldedPath(resolvePath(folder, file.path));
+          if (entry.storageClaimed || !files.has(key)) {
+            files.set(key, entry);
+          }
         }
       }
     }

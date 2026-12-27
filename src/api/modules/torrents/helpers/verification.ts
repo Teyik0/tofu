@@ -21,7 +21,13 @@ import { inspectReuseFile } from "./reuse";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
+import {
+  missingPath,
+  parentDirectories,
+  recordedFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -98,10 +104,13 @@ export function torrentVerification(
         buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
       );
       await inspectStorage(entry);
+      const recorded = entry.storageFiles;
       const verified = await verifyData(entry);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
+      const observed = recordedFiles(entry);
+      entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
       const invalid = entry.detail.files.filter(
         (file) =>
           file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
@@ -388,6 +397,9 @@ export function torrentVerification(
       return entry;
     }
     return checkedOperation(entry, async () => {
+      if (!entry.storageClaimed) {
+        return problem(409, { detail: "Locate the files of this torrent before repairing it" });
+      }
       if (entry.readOnly) {
         await stop(entry);
         const separated = await detachShared(entry);

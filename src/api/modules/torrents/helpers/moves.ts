@@ -23,11 +23,11 @@ import type { TorrentPersistence } from "./persistence";
 import { localName, torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories, renamedPaths } from "./renames";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, recordedFile, storagePath, storedFile } from "./storage-paths";
+import { missingPath, recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
@@ -457,8 +457,11 @@ export function torrentMoves(
     downloadPath: string,
     renamed?: ReadonlyMap<string, string>,
   ) {
-    const planned: Extract<ReturnType<typeof plannedFile>, { file: FileStats }>[] = [];
+    const planned: (Extract<ReturnType<typeof plannedFile>, { file: FileStats }> & {
+      recorded: StoredFileIdentity | undefined;
+    })[] = [];
     for (const entry of entries) {
+      const recorded = recordedFiles(entry);
       for (const file of entry.detail.files) {
         const item = plannedFile(entry, file, downloadPath, renamed);
         if (item instanceof ElysiaStatus) {
@@ -467,7 +470,7 @@ export function torrentMoves(
         if (renamed && item.sourceKey === item.targetKey) {
           continue;
         }
-        planned.push(item);
+        planned.push({ ...item, recorded: recorded.get(file.path) });
       }
     }
     return planned;
@@ -478,9 +481,16 @@ export function torrentMoves(
     {
       entry,
       file,
+      recorded,
       source,
       target,
-    }: { entry: Entry; file: FileStats; source: string; target: string },
+    }: {
+      entry: Entry;
+      file: FileStats;
+      recorded: StoredFileIdentity | undefined;
+      source: string;
+      target: string;
+    },
     staged: string,
   ) {
     const [existing, stored] = await Promise.all([storedFile(target), storedFile(source)]);
@@ -500,9 +510,9 @@ export function torrentMoves(
     if (!stored.isFile()) {
       return problem(409, { detail: `This path is not a file : ${source}` });
     }
-    if (entry.validateRetained && !recordedFile(entry, file.path, source)) {
+    if ((entry.validateRetained || !entry.storageClaimed) && !recordedFile(recorded, source)) {
       return problem(409, {
-        detail: `The file changed after this torrent was removed : ${source}. Locate the torrent's files before moving them.`,
+        detail: `This file is not the one that the torrent used : ${source}. Locate the torrent's files before moving them.`,
       });
     }
     if (stored.size < (file.downloaded ?? 0)) {

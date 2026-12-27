@@ -19,17 +19,20 @@ import type { TorrentQueue } from "./queue";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
-import type { StoragePaths, StorageReservations } from "./storage-paths";
-import { fileEvidence, storagePath } from "./storage-paths";
+import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
+import { deletionEvidence, recordedFiles, sameFileKeys, storagePath } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FilePriority } from "./types";
 
 const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
 
-function deletionDoubt(path: string, evidence: "changed" | "verified", other: Entry | undefined) {
+function deletionDoubt(path: string, evidence: FileEvidence, other: Entry | undefined) {
   if (other) {
     return `The file ${path} may belong to another torrent: ${torrentLabel(other.detail)}. Remove that torrent and keep its files, or remove this one and keep its files.`;
+  }
+  if (evidence === "unreadable") {
+    return `The file ${path} cannot be read. Restore access to it, or remove the torrent and keep its files.`;
   }
   return evidence === "changed"
     ? `The file ${path} changed since this torrent used it. Remove the torrent and keep its files.`
@@ -347,6 +350,8 @@ export function torrentControls(
   function deletableFiles(entry: Entry, shared: StorageReservations) {
     const { files, savePath } = entry.detail;
     const paths: { path: string; shared: boolean }[] = [];
+    const recorded = recordedFiles(entry);
+    const keysOf = sameFileKeys(shared);
     for (const file of files) {
       const key = storageKey(savePath, file.path);
       if (key instanceof ElysiaStatus) {
@@ -356,12 +361,14 @@ export function torrentControls(
       if (path instanceof ElysiaStatus) {
         return path;
       }
-      const evidence = entry.storageClaimed ? "verified" : fileEvidence(entry, file.path, path);
+      const evidence = deletionEvidence(entry, file, recorded.get(file.path), path);
       if (evidence === "none") {
         continue;
       }
-      const kept = shared.has(key);
-      const doubt = kept ? null : deletionDoubt(file.path, evidence, shared.unconfirmed(key));
+      const keys = keysOf(key);
+      const kept = keys.some((held) => shared.has(held));
+      const other = keys.map((held) => shared.unconfirmed(held)).find((held) => held);
+      const doubt = kept ? null : deletionDoubt(file.path, evidence, other);
       if (doubt) {
         return problem(409, { detail: doubt });
       }
@@ -383,6 +390,9 @@ export function torrentControls(
         detail:
           "The original storage is unavailable. Reconnect it before deleting files, or remove the torrent while keeping its data.",
       });
+    }
+    if (entry.storageClaimed) {
+      await inspectStorage(entry);
     }
     const shared = storageReservations(new Set([entry]));
     if (shared instanceof ElysiaStatus) {

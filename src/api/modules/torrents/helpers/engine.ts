@@ -108,7 +108,9 @@ function restoredEntry(
     metadata,
     operation: Promise.resolve(),
     storageClaimed,
-    storageFiles: stored.storageFiles ?? [],
+    storageFiles: (stored.storageFiles ?? []).filter(
+      ({ complete }) => complete || storageClaimed || stored.validateRetained !== undefined,
+    ),
     storageRoot: stored.storageRoot ?? null,
     torrent: null,
     validateRetained: stored.validateRetained ?? (storageClaimed && detail.files.length === 0),

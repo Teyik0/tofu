@@ -13,9 +13,10 @@ import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import { watchTrackers } from "./stats";
+import type { StoredFileIdentity } from "./storage";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { recordedFile, storagePath, storedFile } from "./storage-paths";
+import { recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -98,12 +99,12 @@ export function torrentStart(
     return client;
   }
 
-  function ownsExistingFile(entry: Entry, filePath: string, path: string) {
+  function ownsExistingFile(recorded: StoredFileIdentity | undefined, path: string) {
     // A missing file has no owner; other filesystem failures propagate to the metadata handler.
     if (!lstatSync(path, { throwIfNoEntry: false })) {
       return true;
     }
-    return recordedFile(entry, canonicalPath(filePath), path);
+    return recordedFile(recorded, path);
   }
 
   function storageCollision(entry: Entry, torrent: Torrent) {
@@ -111,6 +112,7 @@ export function torrentStart(
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
+    const recorded = recordedFiles(entry);
     for (const file of torrent.files) {
       const key = storageKey(entry.detail.savePath, file.path);
       if (key instanceof ElysiaStatus) {
@@ -127,7 +129,7 @@ export function torrentStart(
       if (entry.storageClaimed && !entry.validateRetained) {
         continue;
       }
-      if (!ownsExistingFile(entry, file.path, path)) {
+      if (!ownsExistingFile(recorded.get(canonicalPath(file.path)), path)) {
         return `A file already exists at ${canonicalPath(file.path)}. Choose another folder.`;
       }
     }
