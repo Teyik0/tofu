@@ -1,0 +1,19 @@
+tests/helpers/torrent-files.ts
+  s_68777b721ae51a::t_d61ecfd1dfbcfb 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e45f1d9fd699a66233666d23bc33eaf9a42b1ba9",
+  "prompts": {},
+  "sessions": {
+    "s_68777b721ae51a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0f73ca91-d89c-4e26-84b9-a970bad15160",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
