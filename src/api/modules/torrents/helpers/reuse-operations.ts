@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { lstatSync } from "node:fs";
 import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
@@ -62,14 +63,14 @@ function selectedSources(input: ReuseTorrentInput, plan: ReusePlan) {
   return { identities, selected };
 }
 
-function ownsFile({ detail }: Entry, identities: Set<string>) {
+function ownsFile({ detail }: Entry, selected: (stored: Stats) => boolean) {
   return detail.files.some((file) => {
     const path = storagePath(detail.savePath, file.path);
     if (path instanceof ElysiaStatus) {
       return false;
     }
     const observed = lstatSync(path, { throwIfNoEntry: false });
-    return observed !== undefined && identities.has(`${observed.dev}:${observed.ino}`);
+    return observed !== undefined && selected(observed);
   });
 }
 
@@ -256,11 +257,16 @@ export function reuseOperations(
   }
 
   function clearSharedMarks({ files }: ReuseJournal) {
-    const identities = new Set(files.map(({ dev, ino }) => `${dev}:${ino}`));
+    const inodes = new Set(files.map(({ ino }) => ino));
     for (const entry of state.entries.values()) {
       const unshared = Effect.runSync(
         Effect.result(
-          Effect.try(() => entry.readOnly && ownsFile(entry, identities) && !sharesFiles(entry)),
+          Effect.try(
+            () =>
+              entry.readOnly &&
+              ownsFile(entry, ({ ino }) => inodes.has(ino)) &&
+              !sharesFiles(entry),
+          ),
         ),
       );
       if (Result.isSuccess(unshared) && unshared.success) {
@@ -334,12 +340,15 @@ export function reuseOperations(
         });
   }
 
-  /** Marks torrents that own a selected file, including physical aliases, as shared data. */
-  function claimAliases(identities: Set<string>) {
-    const affected: Entry[] = [];
+  function sourceOwners(identities: Set<string>) {
+    const owners: Entry[] = [];
     for (const entry of state.entries.values()) {
       // An unreadable path of another torrent prevents establishing who owns the files.
-      const matching = Effect.runSync(Effect.result(Effect.try(() => ownsFile(entry, identities))));
+      const matching = Effect.runSync(
+        Effect.result(
+          Effect.try(() => ownsFile(entry, ({ dev, ino }) => identities.has(`${dev}:${ino}`))),
+        ),
+      );
       if (Result.isFailure(matching)) {
         return problem(409, { detail: "Unable to establish ownership of the selected files" });
       }
@@ -349,12 +358,10 @@ export function reuseOperations(
             detail: "A source file belongs to an incomplete or damaged torrent",
           });
         }
-        entry.readOnly = true;
-        save(entry);
-        affected.push(entry);
+        owners.push(entry);
       }
     }
-    return affected;
+    return owners;
   }
 
   /** Hard-links each selected source into the provisional root, checking identities on both sides. */
@@ -506,13 +513,14 @@ export function reuseOperations(
       controller: AbortController;
       directory: string;
       fingerprint: string;
+      owners: Entry[];
       plan: ReusePlan;
       progress: { journal: ReuseJournal | null };
       selected: SelectedSource[];
     },
     downloadPath: string,
   ) {
-    const { controller, directory, plan, progress, selected } = request;
+    const { controller, directory, owners, plan, progress, selected } = request;
     const root = yield* Effect.tryPromise(() => mkdtemp(join(downloadPath, ".tofu-seed-")));
     const rootIdentity = yield* Effect.tryPromise(() => storageRoot(root, null));
     const journal: ReuseJournal = {
@@ -539,6 +547,11 @@ export function reuseOperations(
         target: plan.id,
       })
       .run();
+    for (const entry of owners) {
+      entry.readOnly = true;
+      save(entry);
+    }
+    yield* Effect.tryPromise(() => Promise.all(owners.map((entry) => stop(entry))));
     const linked = yield* linkSources(root, directory, selected, journal, controller.signal);
     if (linked instanceof ElysiaStatus) {
       return linked;
@@ -669,11 +682,10 @@ export function reuseOperations(
       return planned;
     }
     // Include physical aliases outside the selected torrent, while unrelated transfers keep running.
-    const affected = claimAliases(planned.identities);
-    if (affected instanceof ElysiaStatus) {
-      return affected;
+    const owners = sourceOwners(planned.identities);
+    if (owners instanceof ElysiaStatus) {
+      return owners;
     }
-    await Promise.all(affected.map((entry) => stop(entry)));
     // Link and hashing failures are reported in the journal and returned as a conflict.
     const result = await Effect.runPromise(
       Effect.result(
@@ -684,6 +696,7 @@ export function reuseOperations(
             controller: transition.controller,
             directory: planned.directory,
             fingerprint,
+            owners,
             plan: planned.plan,
             progress,
             selected: planned.selected,
