@@ -6,6 +6,7 @@ import parseTorrent from "parse-torrent";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { addAgainAsVersion060, storedTorrent } from "../helpers/double-claim";
 import { waitFor } from "../helpers/poll";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
@@ -105,4 +106,64 @@ test("a removed torrent added again takes back its kept file when no other torre
     status: "seeding",
   });
   expect(await Bun.file(path).bytes()).toEqual(data);
+}, 60_000);
+
+async function doubleClaim(
+  app: Awaited<ReturnType<typeof application>>,
+  refused: Parameters<typeof addAgainAsVersion060>[3],
+) {
+  const server = await app.start();
+  const path = join(app.downloadPath, "Shared.bin");
+  const data = new Uint8Array(randomBytes(64 * 1024));
+  await Bun.write(path, data);
+  const added = await seedFile(server.client, path, "16384");
+  const row = storedTorrent(app.directory, added.id);
+  success(await server.client.torrents({ id: added.id }).delete({ deleteFiles: false }));
+  const owner = await seedFile(server.client, path, "65536");
+  await server.stop();
+  addAgainAsVersion060(app.directory, row, owner.id, refused);
+  return { addedId: added.id, data, ownerId: owner.id, path };
+}
+
+test.each([{ refused: "neither" as const }, { refused: "owner" as const }])(
+  "a file claimed twice by an earlier version survives both torrents, with $refused refused before",
+  async ({ refused }) => {
+    await using app = await application();
+    const { addedId, data, ownerId, path } = await doubleClaim(app, refused);
+    let server = await app.start();
+
+    async function expectBlocked(id: string, otherId: string) {
+      success(await server.client.torrents({ id }).resume.post());
+      const { error, status } = await settled(server.client, id);
+      expect(status).toBe("error");
+      expect(error).toContain("already used by another torrent: Shared.bin");
+      expect(error).toContain(otherId.slice(0, 8));
+      expect(await Bun.file(path).bytes()).toEqual(data);
+    }
+
+    await expectBlocked(addedId, ownerId);
+    await expectBlocked(ownerId, addedId);
+    await server.stop();
+    server = await app.start();
+    await expectBlocked(addedId, ownerId);
+    await expectBlocked(ownerId, addedId);
+    success(await server.client.torrents({ id: addedId }).delete({ deleteFiles: true }));
+    expect(await Bun.file(path).bytes()).toEqual(data);
+    success(await server.client.torrents({ id: ownerId }).resume.post());
+    expect(await settled(server.client, ownerId)).toMatchObject({
+      error: null,
+      progress: 1,
+      status: "seeding",
+    });
+  },
+  60_000,
+);
+
+test("a torrent that was only refused a file does not keep its owner from deleting it", async () => {
+  await using app = await application();
+  const { ownerId, path } = await doubleClaim(app, "added again");
+  const { client } = await app.start();
+  expect(await settled(client, ownerId)).toMatchObject({ error: null, status: "seeding" });
+  success(await client.torrents({ id: ownerId }).delete({ deleteFiles: true }));
+  expect(await Bun.file(path).exists()).toBe(false);
 }, 60_000);
