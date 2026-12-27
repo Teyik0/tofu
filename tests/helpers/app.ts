@@ -106,6 +106,11 @@ export async function application(options?: {
         return streams.join("\n");
       })();
       let stopped = false;
+      async function kill() {
+        stopped = true;
+        child.kill("SIGKILL");
+        await child.exited;
+      }
       async function stop() {
         if (stopped) {
           return;
@@ -169,7 +174,7 @@ export async function application(options?: {
             }
           },
         }).api;
-        return { child, client, stop, url };
+        return { child, client, kill, stop, url };
       } catch (error) {
         if (child.exitCode === null && process.platform === "win32") {
           // A startup that never listens prints no error: report every native thread stack.
