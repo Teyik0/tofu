@@ -1,3 +1,4 @@
+import { dlopen, FFIType } from "bun:ffi";
 import type { Stats } from "node:fs";
 import { createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, rename, rm } from "node:fs/promises";
@@ -55,11 +56,36 @@ export function fileErrorCode(cause: unknown) {
 export async function syncPath(path: string, flags: "r" | "r+") {
   await using handle = await open(path, flags);
   await handle.sync();
+  const { dev } = await handle.stat();
+  return { dev, path };
+}
+
+const fullSyncCommand = 51;
+
+const macOS =
+  process.platform === "darwin"
+    ? dlopen("libSystem.B.dylib", {
+        fcntl: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
+      }).symbols
+    : null;
+
+async function emptyDriveCache(path: string) {
+  await using handle = await open(path, "r");
+  macOS?.fcntl(handle.fd, fullSyncCommand);
 }
 
 export async function syncFolders(folders: string[]) {
-  if (process.platform !== "win32") {
-    await Promise.allSettled(folders.map((path) => syncPath(path, "r")));
+  if (process.platform === "win32") {
+    return;
+  }
+  const synced = await Promise.allSettled(folders.map((path) => syncPath(path, "r")));
+  if (macOS) {
+    const drives = new Map(
+      synced.flatMap((result) =>
+        result.status === "fulfilled" ? [[result.value.dev, result.value.path] as const] : [],
+      ),
+    );
+    await Promise.allSettled([...drives.values()].map(emptyDriveCache));
   }
 }
 

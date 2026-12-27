@@ -9,6 +9,7 @@ import { ElysiaStatus, problem } from "elysia";
 import type * as v from "valibot";
 
 import { operationReceipts, torrentDestinations } from "../../../../db/schema";
+import { durableTransaction } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type {
   Destination,
@@ -1303,7 +1304,7 @@ export function torrentMoves(
     yield* Effect.try({
       catch: (cause) => cause,
       try: () =>
-        db.transaction((tx) => {
+        durableTransaction(db, (tx) => {
           tx.update(operationReceipts)
             .set({ result: JSON.stringify({ ...journal, committed: true }) })
             .where(eq(operationReceipts.id, moveId))

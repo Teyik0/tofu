@@ -7,6 +7,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { operationReceipts } from "../../../../db/schema";
+import { durableTransaction } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { DetachJournal } from "../model";
 import type { EngineContext, Entry } from "./entries";
@@ -368,7 +369,7 @@ export function torrentVerification(
     entry.storageRoot = rootIdentity;
     entry.storageFiles = [];
     entry.readOnly = false;
-    db.transaction((tx) => {
+    durableTransaction(db, (tx) => {
       save(entry, tx);
       tx.update(operationReceipts)
         .set({ result: JSON.stringify({ ...journal, committed: true }) })

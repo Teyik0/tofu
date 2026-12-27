@@ -17,6 +17,16 @@ export type DatabaseInstance = ReturnType<typeof drizzle>;
 export type DatabaseTransaction = Parameters<Parameters<DatabaseInstance["transaction"]>[0]>[0];
 export type DatabaseConnection = DatabaseInstance | DatabaseTransaction;
 
+export function durableTransaction(
+  db: DatabaseInstance,
+  commit: (transaction: DatabaseTransaction) => void,
+) {
+  using restored = new DisposableStack();
+  restored.defer(() => db.run(sql`PRAGMA fullfsync = OFF`));
+  db.run(sql`PRAGMA fullfsync = ON`);
+  db.transaction(commit);
+}
+
 export class Database extends Context.Service<Database, DatabaseInstance>()("tofu/database") {}
 
 export const databaseLayer = Layer.effect(
@@ -33,7 +43,8 @@ export const databaseLayer = Layer.effect(
       db.run(sql`PRAGMA busy_timeout = 5000`);
       db.run(sql`PRAGMA journal_mode = WAL`);
       db.run(sql`PRAGMA synchronous = FULL`);
-      db.run(sql`PRAGMA fullfsync = ON`);
+      db.run(sql`PRAGMA checkpoint_fullfsync = ON`);
+      db.run(sql`PRAGMA wal_checkpoint(FULL)`);
       const bundledMigrations = join(import.meta.dir, "drizzle");
       migrate(db, {
         migrationsFolder: existsSync(bundledMigrations)
