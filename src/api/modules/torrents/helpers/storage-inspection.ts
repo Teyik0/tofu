@@ -49,10 +49,9 @@ function verificationOutcome(torrent: Torrent) {
 
 async function onlyInPartsFile(
   { files, id, savePath }: TorrentDetail,
-  missing: TorrentDetail["files"][number],
   before: StoredFileIdentity | undefined,
 ) {
-  if (before || missing.progress === 1) {
+  if (before) {
     return false;
   }
   const paths = files.map((file) => file.path);
@@ -87,7 +86,7 @@ export function storageInspection(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (!stored) {
-        if (!(await onlyInPartsFile(detail, file, before))) {
+        if (!(await onlyInPartsFile(detail, before))) {
           missing.push(file.path);
         }
         continue;

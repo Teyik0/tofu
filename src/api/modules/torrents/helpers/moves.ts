@@ -719,7 +719,7 @@ export function torrentMoves(
       });
     }
     if (!stored) {
-      if (file.progress !== 1 && (inPartsFile || file.priority === "skip")) {
+      if (inPartsFile || (file.priority === "skip" && file.progress !== 1)) {
         return null;
       }
       if ((file.downloaded ?? 0) > 0 || (file.progress === 1 && file.length > 0)) {
@@ -772,7 +772,12 @@ export function torrentMoves(
       detail.id,
       detail.files.map((file) => file.path),
     );
-    if (detail.files.every((file) => file.length === 0 || file.progress === 1)) {
+    const written = detail.files.every(
+      (file) =>
+        file.length === 0 ||
+        (file.progress === 1 && existsSync(join(detail.savePath, ...file.path.split("/")))),
+    );
+    if (written) {
       return {
         files: [],
         found: found.length > 0,
@@ -822,7 +827,12 @@ export function torrentMoves(
       entries.map((entry) => plannedPartsFiles(entry, downloadPath, staging, renamed)),
     );
     const partial = new Set(
-      entries.flatMap((entry, index) => (partsFiles[index]?.found ? entry.detail.files : [])),
+      entries.flatMap(({ detail, storageFiles }, index) => {
+        const recorded = new Set(storageFiles.map((file) => file.path));
+        return partsFiles[index]?.found
+          ? detail.files.filter((file) => file.priority === "skip" || !recorded.has(file.path))
+          : [];
+      }),
     );
     const files = await Promise.all(
       planned.map((item, index) =>

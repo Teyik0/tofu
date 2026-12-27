@@ -149,8 +149,8 @@ test("a partial selection moves with its shared pieces and finishes in the final
   await using seed = await application();
   const owner = await seed.start();
   const folder = join(seed.downloadPath, "Season");
-  const episodes = ["Episode 1.mkv", "Episode 2.mkv"].map((name, index) => ({
-    bytes: Buffer.alloc(70_000, index + 1),
+  const episodes = ["Episode 1.mkv", "Episode 1.nfo", "Episode 2.mkv"].map((name, index) => ({
+    bytes: Buffer.alloc(name.endsWith(".nfo") ? 100 : 70_000, index + 1),
     name,
   }));
   await Promise.all(episodes.map(({ bytes, name }) => Bun.write(join(folder, name), bytes)));
@@ -187,6 +187,9 @@ test("a partial selection moves with its shared pieces and finishes in the final
   );
   success(
     await server.client.torrents({ id: infoHash }).files({ index: "1" }).put({ priority: "skip" }),
+  );
+  success(
+    await server.client.torrents({ id: infoHash }).files({ index: "2" }).put({ priority: "skip" }),
   );
   const { port } = success(await owner.client.host.get()).session;
   success(await server.client.torrents({ id: infoHash }).resume.post());
@@ -227,6 +230,12 @@ test("a partial selection moves with its shared pieces and finishes in the final
       .files({ index: "1" })
       .put({ priority: "normal" }),
   );
+  success(
+    await server.client
+      .torrents({ id: infoHash })
+      .files({ index: "2" })
+      .put({ priority: "normal" }),
+  );
   const selected = await waitFor(
     async () => success(await server.client.torrents({ id: infoHash }).get()),
     (torrent) => torrent.error !== null || torrent.status === "downloading",
@@ -237,8 +246,11 @@ test("a partial selection moves with its shared pieces and finishes in the final
     async () => success(await server.client.torrents({ id: infoHash }).get()),
     (torrent) => torrent.progress === 1 && torrent.status === "seeding",
   );
-  expect(await bytesOf(join(library, "Renamed season", "Episode 2.mkv"))).toEqual(
+  expect(await bytesOf(join(library, "Renamed season", "Episode 1.nfo"))).toEqual(
     Array.from(episodes[1]?.bytes ?? []),
+  );
+  expect(await bytesOf(join(library, "Renamed season", "Episode 2.mkv"))).toEqual(
+    Array.from(episodes[2]?.bytes ?? []),
   );
   const foreign = Buffer.concat([Buffer.alloc(4), Buffer.alloc(20, 7), Buffer.alloc(64, 1)]);
   const foreignPath = join(library, `.zigtorrent-${"07".repeat(20)}.parts`);
