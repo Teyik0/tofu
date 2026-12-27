@@ -356,6 +356,12 @@ export async function openTorrentEngine(
       return;
     }
     state.closed = true;
+    clearInterval(state.timer);
+    for (const entry of state.entries.values()) {
+      summarizeTorrent(entry);
+    }
+    state.lastClockPersistAt = 0;
+    persistence.checkpoint();
     if (state.reuseTransition) {
       state.reuseTransition.controller.abort();
       await state.reuseTransition.done;
@@ -363,7 +369,6 @@ export async function openTorrentEngine(
     transfers.cancelRanges();
     await using lifetime = new AsyncDisposableStack();
     lifetime.defer(network.closeNetwork);
-    clearInterval(state.timer);
     if (state.telemetryTimer) {
       clearTimeout(state.telemetryTimer);
     }
