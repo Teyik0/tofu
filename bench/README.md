@@ -19,6 +19,8 @@ on normal pull requests. Start it manually once the workflow is on the default b
 | `sdk`                  | `[bench sdk=<commit or URL>]` | Another engine: a zigtorrent commit, or an SDK tarball URL |
 
 `diagnose` explains a result and never measures one: profiling slows Tofu down.
+A zigtorrent commit is built on the runner with the same `ReleaseSafe` setting as the published addon. The report names the
+engine that was measured.
 
 Every job uploads its raw samples as `bench-results-<name>`, and the final job uploads the merged
 report. To rebuild the tables from downloaded artifacts:

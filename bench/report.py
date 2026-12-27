@@ -107,10 +107,12 @@ def report(documents):
              "`[n of m]` marks a value that only some samples reached.", ""]
     for document in documents:
         host = document["environment"]
+        engine = host["tofu"]["zigtorrent_sdk"]
+        engine = engine if engine.startswith("https://") else engine[:12]
         lines.append(
             f"- {', '.join(document['cases'])}: {host['cpu_model']}, {host['cpu_count']} vCPU, {host['image']}, "
             f"Linux {host['kernel']}, commit `{(host['commit'] or 'local')[:12]}`, "
-            f"Tofu {host['tofu']['version']} with zigtorrent SDK {host['tofu']['zigtorrent_sdk']}, "
+            f"Tofu {host['tofu']['version']} with zigtorrent SDK {engine}, "
             f"profile {document['profile']}, "
             f"RTT {', '.join(f'{value} ms' for value in document['rtt_ms'].values())}"
         )
