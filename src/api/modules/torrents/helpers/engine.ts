@@ -226,7 +226,7 @@ export async function openTorrentEngine(
   const storageParts = { paths, persistence, queue, storage, telemetry, transfers };
   const moves = torrentMoves(ctx, storageParts);
   const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
-  const controls = torrentControls(ctx, storageParts);
+  const controls = torrentControls(ctx, { ...storageParts, moves });
   const verification = torrentVerification(ctx, storageParts);
   const reads = fileReads(ctx, { persistence, storage, transfers });
   const adding = torrentAdd(ctx, { moves, network, paths, persistence, queue });

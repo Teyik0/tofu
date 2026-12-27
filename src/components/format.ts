@@ -99,7 +99,7 @@ const storageLabels: { [Kind in TorrentStorageIssue["kind"]]: string } = {
   "no-space": "Disk full",
   "permission-denied": "Storage access denied",
   "storage-unavailable": "Storage unavailable",
-  "unfinished-operation": "Unfinished move",
+  "unfinished-operation": "Unfinished file operation",
 };
 
 export function repairLabel({ kind }: Pick<TorrentStorageIssue, "kind">) {

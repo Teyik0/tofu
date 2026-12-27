@@ -60,7 +60,16 @@ function commitJournal(
   })();
 }
 
-export async function committedMove(directory: string, ids: string[]) {
+export function receiptUpdates(directory: string, allowed: boolean) {
+  using database = databaseOf(directory);
+  database.run(
+    allowed
+      ? "DROP TRIGGER refuse_receipts"
+      : "CREATE TRIGGER refuse_receipts BEFORE UPDATE ON operation_receipts BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+  );
+}
+
+export async function interruptedMove(directory: string, ids: string[], committed = true) {
   using database = databaseOf(directory);
   const savePath = join(directory, "moved");
   await mkdir(savePath, { recursive: true });
@@ -80,8 +89,8 @@ export async function committedMove(directory: string, ids: string[]) {
   const files = moved.map(({ file }) => file);
   commitJournal(
     database,
-    { kind: "move", result: { committed: true, files, staging }, target: "default" },
-    moved,
+    { kind: "move", result: { committed, files, staging }, target: "default" },
+    committed ? moved : [],
     savePath,
   );
   return files;

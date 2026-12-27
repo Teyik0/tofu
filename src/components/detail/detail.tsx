@@ -117,7 +117,10 @@ export const Detail = memo(function DetailView({
               <AlertDescription className="[&_p]:mb-0!">
                 <p>{torrent.error}</p>
                 {manage && host?.storageIssue ? (
-                  <ul className="mt-1 font-mono text-[11px]">
+                  <ul
+                    aria-label={unfinished ? "Listed files" : undefined}
+                    className="mt-1 font-mono text-[11px]"
+                  >
                     {host.storageIssue.paths.slice(0, LISTED_PATHS).map((path) => (
                       <li className="break-all" key={path}>
                         {path}
@@ -130,8 +133,8 @@ export const Detail = memo(function DetailView({
                 ) : null}
                 {manage && unfinished ? (
                   <p>
-                    This torrent stays stopped and every copy is kept. Restore the original file or
-                    folder and retry, or remove the torrent without deleting its files.
+                    Until then this torrent stays stopped and Tofu keeps every copy. You can also
+                    remove the torrent: its files stay on disk.
                   </p>
                 ) : null}
                 {manage && torrent.storageIssue && !unfinished && torrent.status === "paused" ? (
