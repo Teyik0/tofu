@@ -111,6 +111,9 @@ class Client:
     def cwd(self):
         return None
 
+    def application_errors(self):
+        return []
+
     def environment(self):
         home = self.state / "home"
         home.mkdir(exist_ok=True)
@@ -189,6 +192,21 @@ class Tofu(Client):
     def finish_library(self):
         self.json("POST", "/api/bulk", {"action": "resume"}, 900)
 
+    def application_errors(self):
+        """The first errors that Tofu wrote to its own log, which holds consecutive JSON objects."""
+        found, decoder = [], json.JSONDecoder()
+        for path in sorted((self.state / "data").rglob("logs/*")):
+            text = path.read_text(errors="replace").strip() if path.is_file() else ""
+            while text.startswith("{") and len(found) < 5:
+                try:
+                    event, end = decoder.raw_decode(text)
+                except ValueError:
+                    break
+                text = text[end:].lstrip()
+                if event.get("level") == "error":
+                    found.append(json.dumps(event)[:1500])
+        return found
+
     def problems(self):
         return [
             {"error": row["error"], "issue": row["storageIssue"] and row["storageIssue"]["kind"],
@@ -224,8 +242,7 @@ class QBittorrent(Client):
     binary = "BENCH_QBITTORRENT"
 
     def command(self):
-        return [os.environ[self.binary], f"--profile={self.state}", f"--webui-port={self.port}",
-                "--confirm-legal-notice"]
+        return [os.environ[self.binary], f"--profile={self.state}", f"--webui-port={self.port}"]
 
     def start(self, timeout=60):
         config = self.state / "qBittorrent/config/qBittorrent.conf"

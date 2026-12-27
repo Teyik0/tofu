@@ -246,7 +246,7 @@ def imports(bench, client, case, _repetition, sample):
     sample["load"]["seconds"] = round(time.monotonic() - started, 2)
     hashes = [item.info_hash for item in torrents]
     sample["ready"] = follow(client, bench.tracker, hashes, started, bench.plan["plateau"], bench.plan["limit"])
-    sample["problems"] = client.problems()
+    sample |= {"application_errors": client.application_errors(), "problems": client.problems()}
 
 
 def seeding(bench, client, case, repetition, sample):
@@ -262,7 +262,7 @@ def seeding(bench, client, case, repetition, sample):
     client.finish_library()
     sample["load"]["seconds"] = round(time.monotonic() - started, 2)
     sample["ready"] = follow(client, bench.tracker, hashes, started, plan["plateau"], plan["limit"])
-    sample["problems"] = client.problems()[:40]
+    sample |= {"application_errors": client.application_errors(), "problems": client.problems()[:40]}
     time.sleep(plan["rest"])
     sample["idle"] = idle(client, plan["idle"])
     sample["latency"] = latency(client, plan["requests"])
