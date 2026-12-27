@@ -2,6 +2,7 @@ tests/helpers/torrent-files.ts
   s_54826580f867cf::t_a825ff624a7f6e 1-44
 tests/torrents/linked-folder.test.ts
   s_54826580f867cf::t_4be550052c00ff 1-91
+  s_54826580f867cf::t_e2c0b91022a955 1-91
 ---
 {
   "schema_version": "authorship/3.0.0",
