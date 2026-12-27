@@ -56,7 +56,7 @@ export function RemoveTorrentModal({ modal, close, data, done }: OperationProps<
       variant="destructive"
     >
       {several ? (
-        <TorrentNames torrents={torrents} />
+        <TorrentNames kept={held} torrents={[...held, ...deletable]} />
       ) : (
         <p className="wrap-anywhere">
           Remove <strong>{modal.torrents[0]?.name}</strong> from Tofu?
