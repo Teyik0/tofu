@@ -15,14 +15,15 @@ export function useBulkSubmission(
   const submission = useModalSubmission(done, close);
   const [failures, setFailures] = useState<LibraryReport["failures"]>([]);
   const live = new Map(data.torrents.map((torrent) => [torrent.id, torrent]));
-  const torrents = selected.flatMap(({ addedAt, id }) => {
+  const remaining = selected.flatMap(({ addedAt, id }) => {
     const torrent = live.get(id);
     return torrent?.addedAt === addedAt ? [torrent] : [];
   });
+  const torrents = remaining.length > 0 ? remaining : selected;
   const submit = (action: () => BulkAction, succeeded?: () => void) =>
     submission.submit(async () => {
       setFailures([]);
-      if (torrents.length === 0) {
+      if (remaining.length === 0) {
         throw new Error(
           "Nothing was changed: the selected torrents were removed or added again meanwhile. Close this dialog and select them again.",
         );

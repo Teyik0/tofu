@@ -450,13 +450,13 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
                     {activeDestination === null ? (
                       <>
                         {SEPARATOR}
-                        <span className="max-w-[35%] shrink-0 truncate" title={destinationName}>
+                        <span className="max-w-[35%] min-w-0 truncate" title={destinationName}>
                           {destinationName ?? "—"}
                         </span>
                       </>
                     ) : null}
                     {SEPARATOR}
-                    <span className="min-w-0 truncate font-mono tabular-nums">
+                    <span className="min-w-0 shrink-[100] truncate font-mono tabular-nums">
                       {torrent.downloaded === null || torrent.progress === 1
                         ? bytes(torrent.length)
                         : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}
@@ -507,7 +507,9 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
               {torrent.storageIssue ? (
                 <>
                   <b className="text-destructive font-semibold">Repair</b>
-                  <small className="max-w-full truncate">{torrentStatusLabel(torrent)}</small>
+                  <small className="max-w-full truncate @max-[420px]/library:hidden">
+                    {torrentStatusLabel(torrent)}
+                  </small>
                 </>
               ) : torrent.status === "error" ? (
                 <b className="text-destructive font-semibold">Error</b>
