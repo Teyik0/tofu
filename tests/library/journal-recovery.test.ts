@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import {
-  committedDetach,
+  interruptedDetach,
   interruptedMove,
   journalStatuses,
   markShared,
@@ -140,7 +140,7 @@ test("removing the last torrent held by an operation closes it without deleting 
   await using source = await peer();
   await using app = await application();
   await downloaded(app, [source]);
-  const { source: shared, target } = await committedDetach(app.directory, source.id);
+  const { source: shared, target } = await interruptedDetach(app.directory, source.id);
   await replacedByStranger(shared);
 
   let server = await app.start();
@@ -338,7 +338,7 @@ test("a separation interrupted after its last deletion finishes at the next star
   await using source = await peer();
   await using app = await application();
   await downloaded(app, [source]);
-  const { source: shared, target } = await committedDetach(app.directory, source.id);
+  const { source: shared, target } = await interruptedDetach(app.directory, source.id);
   await rm(shared);
 
   const server = await app.start();
@@ -367,7 +367,7 @@ test("interrupted operations finish on a volume that returned with another devic
   await using app = await application();
   await downloaded(app, [moving, separating]);
   const [moved] = await interruptedMove(app.directory, [moving.id]);
-  const separated = await committedDetach(app.directory, separating.id);
+  const separated = await interruptedDetach(app.directory, separating.id);
   if (!moved) {
     throw new Error("The move must relocate the torrent");
   }
@@ -510,7 +510,7 @@ test.skipIf(process.platform === "win32")(
     const folder = join(app.downloadPath, "Locked");
     const extra = join("Locked", "extra.bin");
     await Bun.write(join(folder, "extra.bin"), "shared");
-    await committedDetach(app.directory, source.id, [extra]);
+    await interruptedDetach(app.directory, source.id, { extra: [extra] });
     await chmod(folder, 0);
     const server = await app.start();
     await expectHeld(server, source);
