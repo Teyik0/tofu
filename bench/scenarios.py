@@ -107,7 +107,7 @@ def tally(values):
 def follow(client, tracker, hashes, started, plateau, limit):
     """Watches the client's own claims and the tracker until both stop moving."""
     seen, series, best, moved = set(), [], (-1, -1, -1), time.monotonic()
-    ready_at = announced_at = None
+    ready_at = announced_at = settled_at = None
     while True:
         states = client.states()
         now = tracker.announced(hashes)
@@ -120,6 +120,8 @@ def follow(client, tracker, hashes, started, plateau, limit):
         if len(now) == len(hashes) and announced_at is None:
             announced_at = elapsed
         settled = sum(state not in client.pending_states for state in states)
+        if settled == len(hashes) and settled_at is None:
+            settled_at = elapsed
         reached = (max(best[0], ready), max(best[1], len(seen)), max(best[2], settled))
         if reached != best:
             best, moved = reached, time.monotonic()
@@ -127,6 +129,7 @@ def follow(client, tracker, hashes, started, plateau, limit):
             return {
                 "all_announced_s": announced_at,
                 "all_ready_s": ready_at,
+                "all_settled_s": settled_at,
                 "announced_ever": len(seen),
                 "announced_now": len(now),
                 "last_progress_s": round(moved - started, 2),

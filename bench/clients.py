@@ -127,6 +127,7 @@ class Tofu(Client):
     stop_signal = signal.SIGINT
     latency_paths = {"state": "/api/state?detail=false", "state_with_detail": "/api/state"}
     primary_latency = "state"
+    root = "BENCH_TOFU_ROOT"
 
     def command(self):
         flags = []
@@ -142,7 +143,7 @@ class Tofu(Client):
         return [os.environ["BENCH_BUN"], *flags, ".furin/build/bun/server.js"]
 
     def cwd(self):
-        return os.environ["BENCH_TOFU_ROOT"]
+        return os.environ[self.root]
 
     def environment(self):
         return {
@@ -242,6 +243,12 @@ class Tofu(Client):
         if row["error"]:
             raise ClientError(f"Torrent error: {row['error']}")
         return row["progress"], row["status"] == "seeding", row["peers"]
+
+
+class BaseTofu(Tofu):
+    """Another build of Tofu, measured on the same machine to show what a change does."""
+
+    name, root = "tofu-base", "BENCH_TOFU_BASE_ROOT"
 
 
 class QBittorrent(Client):
@@ -350,4 +357,4 @@ class PackagedQBittorrent(QBittorrent):
     name, binary = "qbittorrent-ubuntu", "BENCH_QBITTORRENT_UBUNTU"
 
 
-CLIENTS = {item.name: item for item in (Tofu, QBittorrent, PackagedQBittorrent)}
+CLIENTS = {item.name: item for item in (Tofu, BaseTofu, QBittorrent, PackagedQBittorrent)}

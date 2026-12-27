@@ -2,17 +2,21 @@ name: Benchmark
 
 # Never part of the normal checks. A manual run needs this file on the default branch; until then,
 # pushes to bench/** run the smoke profile. The head commit's message can change that with
-# [bench full] or [bench diagnose], [bench cases=...] and [bench sdk=...], like the inputs below.
+# [bench full], [bench diagnose] or [bench compare], [bench cases=...], [bench base=...] and
+# [bench sdk=...], like the inputs below.
 on:
   workflow_dispatch:
     inputs:
       profile:
         description: Measurement profile
         type: choice
-        options: [full, smoke, diagnose]
+        options: [full, smoke, diagnose, compare]
         default: full
       cases:
         description: Comma-separated cases, or prefixes ending in *; empty runs the whole profile
+        type: string
+      base:
+        description: Full commit of the other Tofu build, for the compare profile
         type: string
       sdk:
         description: Another engine, as an SDK tarball URL or a zigtorrent commit; empty uses the locked one
@@ -37,6 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
+      base: ${{ steps.plan.outputs.base }}
       profile: ${{ steps.plan.outputs.profile }}
       matrix: ${{ steps.plan.outputs.matrix }}
       sdk: ${{ steps.plan.outputs.sdk }}
@@ -47,12 +52,19 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
           REQUESTED: ${{ inputs.profile }}
           CASES: ${{ inputs.cases }}
+          BASE: ${{ inputs.base }}
           SDK: ${{ inputs.sdk }}
         run: |
           profile="${REQUESTED:-smoke}"
-          if [[ "$MESSAGE" =~ \[bench\ (full|diagnose)\] ]]; then profile="${BASH_REMATCH[1]}"; fi
+          if [[ "$MESSAGE" =~ \[bench\ (full|diagnose|compare)\] ]]; then profile="${BASH_REMATCH[1]}"; fi
           if [[ "$MESSAGE" =~ \[bench\ cases=([^]]+)\] ]]; then CASES="${BASH_REMATCH[1]}"; fi
           if [[ "$MESSAGE" =~ \[bench\ sdk=([^]]+)\] ]]; then SDK="${BASH_REMATCH[1]}"; fi
+          if [[ "$MESSAGE" =~ \[bench\ base=([^]]+)\] ]]; then BASE="${BASH_REMATCH[1]}"; fi
+          if [[ "$profile" == compare && ! "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "The compare profile needs the full commit of the other build" >&2
+            exit 1
+          fi
+          if [[ "$profile" != compare ]]; then BASE=""; fi
           if [[ -n "$SDK" && ! "$SDK" =~ ^(https://[^[:space:]]+|[0-9a-f]{40})$ ]]; then
             echo "The SDK must be an https URL or a full zigtorrent commit" >&2
             exit 1
@@ -60,6 +72,12 @@ jobs:
           if [[ "$profile" == diagnose ]]; then CASES="${CASES:-seeding-*}"; fi
           if [[ -n "$CASES" ]]; then
             matrix="$(jq -n --arg cases "$CASES" '[{name: "selected", cases: $cases}]')"
+          elif [[ "$profile" == compare ]]; then
+            matrix='[
+              {"name":"seeding-100","cases":"seeding-100,import-*"},
+              {"name":"seeding-300","cases":"seeding-300"},
+              {"name":"seeding-1000","cases":"seeding-1000"}
+            ]'
           elif [[ "$profile" == full ]]; then
             matrix='[
               {"name":"seeding-100","cases":"seeding-100,import-*"},
@@ -81,6 +99,7 @@ jobs:
             ]'
           fi
           echo "profile=$profile" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "sdk=$SDK" >> "$GITHUB_OUTPUT"
           echo "matrix=$(jq -c . <<< "$matrix")" >> "$GITHUB_OUTPUT"
 
@@ -149,10 +168,26 @@ jobs:
         run: |
           tar --zstd -cf "$RUNNER_TEMP/tofu-server.tar.zst" package.json .furin/build node_modules
 
+      - name: Build and pack the other server
+        if: steps.plan.outputs.base != ''
+        env:
+          BASE: ${{ steps.plan.outputs.base }}
+        run: |
+          git fetch -q --depth 1 origin "$BASE"
+          git worktree add -q "$RUNNER_TEMP/base" FETCH_HEAD
+          cd "$RUNNER_TEMP/base"
+          bun install --frozen-lockfile
+          bun run setup
+          bun run codegen
+          NODE_ENV=production bun --bun furin build --target bun
+          rm -rf node_modules
+          bun install --frozen-lockfile --production --ignore-scripts
+          tar --zstd -cf "$RUNNER_TEMP/tofu-base-server.tar.zst" package.json .furin/build node_modules
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tofu-server
-          path: ${{ runner.temp }}/tofu-server.tar.zst
+          path: ${{ runner.temp }}/tofu-*server.tar.zst
           compression-level: 0
           if-no-files-found: error
           retention-days: 7
@@ -189,9 +224,14 @@ jobs:
           chmod +x "$RUNNER_TEMP/qbittorrent-nox"
           mkdir "$RUNNER_TEMP/tofu"
           tar --zstd -xf "$RUNNER_TEMP/tofu-server.tar.zst" -C "$RUNNER_TEMP/tofu"
+          if [[ -f "$RUNNER_TEMP/tofu-base-server.tar.zst" ]]; then
+            mkdir "$RUNNER_TEMP/tofu-base"
+            tar --zstd -xf "$RUNNER_TEMP/tofu-base-server.tar.zst" -C "$RUNNER_TEMP/tofu-base"
+          fi
 
       - name: Measure
         env:
+          BENCH_BASE: ${{ needs.build.outputs.base }}
           BENCH_CASES: ${{ matrix.cases }}
           BENCH_NAME: ${{ matrix.name }}
           BENCH_PROFILE: ${{ needs.build.outputs.profile }}
@@ -201,9 +241,10 @@ jobs:
           export BENCH_QBITTORRENT="$RUNNER_TEMP/qbittorrent-nox"
           export BENCH_QBITTORRENT_UBUNTU=/usr/bin/qbittorrent-nox
           export BENCH_TOFU_ROOT="$RUNNER_TEMP/tofu"
+          export BENCH_TOFU_BASE_ROOT="$RUNNER_TEMP/tofu-base"
           mkdir -p bench-results
           sudo /usr/bin/python3 bench/system.py
-          sudo --preserve-env=BENCH_BUN,BENCH_QBITTORRENT,BENCH_QBITTORRENT_UBUNTU,BENCH_SDK,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \
+          sudo --preserve-env=BENCH_BASE,BENCH_BUN,BENCH_QBITTORRENT,BENCH_QBITTORRENT_UBUNTU,BENCH_SDK,BENCH_TOFU_BASE_ROOT,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \
             bash -c 'ulimit -n 65536; exec nsenter --net=/run/netns/bench-client /usr/bin/python3 -u bench/run.py "$@"' bench \
             --profile "$BENCH_PROFILE" --cases "$BENCH_CASES" --output "bench-results/results-$BENCH_NAME.json"
 

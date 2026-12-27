@@ -33,6 +33,7 @@ SEEDING = [
     ("Restart until API answers, s", "restart.api_s", 1),
     ("Restart until all listed, s", "restart.listed_s", 1),
     ("Restart until all claimed ready, s", "restart.all_ready_s", 1),
+    ("Restart until none is pending, s", "restart.all_settled_s", 1),
     ("Restart until all announced, s", "restart.all_announced_s", 1),
     ("Announced after restart", "restart.announced_now", 0),
 ]
@@ -49,10 +50,11 @@ TRANSFER = [
     ("Peers' share of their CPUs", "peers_cpu_share", 2),
 ]
 COLUMNS = [
+    ("tofu-base", "defaults"),
     ("tofu", "defaults"), ("qbittorrent", "defaults"), ("tofu", "tuned"), ("qbittorrent", "tuned"),
     ("qbittorrent-ubuntu", "tuned"),
 ]
-PRIMARY = {"tofu": "state"}
+PRIMARY = {"tofu": "state", "tofu-base": "state"}
 
 
 def read(sample, path):
@@ -112,7 +114,8 @@ def report(documents):
         lines.append(
             f"- {', '.join(document['cases'])}: {host['cpu_model']}, {host['cpu_count']} vCPU, {host['image']}, "
             f"Linux {host['kernel']}, commit `{(host['commit'] or 'local')[:12]}`, "
-            f"Tofu {host['tofu']['version']} with zigtorrent SDK {engine}, "
+            + (f"compared with `{host['base'][:12]}`, " if host.get("base") else "")
+            + f"Tofu {host['tofu']['version']} with zigtorrent SDK {engine}, "
             f"profile {document['profile']}, "
             f"RTT {', '.join(f'{value} ms' for value in document['rtt_ms'].values())}"
         )

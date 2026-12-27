@@ -41,6 +41,11 @@ PLANS["diagnose"] = {
     **PLANS["full"], "sizes": [1000], "warmups": 0, "clients": [("tofu", "defaults")],
     "repetitions": {"download": 1, "import": 1, "seeding": 1, "upload": 1},
 }
+# Two builds of Tofu on one machine: what a change does, without qBittorrent.
+PLANS["compare"] = {
+    **PLANS["full"], "sizes": [100, 300, 1000], "restart": True,
+    "clients": [("tofu-base", "defaults"), ("tofu", "defaults")],
+}
 ORDER = [("tofu", "defaults"), ("qbittorrent", "defaults"), ("tofu", "tuned"), ("qbittorrent", "tuned")]
 CONTROL = [("qbittorrent-ubuntu", "tuned")]
 
@@ -50,7 +55,7 @@ def cases(plan):
     table = {}
     for size in plan["sizes"]:
         table[f"seeding-{size}"] = {
-            "scenario": "seeding", "torrents": size, "rtt_ms": 0, "restart": size == max(plan["sizes"]),
+            "scenario": "seeding", "torrents": size, "rtt_ms": 0, "restart": plan.get("restart") or size == max(plan["sizes"]),
         }
     table[f"import-{plan['import']}"] = {
         "scenario": "import", "torrents": plan["import"], "rtt_ms": 0,
@@ -79,6 +84,7 @@ def environment(cpus):
     ).stdout.splitlines()
     root = Path(os.environ["BENCH_TOFU_ROOT"])
     return {
+        "base": os.environ.get("BENCH_BASE"),
         "commit": os.environ.get("GITHUB_SHA"),
         "cpu_count": os.cpu_count(),
         "cpu_model": model.group(1) if model else None,
