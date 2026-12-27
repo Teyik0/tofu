@@ -45,6 +45,14 @@ export function torrentQueue(
     await attachTorrent(entry, client, false);
   }
 
+  function startAdmitted(entry: Entry) {
+    return serial(entry, async () => {
+      if (!(entry.paused || entry.queued || entry.detail.error || state.closed)) {
+        await startTorrent(entry);
+      }
+    });
+  }
+
   function applyBandwidth(now: number) {
     if (!state.client) {
       return;
@@ -201,15 +209,7 @@ export function torrentQueue(
       ),
     );
     const started = await Promise.all([
-      ...starting.map((entry) =>
-        settleTransition(entry, () =>
-          serial(entry, async () => {
-            if (!(entry.paused || entry.queued || entry.detail.error || state.closed)) {
-              await startTorrent(entry);
-            }
-          }),
-        ),
-      ),
+      ...starting.map((entry) => settleTransition(entry, () => startAdmitted(entry))),
       ...resuming.map((entry) =>
         settleTransition(entry, () => serial(entry, () => resumeTorrent(entry))),
       ),
@@ -264,7 +264,7 @@ export function torrentQueue(
     return { ok: true };
   }
 
-  return { applyBandwidth, moveQueue, reconcileQueue, startTorrent };
+  return { applyBandwidth, moveQueue, reconcileQueue, startAdmitted, startTorrent };
 }
 
 export type TorrentQueue = ReturnType<typeof torrentQueue>;
