@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_54826580f867cf::t_e2c0b91022a955 38
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_e2c0b91022a955 2,71-76,454
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_e2c0b91022a955 227
+src/api/modules/torrents/helpers/moves.ts
+  s_54826580f867cf::t_e2c0b91022a955 124-129,135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1610338fa9f972ae9e074425cc7093075e04cb05",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
