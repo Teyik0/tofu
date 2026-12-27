@@ -1,0 +1,21 @@
+.github/verify/screens.mjs
+  s_f37e331b4d60b9::t_ab7a6b607af382 37
+.github/workflows/verify.yml
+  s_f37e331b4d60b9::t_e55df776f1500e 9,13,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fa097911fd43dc9b1a45092e6021c2a43c3b891d",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
