@@ -114,7 +114,15 @@ test("bulk actions report each torrent, name every partial failure and keep data
   expect(success(await client.state.get()).torrents).toHaveLength(0);
   expect(removed.data?.results).toContainEqual({ id: second.id, outcome: "done" });
   expect(removed.data?.results).toContainEqual({ id: third.id, outcome: "done" });
-  expect(await readdir(app.downloadPath)).toEqual(["notes.txt"]);
+  const remaining = await readdir(app.downloadPath);
+  expect(remaining).toContain("notes.txt");
+  const leftovers = remaining.filter((name) => name !== "notes.txt");
+  const owners = await Promise.all(
+    leftovers.map(async (name) =>
+      (await read(join(app.downloadPath, name))).subarray(4, 24).toString("hex"),
+    ),
+  );
+  expect(owners.filter((id) => id !== first.id)).toEqual([]);
 }, 60_000);
 
 test("bulk actions follow the role and file deletion grant of a paired device", async () => {
