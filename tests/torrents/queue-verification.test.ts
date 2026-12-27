@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { torrentFiles } from "../helpers/torrent-files";
 
 test("restored seeds keep their seed slots throughout a slow storage check", async () => {
   await using source = await peer(4 * 1024 * 1024);
@@ -64,3 +66,58 @@ test("finishing verification stops displaced transfers before resuming the verif
   expect(state.torrents.find((torrent) => torrent.id === second.id)?.status).toBe("queued");
   expect(state.session.active).toBe(1);
 });
+
+test("torrents that wait for a free engine slot are shown as queued and start when one is freed", async () => {
+  const torrents = await torrentFiles(
+    Array.from({ length: 30 }, (_, index) => `Seed ${index}.mkv`),
+  );
+  await using app = await application();
+  let server = await app.start();
+  const library = join(app.directory, "library");
+  await Promise.all(torrents.map(({ bytes, name }) => Bun.write(join(library, name), bytes)));
+  for (const { file, id } of torrents) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each file is checked before the next one is added.
+    success(await server.client.torrents.file.post({ file, paused: "true" }));
+    success(await server.client.torrents({ id }).locate.post({ downloadPath: library }));
+  }
+  let resumed = false;
+  async function resumeAll() {
+    success(await server.client.bulk.post({ action: "resume" }));
+    resumed = true;
+  }
+  const resuming = resumeAll();
+  await waitFor(
+    async () => success(await server.client.state.get({ query: { detail: "false" } })),
+    () => resumed,
+    30_000,
+  );
+  await resuming;
+
+  async function settledStatuses(expected: Record<string, number>) {
+    const { torrents: rows } = await waitFor(
+      async () => success(await server.client.state.get({ query: { detail: "false" } })),
+      (state) =>
+        Object.entries(expected).every(
+          ([status, count]) =>
+            state.torrents.filter((torrent) => torrent.status === status).length === count,
+        ),
+      30_000,
+    );
+    expect(rows.filter((torrent) => torrent.progress !== 1)).toEqual([]);
+    return rows;
+  }
+
+  await settledStatuses({ queued: 2, seeding: 28 });
+  await server.stop();
+  server = await app.start();
+  const rows = await settledStatuses({ queued: 2, seeding: 28 });
+  const seeding = rows.filter((torrent) => torrent.status === "seeding").slice(0, 2);
+  const waiting = rows.filter((torrent) => torrent.status === "queued");
+  await Promise.all(
+    seeding.map(async ({ id }) => success(await server.client.torrents({ id }).pause.post())),
+  );
+  const started = await settledStatuses({ paused: 2, queued: 0, seeding: 28 });
+  for (const { id } of waiting) {
+    expect(started.find((torrent) => torrent.id === id)?.status).toBe("seeding");
+  }
+}, 90_000);

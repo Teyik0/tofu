@@ -79,7 +79,7 @@ export function torrentControls(
 ) {
   const { db, settings: engineSettings, state } = ctx;
   const { get, save } = parts.persistence;
-  const { storageKey, storageReservations } = parts.paths;
+  const { storageReservations } = parts.paths;
   const { dropStagedCopies } = parts.moves;
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
@@ -351,7 +351,7 @@ export function torrentControls(
     }
     const paths: { key: string; path: string }[] = [];
     for (const file of entry.detail.files) {
-      const key = storageKey(entry.detail.savePath, file.path);
+      const key = shared.key(entry.detail.savePath, file.path);
       if (key instanceof ElysiaStatus) {
         return key;
       }

@@ -16,7 +16,7 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageRoot } from "./storage";
-import type { StoragePaths } from "./storage-paths";
+import type { StoragePaths, StorageReservations } from "./storage-paths";
 import { missingPath, storagePath } from "./storage-paths";
 import type { TorrentDetail } from "./types";
 
@@ -108,7 +108,7 @@ export function torrentAdd(
   const { db, settings: engineSettings, state } = ctx;
   const { prepareDestination } = parts.moves;
   const { fetchTorrentFile } = parts.network;
-  const { storageKey, storageReservations } = parts.paths;
+  const { storageReservations } = parts.paths;
   const { destinationForPath, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
 
@@ -222,11 +222,7 @@ export function torrentAdd(
   }
 
   /** The file's path inside the save path, refused when unsafe or claimed by another torrent. */
-  function admittedPath(
-    savePath: string,
-    filePath: string,
-    reserved: ReadonlyMap<string, Entry> | null,
-  ) {
+  function admittedPath(savePath: string, filePath: string, reserved: StorageReservations | null) {
     // An unreadable path component makes the torrent's file layout unusable here.
     const located = Effect.runSync(
       Effect.result(Effect.try(() => storagePath(savePath, filePath))),
@@ -238,7 +234,7 @@ export function torrentAdd(
     if (path instanceof ElysiaStatus || !reserved) {
       return path;
     }
-    const key = storageKey(savePath, filePath);
+    const key = reserved.key(savePath, filePath);
     if (key instanceof ElysiaStatus) {
       return key;
     }

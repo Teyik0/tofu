@@ -27,10 +27,16 @@ interface OperationHold {
   storageIssue: TorrentStorageIssue | null;
 }
 
+export interface StorageClaim {
+  paths: string[];
+  savePath: string;
+}
+
 export interface Entry {
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   hold?: OperationHold;
+  incoming?: StorageClaim;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
@@ -192,7 +198,7 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   if (entry.detail.error) {
     return "error";
   }
-  if (entry.queued) {
+  if (entry.queued || entry.torrent?.waitingInEngineQueue) {
     return "queued";
   }
   if (!entry.torrent?.ready) {
@@ -203,6 +209,10 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
     return "seeding";
   }
   return entry.torrent.downloadSpeed > 0 ? "downloading" : "idle";
+}
+
+export function mayTransfer(entry: Entry) {
+  return !entry.paused && entry.torrent !== null && !entry.torrent.waitingInEngineQueue;
 }
 
 function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
@@ -227,6 +237,8 @@ export function summarizeTorrent(entry: Entry): TorrentDetail {
   } else if (torrent && detail.status === "checking") {
     // While the engine hashes existing data, its progress counts the bytes verified so far.
     detail.progress = torrent.progress;
+  } else if (torrent?.waitingInEngineQueue && detail.length > 0) {
+    detail.progress = detail.downloaded === null ? null : detail.downloaded / detail.length;
   }
   const seeds = detail.trackers.flatMap((row) => (row.seeds === null ? [] : [row.seeds]));
   const leeches = detail.trackers.flatMap((row) => (row.leeches === null ? [] : [row.leeches]));
