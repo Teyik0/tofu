@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from
 import { Effect } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
-import type { EngineContext, Entry } from "./entries";
+import type { EngineContext, Entry, StorageClaim } from "./entries";
 import type { StorageIdentity } from "./storage";
 
 function errorCode(cause: unknown) {
@@ -70,6 +70,14 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
 
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);
 
+function storageClaims({ detail, incoming, storageClaimed }: Entry): StorageClaim[] {
+  const claims = incoming ? [incoming] : [];
+  if (storageClaimed) {
+    claims.push({ paths: detail.files.map((file) => file.path), savePath: detail.savePath });
+  }
+  return claims;
+}
+
 /** Physical file ownership keys shared by every torrent that claims its storage. */
 export function storagePaths(ctx: EngineContext) {
   const { state } = ctx;
@@ -128,16 +136,18 @@ export function storagePaths(ctx: EngineContext) {
   function storageReservations(excluded: Set<Entry>) {
     const reserved = new Set<string>();
     for (const entry of state.entries.values()) {
-      if (excluded.has(entry) || !entry.storageClaimed) {
+      if (excluded.has(entry)) {
         continue;
       }
-      // Every file of an entry shares its save path, so its root is resolved once.
-      const root = storageKeyRoot(entry.detail.savePath);
-      if (root instanceof ElysiaStatus) {
-        return root;
-      }
-      for (const file of entry.detail.files) {
-        reserved.add(resolvePath(root, file.path));
+      for (const claim of storageClaims(entry)) {
+        // Every file of an entry shares its save path, so its root is resolved once.
+        const root = storageKeyRoot(claim.savePath);
+        if (root instanceof ElysiaStatus) {
+          return root;
+        }
+        for (const path of claim.paths) {
+          reserved.add(resolvePath(root, path));
+        }
       }
     }
     return reserved;
