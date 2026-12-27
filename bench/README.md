@@ -85,7 +85,8 @@ uses a new profile and process, and the order of the clients is reversed on ever
 
 ## Reading the results
 
-The first full run is in [results/2026-12-27.md](results/2026-12-27.md).
+The first full run is in [results/2026-12-27.md](results/2026-12-27.md). Two of its download cases were repeated with an
+unreleased engine in [results/2026-12-27-zigtorrent-pr3.md](results/2026-12-27-zigtorrent-pr3.md).
 
 - `failed` means that the client did not finish or reported an error. The sample stays in the raw file
   and in the report, with the partial values it reached.
