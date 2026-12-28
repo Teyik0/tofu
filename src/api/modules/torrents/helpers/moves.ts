@@ -48,8 +48,8 @@ import {
   enginePartsPath,
   entryPartsPath,
   foreignFile,
-  holdsPieces,
   missingPath,
+  movesPartsFile,
   parentDirectories,
   realFolder,
   recordedFile,
@@ -797,11 +797,12 @@ export function torrentMoves(
   }
 
   async function plannedPartsFiles(
-    { detail, filePaths }: Entry,
+    entry: Entry,
     downloadPath: string,
     staging: string,
     renaming: MoveOptions["rename"],
   ) {
+    const { detail, filePaths } = entry;
     const found = await enginePartsFiles(
       detail.savePath,
       detail.id,
@@ -821,7 +822,7 @@ export function torrentMoves(
       renaming?.filePaths ?? filePaths,
     );
     if (target !== source && existsSync(target)) {
-      if (!found.some(holdsPieces)) {
+      if (!movesPartsFile(entry, found)) {
         return { files: [], found: true, leftovers: found };
       }
       return problem(409, {

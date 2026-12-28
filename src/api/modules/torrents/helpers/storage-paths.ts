@@ -178,9 +178,12 @@ export async function ownsPartsFile(path: string, id: string) {
   return header !== null && Buffer.compare(header, Buffer.from(id, "hex")) === 0;
 }
 
-export function holdsPieces(partsPath: string) {
-  const stored = lstatSync(partsPath, { throwIfNoEntry: false });
-  return stored !== undefined && stored.size > enginePartsHeaderBytes;
+export function movesPartsFile({ detail }: Entry, partsPaths: string[]) {
+  const shared = detail.files.some((file) => file.path.includes("/"));
+  return partsPaths.some((path) => {
+    const stored = lstatSync(path, { throwIfNoEntry: false });
+    return stored !== undefined && (shared || stored.size > enginePartsHeaderBytes);
+  });
 }
 
 export function enginePartsPath(savePath: string, id: string, path: string, renamed: boolean) {
