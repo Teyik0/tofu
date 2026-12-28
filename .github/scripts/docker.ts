@@ -114,7 +114,11 @@ async function check() {
   console.log(`Image: ${(bytes / 1024 ** 2).toFixed(0)} MiB, ${process.arch}`);
 
   await start(folders, accounts);
-  const status = await run(["exec", name, "cat", "/proc/1/status", "/proc/1/limits"]);
+  const server = await run(["exec", name, "cat", "/proc/1/task/1/children"]);
+  const status = await run([
+    ...["exec", name, "cat"],
+    ...["status", "limits"].map((file) => `/proc/${server}/${file}`),
+  ]);
   const lines = new Set(status.split("\n").map((line) => line.trim().split(blanks).join(" ")));
   for (const line of [
     `Uid: ${uid} ${uid} ${uid} ${uid}`,
@@ -163,15 +167,45 @@ async function check() {
     new Uint8Array(await downloadFrom("127.0.0.1:6881", source.torrentFile)),
     new Uint8Array(source.bytes),
   );
+  strictEqual((await docker(["logs", name])).stderr.includes("not on a volume"), false);
+  await run(["exec", name, "sh", "-c", "sleep 1 &"]);
+  await Bun.sleep(2000);
+  const states = await run(["exec", name, "sh", "-c", "grep -h ^State: /proc/[0-9]*/status"]);
+  strictEqual(states.includes("zombie"), false, states);
   await stop();
 
-  await start(folders, accounts);
+  const mounted = [join(directory, "films"), join(directory, "music")];
+  for (const folder of mounted) {
+    // biome-ignore lint/performance/noAwaitInLoops: Two folders are prepared in order.
+    await mkdir(folder);
+    await Bun.write(join(folder, "file"), "kept");
+  }
+  const [films, music] = mounted;
+  const owner = (await stat(directory)).uid;
+  await start(folders, [
+    ...accounts,
+    ...["--volume", `${films}:/config/my films:ro`, "--volume", `${music}:/config/music`],
+  ]);
+  for (const kept of mounted.flatMap((folder) => [folder, join(folder, "file")])) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each owner is compared on its own.
+    strictEqual((await stat(kept)).uid, owner, kept);
+  }
   await seeding(source.id);
   await stop();
 
+  for (const options of [[], ["--user", `${uid}:${gid}`]]) {
+    // biome-ignore lint/performance/noAwaitInLoops: One container runs at a time.
+    const { code, stderr } = await docker(["run", "--rm", ...options, image, "true"]);
+    strictEqual(code, 0, stderr);
+    strictEqual(
+      stderr.trim(),
+      "Warning: /data/torrents is not on a volume. Files saved there are lost when this container is recreated.",
+    );
+  }
+
   const invalid = await docker(["run", "--rm", "--env", "PUID=media", image]);
   strictEqual(invalid.code, 1);
-  strictEqual(invalid.stderr.trim(), "PUID and PGID must be numbers");
+  ok(invalid.stderr.includes("PUID and PGID must be numbers"), invalid.stderr);
 
   const own = { config: join(directory, "own-config"), data: join(directory, "own-data") };
   for (const folder of Object.values(own)) {

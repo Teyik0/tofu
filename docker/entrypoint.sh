@@ -9,6 +9,15 @@ fi
 ulimit -S -n "$limit"
 umask "${UMASK:-022}"
 
+# Without a mount, files land in the layer of this container and go away with it.
+folder=$TOFU_DOWNLOAD_DIR
+while [ ! -e "$folder" ]; do
+  folder=$(dirname "$folder")
+done
+if [ "$(stat -c %d "$folder")" = "$(stat -c %d /)" ]; then
+  echo "Warning: $TOFU_DOWNLOAD_DIR is not on a volume. Files saved there are lost when this container is recreated." >&2
+fi
+
 # A container started with --user already runs as the right account.
 if [ "$(id -u)" -ne 0 ]; then
   exec "$@"
@@ -23,8 +32,19 @@ case "$PUID$PGID" in
     ;;
 esac
 
+# Folders mounted below /config belong to someone else, even on the same disk: skip every mount point.
+own_config() (
+  set --
+  while read -r _ _ _ _ target _; do
+    case "$target" in
+      /config/*) set -- "$@" -path "$(printf '%b' "$target")" -prune -o ;;
+    esac
+  done </proc/self/mountinfo
+  find /config "$@" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
+)
+
 mkdir -p /config
-find /config \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +
+own_config
 # Only a missing download folder is created here; existing media keeps its owner.
 if [ ! -e "$TOFU_DOWNLOAD_DIR" ]; then
   install -d -o "$PUID" -g "$PGID" "$TOFU_DOWNLOAD_DIR"

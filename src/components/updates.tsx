@@ -29,7 +29,7 @@ function statusText(state: UpdateState) {
     : status === "restarting"
       ? "Saving downloads and restarting to install the update…"
       : status === "available"
-        ? `Version ${state.latestVersion} is available.${state.container ? " Pull the new image and recreate the container to install it." : ""}`
+        ? `Version ${state.latestVersion} is available.${state.container ? " Pull the new image, then recreate the container." : ""}`
         : status === "current"
           ? "Current version of the application."
           : status === "no-release"
@@ -251,7 +251,7 @@ function sidebarLabel({ data, checking, available, ready, updating, download }: 
           : available && data
             ? `Update ${data.latestVersion} ready to download`
             : data?.status === "available"
-              ? statusText(data)
+              ? `Version ${data.latestVersion} is available`
               : "Check for updates";
 }
 function panelLabel({ data, checking, available, ready, download }: UpdateControls) {
