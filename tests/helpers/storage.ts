@@ -4,6 +4,7 @@ import type {
   StorageIdentity,
   StoredFileIdentity,
 } from "../../src/api/modules/torrents/helpers/storage";
+import { openDatabase } from "./database";
 
 export function changeStorageDevice(databasePath: string, id: string) {
   using db = new Database(databasePath);
@@ -67,4 +68,36 @@ export function changeBlockedStorageDevice(databasePath: string, id: string) {
     message,
     id,
   );
+}
+
+export function failHybrid(directory: string, id: string) {
+  using db = openDatabase(directory);
+  const { files } =
+    db
+      .query<{ files: string }, [string]>(
+        "SELECT json_extract(value, '$.detail.files') AS files FROM torrents WHERE id = ?",
+      )
+      .get(id) ?? {};
+  const [first, ...others]: Record<string, unknown>[] = JSON.parse(files ?? "[]");
+  const padding = { ...first, length: 9152, name: "9152", path: "Shared/.pad/9152" };
+  db.query(
+    "UPDATE torrents SET value = json_set(value, '$.detail.error', ?, '$.detail.files', json(?)) WHERE id = ?",
+  ).run(
+    "The torrent engine could not start this torrent: MissingPieceLayers",
+    JSON.stringify([first, padding, ...others].map((file, index) => ({ ...file, index }))),
+    id,
+  );
+}
+
+export function storedMetadata(directory: string, id: string) {
+  using db = openDatabase(directory);
+  const row = db
+    .query<{ metadata: string }, [string]>("SELECT metadata FROM torrents WHERE id = ?")
+    .get(id);
+  return Buffer.from(row?.metadata ?? "", "base64");
+}
+
+export function storeMetadata(directory: string, id: string, metadata: Buffer) {
+  using db = openDatabase(directory);
+  db.query("UPDATE torrents SET metadata = ? WHERE id = ?").run(metadata.toString("base64"), id);
 }
