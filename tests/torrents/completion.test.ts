@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -7,6 +6,7 @@ import { treaty } from "@elysia/eden";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
+import { openDatabase } from "../helpers/database";
 import { flushedLogs } from "../helpers/logs";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
@@ -63,7 +63,7 @@ test("a download completes once across rechecks, locates, restarts, upgrades and
   success(await server.client.torrents({ id: source.id }).locate.post({ downloadPath: located }));
   await seeding(server.client, source.id);
   await server.stop();
-  using database = new Database(join(app.directory, "state", "tofu.sqlite"));
+  using database = openDatabase(app.directory);
   database.run(
     "UPDATE torrents SET value = json_remove(value, '$.completion', '$.finalRoot', '$.detail.finalPath')",
   );
@@ -88,7 +88,7 @@ test("an unfinished download blocked during the upgrade still announces its comp
   success(await server.client.torrents.post({ paused: false, source: source.magnet }));
   await seeding(server.client, source.id);
   await server.stop();
-  using database = new Database(join(app.directory, "state", "tofu.sqlite"));
+  using database = openDatabase(app.directory);
   database.run(
     `UPDATE torrents SET value = json_set(
       json_remove(value, '$.completion', '$.finalRoot', '$.detail.finalPath'),

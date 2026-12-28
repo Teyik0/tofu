@@ -1,18 +1,13 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { copyFile, link, lstat, mkdir, mkdtemp, realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
 import type { DetachJournal } from "../../src/api/modules/torrents/model";
-
-function databaseOf(directory: string) {
-  const database = new Database(join(directory, "state", "tofu.sqlite"));
-  database.run("PRAGMA busy_timeout = 5000");
-  return database;
-}
+import { openDatabase } from "./database";
 
 export function journalStatuses(directory: string) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   return database
     .query<{ status: string }, []>(
       "SELECT status FROM operation_receipts WHERE kind IN ('move', 'detach', 'reuse') ORDER BY createdAt",
@@ -65,7 +60,7 @@ function commitJournal(
 }
 
 export function receiptUpdates(directory: string, allowed: boolean) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   database.run(
     allowed
       ? "DROP TRIGGER refuse_receipts"
@@ -74,7 +69,7 @@ export function receiptUpdates(directory: string, allowed: boolean) {
 }
 
 export function renumberVolume(directory: string) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   database.run(
     `UPDATE operation_receipts SET result = json_set(result, '$.files[0].dev', -1,
       '$.files[0].source.dev', -1, '$.files[0].copy.dev', -1) WHERE status = 'pending'`,
@@ -82,19 +77,19 @@ export function renumberVolume(directory: string) {
 }
 
 export function forgetMoveFolders(directory: string) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   database.run(
     "UPDATE operation_receipts SET result = json_remove(result, '$.roots') WHERE status = 'pending'",
   );
 }
 
 export function markShared(directory: string) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   database.run("UPDATE torrents SET value = json_set(value, '$.readOnly', json('true'))");
 }
 
 export async function interruptedMove(directory: string, ids: string[], committed = true) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   const savePath = join(directory, "moved");
   await mkdir(savePath, { recursive: true });
   const staging = await mkdtemp(join(savePath, ".tofu-move-"));
@@ -125,7 +120,7 @@ export async function interruptedDetach(
   id: string,
   { committed = true, extra = [] }: { committed?: boolean; extra?: string[] } = {},
 ) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   const { file, stored } = storedTorrent(database, id);
   const previousRoot = stored.detail.savePath;
   const root = await mkdtemp(join(previousRoot, ".tofu-private-"));
