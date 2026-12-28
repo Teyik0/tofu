@@ -97,17 +97,12 @@ export function resumedTorrent(source: ResumeSource) {
   const client = source.client(resume);
   const info = resume.has("info") ? dictionaryBytes(source.resume, "info") : null;
   const pieces = resume.get("pieces");
-  const have = pieces instanceof Uint8Array ? pieces : new Uint8Array();
   return {
     activeSeconds: integerOf(resume.get("active_time")),
     addedAt: milliseconds(integerOf(resume.get("added_time"))),
     category: client.category || null,
     completedAt: milliseconds(integerOf(resume.get("completed_time"))),
     downloadLimit: rateLimit(resume.get("download_rate_limit")),
-    everyPiece: have.length
-      ? // biome-ignore lint/suspicious/noBitwiseOperators: Each byte of the piece list holds two flags.
-        have.every((piece) => (piece & downloadedBit) !== 0)
-      : integerOf(resume.get("seed_mode")) !== 0,
     filePriorities: listOf(resume.get("file_priority")).map(filePriority),
     firstLastPriority: client.firstLastPriority,
     forceStart: client.forceStart,
@@ -120,6 +115,11 @@ export function resumedTorrent(source: ResumeSource) {
       source.metadata ?? (info && Buffer.concat([Buffer.from("d4:info"), info, Buffer.from("e")])),
     name: client.name || text(resume.get("name")) || null,
     notes: lostSettings(client),
+    pieces: {
+      format: integerOf(resume.get("file-version"), 1),
+      have: pieces instanceof Uint8Array ? pieces : new Uint8Array(),
+      seedMode: integerOf(resume.get("seed_mode")) !== 0,
+    },
     received: integerOf(resume.get("total_downloaded")),
     savePath: text(resume.get("save_path")),
     seeding: {
@@ -142,3 +142,19 @@ export function resumedTorrent(source: ResumeSource) {
 }
 
 export type ResumedTorrent = ReturnType<typeof resumedTorrent>;
+
+export function everyPiece({ pieces: { format, have, seedMode } }: ResumedTorrent, count: number) {
+  if (have.length === 0) {
+    return seedMode;
+  }
+  if (format === 1) {
+    // biome-ignore lint/suspicious/noBitwiseOperators: Each byte holds the flags of one piece.
+    return have.length === count && have.every((piece) => (piece & downloadedBit) !== 0);
+  }
+  const lastByte = (0xff_00 / 2 ** (count % 8 || 8)) % 256;
+  return (
+    format === 2 &&
+    have.length === Math.ceil(count / 8) &&
+    have.every((byte, index) => byte === (index === have.length - 1 ? lastByte : 0xff))
+  );
+}
