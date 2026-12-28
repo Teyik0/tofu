@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { rename, rm, stat, utimes } from "node:fs/promises";
+import { mkdir, rename, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -214,3 +214,60 @@ test("a drive that returns under another identity keeps the earlier failures of 
   success(await returned.client.torrents({ id: source.id }).resume.post());
   expect(await reaches(returned, source, "seeding")).toMatchObject({ verificationError });
 }, 60_000);
+
+test.each([
+  { event: "quitting", interrupt: (server: Server) => server.stop(), status: "seeding" },
+  { event: "a crash", interrupt: (server: Server) => server.kill(), status: "seeding" },
+  {
+    event: "a crash (paused before the start)",
+    interrupt: (server: Server) => server.kill(),
+    pausedBefore: true,
+    status: "paused",
+  },
+  {
+    event: "pausing",
+    interrupt: async (server: Server, id: string) => {
+      success(await server.client.torrents({ id }).pause.post());
+      await server.stop();
+    },
+    status: "paused",
+  },
+])(
+  "$event while files are located leaves the torrent and its claim in the previous folder",
+  async ({ interrupt, pausedBefore, status }) => {
+    await using source = await peer();
+    await using app = await application({ entry });
+    let server = await app.start();
+    const { held } = await holdChecks(app, server, source);
+    if (pausedBefore) {
+      success(await server.client.torrents({ id: source.id }).pause.post());
+      await server.stop();
+      server = await app.start();
+    }
+    const library = join(app.directory, "library");
+    await mkdir(library);
+    const copy = join(library, source.filename);
+    await Bun.write(copy, source.bytes);
+    const located = Promise.allSettled([
+      server.client.torrents({ id: source.id }).locate.post({ downloadPath: library }),
+    ]);
+    await reaches(server, source, "checking");
+    await Bun.sleep(6000);
+    await interrupt(server, source.id);
+    await located;
+    await rm(held);
+
+    const restarted = await app.start();
+    expect(await reaches(restarted, source, status)).toMatchObject({
+      error: null,
+      progress: 1,
+      storageIssue: null,
+    });
+    const returned = restarted.client.torrents({ id: source.id });
+    expect(success(await returned.host.get()).savePath).toBe(app.downloadPath);
+    success(await returned.delete({ deleteFiles: true }));
+    expect(await Bun.file(join(app.downloadPath, source.filename)).exists()).toBe(false);
+    expect(await Bun.file(copy).bytes()).toEqual(new Uint8Array(source.bytes));
+  },
+  60_000,
+);

@@ -15,6 +15,7 @@ import {
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { provisionalReuse } from "../helpers/reuse-recovery";
+import { torrentFile } from "../helpers/torrent-files";
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Server = Awaited<ReturnType<Application["start"]>>;
@@ -106,6 +107,30 @@ test("a committed move whose old source changed holds only its torrent until it 
   expect(await exists(kept.source)).toBe(false);
   expect(await exists(kept.target)).toBe(true);
   expect(journalStatuses(app.directory)).toEqual(["done"]);
+}, 60_000);
+
+test("a torrent that only lists the path of a moved file is not held by the unfinished move", async () => {
+  await using moved = await peer();
+  const listing = await torrentFile(moved.filename);
+  await using app = await application();
+  await downloaded(app, [moved]);
+  let server = await app.start();
+  success(
+    await server.client.torrents.file.post({
+      downloadPath: join(app.directory, "moved"),
+      file: listing.file,
+      paused: "true",
+    }),
+  );
+  await server.stop();
+  const [kept] = await interruptedMove(app.directory, [moved.id]);
+  if (!kept) {
+    throw new Error("The move must relocate the torrent");
+  }
+  await replacedByStranger(kept.source);
+  server = await app.start();
+  await expectHeld(server, moved);
+  expect(success(await server.client.torrents({ id: listing.id }).get()).storageIssue).toBeNull();
 }, 60_000);
 
 test("bulk actions refuse a held torrent with its reason, keep its files and change the others", async () => {

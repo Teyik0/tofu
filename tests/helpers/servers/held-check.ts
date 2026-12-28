@@ -15,6 +15,7 @@ NativeTorrent.prototype.refresh = new Proxy(NativeTorrent.prototype.refresh, {
     }
     if (existsSync(moving)) {
       torrent.progress = (torrent.progress + 0.001) % 1;
+      torrent.emit("verified");
     }
     return Promise.resolve();
   },

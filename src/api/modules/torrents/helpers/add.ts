@@ -13,10 +13,11 @@ import { canonicalPath, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageRoot } from "./storage";
-import type { StoragePaths } from "./storage-paths";
+import type { StoragePaths, StorageReservations } from "./storage-paths";
 import { missingPath, storagePath } from "./storage-paths";
 import type { TorrentDetail } from "./types";
 
@@ -222,11 +223,7 @@ export function torrentAdd(
   }
 
   /** The file's path inside the save path, refused when unsafe or claimed by another torrent. */
-  function admittedPath(
-    savePath: string,
-    filePath: string,
-    reserved: ReadonlyMap<string, Entry> | null,
-  ) {
+  function admittedPath(savePath: string, filePath: string, reserved: StorageReservations | null) {
     // An unreadable path component makes the torrent's file layout unusable here.
     const located = Effect.runSync(
       Effect.result(Effect.try(() => storagePath(savePath, filePath))),
@@ -242,8 +239,11 @@ export function torrentAdd(
     if (key instanceof ElysiaStatus) {
       return key;
     }
-    if (reserved.has(key)) {
-      return problem(409, { detail: "These files are already used by another torrent" });
+    const owner = reserved.get(key);
+    if (owner) {
+      return problem(409, {
+        detail: `These files are already used by another torrent: ${torrentLabel(owner.detail)}`,
+      });
     }
     return path;
   }

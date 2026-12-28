@@ -20,14 +20,21 @@ import { entryStatus } from "./entries";
 import type { JournaledFile, Unsettled } from "./interrupted-files";
 import { dropStagedCopy, interruptedFileReasons, settleMovedFile } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
-import { localName } from "./projection";
+import { localName, torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories, renamedPaths } from "./renames";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, sharesFiles, storagePath, storedFile } from "./storage-paths";
+import {
+  missingPath,
+  recordedFile,
+  recordedFiles,
+  sharesFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
@@ -455,7 +462,7 @@ export function torrentMoves(
     if (targetKey instanceof ElysiaStatus) {
       return targetKey;
     }
-    return { file, source, sourceKey, target, targetKey };
+    return { entry, file, source, sourceKey, target, targetKey };
   }
 
   /** Source and target ownership keys of each file that the move relocates. */
@@ -464,8 +471,11 @@ export function torrentMoves(
     downloadPath: string,
     renamed?: ReadonlyMap<string, string>,
   ) {
-    const planned: Extract<ReturnType<typeof plannedFile>, { file: FileStats }>[] = [];
+    const planned: (Extract<ReturnType<typeof plannedFile>, { file: FileStats }> & {
+      recorded: StoredFileIdentity | undefined;
+    })[] = [];
     for (const entry of entries) {
+      const recorded = recordedFiles(entry);
       for (const file of entry.detail.files) {
         const item = plannedFile(entry, file, downloadPath, renamed);
         if (item instanceof ElysiaStatus) {
@@ -474,7 +484,7 @@ export function torrentMoves(
         if (renamed && item.sourceKey === item.targetKey) {
           continue;
         }
-        planned.push(item);
+        planned.push({ ...item, recorded: recorded.get(file.path) });
       }
     }
     return planned;
@@ -482,7 +492,19 @@ export function torrentMoves(
 
   /** Checks that the source file exists intact and that the move will not overwrite a target. */
   async function plannedCopy(
-    { file, source, target }: { file: FileStats; source: string; target: string },
+    {
+      entry,
+      file,
+      recorded,
+      source,
+      target,
+    }: {
+      entry: Entry;
+      file: FileStats;
+      recorded: StoredFileIdentity | undefined;
+      source: string;
+      target: string;
+    },
     staged: string,
   ) {
     const [existing, stored] = await Promise.all([storedFile(target), storedFile(source)]);
@@ -501,6 +523,11 @@ export function torrentMoves(
     }
     if (!stored.isFile()) {
       return problem(409, { detail: `This path is not a file : ${source}` });
+    }
+    if ((entry.validateRetained || !entry.storageClaimed) && !recordedFile(recorded, source)) {
+      return problem(409, {
+        detail: `This file is not the one that the torrent used : ${source}. Locate the torrent's files before moving them.`,
+      });
     }
     if (stored.size < (file.downloaded ?? 0)) {
       return problem(409, {
@@ -540,19 +567,15 @@ export function torrentMoves(
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
-    const insensitiveRename =
-      renamed !== undefined && (process.platform === "darwin" || process.platform === "win32");
-    const folded = (path: string) =>
-      insensitiveRename ? path.normalize("NFC").toLowerCase() : path;
-    const reservedNames = insensitiveRename ? new Set([...reserved.keys()].map(folded)) : reserved;
     const planned = plannedFiles(entries, downloadPath, renamed);
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
-    const conflict = conflictingFile(planned, (path) => reservedNames.has(folded(path)));
+    const conflict = conflictingFile(planned, reserved.has);
     if (conflict) {
+      const owner = reserved.get(conflict.sourceKey) ?? reserved.get(conflict.targetKey);
       return problem(409, {
-        detail: `The file ${conflict.file.path} is already used by another torrent. Choose another folder.`,
+        detail: `The file ${conflict.file.path} is already used by another torrent${owner ? `: ${torrentLabel(owner.detail)}` : ""}. Choose another folder.`,
       });
     }
     const files = await Promise.all(
@@ -597,8 +620,9 @@ export function torrentMoves(
     const library = libraryFiles();
     const results = await Promise.allSettled(
       journal.files.map(async (file) => {
-        const entry = library.has(file[stale]) ? undefined : library.get(file[current]);
-        if (!entry) {
+        const entry = library.get(file[current]);
+        const other = library.get(file[stale]);
+        if (!entry || (other && other !== entry)) {
           await dropStagedCopy(file[current], file.staged);
           return;
         }
@@ -697,6 +721,7 @@ export function torrentMoves(
           root: entry.storageRoot,
           savePath: entry.detail.savePath,
           storageFiles: entry.storageFiles,
+          validateRetained: entry.validateRetained,
         },
       ]),
     );
@@ -711,6 +736,7 @@ export function torrentMoves(
         entry.storageRoot = original.root;
         entry.readOnly = original.readOnly;
         entry.storageFiles = original.storageFiles;
+        entry.validateRetained = original.validateRetained;
       }
       if (originalDestination) {
         state.destinations.set(id, originalDestination);
@@ -802,6 +828,7 @@ export function torrentMoves(
       entry.readOnly = false;
     }
     entry.storageFiles = [];
+    entry.validateRetained = false;
   }
 
   /** Journals, copies and publishes the staged files, then commits the new paths together. */

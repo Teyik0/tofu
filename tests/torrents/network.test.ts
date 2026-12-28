@@ -591,6 +591,7 @@ test("lost and unavailable saved interfaces stop torrent networking while preser
   expect(offline.session.port).toBe(0);
   expect(offline.session.networkEffective).toBeNull();
   expect(success(await server.client.torrents({ id: paused.id }).get()).status).toBe("paused");
+  expect((await server.client.torrents({ id: source.id }).verify.post()).status).toBe(409);
   await rm(unavailable);
   success(await server.client.torrents({ id: source.id }).options.patch({ downloadLimit: -1 }));
   success(await server.client.settings.patch({ network }));
