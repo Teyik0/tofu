@@ -60,8 +60,11 @@ test("a download completes once across rechecks, locates, restarts, upgrades and
   await seeding(server.client, source.id);
   const located = join(app.directory, "located");
   await Bun.write(join(located, source.filename), source.bytes);
-  success(await server.client.torrents({ id: source.id }).locate.post({ downloadPath: located }));
-  await seeding(server.client, source.id);
+  for (const downloadPath of [located, app.downloadPath]) {
+    // biome-ignore lint/performance/noAwaitInLoops: The files are located in the second folder after the first one.
+    success(await server.client.torrents({ id: source.id }).locate.post({ downloadPath }));
+    await seeding(server.client, source.id);
+  }
   await server.stop();
   using database = openDatabase(app.directory);
   database.run(

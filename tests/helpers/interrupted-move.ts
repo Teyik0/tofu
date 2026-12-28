@@ -113,7 +113,8 @@ export async function interruptedMove(
   const stopped = await Promise.race([server.child.exited, late]);
   clearTimeout(deadline);
   if (stopped === "late") {
-    throw new Error("The move was not interrupted");
+    const { data } = await server.client.torrents({ id: source.id }).get();
+    throw new Error(`The move was not interrupted: ${JSON.stringify(data)}`);
   }
   await server.stop();
   await controlMoves(app, []);
