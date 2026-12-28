@@ -22,8 +22,8 @@ async function finished(path: string, bytes: Uint8Array, seconds = completedSeco
   await utimes(path, seconds, seconds);
 }
 
-async function sources(names: string[]) {
-  const files = await torrentFiles(names, 3 * pieceLength);
+async function sources(names: string[], pieces = 3) {
+  const files = await torrentFiles(names, pieces * pieceLength);
   const torrents = await Promise.all(
     files.map(async ({ file, ...torrent }) => ({
       ...torrent,
@@ -230,6 +230,38 @@ test("a preview reads an open qBittorrent database, hybrids and files that two t
     "Its files already belong to another torrent of this import",
   );
   expect(preview.torrents[2]?.reason).toContain("BitTorrent v2");
+});
+
+test("a preview reads the piece list of libtorrent 2.1, one bit per piece", async () => {
+  const twelve = await sources(["Complete.mkv", "Cut.mkv", "Newer.mkv"], 12);
+  const sixteen = await sources(["Full.mkv", "Without first.mkv"], 16);
+  const cases = [
+    { bytes: [0xff, 0xf0], format: 2, source: twelve("Complete.mkv"), verdict: "accepted" },
+    { bytes: [0xff], format: 2, source: twelve("Cut.mkv"), verdict: "checked" },
+    { bytes: [0xff, 0xf0], format: 3, source: twelve("Newer.mkv"), verdict: "checked" },
+    { bytes: [0xff, 0xff], format: 2, source: sixteen("Full.mkv"), verdict: "accepted" },
+    { bytes: [0x7f, 0xff], format: 2, source: sixteen("Without first.mkv"), verdict: "checked" },
+  ];
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await Promise.all(cases.map(({ source }) => finished(join(media, source.name), source.bytes)));
+  const profile = join(app.directory, "profile");
+  await resumeFolder(
+    profile,
+    cases.map(({ bytes, format, source }) =>
+      saved(source, { "file-version": format, pieces: Buffer.from(bytes) }),
+    ),
+  );
+  const { client } = await app.start();
+  const preview = success(
+    await client.imports.qbittorrent.preview.post({
+      folder: profile,
+      replacements: [{ from: "/downloads", to: media }],
+    }),
+  );
+  expect(preview.torrents.map(({ name, verdict }) => [name, verdict])).toEqual(
+    cases.map(({ source, verdict }) => [source.name, verdict]),
+  );
 });
 
 test("a preview of a folder without qBittorrent data is refused", async () => {
