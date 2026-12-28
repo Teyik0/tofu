@@ -8,6 +8,7 @@ import { success } from "../helpers/assert";
 import {
   advanceClock,
   controlMoves,
+  defaultMove,
   flushedBeforeDeletion,
   interruptedDefaultMove,
   interruptedMove,
@@ -15,9 +16,10 @@ import {
   openDigests,
   settledJournals,
 } from "../helpers/interrupted-move";
-import { journalStatuses } from "../helpers/journal-recovery";
+import { journalStatuses, receiptUpdates } from "../helpers/journal-recovery";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { hardLinklessVolumeSupported, smallVolume } from "../helpers/small-volume";
 import { torrentFile } from "../helpers/torrent-files";
 
 type Application = Awaited<ReturnType<typeof application>>;
@@ -297,6 +299,107 @@ test.skipIf(process.platform !== "darwin")(
     await expectContent(target, source.bytes);
     expect(existsSync(original)).toBe(false);
     expect(await flushedBeforeDeletion(app)).toBe(true);
+  },
+  60_000,
+);
+
+test("a copy interrupted beside a torrent that lists the same final file leaves nothing hidden", async () => {
+  await using source = await peer();
+  const other = await torrentFile(source.filename);
+  await using app = await application({ entry: moveServer });
+  let server = await app.start();
+  const { client } = server;
+  success(await client.torrents.file.post({ file: other.file, paused: "true" }));
+  success(await client.settings.patch({ incompletePath: join(app.directory, "incomplete") }));
+  await controlMoves(app, ["copy", "digest"]);
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await comparing(app);
+  await server.kill();
+  expect(await names(app.downloadPath)).toEqual([expect.stringContaining(".tofu-move-")]);
+
+  await controlMoves(app, []);
+  server = await app.start();
+  await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).host.get()),
+    ({ finalPath }) => finalPath === null,
+  );
+  await inspected(server, source.id);
+  await expectContent(join(app.downloadPath, source.filename), source.bytes);
+  expect(await names(app.downloadPath)).toEqual([source.filename]);
+  expect(journalStatuses(app.directory)).toEqual(["failed", "done"]);
+}, 60_000);
+
+test("a database failure after a move is retried without a restart", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: moveServer });
+  const server = await app.start();
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await inspected(server, source.id);
+  receiptUpdates(app.directory, false, "done");
+  const library = join(app.directory, "library");
+  const move = await defaultMove(server.client, library);
+  expect(move.error).toMatchObject({
+    status: 409,
+    value: { detail: expect.stringContaining("The files were moved") },
+  });
+  await expectContent(join(library, source.filename), source.bytes);
+  expect(journalStatuses(app.directory)).toEqual(["pending"]);
+
+  receiptUpdates(app.directory, true);
+  expect(await settledJournals(app)).toEqual(["done"]);
+  expect(await inspected(server, source.id)).toMatchObject({ error: null, status: "seeding" });
+}, 60_000);
+
+test.skipIf(process.platform !== "linux" || !hardLinklessVolumeSupported).each(["move", "rename"])(
+  "on a drive that ignores case, a %s keeps the file of another torrent",
+  async (operation) => {
+    const [owner, other] = [await torrentFile("Movie.mkv"), await torrentFile("movie.mkv")];
+    await using drive = await smallVolume({ hardLinks: false });
+    await using app = await application();
+    const server = await app.start();
+    const { client } = server;
+    const path = join(drive.path, owner.name);
+    await Bun.write(path, owner.bytes);
+    for (const { file, id } of [owner, other]) {
+      // biome-ignore lint/performance/noAwaitInLoops: The second torrent claims the file of the first one.
+      success(await client.torrents.file.post({ file, paused: "true" }));
+      success(await client.torrents({ id }).locate.post({ downloadPath: drive.path }));
+    }
+    const archive = join(app.directory, "archive");
+    const { id: categoryId } = success(
+      await client.destinations.post({ downloadPath: archive, name: "Archive" }),
+    );
+    const torrent = client.torrents({ id: owner.id });
+    success(
+      operation === "move"
+        ? await torrent.organization.put({ autoManaged: true, categoryId, tags: [] })
+        : await torrent.rename.post({ name: "Film.mkv", path: owner.name }),
+    );
+    await expectContent(path, owner.bytes);
+    await expectContent(
+      operation === "move" ? join(archive, owner.name) : join(drive.path, "Film.mkv"),
+      owner.bytes,
+    );
+  },
+  60_000,
+);
+
+test.skipIf(process.platform !== "linux")(
+  "a rename that only changes the case leaves one name",
+  async () => {
+    const torrent = await torrentFile("Movie.mkv");
+    await using app = await application();
+    const { client } = await app.start();
+    const library = join(app.directory, "library");
+    await Bun.write(join(library, torrent.name), torrent.bytes);
+    success(await client.torrents.file.post({ file: torrent.file, paused: "true" }));
+    success(await client.torrents({ id: torrent.id }).locate.post({ downloadPath: library }));
+    success(
+      await client
+        .torrents({ id: torrent.id })
+        .rename.post({ name: "movie.mkv", path: torrent.name }),
+    );
+    expect(await names(library)).toEqual(["movie.mkv"]);
   },
   60_000,
 );
