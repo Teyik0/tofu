@@ -131,7 +131,7 @@ export function torrentStart(
 ) {
   const { options: engineOptions, state } = ctx;
   const { checkpoint, save } = parts.persistence;
-  const { adoptPartsFile, storageKey, storageReservations } = parts.paths;
+  const { adoptPartsFile, storageReservations } = parts.paths;
   const { queueTelemetry } = parts.telemetry;
   const { applyRuntimeOptions, blockStorage, markStorageIssue, selectFiles, serial } =
     parts.transfers;
@@ -165,7 +165,7 @@ export function torrentStart(
     }
     const recorded = recordedFiles(entry);
     for (const file of torrent.files) {
-      const key = storageKey(entry.detail.savePath, file.path);
+      const key = reserved.key(entry.detail.savePath, file.path);
       if (key instanceof ElysiaStatus) {
         return key;
       }

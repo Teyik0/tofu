@@ -42,7 +42,7 @@ import { pruneRenameDirectories, renamedPaths } from "./renames";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
-import type { StoragePaths } from "./storage-paths";
+import type { StoragePaths, StorageReservations } from "./storage-paths";
 import {
   enginePartsFiles,
   enginePartsPath,
@@ -87,7 +87,7 @@ interface Reconciliation {
   journal: MoveJournal;
   justCommitted: boolean;
   keptCopies: string[];
-  library: ReturnType<StoragePaths["libraryFiles"]>;
+  library: Pick<ReturnType<StoragePaths["libraryFiles"]>, "get">;
   otherFolders: string[];
   postponed: boolean;
   unfinished: Map<Entry, Unsettled[]>;
@@ -315,7 +315,7 @@ export function torrentMoves(
 ) {
   const { db, options: engineOptions, settings: engineSettings, state } = ctx;
   const { config, get, save, storeDestination, writeDestination } = parts.persistence;
-  const { claimed, libraryFiles, releaseJournal, reserveJournal, storageKey, storageReservations } =
+  const { claimed, libraryFiles, releaseJournal, reserveJournal, storageReservations } =
     parts.paths;
   const { reconcileQueue, startAdmitted } = parts.queue;
   const { inspectStorage } = parts.storage;
@@ -679,13 +679,14 @@ export function torrentMoves(
     entry: Entry,
     file: FileStats,
     downloadPath: string,
+    reserved: StorageReservations,
     renamed?: ReadonlyMap<string, string>,
   ) {
     const source = storagePath(entry.detail.savePath, file.path);
     if (source instanceof ElysiaStatus) {
       return source;
     }
-    const sourceKey = storageKey(entry.detail.savePath, file.path);
+    const sourceKey = reserved.key(entry.detail.savePath, file.path);
     if (sourceKey instanceof ElysiaStatus) {
       return sourceKey;
     }
@@ -694,7 +695,7 @@ export function torrentMoves(
     if (target instanceof ElysiaStatus) {
       return target;
     }
-    const targetKey = storageKey(downloadPath, nextPath);
+    const targetKey = reserved.key(downloadPath, nextPath);
     if (targetKey instanceof ElysiaStatus) {
       return targetKey;
     }
@@ -705,6 +706,7 @@ export function torrentMoves(
   function plannedFiles(
     entries: Entry[],
     downloadPath: string,
+    reserved: StorageReservations,
     renamed?: ReadonlyMap<string, string>,
   ) {
     const planned: (Extract<ReturnType<typeof plannedFile>, { file: FileStats }> & {
@@ -713,7 +715,7 @@ export function torrentMoves(
     for (const entry of entries) {
       const recorded = recordedFiles(entry);
       for (const file of entry.detail.files) {
-        const item = plannedFile(entry, file, downloadPath, renamed);
+        const item = plannedFile(entry, file, downloadPath, reserved, renamed);
         if (item instanceof ElysiaStatus) {
           return item;
         }
@@ -878,7 +880,7 @@ export function torrentMoves(
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
-    const planned = plannedFiles(entries, downloadPath, renamed);
+    const planned = plannedFiles(entries, downloadPath, reserved, renamed);
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
@@ -1151,7 +1153,12 @@ export function torrentMoves(
     const away = await unavailableFolders(journal);
     unavailableMoves.set(id, folderSignature(away));
     const destination = resolvePath(dirname(journal.staging));
-    const library = libraryFiles();
+    const owners = libraryFiles();
+    const library = new Map(
+      journal.files
+        .flatMap(({ source, target }) => [source, target])
+        .map((path) => [path, owners.get(path)]),
+    );
     const move: Reconciliation = {
       away,
       destinationAway: away.has(destination),
