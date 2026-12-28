@@ -16,7 +16,14 @@ import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { realFolder, recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
+import {
+  realFolder,
+  recordedFile,
+  recordedFiles,
+  storagePath,
+  storedFile,
+  untickedInPartsFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -443,6 +450,7 @@ export function torrentStart(
     // The expected bytes are read before the native client can report progress.
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
+    const unticked = await untickedInPartsFile(entry);
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
@@ -451,7 +459,8 @@ export function torrentStart(
             client.add(parsed, {
               complete:
                 entry.detail.files.length > 0 &&
-                entry.detail.files.every((file) => file.progress === 1),
+                entry.detail.files.every((file) => file.progress === 1) &&
+                !unticked,
               filePaths: entry.filePaths,
               path: realFolder(entry),
               paused: checking || entry.paused,

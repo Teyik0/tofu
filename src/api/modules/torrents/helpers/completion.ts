@@ -10,7 +10,7 @@ import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { storageRoot } from "./storage";
-import { enginePartsFiles, entryPartsPath, writtenEntirely } from "./storage-paths";
+import { enginePartsFiles, entryPartsPath } from "./storage-paths";
 import type { TorrentCompletion } from "./types";
 
 const playbackPauseMs = 120_000;
@@ -50,13 +50,11 @@ async function finalFolderProblem(entry: Entry, finalPath: string) {
     await storageRoot(finalPath, entry.finalRoot);
   }
   const { files, id, savePath } = entry.detail;
-  const ownParts = writtenEntirely(entry.detail)
-    ? []
-    : await enginePartsFiles(
-        savePath,
-        id,
-        files.map((file) => file.path),
-      );
+  const ownParts = await enginePartsFiles(
+    savePath,
+    id,
+    files.map((file) => file.path),
+  );
   const partsPath = ownParts.length > 0 && entryPartsPath(entry, finalPath);
   const occupied = [
     ...files.map((file) => join(finalPath, file.path)),
@@ -127,14 +125,21 @@ export function torrentCompletion(
     const controller = new AbortController();
     state.completionMove = controller;
     let postponed = false;
+    const postpone = () => {
+      postponed = true;
+    };
     const moved = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () =>
         moveCompleted(entry, finalPath, {
-          postpone: () => {
-            postponed = true;
+          postpone,
+          ready: async () => {
+            if (selectionComplete(entry)) {
+              return await finalFolderProblem(entry, finalPath);
+            }
+            postpone();
+            return problem(409, { detail: "The selected files are not complete yet." });
           },
-          ready: () => finalFolderProblem(entry, finalPath),
           signal: controller.signal,
         }),
     }).pipe(

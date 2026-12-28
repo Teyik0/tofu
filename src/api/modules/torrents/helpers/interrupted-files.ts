@@ -145,7 +145,7 @@ export interface ProvenFile {
   path: string;
 }
 
-export type SurvivingData = ProvenFile | "linked" | "unneeded";
+export type SurvivingData = ProvenFile | "linked";
 
 export async function observedFile(path: string): Promise<ObservedFile | null> {
   return await Effect.runPromise(
@@ -186,9 +186,6 @@ function stillProven(current: ObservedFile | null, proven: ObservedFile) {
 }
 
 function survives(kept: SurvivingData, deleted: ObservedFile) {
-  if (kept === "unneeded") {
-    return true;
-  }
   const linked = deleted.nlink > 1;
   if (kept === "linked") {
     return linked;
@@ -393,6 +390,16 @@ async function rollBackFile(
   return await deletePublished(file, copies, published, original, settlement);
 }
 
+function changedOriginal(
+  { source }: JournaledFile,
+  { claimed, keep }: Settlement,
+): Unsettled | undefined {
+  if (!claimed(source)) {
+    return { paths: [source], reason: interruptedFileReasons.changedOriginal };
+  }
+  keep(source);
+}
+
 async function finishWithoutStagedCopy(
   file: JournaledFile,
   { source, target }: Copies,
@@ -409,7 +416,7 @@ async function finishWithoutStagedCopy(
   const linked = file.sha256 !== undefined || sameFile(target, source);
   if (target && linked && (await copyIntact(file, file.target, target, signal))) {
     if (!intact) {
-      return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
+      return changedOriginal(file, settlement);
     }
     return await deleteCopy(
       { observed: source, path: file.source },
@@ -435,7 +442,7 @@ async function deleteOriginal(
 ): Promise<Unsettled | undefined> {
   const { signal } = settlement;
   if (!(await originalIntact(file, source, signal))) {
-    return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
+    return changedOriginal(file, settlement);
   }
   const compared =
     file.sha256 !== undefined ||

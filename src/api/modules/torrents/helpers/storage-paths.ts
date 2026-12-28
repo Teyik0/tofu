@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { access, lstat, readdir } from "node:fs/promises";
 import {
   basename,
@@ -137,19 +137,18 @@ export function enginePartsPath(savePath: string, id: string, path: string, rena
   return join(savePath, root, renamed ? `.zigtorrent-${id}.parts` : ".zigtorrent.parts");
 }
 
-export function writtenEntirely({ files, savePath }: Entry["detail"]) {
-  return files.every(
-    (file) =>
-      file.length === 0 ||
-      (file.progress === 1 && existsSync(join(savePath, ...file.path.split("/")))),
-  );
-}
-
 export function entryPartsPath({ detail, filePaths }: Entry, folder: string) {
   const [first] = detail.files;
   return first
     ? enginePartsPath(folder, detail.id, first.path, Object.keys(filePaths).length > 0)
     : null;
+}
+
+export async function untickedInPartsFile(entry: Entry) {
+  const path =
+    entry.detail.files.some((file) => file.priority === "skip") &&
+    entryPartsPath(entry, realFolder(entry));
+  return path && existsSync(path) ? await ownsPartsFile(path, entry.detail.id) : false;
 }
 
 export async function enginePartsFiles(savePath: string, id: string, paths: string[]) {
@@ -246,9 +245,9 @@ export interface StorageReservations {
   unconfirmed: (key: string) => Entry | undefined;
 }
 
-export function sameFileKeys(shared: StorageReservations) {
+function keysByName(paths: Iterable<string>) {
   const names = new Map<string, string[]>();
-  for (const key of caseInsensitive ? [] : shared.keys()) {
+  for (const key of caseInsensitive ? [] : paths) {
     const name = foldedName(key);
     const keys = names.get(name);
     if (keys) {
@@ -257,6 +256,27 @@ export function sameFileKeys(shared: StorageReservations) {
       names.set(name, [key]);
     }
   }
+  return names;
+}
+
+function sameDirectoryEntry(path: string, other: string) {
+  if (!sameFile(path, other)) {
+    return false;
+  }
+  if (lstatSync(path).nlink === 1) {
+    return true;
+  }
+  const folder = dirname(path);
+  if (!sameFile(folder, dirname(other))) {
+    return false;
+  }
+  const [name, otherName] = [basename(path), basename(other)];
+  const listed = new Set(readdirSync(folder));
+  return name === otherName || !(listed.has(name) && listed.has(otherName));
+}
+
+export function sameFileKeys(shared: StorageReservations) {
+  const names = keysByName(shared.keys());
   return (key: string) => [
     key,
     ...(names.get(foldedName(key)) ?? []).filter((other) => other !== key && sameFile(key, other)),
@@ -311,7 +331,11 @@ const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", 
 export function storagePaths(ctx: EngineContext) {
   const { state } = ctx;
   const journals = new Map<string, { id: string; path: string }[]>();
-  let known: { claims: KnownClaim[]; files: Map<string, Entry> } | null = null;
+  let known: {
+    claims: KnownClaim[];
+    files: Map<string, Entry>;
+    names?: Map<string, string[]>;
+  } | null = null;
 
   function canonicalStorageRoot(root: StorageIdentity) {
     return (
@@ -501,7 +525,15 @@ export function storagePaths(ctx: EngineContext) {
   }
 
   function pathClaimed(path: string) {
-    return libraryFiles().has(path);
+    if (libraryFiles().has(path)) {
+      return true;
+    }
+    const names = known?.names ?? keysByName(ownedFiles().keys());
+    if (known) {
+      known.names = names;
+    }
+    const file = canonicalFile(path);
+    return (names.get(foldedName(file)) ?? []).some((key) => sameDirectoryEntry(file, key));
   }
 
   return {
