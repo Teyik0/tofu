@@ -1,0 +1,19 @@
+tests/library/bulk.test.ts
+  s_54826580f867cf::t_ece6d4f866af41 287,298,323,336,420,456,509,539
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2dd10ebb7bb058074036538d741e8511c3a913b",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
