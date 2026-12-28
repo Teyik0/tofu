@@ -1,0 +1,23 @@
+src/api/modules/torrents/helpers/moves.ts
+  s_f37e331b4d60b9::t_b52631e1be4e68 52,800,805,825
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_f37e331b4d60b9::t_b52631e1be4e68 181-186
+src/api/modules/torrents/helpers/completion.ts
+  s_f37e331b4d60b9::t_b52631e1be4e68 13,58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d49cf5d95d3052d3bc6a4bddf60cf81497f9227d",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
