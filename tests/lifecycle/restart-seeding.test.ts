@@ -43,42 +43,38 @@ async function downloaded(app: Application, source: Source) {
   return join(app.downloadPath, source.filename);
 }
 
-test(
-  "a restart seeds verified data at once, never uploads a piece damaged since, and Verify finds it",
-  async () => {
-    await using source = await peer(4 * pieceLength);
-    await using app = await application();
-    const path = await downloaded(app, source);
-    await damageSilently(app.directory, source.id, { path, position: 3 * pieceLength + 1 });
-    const seed = await app.start();
-    expect((await reaches(seed, source.id, "seeding")).error).toBeNull();
-    const { port } = success(await seed.client.host.get()).session;
-    expect(await requestPiece(port, source.id, { index: 0, length: pieceLength })).toEqual(
-      new Uint8Array(source.bytes.subarray(0, pieceLength)),
-    );
-    expect(await requestPiece(port, source.id, { index: 3, length: pieceLength })).toBeNull();
+test("a restart seeds verified data at once, never uploads a piece damaged since, and Verify finds it", async () => {
+  await using source = await peer(4 * pieceLength);
+  await using app = await application();
+  const path = await downloaded(app, source);
+  await damageSilently(app.directory, source.id, { path, position: 3 * pieceLength + 1 });
+  const seed = await app.start();
+  expect((await reaches(seed, source.id, "seeding")).error).toBeNull();
+  const { port } = success(await seed.client.host.get()).session;
+  expect(await requestPiece(port, source.id, { index: 0, length: pieceLength })).toEqual(
+    new Uint8Array(source.bytes.subarray(0, pieceLength)),
+  );
+  expect(await requestPiece(port, source.id, { index: 3, length: pieceLength })).toBeNull();
 
-    await using other = await application();
-    const { client } = await other.start();
-    const file = new File([new Uint8Array(source.torrentFile)], "source.torrent");
-    success(await client.torrents.file.post({ file, paused: "false" }));
-    success(await client.torrents({ id: source.id }).peers.post({ peer: `127.0.0.1:${port}` }));
-    await waitFor(
-      async () => success(await client.torrents({ id: source.id }).get()),
-      (torrent) => torrent.downloaded === 3 * pieceLength,
-    );
-    await Bun.sleep(3000);
-    expect(success(await client.torrents({ id: source.id }).get())).toMatchObject({
-      downloaded: 3 * pieceLength,
-    });
+  await using other = await application();
+  const { client } = await other.start();
+  const file = new File([new Uint8Array(source.torrentFile)], "source.torrent");
+  success(await client.torrents.file.post({ file, paused: "false" }));
+  success(await client.torrents({ id: source.id }).peers.post({ peer: `127.0.0.1:${port}` }));
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.downloaded === 3 * pieceLength,
+  );
+  await Bun.sleep(3000);
+  expect(success(await client.torrents({ id: source.id }).get())).toMatchObject({
+    downloaded: 3 * pieceLength,
+  });
 
-    await seed.client.torrents({ id: source.id }).verify.post();
-    expect(success(await seed.client.torrents({ id: source.id }).host.get())).toMatchObject({
-      storageIssue: { paths: [source.filename] },
-    });
-  },
-  60_000,
-);
+  await seed.client.torrents({ id: source.id }).verify.post();
+  expect(success(await seed.client.torrents({ id: source.id }).host.get())).toMatchObject({
+    storageIssue: { paths: [source.filename] },
+  });
+}, 60_000);
 
 test("data that was never recorded as verified is read again before it is seeded", async () => {
   await using source = await peer(4 * pieceLength);
