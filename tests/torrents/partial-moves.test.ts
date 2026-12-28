@@ -197,6 +197,7 @@ test("a file ticked while the move starts keeps the download in the incomplete f
   await Bun.sleep(3000);
   expect(await hostOf(server, source.id)).toMatchObject({
     finalPath: link,
+    moveError: expect.not.stringContaining("unavailable"),
     savePath: join(incomplete, source.id),
   });
   expect((await detailOf(server, source.id)).error).toBeNull();

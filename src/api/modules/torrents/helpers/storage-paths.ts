@@ -124,8 +124,13 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
 const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
 
 export async function ownsPartsFile(path: string, id: string) {
-  const header = await Bun.file(path).slice(4, 24).bytes();
-  return Buffer.compare(header, Buffer.from(id, "hex")) === 0;
+  const header = await Effect.runPromise(
+    Effect.tryPromise({
+      catch: (cause) => cause,
+      try: () => Bun.file(path).slice(4, 24).bytes(),
+    }).pipe(Effect.catchIf(missingPath, () => Effect.succeed(null))),
+  );
+  return header !== null && Buffer.compare(header, Buffer.from(id, "hex")) === 0;
 }
 
 export function enginePartsPath(savePath: string, id: string, path: string, renamed: boolean) {
