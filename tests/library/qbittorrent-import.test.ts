@@ -68,6 +68,7 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
     "Complete.mkv",
     "Original.mkv",
     "Touched.mkv",
+    "Undated.mkv",
     "Partial.mkv",
     "Short.mkv",
     "Missing.mkv",
@@ -78,6 +79,7 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
   const complete = source("Complete.mkv");
   const renamed = source("Original.mkv");
   const touched = source("Touched.mkv");
+  const undated = source("Undated.mkv");
   const partial = source("Partial.mkv");
   const short = source("Short.mkv");
   const missing = source("Missing.mkv");
@@ -90,6 +92,7 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
     finished(join(media, "Complete.mkv"), complete.bytes),
     finished(join(media, "Films/New name.mkv"), renamed.bytes),
     finished(join(media, "Touched.mkv"), touched.bytes, completedSeconds + 3600),
+    finished(join(media, "Undated.mkv"), undated.bytes),
     finished(join(media, "Partial.mkv"), partial.bytes.subarray(0, pieceLength)),
     finished(join(media, "Short.mkv"), short.bytes.subarray(0, pieceLength)),
     finished(join(media, "Unfinished.mkv.!qB"), unfinished.bytes.subarray(0, pieceLength)),
@@ -110,6 +113,7 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
       "qBt-name": "My name",
     }),
     saved(touched, { "qBt-category": "films" }),
+    saved(undated, { completed_time: 0 }),
     saved(partial, { pieces }),
     saved(short, { "qBt-category": "refused only" }),
     saved(missing),
@@ -145,6 +149,7 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
     [complete.id, "accepted"],
     [renamed.id, "accepted"],
     [touched.id, "checked"],
+    [undated.id, "checked"],
     [partial.id, "checked"],
     [short.id, "refused"],
     [missing.id, "refused"],
@@ -166,6 +171,7 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
   expect(second?.name).toBe("My name");
   expect(others.map(({ paths, reason }) => [reason, paths])).toEqual([
     ["Files changed after the download finished: they are checked first.", []],
+    ["qBittorrent did not record when this download finished: its files are checked first.", []],
     ["The download is not finished: its files are checked first.", []],
     ["These files do not have the size that the torrent expects.", ["Short.mkv"]],
     ["These files are missing.", ["Missing.mkv"]],
