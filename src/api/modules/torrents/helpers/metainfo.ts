@@ -9,16 +9,46 @@ export interface Metainfo extends ParsedTorrent {
   hybrid?: { pieceLayers: Uint8Array | null };
 }
 
+export const missingPieceLayersMessage =
+  "The BitTorrent v2 piece layers of this hybrid torrent are missing. Tofu is asking peers for them. Its files and progress stay as they are until then.";
+
 class V2OnlyError extends Error {}
 
 const v2Topic = /[?&]xt=urn:btmh:/iu;
 const v1Topic = /[?&]xt=urn:btih:/iu;
-const [colon, dictionary, end, integer, list] = [0x3a, 0x64, 0x65, 0x69, 0x6c];
+const [zero, colon, dictionary, end, integer, list] = [0x30, 0x3a, 0x64, 0x65, 0x69, 0x6c];
+const lengthDigitsMax = 10;
+const integerLengthMax = 32;
+const nestingMax = 256;
+
+function malformed(position: number) {
+  return new Error(`Malformed torrent metadata at byte ${position}`);
+}
 
 function stringBounds(bytes: Uint8Array, start: number) {
-  const separator = bytes.indexOf(colon, start);
-  const length = Number(Buffer.from(bytes.subarray(start, separator)).toString("latin1"));
-  return { from: separator + 1, to: separator + 1 + length };
+  let position = start;
+  let length = 0;
+  while (position < start + lengthDigitsMax) {
+    const digit = (bytes[position] ?? colon) - zero;
+    if (digit < 0 || digit > 9) {
+      break;
+    }
+    length = length * 10 + digit;
+    position += 1;
+  }
+  const from = position + 1;
+  if (position === start || bytes[position] !== colon || from + length > bytes.length) {
+    throw malformed(start);
+  }
+  return { from, to: from + length };
+}
+
+function integerEnd(bytes: Uint8Array, start: number) {
+  const length = bytes.subarray(start, start + integerLengthMax).indexOf(end);
+  if (length === -1) {
+    throw malformed(start);
+  }
+  return start + length + 1;
 }
 
 function valueEnd(bytes: Uint8Array, start: number) {
@@ -29,21 +59,27 @@ function valueEnd(bytes: Uint8Array, start: number) {
     if (type === dictionary || type === list) {
       depth += 1;
       position += 1;
-    } else if (type === end) {
+      if (depth > nestingMax) {
+        throw malformed(position);
+      }
+    } else if (type === end && depth > 0) {
       depth -= 1;
       position += 1;
     } else if (type === integer) {
-      position = bytes.indexOf(end, position) + 1;
+      position = integerEnd(bytes, position);
     } else {
       position = stringBounds(bytes, position).to;
     }
-  } while (depth > 0 && position < bytes.length);
+  } while (depth > 0);
   return position;
 }
 
 function dictionaryValue(bytes: Uint8Array, name: string) {
+  if (bytes[0] !== dictionary) {
+    throw malformed(0);
+  }
   let position = 1;
-  while (position < bytes.length && bytes[position] !== end) {
+  while (bytes[position] !== end) {
     const key = stringBounds(bytes, position);
     const to = valueEnd(bytes, key.to);
     if (Buffer.from(bytes.subarray(key.from, key.to)).toString("latin1") === name) {
@@ -74,6 +110,7 @@ export async function parseMetainfo(source: string | Uint8Array): Promise<Metain
     }
     return await parseTorrent(source);
   }
+  valueEnd(source, 0);
   const info = dictionaryBytes(source, "info");
   const version = info && dictionaryBytes(info, "meta version");
   if (!(info && version) || Buffer.from(version).toString("latin1") !== "i2e") {

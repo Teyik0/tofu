@@ -637,6 +637,7 @@ export class NativeTorrent extends EventEmitter {
   /** The next client tick refreshes this torrent even when the engine posts no update. */
   due = true;
   metadata = false;
+  missingPieceLayers: boolean;
   torrentFile = Buffer.alloc(0);
   name = "";
   length = 0;
@@ -691,7 +692,8 @@ export class NativeTorrent extends EventEmitter {
     this.signaling = parsed.announce.filter((url) => signaling.test(url));
     this.sourcePeers = parsed.peerAddresses ?? [];
     this.priorities = options.priorities?.map((priority) => priorityValues[priority]);
-    if (parsed.infoBuffer && parsed.hybrid?.pieceLayers !== null) {
+    this.missingPieceLayers = parsed.hybrid?.pieceLayers === null;
+    if (parsed.infoBuffer && !this.missingPieceLayers) {
       this.metadata = true;
       this.torrentFile = encodeMetainfo(parsed);
     }
@@ -845,6 +847,7 @@ export class NativeTorrent extends EventEmitter {
     if (exported) {
       this.torrentFile = Buffer.from(exported.data);
       this.metadata = true;
+      this.missingPieceLayers = false;
     }
     const parsed = await parseMetainfo(this.torrentFile);
     this.name = metadata.data.name;

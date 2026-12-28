@@ -87,6 +87,7 @@ export interface TorrentSummary {
   id: string;
   length: number;
   localName: string;
+  missingPieceLayers?: boolean;
   name: string;
   peers: number;
   progress: number | null;
