@@ -2,6 +2,7 @@ import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import {
   BotIcon,
   CopyIcon,
+  DownloadIcon,
   GlobeIcon,
   LaptopIcon,
   MoreHorizontalIcon,
@@ -40,6 +41,7 @@ import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 import type { ServerSession } from "../../../state/workspace";
+import { ConnectDownloader } from "./-connect-downloader";
 import {
   dialogClass,
   ErrorAlert,
@@ -93,6 +95,7 @@ const kindIcons = {
   assistant: BotIcon,
   browser: GlobeIcon,
   desktop: LaptopIcon,
+  downloader: DownloadIcon,
   server: ServerIcon,
 };
 
@@ -153,6 +156,7 @@ export function AuthorizedDevices({
             <BotIcon data-icon="inline-start" />
             Add an assistant
           </Button>
+          <ConnectDownloader onCreated={reload} session={session} state={state} />
           <Button onClick={() => setPairing(true)} variant="outline">
             <PlusIcon data-icon="inline-start" />
             Pair a device
@@ -200,6 +204,9 @@ export function AuthorizedDevices({
                   ) : null}
                   {device.kind === "server" ? <Badge variant="outline">Linked server</Badge> : null}
                   {device.kind === "assistant" ? <Badge variant="outline">Assistant</Badge> : null}
+                  {device.kind === "downloader" ? (
+                    <Badge variant="outline">Sonarr or Radarr</Badge>
+                  ) : null}
                 </div>
                 <p>
                   {`${roles.find((item) => item.value === device.role)?.label}${device.role === "playback" ? "" : device.canDeleteFiles ? " · Can delete files" : " · Cannot delete files"}`}{" "}
@@ -288,11 +295,13 @@ function QrCode({ value, label }: { value: string; label: string }) {
 
 /** Role and file-deletion grants; an invitation describes each role and the caller's limits. */
 function GrantFields({
+  fixedRole,
   invitation,
   session,
   role: roleField,
   canDeleteFiles: deleteField,
 }: {
+  fixedRole?: boolean;
   invitation: boolean;
   session: ServerSession;
   role: { input: DeviceRole | undefined; onChange: (role: DeviceRole) => void };
@@ -303,7 +312,7 @@ function GrantFields({
   const role = roleField.input ?? "playback";
   return (
     <>
-      <Field>
+      <Field hidden={fixedRole}>
         <FieldLabel id={labelId}>Access</FieldLabel>
         <RadioGroup
           aria-labelledby={labelId}
@@ -449,7 +458,7 @@ function DeviceDialog({
         </DialogHeader>
         {revoking ? null : (
           <>
-            {device?.kind === "assistant" ? null : (
+            {device?.kind === "assistant" || device?.kind === "downloader" ? null : (
               <Field>
                 <FieldTitle>Open on your device</FieldTitle>
                 {address ? (
@@ -511,9 +520,20 @@ function DeviceDialog({
                 );
               }}
             >
-              <TextField field={labelField} id="device-label" label="Device name" maxLength={64} />
+              <TextField
+                description={
+                  device?.kind === "downloader"
+                    ? "A new name does not change the user name it signs in with."
+                    : undefined
+                }
+                field={labelField}
+                id="device-label"
+                label="Device name"
+                maxLength={64}
+              />
               <GrantFields
                 canDeleteFiles={deleteField}
+                fixedRole={device?.kind === "downloader"}
                 invitation={false}
                 role={roleField}
                 session={session}

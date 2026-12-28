@@ -7,7 +7,7 @@ import { problem } from "elysia";
 
 import { authorizedDevices, deviceSessions, pairingInvitations } from "../../../../db/schema";
 import { Database } from "../../../lib/db";
-import { LOOPBACK_PEER } from "../helpers/admission";
+import { attemptLimiter, clientAddress } from "../helpers/attempts";
 import { grantsOf, holds } from "../helpers/grants";
 import { hash, randomToken } from "../helpers/tokens";
 import type { DeviceKind, DeviceRole, SessionKind } from "../model";
@@ -20,13 +20,13 @@ export class PairingInvitations extends Context.Service<
 
 const PAIRING_RETRY_WINDOW = 120_000;
 const MAX_CODE_ATTEMPTS = 5;
-const FAILED_CODE_BUCKET = 30;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const sessionKinds: { [Kind in DeviceKind]: SessionKind } = {
   assistant: "mcp",
   browser: "browser",
   desktop: "native",
+  downloader: "rpc",
   server: "link",
 };
 
@@ -69,7 +69,7 @@ const make = Effect.gen(function* () {
   const db = yield* Database;
   const access = yield* AccessControl;
 
-  const serviceFailedClients = new Map<string, number[]>();
+  const serviceFailures = attemptLimiter();
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep one-time invitation validation and redemption atomic.
   function serviceCreate(issuer: Caller, input: InvitationInput) {
@@ -227,30 +227,6 @@ const make = Effect.gen(function* () {
       }
     }
   }
-  /** The client behind the companion or a trusted proxy, which overwrite X-Forwarded-For. */
-  function serviceClient(request: Request, peerAddress: string | undefined) {
-    const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-    if (
-      forwarded &&
-      peerAddress &&
-      (LOOPBACK_PEER.test(peerAddress) || access.policy().trustedProxies.includes(peerAddress))
-    ) {
-      return forwarded;
-    }
-    return peerAddress ?? "unknown";
-  }
-  /** Failed attempts are limited per client so one client cannot block pairing for others. */
-  function serviceLimited(client: string, now: number) {
-    for (const [key, times] of serviceFailedClients) {
-      const recent = times.filter((time) => now - time < 60_000);
-      if (recent.length) {
-        serviceFailedClients.set(key, recent);
-      } else {
-        serviceFailedClients.delete(key);
-      }
-    }
-    return (serviceFailedClients.get(client)?.length ?? 0) >= FAILED_CODE_BUCKET;
-  }
   /** An invitation is only as valid as its issuer's current, unrevoked grants. */
   function serviceIssuerHolds(invitation: Invitation) {
     if (invitation.issuer === "owner") {
@@ -265,13 +241,13 @@ const make = Effect.gen(function* () {
   }
   function servicePreview(input: PairingInput, request: Request, peerAddress: string | undefined) {
     const now = Date.now();
-    const client = serviceClient(request, peerAddress);
-    if (serviceLimited(client, now)) {
+    const client = clientAddress(request, peerAddress, access.policy().trustedProxies);
+    if (serviceFailures.limited(client, now)) {
       return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
     }
     const invitation = input.secret ? serviceFind(input) : undefined;
     if (!invitation) {
-      serviceFailedClients.set(client, [...(serviceFailedClients.get(client) ?? []), now]);
+      serviceFailures.record(client, now);
       return problem(401, { detail: "This invitation is not valid. Check the link or code" });
     }
     const summary = serviceSummary({
@@ -295,8 +271,8 @@ const make = Effect.gen(function* () {
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep one-time invitation validation and redemption atomic.
   function serviceRedeem(input: PairingInput, request: Request, peerAddress: string | undefined) {
     const now = Date.now();
-    const client = serviceClient(request, peerAddress);
-    if (serviceLimited(client, now)) {
+    const client = clientAddress(request, peerAddress, access.policy().trustedProxies);
+    if (serviceFailures.limited(client, now)) {
       return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
     }
     if (!(input.secret || input.code) || input.nonce.length < 22) {
@@ -308,7 +284,7 @@ const make = Effect.gen(function* () {
     }
     const invitation = serviceFind(input);
     if (!invitation) {
-      serviceFailedClients.set(client, [...(serviceFailedClients.get(client) ?? []), now]);
+      serviceFailures.record(client, now);
       return problem(401, { detail: "This invitation is not valid. Check the link or code" });
     }
     if (invitation.consumedAt !== null) {

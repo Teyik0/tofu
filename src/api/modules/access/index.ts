@@ -17,6 +17,7 @@ import {
   assistantSchema,
   connectionsUpdateSchema,
   deviceChangeSchema,
+  downloaderSchema,
   invitationSchema,
   pairSchema,
   reconnectionClaimSchema,
@@ -233,6 +234,11 @@ export const accessRoutesPlugin = new Elysia({
     "/access/assistants",
     { body: assistantSchema, noStore: true },
     ({ body, caller, devices }) => devices.createAssistant(caller, body),
+  )
+  .post(
+    "/access/downloaders",
+    { body: downloaderSchema, noStore: true },
+    ({ body, caller, devices }) => devices.createDownloader(caller, body),
   )
   .get("/access/devices", ({ devices }) => devices.list())
   .patch("/access/devices/:id", { body: deviceChangeSchema }, ({ body, caller, devices, params }) =>

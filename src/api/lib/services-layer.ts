@@ -25,6 +25,7 @@ import { torrentClientLayer } from "../modules/torrents/service";
 import { torrentCreationLayer } from "../modules/torrents/services/creation";
 import { torrentFoldersLayer } from "../modules/torrents/services/folders";
 import { zigTorrentLayer } from "../modules/torrents/services/zigtorrent";
+import { transmissionRpcLayer } from "../modules/transmission-rpc/service";
 import { transmissionLayer } from "../modules/transmission/service";
 import { updatesLayer } from "../modules/updates/service";
 import { databaseLayer as rawDatabaseLayer } from "./db";
@@ -69,4 +70,5 @@ export const servicesLayer = Layer.mergeAll(
   stateJournalsLayer.pipe(Layer.provide(Layer.mergeAll(plugins, torrents, remoteServersLayer))),
   telemetryLayer.pipe(Layer.provide(databaseLayer)),
   transmissionLayer.pipe(Layer.provideMerge(plugins)),
+  transmissionRpcLayer.pipe(Layer.provide(storageRoots)),
 ).pipe(Layer.provide(FetchHttpClient.layer));
