@@ -121,7 +121,7 @@ export function torrentAdd(
   const { db, settings: engineSettings, state } = ctx;
   const { prepareDestination } = parts.moves;
   const { fetchTorrentFile } = parts.network;
-  const { storageKey, storageReservations } = parts.paths;
+  const { storageReservations } = parts.paths;
   const { destinationForPath, plannedDestination, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
 
@@ -250,7 +250,7 @@ export function torrentAdd(
     if (path instanceof ElysiaStatus || !reserved) {
       return path;
     }
-    const key = storageKey(savePath, filePath);
+    const key = reserved.key(savePath, filePath);
     if (key instanceof ElysiaStatus) {
       return key;
     }
