@@ -307,6 +307,36 @@ test("malformed .torrent files are refused at once and the server keeps answerin
   success(await client.torrents.file.post({ file: source.file, paused: "true" }));
 });
 
+test("a malformed .torrent in a watched folder neither blocks the start nor the files beside it", async () => {
+  await using first = await versionedPeer("hybrid", folder);
+  await using second = await versionedPeer("v1", { "Film.mkv": 100_000 });
+  await using app = await application();
+  const configured = await app.start();
+  success(
+    await configured.client.destinations({ id: "default" }).put({
+      autoAddTorrentFiles: true,
+      downloadPath: app.downloadPath,
+      name: "Downloads",
+    }),
+  );
+  await configured.stop();
+
+  const malformed = join(app.downloadPath, "a-malformed.torrent");
+  await Bun.write(malformed, "d1:al-3:e");
+  for (const { id, torrentFile } of [first, second]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each start finds the malformed file and one new file.
+    await Bun.write(join(app.downloadPath, `${id}.torrent`), torrentFile);
+    const { client, stop } = await app.start();
+    const { torrents } = await waitFor(
+      async () => success(await client.state.get()),
+      (state) => state.torrents.some((torrent) => torrent.id === id),
+    );
+    expect(torrents).toHaveLength(id === first.id ? 1 : 2);
+    expect(await Bun.file(malformed).text()).toBe("d1:al-3:e");
+    await stop();
+  }
+}, 60_000);
+
 test.each([
   ["file", ({ file }: Source) => file],
   ["magnet link", onlyV2Hash],
