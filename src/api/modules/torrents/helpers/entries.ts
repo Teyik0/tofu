@@ -32,6 +32,7 @@ export interface Entry {
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   hold?: OperationHold;
+  locating?: boolean;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
@@ -46,7 +47,7 @@ export interface Entry {
   torrent: Torrent | null;
   unwatch?: () => void;
   validateRetained?: boolean;
-  verifying?: boolean;
+  verifying?: AbortController;
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {

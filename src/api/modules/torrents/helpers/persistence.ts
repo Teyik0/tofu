@@ -73,11 +73,15 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       tags: detail.tags,
       trackers: detail.trackers.map((tracker) => tracker.url),
       uploadLimit: detail.uploadLimit,
-      verifying: entry.verifying ?? false,
+      verifying: entry.verifying !== undefined,
     });
   }
 
   function save(entry: Entry, connection?: DatabaseConnection) {
+    const settled = state.persistedEntries.get(entry);
+    if (entry.locating && settled !== undefined) {
+      return settled;
+    }
     const database = connection ?? db;
     const { detail, metadata } = entry;
     const value = JSON.stringify({

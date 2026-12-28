@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { chmod, link, mkdir, utimes } from "node:fs/promises";
+import { chmod, link, mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { $ } from "bun";
@@ -19,6 +19,7 @@ import {
 } from "../helpers/double-claim";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { changeRetainedDevice } from "../helpers/storage";
 import { torrentFile } from "../helpers/torrent-files";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
@@ -120,6 +121,33 @@ test("a removed torrent added again takes back its kept file when no other torre
     status: "seeding",
   });
   expect(await Bun.file(path).bytes()).toEqual(data);
+}, 60_000);
+
+test("a removed torrent added again has its kept file checked, even under another drive identity", async () => {
+  await using app = await application();
+  let server = await app.start();
+  const path = join(app.downloadPath, "Shared.bin");
+  const data = new Uint8Array(randomBytes(64 * 1024));
+  await Bun.write(path, data);
+  const removed = await seedFile(server.client, path, "16384");
+  success(await server.client.torrents({ id: removed.id }).delete({ deleteFiles: false }));
+  await server.stop();
+  await writeFile(path, data.with(0, 255 - (data[0] ?? 0)));
+  const { mtimeMs } = await stat(path);
+  changeRetainedDevice(join(app.directory, "state", "tofu.sqlite"), removed.id, mtimeMs);
+  server = await app.start();
+  success(
+    await server.client.torrents.file.post({
+      downloadPath: removed.savePath,
+      file: removed.file,
+      paused: "false",
+    }),
+  );
+  const checked = await waitFor(
+    async () => success(await server.client.torrents({ id: removed.id }).get()),
+    ({ status }) => status === "idle" || status === "seeding",
+  );
+  expect(checked).toMatchObject({ error: null, progress: 0.75, status: "idle" });
 }, 60_000);
 
 async function doubleClaim(

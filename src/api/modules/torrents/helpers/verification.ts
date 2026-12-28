@@ -50,7 +50,7 @@ export function torrentVerification(
   const { db, options: engineOptions, state } = ctx;
   const { get, save } = parts.persistence;
   const { libraryFiles, storageKey, storageReservations } = parts.paths;
-  const { reconcileQueue, startTorrent } = parts.queue;
+  const { reconcileQueue } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed, subscribeChanges } = parts.telemetry;
   const { cancelRanges, heldProblem, serial, settleJournal, stop } = parts.transfers;
@@ -90,13 +90,13 @@ export function torrentVerification(
 
   async function runChecked<Result>(entry: Entry, action: () => Promise<Result>) {
     const operation = serial(entry, action);
-    entry.verifying = true;
+    entry.verifying = new AbortController();
     stopAwaiting(entry);
     cancelRanges(entry.detail.id);
     changed("state");
     using verification = new DisposableStack();
     verification.defer(() => {
-      entry.verifying = false;
+      entry.verifying = undefined;
       changed("state");
     });
     return await operation;
@@ -125,16 +125,27 @@ export function torrentVerification(
       .every((file) => file.progress === 1);
   }
 
-  function reportVerification(entry: Entry, detail: string) {
+  function reportVerification(entry: Entry, failure: unknown) {
     if (state.entries.get(entry.detail.id) !== entry || checksBlocked(entry)) {
       return;
     }
-    entry.detail.verificationError = detail;
+    logOperation("error", {
+      component: "torrent-verification",
+      context: { torrentId: entry.detail.id },
+      dataDir: engineOptions.dataDir,
+      error: failure,
+      operation: "verify",
+    });
+    entry.detail.verificationError =
+      failure instanceof ElysiaStatus
+        ? failure.response.detail
+        : "Verification stopped on an unexpected error";
     state.dirtyEntries.add(entry);
     changed("state");
   }
 
   async function verifyFiles(entry: Entry) {
+    const { verificationError } = entry.detail;
     entry.detail.verificationError = null;
     const expected = new Map(
       buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
@@ -143,7 +154,11 @@ export function torrentVerification(
     const recorded = entry.storageFiles;
     const verified = await verifyData(entry);
     if (verified instanceof ElysiaStatus) {
-      reportVerification(entry, verified.response.detail);
+      if (entry.verifying?.signal.aborted) {
+        entry.detail.verificationError = verificationError;
+      } else {
+        reportVerification(entry, verified);
+      }
       return verified;
     }
     const observed = recordedFiles(entry);
@@ -192,23 +207,11 @@ export function torrentVerification(
     if (failure === undefined) {
       return;
     }
-    if (failure instanceof ElysiaStatus && checksBlocked(entry)) {
+    if (!(failure instanceof ElysiaStatus)) {
+      reportVerification(entry, failure);
+    } else if (checksBlocked(entry)) {
       startAwaiting(entry);
-      return;
     }
-    logOperation("error", {
-      component: "torrent-verification",
-      context: { torrentId: entry.detail.id },
-      dataDir: engineOptions.dataDir,
-      error: failure,
-      operation: "verify",
-    });
-    reportVerification(
-      entry,
-      failure instanceof ElysiaStatus
-        ? failure.response.detail
-        : "Verification stopped on an unexpected error",
-    );
   }
 
   async function verifyAwaiting() {
@@ -221,7 +224,7 @@ export function torrentVerification(
       if (!entry) {
         break;
       }
-      // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps each within its verification timeout.
+      // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps the drive reading one file in order.
       await verifyAwaitingEntry(entry);
     }
     verifyingAwaited = false;
@@ -616,6 +619,7 @@ export function torrentVerification(
       verifiedPieces: detail.verifiedPieces,
     });
     return () => {
+      entry.locating = false;
       Object.assign(entry, claim);
       Object.assign(detail, shown);
       save(entry);
@@ -623,18 +627,14 @@ export function torrentVerification(
   }
 
   async function verifyLocation(entry: Entry, path: string, root: StorageIdentity) {
-    const restore = locationPoint(entry);
-    await using rollback = new AsyncDisposableStack();
-    rollback.defer(async () => {
-      restore();
-      if (!(entry.paused || entry.queued || entry.detail.storageIssue)) {
-        await startTorrent(entry);
-      }
-    });
+    using rollback = new DisposableStack();
+    rollback.defer(locationPoint(entry));
     const checked = assertLocation(entry, path);
     if (checked instanceof ElysiaStatus) {
       return checked;
     }
+    save(entry);
+    entry.locating = true;
     entry.detail.savePath = path;
     entry.storageRoot = root;
     entry.storageFiles = [];
@@ -645,6 +645,7 @@ export function torrentVerification(
       return verified;
     }
     rollback.move();
+    entry.locating = false;
   }
 
   function locate(id: string, downloadPath: string) {
