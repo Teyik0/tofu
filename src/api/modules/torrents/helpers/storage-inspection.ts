@@ -13,7 +13,7 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { storagePath, storedFile } from "./storage-paths";
+import { recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
@@ -109,6 +109,7 @@ export function storageInspection(
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
+      const verified = before?.verified === true && recordedFile(before, path);
       observed.push({
         complete: file.progress === 1,
         dev: stored.dev,
@@ -116,6 +117,7 @@ export function storageInspection(
         mtimeMs: stored.mtimeMs,
         path: file.path,
         size: stored.size,
+        ...(verified ? { verified } : {}),
       });
     }
     await recordFileIssues(entry, { missing, modified, observed });
