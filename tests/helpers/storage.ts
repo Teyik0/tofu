@@ -90,3 +90,20 @@ export function storeMetadata(directory: string, id: string, metadata: Buffer) {
   using db = openDatabase(directory);
   db.query("UPDATE torrents SET metadata = ? WHERE id = ?").run(metadata.toString("base64"), id);
 }
+
+export function forgetPeers(directory: string, id: string) {
+  using db = openDatabase(directory);
+  db.query("UPDATE torrents SET value = json_set(value, '$.source', ?) WHERE id = ?").run(
+    `magnet:?xt=urn:btih:${id}`,
+    id,
+  );
+}
+
+export function ownedFiles(directory: string, id: string) {
+  using db = openDatabase(directory);
+  return db
+    .query<{ claimed: number; files: string; root: string }, [string]>(
+      "SELECT json_extract(value, '$.storageClaimed') AS claimed, json_extract(value, '$.storageFiles') AS files, json_extract(value, '$.storageRoot') AS root FROM torrents WHERE id = ?",
+    )
+    .get(id);
+}

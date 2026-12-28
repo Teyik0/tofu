@@ -5,8 +5,15 @@ import { join } from "node:path";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { infoOf, layersOf, versionedPeer } from "../helpers/hybrid-peer";
+import { requestPiece } from "../helpers/piece-request";
 import { waitFor } from "../helpers/poll";
-import { failHybrid, storedMetadata, storeMetadata } from "../helpers/storage";
+import {
+  failHybrid,
+  forgetPeers,
+  ownedFiles,
+  storedMetadata,
+  storeMetadata,
+} from "../helpers/storage";
 
 type Server = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>;
 type Source = Awaited<ReturnType<typeof versionedPeer>>;
@@ -18,6 +25,9 @@ const folder = {
   "e.txt": 5,
   "z.bin": 100_000,
 };
+const pieceLength = 16_384;
+const missingLayers =
+  "The BitTorrent v2 piece layers of this hybrid torrent are missing. Tofu is asking peers for them. Its files and progress stay as they are until then.";
 const v2Hash = /&xt=urn:btmh:[0-9a-f]+/u;
 const v1Hash = /xt=urn:btih:[0-9a-f]+&/u;
 const onlyV1Hash = ({ magnet }: Source) => magnet.replace(v2Hash, "");
@@ -121,24 +131,58 @@ test.each([
   90_000,
 );
 
-test("a file skipped in a hybrid torrent is the only one left out", async () => {
+test("files after a padding file keep their number when one is renamed and another skipped", async () => {
   await using source = await versionedPeer("hybrid", folder);
   await using app = await application();
   const { client } = await app.start();
   success(await client.torrents.file.post({ file: source.file, paused: "true" }));
   const torrent = client.torrents({ id: source.id });
-  success(await torrent.files({ index: "2" }).put({ priority: "skip" }));
+  success(await torrent.rename.post({ name: "renamed.bin", path: "Shared/d.bin" }));
+  success(await torrent.files({ index: "3" }).put({ priority: "skip" }));
   success(await torrent.resume.post());
   success(await torrent.peers.post({ peer: source.address }));
   const progress = await waitFor(
     async () => success(await torrent.get()).files.map((file) => file.progress),
     (files) => files.filter((value) => value === 1).length >= 4,
   );
-  expect(progress).toEqual([1, 1, 0, 1, 1]);
-  await expectFiles(
-    app.downloadPath,
-    source.files.filter((_, index) => index !== 2),
+  expect(progress).toEqual([1, 1, 1, 0, 1]);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ status }) => status === "seeding",
   );
+
+  const wanted = source.files
+    .map((file) => (file.path === "Shared/d.bin" ? { ...file, path: "Shared/renamed.bin" } : file))
+    .filter(({ path }) => path !== "Shared/e.txt");
+  await expectFiles(app.downloadPath, wanted);
+  const onDisk = await Array.fromAsync(
+    new Bun.Glob("**/*").scan({ cwd: app.downloadPath, dot: true }),
+  );
+  expect(onDisk.map((path) => path.replaceAll("\\", "/")).sort()).toEqual(
+    wanted.map(({ path }) => path).sort(),
+  );
+
+  const { port } = success(await client.host.get()).session;
+  const starts = source.files.map((_, index) =>
+    source.files
+      .slice(0, index)
+      .reduce((total, { bytes }) => total + Math.ceil(bytes.length / pieceLength), 0),
+  );
+  for (const index of [0, 1, 2, 4]) {
+    const { bytes } = source.files[index] ?? { bytes: new Uint8Array() };
+    const last = Math.ceil(bytes.length / pieceLength) - 1;
+    const tail = bytes.subarray(last * pieceLength);
+    const padded = new Uint8Array(index === 4 ? tail.length : pieceLength);
+    padded.set(tail);
+    const piece = (starts[index] ?? 0) + last;
+    // biome-ignore lint/performance/noAwaitInLoops: Each request opens one connection.
+    expect(await requestPiece(port, source.id, { index: piece, length: padded.length })).toEqual(
+      padded,
+    );
+    expect(
+      await requestPiece(port, source.idV2.slice(0, 40), { index: piece, length: tail.length }),
+    ).toEqual(new Uint8Array(tail));
+  }
 });
 
 test("a hybrid torrent that an earlier version could not start begins after the update", async () => {
@@ -161,12 +205,13 @@ test("a hybrid torrent that an earlier version could not start begins after the 
   await expectFiles(app.downloadPath, source.files);
 });
 
-test("a hybrid torrent stored without its piece layers gets them back from its peers", async () => {
+test("a hybrid torrent stored without its piece layers says so, keeps its files, and gets them from a peer", async () => {
   await using source = await versionedPeer("hybrid", folder);
   await using app = await application();
   let server = await app.start();
-  success(await add(server, source.magnet));
-  await seeds(server, source.id);
+  success(await add(server, source.file));
+  success(await server.client.torrents({ id: source.id }).peers.post({ peer: source.address }));
+  const seeded = await seeds(server, source.id);
   await server.stop();
   const layers = layersOf(source.torrentFile).subarray(0, -1);
   const complete = storedMetadata(app.directory, source.id);
@@ -176,11 +221,87 @@ test("a hybrid torrent stored without its piece layers gets them back from its p
     source.id,
     Buffer.concat([complete.subarray(0, start), complete.subarray(start + layers.length)]),
   );
+  forgetPeers(app.directory, source.id);
+  const owned = ownedFiles(app.directory, source.id);
+
   server = await app.start();
+  const torrent = server.client.torrents({ id: source.id });
+  const waiting = await waitFor(
+    async () => success(await torrent.get()),
+    ({ error }) => error !== null,
+  );
+  expect(waiting).toMatchObject({
+    completedAt: seeded.completedAt,
+    downloaded: seeded.length,
+    error: missingLayers,
+    files: seeded.files,
+    length: seeded.length,
+    progress: 1,
+    status: "metadata",
+    storageIssue: null,
+  });
+  const verified = await torrent.verify.post();
+  expect(verified.status).toBe(409);
+  expect(verified.error?.value).toMatchObject({ detail: missingLayers });
+  await using rival = await versionedPeer("v1", folder);
+  expect((await add(server, rival.file)).status).toBe(409);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ error }) => error === missingLayers,
+  );
+  expect(success(await torrent.get())).toMatchObject({ files: seeded.files, progress: 1 });
+  await server.stop();
+  expect(ownedFiles(app.directory, source.id)).toEqual(owned);
+  await expectFiles(app.downloadPath, source.files);
+
+  server = await app.start();
+  await waitFor(
+    () => server.client.torrents({ id: source.id }).peers.post({ peer: source.address }),
+    ({ status }) => status === 200,
+  );
   await seeds(server, source.id);
   await server.stop();
-  expect(storedMetadata(app.directory, source.id)).toEqual(complete);
+  expect(storedMetadata(app.directory, source.id).indexOf(layers)).toBeGreaterThan(0);
   await expectFiles(app.downloadPath, source.files);
+}, 60_000);
+
+test("malformed .torrent files are refused at once and the server keeps answering", async () => {
+  await using source = await versionedPeer("hybrid", folder);
+  await using app = await application();
+  const { client } = await app.start();
+  const { torrentFile } = source;
+  const nested = Buffer.concat([
+    Buffer.from("d1:a"),
+    Buffer.from("l".repeat(200_000)),
+    Buffer.from("e".repeat(200_000)),
+    torrentFile.subarray(1),
+  ]);
+  const inputs = [
+    Buffer.from("d1:ali5"),
+    Buffer.from("d1:al-3:e"),
+    Buffer.from("d1:a1e3:abce"),
+    Buffer.from("d1:a99999999999:abce"),
+    Buffer.from("d1:a"),
+    Buffer.from("l4:infoe"),
+    Buffer.from("d4:infoi5ee"),
+    Buffer.from("1".repeat(1_000_000)),
+    torrentFile.subarray(0, -1),
+    torrentFile.subarray(0, torrentFile.length / 2),
+    nested,
+  ];
+  for (const input of inputs) {
+    const file = new File([new Uint8Array(input)], "malformed.torrent");
+    const started = performance.now();
+    // biome-ignore lint/performance/noAwaitInLoops: Each answer proves that the server is not blocked.
+    const refused = await client.torrents.file.post({ file, paused: "true" });
+    expect(refused.status).toBe(400);
+    expect(refused.error?.value).toMatchObject({
+      detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
+    });
+    expect(performance.now() - started).toBeLessThan(2000);
+  }
+  expect(success(await client.state.get()).torrents).toEqual([]);
+  success(await client.torrents.file.post({ file: source.file, paused: "true" }));
 });
 
 test.each([
