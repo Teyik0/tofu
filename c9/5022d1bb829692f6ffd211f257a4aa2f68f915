@@ -1,0 +1,34 @@
+src/api/modules/torrents/helpers/moves.ts
+  s_f37e331b4d60b9::t_bf19dc9a1c2a38 260-263,611,623,633-635,1287,1598
+  s_f37e331b4d60b9::t_34367e71eb1a47 100
+src/api/modules/torrents/helpers/completion.ts
+  s_f37e331b4d60b9::t_0d45378a073b66 29-32,151
+  s_f37e331b4d60b9::t_1e1618bbfbcda6 5,159-160,172-174
+  s_f37e331b4d60b9::t_bf19dc9a1c2a38 127-128,132-134,145
+tests/helpers/servers/interrupted-move.ts
+  s_f37e331b4d60b9::t_bf19dc9a1c2a38 19,99-104
+  s_f37e331b4d60b9::t_f0b9686be13fcb 105
+tests/torrents/pending-move.test.ts
+  s_f37e331b4d60b9::t_9cfd00dc27f828 402,418-419
+  s_f37e331b4d60b9::t_bf19dc9a1c2a38 278,356,387,392-401,407-417,420-421
+  s_f37e331b4d60b9::t_34367e71eb1a47 403-406
+  s_f37e331b4d60b9::t_f9453c98732c39 422-423
+tests/helpers/interrupted-move.ts
+  s_f37e331b4d60b9::t_bf19dc9a1c2a38 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c95022d1bb829692f6ffd211f257a4aa2f68f915",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
