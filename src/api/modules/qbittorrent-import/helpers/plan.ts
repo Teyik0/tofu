@@ -145,9 +145,12 @@ function checkedFirst(torrent: ResumedTorrent, files: PlannedFile[], states: Fil
     return "Some files were skipped: the others are checked first.";
   }
   const { completedAt } = torrent;
+  if (completedAt === null) {
+    return "qBittorrent did not record when this download finished: its files are checked first.";
+  }
   const changed = states
     .filter(hasStats)
-    .some(({ state }) => completedAt === null || state.mtimeMs > completedAt + dateTolerance);
+    .some(({ state }) => state.mtimeMs > completedAt + dateTolerance);
   return changed ? "Files changed after the download finished: they are checked first." : null;
 }
 
