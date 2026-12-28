@@ -36,7 +36,7 @@ function deletionDoubt(path: string, evidence: FileEvidence, other: Entry | unde
     return `The file ${path} cannot be read. Restore access to it, or remove the torrent and keep its files.`;
   }
   return evidence === "changed"
-    ? `The file ${path} changed since this torrent used it. Remove the torrent and keep its files.`
+    ? `The file ${path} changed since this torrent used it. Verify the torrent and try again, or remove it and keep its files.`
     : null;
 }
 
@@ -411,9 +411,6 @@ export function torrentControls(
         detail:
           "The original storage is unavailable. Reconnect it before deleting files, or remove the torrent while keeping its data.",
       });
-    }
-    if (entry.storageClaimed) {
-      await inspectStorage(entry);
     }
     const shared = storageReservations(new Set([entry]));
     if (shared instanceof ElysiaStatus) {

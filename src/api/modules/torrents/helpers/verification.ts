@@ -18,6 +18,7 @@ import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuseFile } from "./reuse";
+import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
@@ -592,10 +593,40 @@ export function torrentVerification(
     return location.success;
   }
 
-  /** Checks the location again once stopped; a refused or failed check restarts the torrent. */
-  async function recheckLocation(entry: Entry, path: string) {
-    await using restart = new AsyncDisposableStack();
-    restart.defer(async () => {
+  function locationPoint(entry: Entry) {
+    const { detail } = entry;
+    const claim = {
+      readOnly: entry.readOnly,
+      storageClaimed: entry.storageClaimed,
+      storageFiles: entry.storageFiles,
+      storageRoot: entry.storageRoot,
+      validateRetained: entry.validateRetained,
+    };
+    const shown = structuredClone({
+      completedAt: detail.completedAt,
+      downloaded: detail.downloaded,
+      error: detail.error,
+      eta: detail.eta,
+      files: detail.files,
+      pieceMap: detail.pieceMap,
+      pieces: detail.pieces,
+      progress: detail.progress,
+      savePath: detail.savePath,
+      storageIssue: detail.storageIssue,
+      verifiedPieces: detail.verifiedPieces,
+    });
+    return () => {
+      Object.assign(entry, claim);
+      Object.assign(detail, shown);
+      save(entry);
+    };
+  }
+
+  async function verifyLocation(entry: Entry, path: string, root: StorageIdentity) {
+    const restore = locationPoint(entry);
+    await using rollback = new AsyncDisposableStack();
+    rollback.defer(async () => {
+      restore();
       if (!(entry.paused || entry.queued || entry.detail.storageIssue)) {
         await startTorrent(entry);
       }
@@ -604,7 +635,16 @@ export function torrentVerification(
     if (checked instanceof ElysiaStatus) {
       return checked;
     }
-    restart.move();
+    entry.detail.savePath = path;
+    entry.storageRoot = root;
+    entry.storageFiles = [];
+    entry.storageClaimed = true;
+    entry.validateRetained = false;
+    const verified = await verifyData(entry);
+    if (verified instanceof ElysiaStatus) {
+      return verified;
+    }
+    rollback.move();
   }
 
   function locate(id: string, downloadPath: string) {
@@ -622,16 +662,7 @@ export function torrentVerification(
         return root;
       }
       await stop(entry);
-      const checked = await recheckLocation(entry, path);
-      if (checked instanceof ElysiaStatus) {
-        return checked;
-      }
-      entry.detail.savePath = path;
-      entry.storageRoot = root;
-      entry.storageFiles = [];
-      entry.storageClaimed = true;
-      entry.validateRetained = false;
-      const verified = await verifyData(entry);
+      const verified = await verifyLocation(entry, path, root);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }

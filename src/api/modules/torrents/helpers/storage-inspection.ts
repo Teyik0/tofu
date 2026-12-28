@@ -1,3 +1,6 @@
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
@@ -15,6 +18,13 @@ import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
+
+function fileTooLarge(failure: unknown) {
+  const cause = failure instanceof Error ? failure.cause : null;
+  return (
+    typeof cause === "object" && cause !== null && "code" in cause && cause.code === "FileTooLarge"
+  );
+}
 
 /** Resolves when a checking torrent is ready, closes, or exceeds the verification timeout. */
 function verificationOutcome(torrent: Torrent) {
@@ -157,14 +167,29 @@ export function storageInspection(
     }
   });
 
+  function oversizedProblem(entry: Entry) {
+    const { detail } = entry;
+    const longer = detail.files.find(({ length, path }) => {
+      const stored = lstatSync(join(detail.savePath, path), { throwIfNoEntry: false });
+      return stored !== undefined && stored.size > length;
+    });
+    const message = `${longer ? `The file ${longer.path}` : "A file"} is longer than this torrent expects. Move it to another folder and try again, or remove the torrent and keep its files.`;
+    detail.error = detail.storageIssue?.message ?? message;
+    save(entry);
+    return problem(409, { detail: message });
+  }
+
   /** Hashes the checking torrent, then records the identity of every verified file. */
   const awaitVerification = Effect.fnUntraced(function* (entry: Entry, torrent: Torrent) {
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => verificationOutcome(torrent),
-    });
+    }).pipe(Effect.catchIf(fileTooLarge, () => Effect.succeed("oversized" as const)));
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
+      if (outcome === "oversized") {
+        return oversizedProblem(entry);
+      }
       return outcome === "timeout"
         ? problem(408, { detail: "Verification exceeded the 60-second timeout" })
         : problem(409, { detail: "Verification stopped before completion" });

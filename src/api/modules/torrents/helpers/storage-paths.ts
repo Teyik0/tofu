@@ -53,10 +53,13 @@ export function recordedFile(recorded: StoredFileIdentity | undefined, path: str
   );
 }
 
-function replacedFile(recorded: StoredFileIdentity | undefined, path: string) {
-  const stored = recorded && lstatSync(path, { throwIfNoEntry: false });
+function replacedFile(recorded: StoredFileIdentity | undefined, path: string, length: number) {
+  const stored = lstatSync(path, { throwIfNoEntry: false });
   if (!stored) {
     return false;
+  }
+  if (!recorded || stored.size > length) {
+    return stored.size > length;
   }
   return recorded.complete
     ? !recordedFile(recorded, path)
@@ -172,7 +175,12 @@ export function deletionEvidence(
   if (!entry.storageClaimed || entry.validateRetained) {
     return fileEvidence(entry, file, recorded, path);
   }
-  const replaced = Effect.runSync(Effect.result(Effect.try(() => replacedFile(recorded, path))));
+  if (!recorded && file.priority === "skip" && file.downloaded === 0) {
+    return "none";
+  }
+  const replaced = Effect.runSync(
+    Effect.result(Effect.try(() => replacedFile(recorded, path, file.length))),
+  );
   if (Result.isFailure(replaced)) {
     return "unreadable";
   }
