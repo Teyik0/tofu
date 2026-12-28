@@ -1,5 +1,10 @@
 import { Database } from "bun:sqlite";
 
+import type {
+  StorageIdentity,
+  StoredFileIdentity,
+} from "../../src/api/modules/torrents/helpers/storage";
+
 export function changeStorageDevice(databasePath: string, id: string) {
   using db = new Database(databasePath);
   db.query(
@@ -26,11 +31,26 @@ export function recordError(databasePath: string, id: string, message: string) {
 
 export function changeRetainedDevice(databasePath: string, id: string, mtimeMs: number) {
   using db = new Database(databasePath);
-  db.query(
-    `UPDATE operation_receipts SET result = json_set(result,
-      '$.root.dev', json_extract(result, '$.root.dev') + 1, '$.files[0].mtimeMs', ?)
-      WHERE kind = 'retained-storage' AND target = ?`,
-  ).run(mtimeMs, id);
+  const row = db
+    .query<{ id: string; result: string }, [string]>(
+      "SELECT id, result FROM operation_receipts WHERE kind = 'retained-storage' AND target = ?",
+    )
+    .get(id);
+  if (!row) {
+    throw new Error("The retained storage of this torrent is not recorded");
+  }
+  const { files, root } = JSON.parse(row.result) as {
+    files: StoredFileIdentity[];
+    root: StorageIdentity;
+  };
+  const result = {
+    files: files.map((file) => ({ ...file, mtimeMs })),
+    root: { ...root, dev: root.dev + 1 },
+  };
+  db.query("UPDATE operation_receipts SET result = ? WHERE id = ?").run(
+    JSON.stringify(result),
+    row.id,
+  );
 }
 
 export function changeBlockedStorageDevice(databasePath: string, id: string) {
