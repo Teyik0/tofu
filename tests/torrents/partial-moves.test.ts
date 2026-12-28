@@ -97,8 +97,8 @@ test.each([
     success(await server.client.settings.patch({ incompletePath: incomplete }));
     const season = join(app.downloadPath, "Season");
     const occupied = join(season, episodes[0]?.name ?? "");
-    await Bun.write(occupied, "Another file of the user");
     success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await Bun.write(occupied, "Another file of the user");
     await source.connect(server);
     await postponed(server, source.id);
     expect((await settled(server, source.id)).status).toBe("seeding");
@@ -162,7 +162,6 @@ test("a file ticked while the move starts keeps the download in the incomplete f
   const occupied = join(real, "Season", "Episode 1.mkv");
   await mkdir(real);
   await symlink(real, link, "junction");
-  await Bun.write(occupied, "Another file of the user");
   const server = await app.start();
   const incomplete = join(app.directory, "incomplete");
   const destination = success(
@@ -179,6 +178,7 @@ test("a file ticked while the move starts keeps the download in the incomplete f
       paused: "true",
     }),
   );
+  await Bun.write(occupied, "Another file of the user");
   await prioritize(server, source.id, "skip");
   success(await server.client.torrents({ id: source.id }).resume.post());
   await source.connect(server);
