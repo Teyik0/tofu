@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
-import { mkdir, rm, symlink } from "node:fs/promises";
+import { link, mkdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { RpcTorrentSource } from "../../src/api/modules/transmission-rpc/helpers/torrent";
 import { rpcTorrent } from "../../src/api/modules/transmission-rpc/helpers/torrent";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
-import { peer } from "../helpers/peer";
+import { downloadFrom, peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { connect, downloader, importable } from "../helpers/transmission-rpc";
 
@@ -235,6 +235,46 @@ test.each([true, false])(
     );
   },
 );
+
+test("after an import by hard link and a restart, a torrent seeds to its limit and is removed", async () => {
+  await using source = await peer();
+  await using app = await application();
+  const first = await app.start();
+  const { authorization } = await connect(first.client, "sonarr");
+  const before = downloader(first.url, authorization);
+  await before.call("torrent-add", { filename: source.magnet });
+  await waitFor(
+    () => before.torrents(),
+    ([torrent]) => importable(torrent),
+  );
+  const path = join(app.downloadPath, source.filename);
+  const library = join(app.directory, "library.mkv");
+  await link(path, library);
+  await first.stop();
+
+  const second = await app.start();
+  const after = downloader(second.url, authorization);
+  await waitFor(
+    () => after.torrents(),
+    ([torrent]) => importable(torrent) && torrent?.status === 6,
+  );
+  const { session } = success(await second.client.host.get());
+  const seeded = await downloadFrom(`127.0.0.1:${session.port}`, source.torrentFile);
+  expect(new Uint8Array(seeded)).toEqual(new Uint8Array(source.bytes));
+  await after.call("torrent-set", { ids: [source.id], seedIdleLimit: 0, seedIdleMode: 1 });
+  await waitFor(
+    () => after.torrents(),
+    ([torrent]) => torrent?.isFinished === true && torrent.status === 0,
+  );
+  const removed = await after.call("torrent-remove", {
+    "delete-local-data": true,
+    ids: [source.id],
+  });
+  expect(removed.result).toBe("success");
+  expect(await after.torrents()).toEqual([]);
+  expect(await Bun.file(path).exists()).toBe(false);
+  expect(new Uint8Array(await Bun.file(library).bytes())).toEqual(new Uint8Array(source.bytes));
+});
 
 test("only a complete torrent at rest in its final folder is importable", async () => {
   await using source = await peer();
