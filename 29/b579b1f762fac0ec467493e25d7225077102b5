@@ -1,0 +1,29 @@
+tests/transmission-rpc/downloads.test.ts
+  s_54826580f867cf::t_195975b90e3a58 2,240-260,269-278
+.github/workflows/ci.yml
+  s_10eb433a929a97::t_fc6b29c2f58228 1,4,8,12,14,16-17,21,24,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29b579b1f762fac0ec467493e25d7225077102b5",
+  "prompts": {},
+  "sessions": {
+    "s_10eb433a929a97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fca89952-b4c5-4374-8ed6-8981f25ff327",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
