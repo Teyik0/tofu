@@ -19,6 +19,7 @@ import { librariesLayer } from "../modules/linked-libraries/service";
 import { mediaLinksLayer } from "../modules/player/services/links";
 import { playbackPositionsLayer } from "../modules/player/services/positions";
 import { pluginsLayer } from "../modules/plugins/service";
+import { qbittorrentImportLayer } from "../modules/qbittorrent-import/service";
 import { remoteServersLayer } from "../modules/remote-servers/service";
 import { telemetryLayer } from "../modules/telemetry/service";
 import { torrentClientLayer } from "../modules/torrents/service";
@@ -62,6 +63,7 @@ export const servicesLayer = Layer.mergeAll(
   updatesLayer,
   openingsLayer.pipe(Layer.provide(torrents)),
   playbackPositionsLayer.pipe(Layer.provide(databaseLayer)),
+  qbittorrentImportLayer.pipe(Layer.provide(torrents)),
   torrentCreationLayer.pipe(Layer.provide(torrents)),
   librariesLayer.pipe(Layer.provideMerge(access)),
   mediaLinksLayer.pipe(Layer.provideMerge(torrents)),

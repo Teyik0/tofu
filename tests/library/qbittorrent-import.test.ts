@@ -1,0 +1,217 @@
+import { expect, test } from "bun:test";
+import { mkdir, readdir, stat, utimes } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
+import { application } from "../helpers/app";
+import { success } from "../helpers/assert";
+import { versionedPeer } from "../helpers/hybrid-peer";
+import type { SavedTorrent } from "../helpers/qbittorrent";
+import { completedSeconds, resumeDatabase, resumeFolder } from "../helpers/qbittorrent";
+import { torrentFiles } from "../helpers/torrent-files";
+
+const pieceLength = 16_384;
+
+async function finished(path: string, bytes: Uint8Array, seconds = completedSeconds - 60) {
+  await mkdir(dirname(path), { recursive: true });
+  await Bun.write(path, bytes);
+  await utimes(path, seconds, seconds);
+}
+
+async function sources(names: string[]) {
+  const files = await torrentFiles(names, 3 * pieceLength);
+  const torrents = await Promise.all(
+    files.map(async ({ file, ...torrent }) => ({
+      ...torrent,
+      file,
+      torrentFile: await file.bytes(),
+    })),
+  );
+  return (name: string) => {
+    const torrent = torrents.find((candidate) => candidate.name === name);
+    if (!torrent) {
+      throw new Error(`No torrent was created for ${name}`);
+    }
+    return torrent;
+  };
+}
+
+function saved(
+  source: ReturnType<Awaited<ReturnType<typeof sources>>>,
+  fields?: SavedTorrent["fields"],
+) {
+  return {
+    fields,
+    id: source.id,
+    pieces: Math.ceil(source.bytes.length / pieceLength),
+    savePath: "/downloads",
+    torrentFile: source.torrentFile,
+  } satisfies SavedTorrent;
+}
+
+async function contents(folder: string) {
+  const names = await readdir(folder, { recursive: true });
+  return await Promise.all(
+    names.sort().map(async (name) => {
+      const { mtimeMs, size } = await stat(join(folder, name));
+      return { mtimeMs, name, size };
+    }),
+  );
+}
+
+test("a preview says what happens to each qBittorrent torrent and changes nothing", async () => {
+  const source = await sources([
+    "Complete.mkv",
+    "Original.mkv",
+    "Touched.mkv",
+    "Partial.mkv",
+    "Short.mkv",
+    "Missing.mkv",
+    "Unfinished.mkv",
+    "Outside.mkv",
+    "Library.mkv",
+  ]);
+  const complete = source("Complete.mkv");
+  const renamed = source("Original.mkv");
+  const touched = source("Touched.mkv");
+  const partial = source("Partial.mkv");
+  const short = source("Short.mkv");
+  const missing = source("Missing.mkv");
+  const unfinished = source("Unfinished.mkv");
+  const outside = source("Outside.mkv");
+  const library = source("Library.mkv");
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await Promise.all([
+    finished(join(media, "Complete.mkv"), complete.bytes),
+    finished(join(media, "Films/New name.mkv"), renamed.bytes),
+    finished(join(media, "Touched.mkv"), touched.bytes, completedSeconds + 3600),
+    finished(join(media, "Partial.mkv"), partial.bytes.subarray(0, pieceLength)),
+    finished(join(media, "Short.mkv"), short.bytes.subarray(0, pieceLength)),
+    finished(join(media, "Unfinished.mkv.!qB"), unfinished.bytes.subarray(0, pieceLength)),
+  ]);
+  const profile = join(app.directory, "qBittorrent");
+  const pieces = Buffer.from([1, 0, 0]);
+  const magnetId = "a".repeat(40);
+  await resumeFolder(profile, [
+    saved(complete, {
+      "qBt-category": "films",
+      "qBt-ratioLimit": 1500,
+      "qBt-shareLimitAction": "Remove",
+      "qBt-tags": ["été", "4K"],
+    }),
+    saved(renamed, { mapped_files: ["Films/New name.mkv"], "qBt-name": "My name" }),
+    saved(touched),
+    saved(partial, { pieces }),
+    saved(short),
+    saved(missing),
+    saved(unfinished, { mapped_files: ["Unfinished.mkv.!qB"], pieces }),
+    saved(outside, { mapped_files: ["../Outside.mkv"] }),
+    saved(library),
+    { id: magnetId, pieces: 0, savePath: "/downloads", torrentFile: null },
+  ]);
+  await Bun.write(join(profile, "BT_backup", `${"b".repeat(40)}.fastresume`), "d1:ali5");
+  const { client } = await app.start();
+  success(await client.torrents.file.post({ file: library.file, paused: "true" }));
+  const before = [await contents(profile), await contents(media)];
+
+  const preview = success(
+    await client.imports.qbittorrent.preview.post({
+      folder: profile,
+      replacements: [{ from: "/downloads/", to: media }],
+    }),
+  );
+  expect(preview).toMatchObject({ missingFolders: [], storage: "folder", unreadable: 1 });
+  expect(preview.torrents.map(({ id, verdict }) => [id, verdict])).toEqual([
+    [complete.id, "accepted"],
+    [renamed.id, "accepted"],
+    [touched.id, "checked"],
+    [partial.id, "checked"],
+    [short.id, "refused"],
+    [missing.id, "refused"],
+    [unfinished.id, "refused"],
+    [outside.id, "refused"],
+    [library.id, "refused"],
+    [magnetId, "refused"],
+  ]);
+  const [first, second, ...others] = preview.torrents;
+  expect(first).toMatchObject({
+    category: "films",
+    length: complete.bytes.length,
+    name: "Complete.mkv",
+    notes: [
+      "Tofu stops this torrent at its seeding limit instead of removing or super seeding it.",
+    ],
+    reason: null,
+  });
+  expect(second?.name).toBe("My name");
+  expect(others.map(({ paths, reason }) => [reason, paths])).toEqual([
+    ["Files changed after the download finished: they are checked first.", []],
+    ["The download is not finished: its files are checked first.", []],
+    ["These files do not have the size that the torrent expects.", ["Short.mkv"]],
+    ["These files are missing.", ["Missing.mkv"]],
+    [
+      "qBittorrent has not finished these files. Finish or remove them there first.",
+      ["Unfinished.mkv.!qB"],
+    ],
+    ["These files are outside the download folder or behind a symbolic link.", ["../Outside.mkv"]],
+    ["This torrent is already in your library.", []],
+    ["qBittorrent has no metadata for this torrent yet. Add its magnet link again.", []],
+  ]);
+
+  const elsewhere = success(
+    await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }),
+  );
+  expect(elsewhere.missingFolders).toEqual(["/downloads"]);
+  expect(elsewhere.torrents.every(({ verdict }) => verdict !== "accepted")).toBe(true);
+  expect([await contents(profile), await contents(media)]).toEqual(before);
+  expect(success(await client.state.get()).torrents).toHaveLength(1);
+});
+
+test("a preview reads an open qBittorrent database, hybrids and files that two torrents share", async () => {
+  const folder = { "a.bin": 40_000, "b.bin": 70_000, "c.bin": 5 };
+  await using hybrid = await versionedPeer("hybrid", folder);
+  await using twin = await versionedPeer("v1", folder);
+  await using v2 = await versionedPeer("v2", folder);
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await Promise.all(hybrid.files.map(({ bytes, path }) => finished(join(media, path), bytes)));
+  const profile = join(app.directory, "profile");
+  const record = ({ id, torrentFile }: typeof hybrid, columns = {}) => ({
+    columns,
+    fields: { file_priority: [1, 0, 1, 0, 1] },
+    id,
+    pieces: 9,
+    savePath: media,
+    torrentFile,
+  });
+  using database = await resumeDatabase(join(profile, "data"), [
+    record({ ...hybrid, id: hybrid.idV2.slice(0, 40) }, { category: "sets", stopped: 1 }),
+    record(twin),
+    record({ ...v2, id: v2.idV2.slice(0, 40) }),
+  ]);
+  const { client } = await app.start();
+  const preview = success(
+    await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }),
+  );
+  expect(database.query("SELECT count(*) AS count FROM torrents").get()).toEqual({ count: 3 });
+  expect(preview.storage).toBe("database");
+  expect(preview.torrents).toMatchObject([
+    { category: "sets", id: hybrid.id, length: 110_005, reason: null, verdict: "accepted" },
+    { id: twin.id, verdict: "refused" },
+    { verdict: "refused" },
+  ]);
+  expect(preview.torrents[1]?.reason).toStartWith(
+    "Its files already belong to another torrent of this import",
+  );
+  expect(preview.torrents[2]?.reason).toContain("BitTorrent v2");
+});
+
+test("a preview of a folder without qBittorrent data is refused", async () => {
+  await using app = await application();
+  const { client } = await app.start();
+  const refused = await client.imports.qbittorrent.preview.post({
+    folder: app.directory,
+    replacements: [],
+  });
+  expect(refused.status).toBe(404);
+});

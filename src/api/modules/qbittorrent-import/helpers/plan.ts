@@ -1,0 +1,228 @@
+import type { Stats } from "node:fs";
+import { lstat } from "node:fs/promises";
+import { isAbsolute, posix } from "node:path";
+
+import { Effect, Result } from "effect";
+import { ElysiaStatus } from "elysia";
+
+import type { Metainfo } from "../../torrents/helpers/metainfo";
+import { invalidMetainfo, parseMetainfo } from "../../torrents/helpers/metainfo";
+import { storagePath } from "../../torrents/helpers/storage-paths";
+import type { ImportPreviewTorrent, QbittorrentImportInput } from "../model";
+import type { ResumedTorrent } from "./resume";
+
+type Replacement = QbittorrentImportInput["replacements"][number];
+
+const windowsPath = /^(?:[a-z]:|\/\/)/iu;
+const incompleteSuffix = ".!qB";
+const dateTolerance = 60_000;
+const listedPaths = 20;
+
+export interface PlannedFile {
+  local: string;
+  original: string;
+  priority: ResumedTorrent["filePriorities"][number];
+  size: number;
+}
+
+export interface ImportPlan {
+  files: PlannedFile[];
+  parsed: Metainfo | null;
+  preview: ImportPreviewTorrent;
+  torrent: ResumedTorrent;
+}
+
+function forward(path: string) {
+  return path.replaceAll("\\", "/");
+}
+
+function trimmed(path: string) {
+  const folder = forward(path);
+  return folder.length > 1 && folder.endsWith("/") ? folder.slice(0, -1) : folder;
+}
+
+function within(path: string, folder: string) {
+  const [one, other] = windowsPath.test(folder)
+    ? [path.toLowerCase(), folder.toLowerCase()]
+    : [path, folder];
+  return one === other || one.startsWith(other.endsWith("/") ? other : `${other}/`);
+}
+export function replacedFolder(path: string, replacements: Replacement[]) {
+  const folder = trimmed(path);
+  const [longest] = replacements
+    .map(({ from, to }) => ({ from: trimmed(from), to: trimmed(to) }))
+    .filter(({ from }) => within(folder, from))
+    .sort((first, second) => second.from.length - first.from.length);
+  return longest ? posix.join(longest.to, folder.slice(longest.from.length)) : folder;
+}
+
+function plannedFiles(torrent: ResumedTorrent, parsed: Metainfo): PlannedFile[] {
+  return (parsed.files ?? []).map((file, index) => {
+    const position = parsed.hybrid?.positions[index] ?? index;
+    const original = forward(file.path);
+    return {
+      local: forward(torrent.mappedFiles[position] || original),
+      original,
+      priority: torrent.filePriorities[position] ?? "normal",
+      size: file.length,
+    };
+  });
+}
+function sharesOneFolder(parsed: Metainfo, files: PlannedFile[]) {
+  const roots = new Set(files.map(({ local }) => local.split("/")[0]));
+  return (
+    !(parsed.info && "files" in parsed.info) ||
+    (roots.size === 1 && files.every(({ local }) => local.includes("/")))
+  );
+}
+
+async function fileState(savePath: string, file: PlannedFile) {
+  const state = await Effect.runPromise(
+    Effect.result(
+      Effect.tryPromise({
+        catch: (cause) => cause,
+        try: async () => {
+          const path = storagePath(savePath, file.local);
+          return path instanceof ElysiaStatus ? path : await lstat(path);
+        },
+      }),
+    ),
+  );
+  if (Result.isSuccess(state)) {
+    return { file, state: state.success };
+  }
+  const { failure } = state;
+  const missing = failure instanceof Error && "code" in failure && failure.code === "ENOENT";
+  return { file, state: missing ? ("missing" as const) : ("unreadable" as const) };
+}
+
+type FileState = Awaited<ReturnType<typeof fileState>>;
+
+function hasStats(item: FileState): item is { file: PlannedFile; state: Stats } {
+  return !(typeof item.state === "string" || item.state instanceof ElysiaStatus);
+}
+function refusedFiles(states: FileState[], complete: boolean) {
+  const named = (reason: string, items: FileState[]) =>
+    items.length ? { paths: items.map(({ file }) => file.local), reason } : null;
+  return (
+    named(
+      "These files are outside the download folder or behind a symbolic link.",
+      states.filter(({ state }) => state instanceof ElysiaStatus),
+    ) ??
+    named(
+      "These files cannot be read.",
+      states.filter(
+        (item) => item.state === "unreadable" || (hasStats(item) && !item.state.isFile()),
+      ),
+    ) ??
+    named(
+      "qBittorrent has not finished these files. Finish or remove them there first.",
+      states.filter(({ file }) => file.local.endsWith(incompleteSuffix)),
+    ) ??
+    named(
+      "These files are missing.",
+      states.filter(
+        ({ file, state }) => complete && file.priority !== "skip" && state === "missing",
+      ),
+    ) ??
+    named(
+      "These files do not have the size that the torrent expects.",
+      states.filter(
+        (item) =>
+          hasStats(item) &&
+          (item.state.size > item.file.size ||
+            (complete && item.file.priority !== "skip" && item.state.size !== item.file.size)),
+      ),
+    )
+  );
+}
+
+function checkedFirst(torrent: ResumedTorrent, files: PlannedFile[], states: FileState[]) {
+  if (!torrent.everyPiece) {
+    return "The download is not finished: its files are checked first.";
+  }
+  if (files.some(({ priority }) => priority === "skip")) {
+    return "Some files were skipped: the others are checked first.";
+  }
+  const { completedAt } = torrent;
+  const changed = states
+    .filter(hasStats)
+    .some(({ state }) => completedAt === null || state.mtimeMs > completedAt + dateTolerance);
+  return changed ? "Files changed after the download finished: they are checked first." : null;
+}
+
+function matches({ id }: ResumedTorrent, { infoHash, infoHashV2 }: Metainfo) {
+  return infoHash === id || infoHashV2?.slice(0, 40) === id;
+}
+
+export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
+  torrent: ResumedTorrent,
+  context: { known: ReadonlySet<string>; replacements: Replacement[] },
+) {
+  const savePath = replacedFolder(torrent.savePath, context.replacements);
+  const plan: ImportPlan = {
+    files: [],
+    parsed: null,
+    preview: {
+      category: torrent.category,
+      id: torrent.id,
+      length: 0,
+      name: torrent.name ?? torrent.id,
+      notes: torrent.notes,
+      paths: [],
+      reason: null,
+      savePath,
+      verdict: "accepted",
+    },
+    torrent,
+  };
+  const refused = (why: string, paths: string[] = []): ImportPlan => ({
+    ...plan,
+    preview: {
+      ...plan.preview,
+      paths: paths.slice(0, listedPaths),
+      reason: why,
+      verdict: "refused",
+    },
+  });
+  const { metadata } = torrent;
+  if (!metadata) {
+    return refused("qBittorrent has no metadata for this torrent yet. Add its magnet link again.");
+  }
+  const parsed = yield* Effect.result(
+    Effect.tryPromise({ catch: (cause) => cause, try: () => parseMetainfo(metadata) }),
+  );
+  if (Result.isFailure(parsed)) {
+    return refused(invalidMetainfo(parsed.failure).response.detail);
+  }
+  if (!matches(torrent, parsed.success)) {
+    return refused("The resume data belongs to another torrent.");
+  }
+  plan.parsed = parsed.success;
+  plan.preview.id = parsed.success.infoHash;
+  plan.preview.length = parsed.success.length ?? 0;
+  plan.preview.name = torrent.name ?? parsed.success.name ?? torrent.id;
+  if (context.known.has(plan.preview.id)) {
+    return refused("This torrent is already in your library.");
+  }
+  if (!isAbsolute(savePath) || (process.platform === "win32" && savePath.startsWith("/"))) {
+    return refused("This folder is not on this computer. Say where it is now.");
+  }
+  plan.files = plannedFiles(torrent, parsed.success);
+  if (!sharesOneFolder(parsed.success, plan.files)) {
+    return refused("The files of this torrent are not in one folder of their own.");
+  }
+  const states = yield* Effect.forEach(
+    plan.files,
+    (file) => Effect.promise(() => fileState(savePath, file)),
+    { concurrency: 16 },
+  );
+  const problem = refusedFiles(states, torrent.everyPiece);
+  if (problem) {
+    return refused(problem.reason, problem.paths);
+  }
+  const reason = checkedFirst(torrent, plan.files, states);
+  plan.preview.reason = reason;
+  plan.preview.verdict = reason === null ? "accepted" : "checked";
+  return plan;
+});
