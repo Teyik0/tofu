@@ -63,6 +63,12 @@ function replacedFile(recorded: StoredFileIdentity | undefined, path: string) {
     : stored.ino !== recorded.ino || stored.size < recorded.size;
 }
 
+export function realFolder({ detail, storageRoot }: Entry) {
+  const folder = resolvePath(detail.savePath);
+  const linked = lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink();
+  return (linked && storageRoot?.canonicalPath) || detail.savePath;
+}
+
 /** Resolves a torrent file inside its save path, refusing traversal and symbolic links. */
 export function storagePath(savePath: string, filePath: string) {
   const path = resolvePath(savePath, filePath);
@@ -84,6 +90,16 @@ export function storagePath(savePath: string, filePath: string) {
     }
   }
   return path;
+}
+
+export function sharesFiles({ detail }: Entry) {
+  return detail.files.some((file) => {
+    const path = storagePath(detail.savePath, file.path);
+    return (
+      !(path instanceof ElysiaStatus) &&
+      (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
+    );
+  });
 }
 
 /** The parent directories of each path below the root, deepest first. */
@@ -251,20 +267,26 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
   }
 
-  function protectedFiles(entry: Entry) {
+  function protectedFiles(entry: Entry, roots: Map<string, string>) {
     const { files, pieces, savePath } = entry.detail;
-    if (entry.storageClaimed) {
-      const root = storageKeyRoot(savePath);
-      return root instanceof ElysiaStatus
-        ? root
-        : files.map(({ path }) => ({
-            evidence: "verified" as const,
-            key: foldedPath(resolvePath(root, path)),
-          }));
+    const claimed = entry.storageClaimed;
+    if (!claimed && pieces === 0) {
+      return [];
     }
-    const root = pieces === 0 ? null : reachableRoot(savePath);
+    const root =
+      roots.get(savePath) ?? (claimed ? storageKeyRoot(savePath) : reachableRoot(savePath));
     if (root === null) {
       return [];
+    }
+    if (root instanceof ElysiaStatus) {
+      return root;
+    }
+    roots.set(savePath, root);
+    if (claimed) {
+      return files.map(({ path }) => ({
+        evidence: "verified" as const,
+        key: foldedPath(resolvePath(root, path)),
+      }));
     }
     const recorded = recordedFiles(entry);
     return files.map((file) => {
@@ -279,11 +301,12 @@ export function storagePaths(ctx: EngineContext) {
   function storageReservations(excluded: Set<Entry>) {
     const reserved = new Map<string, Entry>();
     const changed = new Map<string, Entry>();
+    const roots = new Map<string, string>();
     for (const entry of state.entries.values()) {
       if (excluded.has(entry)) {
         continue;
       }
-      const files = protectedFiles(entry);
+      const files = protectedFiles(entry, roots);
       if (files instanceof ElysiaStatus) {
         return files;
       }

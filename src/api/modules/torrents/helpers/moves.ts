@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
@@ -27,7 +27,14 @@ import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
+import {
+  missingPath,
+  recordedFile,
+  recordedFiles,
+  sharesFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
@@ -42,9 +49,12 @@ interface MoveJournal {
   staging: string;
 }
 
+type OrganizationChange = Pick<v.InferOutput<typeof torrentOrganizationSchema>, "categoryId"> &
+  Partial<v.InferOutput<typeof torrentOrganizationSchema>>;
+
 interface MoveOptions {
   entries: Entry[];
-  organization?: v.InferOutput<typeof torrentOrganizationSchema>;
+  organization?: OrganizationChange;
   rename?: {
     filePaths: Record<string, string>;
     localPaths: ReadonlyMap<string, string>;
@@ -60,6 +70,7 @@ interface MoveProgress {
   files: RelocatedFile[];
   journalId: string | null;
   published: string[];
+  rollback: (() => void) | null;
   running: Entry[];
   staging: string | null;
 }
@@ -107,7 +118,7 @@ export function torrentMoves(
   const { db, options: engineOptions, settings: engineSettings, state } = ctx;
   const { config, get, save, storeDestination, writeDestination } = parts.persistence;
   const { libraryFiles, storageKey, storageReservations } = parts.paths;
-  const { startTorrent } = parts.queue;
+  const { startAdmitted } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
   const { cancelRanges, serial, settleJournal, stop } = parts.transfers;
@@ -116,19 +127,22 @@ export function torrentMoves(
     const bound = [...state.entries.values()].filter(
       (entry) => entry.storageRoot && resolvePath(entry.detail.savePath) === resolvePath(path),
     );
-    if (!bound.length) {
-      await mkdir(path, { recursive: true });
-      return;
-    }
     // A bound folder must still be the volume its torrents were written to.
     const root = await Effect.runPromise(
       Effect.result(
         Effect.gen(function* () {
+          if (!bound.length) {
+            yield* Effect.tryPromise({
+              catch: (cause) => cause,
+              try: () => mkdir(path, { recursive: true }),
+            });
+          }
           const observed = yield* Effect.tryPromise({
             catch: (cause) => cause,
             try: () => storageRoot(path, null),
           });
           if (
+            bound.length > 0 &&
             !bound.some(
               (entry) =>
                 entry.storageRoot?.dev === observed.dev && entry.storageRoot.ino === observed.ino,
@@ -579,17 +593,7 @@ export function torrentMoves(
     return resolved;
   }
 
-  function sharesFiles({ detail }: Entry) {
-    return detail.files.some((file) => {
-      const path = storagePath(detail.savePath, file.path);
-      return (
-        !(path instanceof ElysiaStatus) &&
-        (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
-      );
-    });
-  }
-
-  function refreshSharing(entries: Entry[]) {
+  function refreshSharing(entries: Set<Entry>) {
     for (const entry of entries) {
       if (entry.readOnly) {
         entry.readOnly = sharesFiles(entry);
@@ -605,7 +609,7 @@ export function torrentMoves(
       return;
     }
     const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
-    if (!(journal.committed || (await storedFile(dirname(journal.staging))))) {
+    if (!(journal.committed || existsSync(dirname(journal.staging)))) {
       return problem(409, {
         detail: "The destination folder is unavailable. Connect its drive, then restart Tofu.",
       });
@@ -637,9 +641,9 @@ export function torrentMoves(
       }),
     );
     refreshSharing(
-      journal.files
-        .flatMap((file) => library.get(file[current]) ?? [])
-        .filter((entry) => !unfinished.has(entry)),
+      new Set(journal.files.flatMap((file) => library.get(file[current]) ?? [])).difference(
+        unfinished,
+      ),
     );
     const failure = results.find((result) => result.status === "rejected");
     if (failure) {
@@ -662,10 +666,13 @@ export function torrentMoves(
   }
 
   async function dropStagedCopies(entry: Entry) {
+    if (!entry.hold) {
+      return;
+    }
     const receipts = db
       .select()
       .from(operationReceipts)
-      .where(inArray(operationReceipts.id, entry.hold?.operationIds ?? []))
+      .where(inArray(operationReceipts.id, entry.hold.operationIds))
       .all();
     const library = libraryFiles();
     for (const receipt of receipts.filter(({ kind }) => kind === "move")) {
@@ -740,7 +747,7 @@ export function torrentMoves(
 
   /** Stops the torrents, checks their sources and plans the staged copies. */
   const stageMove = Effect.fnUntraced(function* (
-    downloadPath: string,
+    { downloadPath, id }: Destination,
     entries: Entry[],
     move: MoveProgress,
     options?: MoveOptions,
@@ -753,6 +760,7 @@ export function torrentMoves(
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }
+    move.rollback = rollbackPoint(entries, id);
     yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => Promise.all(entries.map((entry) => stop(entry))),
@@ -950,10 +958,10 @@ export function torrentMoves(
       files: [],
       journalId: null,
       published: [],
+      rollback: null,
       running: [],
       staging: null,
     };
-    const rollback = rollbackPoint(entries, id);
     await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await diskSpace();
@@ -966,7 +974,7 @@ export function torrentMoves(
         entry.moving = false;
       }
       await Promise.all(
-        move.running.filter((entry) => !entry.torrent).map((entry) => startTorrent(entry)),
+        move.running.filter((entry) => !entry.torrent).map((entry) => startAdmitted(entry)),
       );
       changed("state");
     });
@@ -979,7 +987,7 @@ export function torrentMoves(
     const moved = await Effect.runPromise(
       Effect.result(
         Effect.gen(function* () {
-          const staged = yield* stageMove(downloadPath, entries, move, options);
+          const staged = yield* stageMove(destination, entries, move, options);
           if (staged instanceof ElysiaStatus) {
             return staged;
           }
@@ -991,7 +999,7 @@ export function torrentMoves(
       return moved.success;
     }
     if (!move.committed) {
-      rollback();
+      move.rollback?.();
       if (move.journalId) {
         const rolledBack = await finishMoveJournal(move.journalId);
         if (rolledBack instanceof ElysiaStatus) {
@@ -1002,10 +1010,7 @@ export function torrentMoves(
     return moveError(moved.failure);
   }
 
-  async function updateOrganization(
-    id: string,
-    input: v.InferOutput<typeof torrentOrganizationSchema>,
-  ) {
+  async function updateOrganization(id: string, input: OrganizationChange) {
     const entry = get(id);
     if (entry instanceof ElysiaStatus) {
       return entry;
@@ -1019,10 +1024,9 @@ export function torrentMoves(
         detail: "Wait for the current move to finish before changing organization",
       });
     }
-    if (
-      input.autoManaged &&
-      resolvePath(entry.detail.savePath) !== resolvePath(destination.downloadPath)
-    ) {
+    const inFolder = () =>
+      resolvePath(entry.detail.savePath) === resolvePath(destination.downloadPath);
+    if ((input.autoManaged ?? entry.detail.autoManaged) && !inFolder()) {
       const moved = await reserveMove(destination, {
         entries: [entry],
         organization: input,
@@ -1035,7 +1039,7 @@ export function torrentMoves(
     }
     const updated = await serial(entry, () => {
       Object.assign(entry.detail, input);
-      if (input.autoManaged) {
+      if (entry.detail.autoManaged && inFolder()) {
         entry.detail.destinationId = destination.id;
       }
     });

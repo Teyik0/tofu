@@ -1,4 +1,5 @@
 import type { PluginState } from "../../plugins/model";
+import type { TorrentChanges } from "./library-changes";
 import type { DashboardState, TorrentDetail, TorrentSummary } from "./types";
 
 // Absolute POSIX or Windows paths embedded in engine messages.
@@ -18,10 +19,11 @@ export function torrentLabel({ files, id, name }: TorrentDetail) {
 }
 
 /** Explicit allowlist projection of a torrent summary; new engine fields stay private. */
-export function libraryTorrent(torrent: TorrentSummary) {
+export function libraryTorrent(torrent: Omit<TorrentSummary, "folderIds">) {
   return {
     addedAt: torrent.addedAt,
     autoManaged: torrent.autoManaged,
+    awaitingVerification: torrent.awaitingVerification === true,
     categoryId: torrent.categoryId,
     completedAt: torrent.completedAt,
     destinationId: torrent.destinationId,
@@ -56,6 +58,7 @@ export function libraryTorrent(torrent: TorrentSummary) {
     uploaded: torrent.uploaded,
     uploadLimit: torrent.uploadLimit,
     uploadSpeed: torrent.uploadSpeed,
+    verificationError: redactPaths(torrent.verificationError ?? null),
   };
 }
 
@@ -105,6 +108,10 @@ export function libraryState(
   state: DashboardState,
   detail: TorrentDetail | null,
   server: { id: string; name: string },
+  changes: (torrents: LibraryTorrent[]) => {
+    torrentChanges: TorrentChanges;
+    torrents: LibraryTorrent[];
+  },
 ) {
   return {
     appearance: { theme: state.settings.theme },
@@ -129,7 +136,12 @@ export function libraryState(
       uploaded: state.session.uploaded,
       uploadSpeed: state.session.uploadSpeed,
     },
-    torrents: state.torrents.map(libraryTorrent),
+    ...changes(
+      state.torrents.map((torrent) => ({
+        ...libraryTorrent(torrent),
+        folderIds: torrent.folderIds,
+      })),
+    ),
   };
 }
 
@@ -142,7 +154,7 @@ export function hostState(state: DashboardState, plugins: PluginState[]) {
   };
 }
 
-export type LibraryTorrent = ReturnType<typeof libraryTorrent>;
+export type LibraryTorrent = ReturnType<typeof libraryTorrent> & Pick<TorrentSummary, "folderIds">;
 
 export type LibraryTorrentDetail = ReturnType<typeof libraryDetail>;
 

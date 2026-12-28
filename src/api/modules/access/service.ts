@@ -28,7 +28,8 @@ import {
   NATIVE_PATHS,
   readCookie,
 } from "./helpers/admission";
-import { rank } from "./helpers/grants";
+import type { Grants } from "./helpers/grants";
+import { grantsOf, rank } from "./helpers/grants";
 import type { SharingConfig } from "./helpers/persistence";
 import { decodePendingChange, decodeSharingConfig } from "./helpers/persistence";
 import { hash, randomToken } from "./helpers/tokens";
@@ -693,6 +694,20 @@ const make = Effect.gen(function* () {
     serviceSessionReaders.delete(caller.session.id);
     return { signedOut: true as const };
   }
+  function serviceCurrentGrants(caller: Exclude<Caller, { kind: "anonymous" }>): Grants | null {
+    if (caller.kind === "owner") {
+      return grantsOf(caller);
+    }
+    if (!servicePolicy().enabled && caller.session.kind !== "mcp") {
+      return null;
+    }
+    const device = db
+      .select()
+      .from(authorizedDevices)
+      .where(and(eq(authorizedDevices.id, caller.device.id), isNull(authorizedDevices.revokedAt)))
+      .get();
+    return device ? { canDeleteFiles: device.canDeleteFiles, role: device.role } : null;
+  }
   function serviceRevoke(id: string) {
     const now = Date.now();
     db.transaction((tx) => {
@@ -793,6 +808,7 @@ const make = Effect.gen(function* () {
     closed: serviceClosed,
     createSessionTransfer: serviceCreateSessionTransfer,
     createWindowSession: serviceCreateWindowSession,
+    currentGrants: serviceCurrentGrants,
     descriptor: serviceDescriptor,
     deviceSignal: serviceDeviceSignal,
     disconnectRemoteReaders: serviceDisconnectRemoteReaders,

@@ -20,6 +20,7 @@ import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
 import { buildDetail, summarizeTorrent } from "./entries";
 import { fileReads } from "./file-reads";
+import { libraryChanges } from "./library-changes";
 import { torrentMoves } from "./moves";
 import { resolveTorrentNetwork } from "./network";
 import { defaultTorrentNetwork } from "./network-model";
@@ -234,7 +235,14 @@ export async function openTorrentEngine(
   const verification = torrentVerification(ctx, storageParts);
   const reads = fileReads(ctx, { persistence, storage, transfers });
   const adding = torrentAdd(ctx, { moves, network, paths, persistence, queue });
-  const reuse = reuseOperations(ctx, { add: adding, paths, persistence, queue, transfers });
+  const reuse = reuseOperations(ctx, {
+    add: adding,
+    paths,
+    persistence,
+    queue,
+    telemetry,
+    transfers,
+  });
   const { updateSettings } = engineSettingsUpdate(ctx, {
     moves,
     network,
@@ -291,7 +299,7 @@ export async function openTorrentEngine(
         Effect.result(
           Effect.tryPromise({
             catch: (error) => error,
-            try: queue.reconcileQueue,
+            try: () => queue.reconcileQueue(),
           }),
         ),
       );
@@ -360,6 +368,12 @@ export async function openTorrentEngine(
       return;
     }
     state.closed = true;
+    clearInterval(state.timer);
+    for (const entry of state.entries.values()) {
+      summarizeTorrent(entry);
+    }
+    state.lastClockPersistAt = 0;
+    persistence.checkpoint();
     if (state.reuseTransition) {
       state.reuseTransition.controller.abort();
       await state.reuseTransition.done;
@@ -367,7 +381,6 @@ export async function openTorrentEngine(
     transfers.cancelRanges();
     await using lifetime = new AsyncDisposableStack();
     lifetime.defer(network.closeNetwork);
-    clearInterval(state.timer);
     if (state.telemetryTimer) {
       clearTimeout(state.telemetryTimer);
     }
@@ -466,12 +479,12 @@ export async function openTorrentEngine(
           await recoverReceipt(receipt);
         }
         if (entry.hold) {
-          return transfers.heldProblem(entry);
+          return transfers.heldProblem();
         }
       },
       { allowHeld: true },
     );
-    const settled = retried ?? (await queue.reconcileQueue());
+    const settled = retried ?? (await queue.reconcileQueue(id));
     return settled instanceof ElysiaStatus ? settled : { ok: true };
   }
 
@@ -527,14 +540,17 @@ export async function openTorrentEngine(
     close,
     connectionDiagnostics: telemetry.connectionDiagnostics,
     detail: readDetail,
+    editTags: controls.editTags,
     fetchTorrentFile: network.fetchTorrentFile,
     file: reads.readFile,
     get: persistence.get,
     locate: verification.locate,
     moveQueue: queue.moveQueue,
+    libraryChanges: libraryChanges(),
     pause: controls.pause,
     previewReuse: reuse.previewReuse,
     priority: controls.setFilePriority,
+    queueVerification: verification.queueVerification,
     reannounce: controls.reannounce,
     refreshSnapshot: telemetry.refreshSnapshot,
     remove: controls.remove,

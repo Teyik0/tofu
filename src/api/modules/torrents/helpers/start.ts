@@ -16,7 +16,7 @@ import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
+import { realFolder, recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -446,7 +446,7 @@ export function torrentStart(
                 entry.detail.files.length > 0 &&
                 entry.detail.files.every((file) => file.progress === 1),
               filePaths: entry.filePaths,
-              path: entry.detail.savePath,
+              path: realFolder(entry),
               paused: checking || entry.paused,
               priorities: entry.detail.files.map((file) => file.priority),
               readOnly: entry.readOnly === true,

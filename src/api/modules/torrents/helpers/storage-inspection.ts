@@ -191,6 +191,7 @@ export function storageInspection(
         detail: entry.detail.storageIssue?.message ?? "Unable to verify storage",
       });
     }
+    entry.detail.verificationError = null;
   });
 
   async function verifyData(entry: Entry) {
@@ -220,7 +221,7 @@ export function storageInspection(
     }
     const { torrent } = entry;
     if (!torrent) {
-      return problem(500, { detail: "Unable to verify" });
+      return problem(409, { detail: entry.detail.error ?? "Unable to verify" });
     }
     // A native verification failure stops the torrent and records its error before propagating.
     return await Effect.runPromise(
