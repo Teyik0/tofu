@@ -6,25 +6,39 @@ import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
-import type * as v from "valibot";
+import * as v from "valibot";
 
 import { operationReceipts, torrentRecords } from "../../../../db/schema";
 import type { torrentOptionsSchema } from "../model";
+import { torrentOrganizationSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
-import type { StoragePaths } from "./storage-paths";
-import { storagePath } from "./storage-paths";
+import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
+import { deletionEvidence, recordedFiles, sameFileKeys, storagePath } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FilePriority } from "./types";
 
 const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
+
+function deletionDoubt(path: string, evidence: FileEvidence, other: Entry | undefined) {
+  if (other) {
+    return `The file ${path} may belong to another torrent: ${torrentLabel(other.detail)}. Remove that torrent and keep its files, or remove this one and keep its files.`;
+  }
+  if (evidence === "unreadable") {
+    return `The file ${path} cannot be read. Restore access to it, or remove the torrent and keep its files.`;
+  }
+  return evidence === "changed"
+    ? `The file ${path} changed since this torrent used it. Verify the torrent and try again, or remove it and keep its files.`
+    : null;
+}
 
 /**
  * Deletes the engine's parts file for a removed torrent and the folders its data leaves empty. The engine keeps
@@ -91,6 +105,7 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    entry.verifying?.abort();
     const paused = await serial(
       entry,
       async () => {
@@ -104,7 +119,7 @@ export function torrentControls(
     if (paused instanceof ElysiaStatus) {
       return paused;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -130,7 +145,7 @@ export function torrentControls(
     if (resumed instanceof ElysiaStatus) {
       return resumed;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -177,9 +192,28 @@ export function torrentControls(
     if (updated instanceof ElysiaStatus) {
       return updated;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
+    }
+    return { ok: true };
+  }
+
+  async function editTags(id: string, input: { add: string[]; remove: string[] }) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const edited = await serial(entry, () => {
+      const kept = entry.detail.tags.filter((tag) => !input.remove.includes(tag));
+      const tags = [...new Set([...kept, ...input.add])];
+      if (!v.is(torrentOrganizationSchema.entries.tags, tags)) {
+        return problem(409, { detail: "A torrent can have at most 64 tags" });
+      }
+      entry.detail.tags = tags;
+    });
+    if (edited instanceof ElysiaStatus) {
+      return edited;
     }
     return { ok: true };
   }
@@ -291,6 +325,7 @@ export function torrentControls(
     for (const row of entry.detail.trackers) {
       row.status = "announcing";
     }
+    changed("state");
     return { ok: true };
   }
 
@@ -334,8 +369,41 @@ export function torrentControls(
       .run();
   }
 
+  function deletableFiles(entry: Entry, shared: StorageReservations) {
+    const { files, savePath } = entry.detail;
+    const paths: { path: string; shared: boolean }[] = [];
+    const recorded = recordedFiles(entry);
+    const keysOf = sameFileKeys(shared);
+    for (const file of files) {
+      const key = storageKey(savePath, file.path);
+      if (key instanceof ElysiaStatus) {
+        return key;
+      }
+      const path = storagePath(savePath, file.path);
+      if (path instanceof ElysiaStatus) {
+        return path;
+      }
+      const evidence = deletionEvidence(entry, file, recorded.get(file.path), path);
+      if (evidence === "none") {
+        continue;
+      }
+      const keys = keysOf(key);
+      const kept = keys.some((held) => shared.has(held));
+      const other = keys.map((held) => shared.unconfirmed(held)).find((held) => held);
+      const doubt = kept ? null : deletionDoubt(file.path, evidence, other);
+      if (doubt) {
+        return problem(409, { detail: doubt });
+      }
+      paths.push({ path, shared: kept });
+    }
+    return paths;
+  }
+
   /** Deletes the torrent's files that no other torrent claims. */
   async function deleteOwnedFiles(entry: Entry) {
+    if (!entry.storageClaimed && entry.detail.pieces === 0) {
+      return;
+    }
     const root = await Effect.runPromise(
       Effect.result(Effect.tryPromise(() => storageRoot(entry.detail.savePath, entry.storageRoot))),
     );
@@ -349,24 +417,12 @@ export function torrentControls(
     if (shared instanceof ElysiaStatus) {
       return shared;
     }
-    const paths: { key: string; path: string }[] = [];
-    for (const file of entry.detail.files) {
-      const key = storageKey(entry.detail.savePath, file.path);
-      if (key instanceof ElysiaStatus) {
-        return key;
-      }
-      const path = storagePath(entry.detail.savePath, file.path);
-      if (path instanceof ElysiaStatus) {
-        return path;
-      }
-      paths.push({ key, path });
+    const paths = deletableFiles(entry, shared);
+    if (paths instanceof ElysiaStatus) {
+      return paths;
     }
     await Promise.all(
-      paths.map(async ({ key, path }) => {
-        if (!shared.has(key)) {
-          await rm(path, { force: true });
-        }
-      }),
+      paths.filter((file) => !file.shared).map(({ path }) => rm(path, { force: true })),
     );
     await removeEngineLeftovers(entry.detail.savePath, entry.detail.id, paths);
   }
@@ -375,10 +431,10 @@ export function torrentControls(
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
     state.entries.delete(id);
-    const stillHeld = new Set(
-      [...state.entries.values()].flatMap((other) => other.hold?.operationIds ?? []),
+    const abandoned = (entry.hold?.operationIds ?? []).filter(
+      (held) =>
+        ![...state.entries.values()].some((other) => other.hold?.operationIds.includes(held)),
     );
-    const abandoned = entry.hold?.operationIds.filter((held) => !stillHeld.has(held)) ?? [];
     state.dirtyEntries.delete(entry);
     state.clockedEntries.delete(entry);
     state.persistedEntries.delete(entry);
@@ -444,14 +500,15 @@ export function torrentControls(
       beginRemoval(entry, deleteFiles, operationKey);
       attempt.defer(() => failPendingRemoval(operationKey));
     }
+    entry.verifying?.abort();
     const removed = await serial(
       entry,
       async () => {
         if (deleteFiles && entry.hold) {
-          return heldProblem(entry);
+          return heldProblem();
         }
         await stop(entry);
-        if (deleteFiles && entry.storageClaimed) {
+        if (deleteFiles) {
           const deleted = await deleteOwnedFiles(entry);
           if (deleted instanceof ElysiaStatus) {
             return deleted;
@@ -470,6 +527,7 @@ export function torrentControls(
 
   return {
     addPeer,
+    editTags,
     failPendingRemoval,
     pause,
     reannounce,

@@ -74,41 +74,52 @@ async function locateDuringMove(client: Client, id: string, library: string) {
   throw new Error("The move must create its staging folder");
 }
 
-test("a torrent cannot be located on the file that another one is being moved to", async () => {
-  const [moving, locating] = await torrentFiles(["Shared.mkv", "Shared.mkv"], 96 * 1024 * 1024);
-  if (!(moving && locating)) {
-    throw new Error("The fixture engine created no torrent");
-  }
-  await using app = await application();
-  const { client } = await app.start();
-  const library = join(app.directory, "library");
-  await addPaused(client, moving);
-  await Bun.write(join(app.downloadPath, moving.name), moving.bytes);
-  success(await client.torrents({ id: moving.id }).locate.post({ downloadPath: app.downloadPath }));
-  success(
-    await client.torrents.file.post({
-      downloadPath: join(app.directory, "staging"),
-      file: locating.file,
-      paused: "true",
-    }),
-  );
-  const category = success(
-    await client.destinations.post({ downloadPath: library, name: "Library" }),
-  );
-  const results = await Promise.all([
-    locateDuringMove(client, locating.id, library),
-    client
-      .torrents({ id: moving.id })
-      .organization.put({ autoManaged: true, categoryId: category.id, tags: [] }),
-  ]);
-  const hosts = await Promise.all(
-    [moving, locating].map(({ id }) => client.torrents({ id }).host.get()),
-  );
-  expect(hosts.filter((host) => success(host).savePath === library)).toHaveLength(1);
-  const refused = results.filter(({ status }) => status !== 200);
-  expect(refused).toHaveLength(1);
-  expect(refused[0]?.error).toMatchObject(claimedByAnotherTorrent);
-}, 60_000);
+const sharedNames = [
+  ["Shared.mkv", "Shared.mkv"],
+  ...(process.platform === "linux" ? [] : [["Film.mkv", "film.mkv"]]),
+];
+
+test.each(sharedNames)(
+  "a torrent cannot be located on the file that another one is being moved to (%s, %s)",
+  async (...names) => {
+    const [moving, locating] = await torrentFiles(names, 96 * 1024 * 1024);
+    if (!(moving && locating)) {
+      throw new Error("The fixture engine created no torrent");
+    }
+    await using app = await application();
+    const { client } = await app.start();
+    const library = join(app.directory, "library");
+    await addPaused(client, moving);
+    await Bun.write(join(app.downloadPath, moving.name), moving.bytes);
+    success(
+      await client.torrents({ id: moving.id }).locate.post({ downloadPath: app.downloadPath }),
+    );
+    success(
+      await client.torrents.file.post({
+        downloadPath: join(app.directory, "staging"),
+        file: locating.file,
+        paused: "true",
+      }),
+    );
+    const category = success(
+      await client.destinations.post({ downloadPath: library, name: "Library" }),
+    );
+    const results = await Promise.all([
+      locateDuringMove(client, locating.id, library),
+      client
+        .torrents({ id: moving.id })
+        .organization.put({ autoManaged: true, categoryId: category.id, tags: [] }),
+    ]);
+    const hosts = await Promise.all(
+      [moving, locating].map(({ id }) => client.torrents({ id }).host.get()),
+    );
+    expect(hosts.filter((host) => success(host).savePath === library)).toHaveLength(1);
+    const refused = results.filter(({ status }) => status !== 200);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.error).toMatchObject(claimedByAnotherTorrent);
+  },
+  60_000,
+);
 
 test("a claimed file stays refused to other torrents by add, locate, move and rename, before and after a restart", async () => {
   const owner = await torrentFile("Claimed.mkv");

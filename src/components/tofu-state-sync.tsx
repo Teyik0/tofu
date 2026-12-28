@@ -16,6 +16,7 @@ import {
   sessionAtom,
   themeAtom,
   themeStorageKey,
+  torrentReplicaAtom,
 } from "../state/workspace";
 
 const THEMES = new Set<string>(["system", "light", "dark"]);
@@ -29,6 +30,7 @@ const neverChanged = () => 0;
  */
 export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; path: string }) {
   const authorization = useRef<string | null>(null);
+  const replica = useAtomValue(torrentReplicaAtom);
   const theme = useAtomValue(themeAtom);
   const setTheme = useSetAtom(themeAtom);
   const setAniListBackPath = useSetAtom(anilistBackPathAtom);
@@ -69,14 +71,16 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
     (element: HTMLDivElement | null) => {
       // Fresh loader data replaces the shared library until the live query completes.
       if (element) {
+        const torrents = replica.apply(dashboard);
         setDashboard((current) => ({
           ...dashboard,
           detailHost: current?.detailHost ?? null,
           host: current?.host ?? null,
+          torrents,
         }));
       }
     },
-    [dashboard, setDashboard],
+    [dashboard, replica, setDashboard],
   );
 
   const attachSessionConfirm = useCallback(
@@ -112,7 +116,9 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
   // The live connection is external state: Furin events update atoms through these subscriptions.
   const subscribeLive = useCallback(() => {
     const client = createSyncClient({
+      createWebSocket: (url) => new WebSocket(url),
       fetch: { cache: "no-store", credentials: "include" },
+      headers: () => replica.headers(),
       url: window.location.origin,
     });
     const controller = new AbortController();
@@ -160,14 +166,16 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
         }
       }
     });
+    let shown: LibraryState | null = null;
     const subscription = client.subscribe(
       api.state.get.live({
         query: { detail: selected ? "true" : "false", selected: selected ?? undefined },
       }),
       ({ data, error }) => {
-        if (error || !data?.viewer) {
+        if (error || !data?.viewer || data === shown) {
           return;
         }
+        shown = data;
         const version = data.viewer.caller.authorizationVersion;
         if (authorization.current !== null && authorization.current !== version) {
           client.close();
@@ -178,7 +186,7 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
         }
         authorization.current = version;
         setSession(data.viewer);
-        setDashboard(data);
+        setDashboard({ ...data, torrents: replica.apply(data) });
       },
     );
     const reconnect = (event: Event) => {
@@ -202,6 +210,7 @@ export function TofuStateSync({ dashboard, path }: { dashboard: LibraryState; pa
     };
   }, [
     administer,
+    replica,
     selected,
     setAniListHasUpdates,
     setAniListNotificationRevision,

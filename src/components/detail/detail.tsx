@@ -108,6 +108,15 @@ export const Detail = memo(function DetailView({
               {torrent.files.length === 1 ? "" : "s"} · {destination?.name ?? "Downloads"}
             </p>
           </div>
+          {torrent.verificationError === null ? null : (
+            <Alert
+              className="border-transparent bg-(--danger-soft) text-[12px]"
+              variant="destructive"
+            >
+              <AlertTitle>Verification failed</AlertTitle>
+              <AlertDescription>{torrent.verificationError}</AlertDescription>
+            </Alert>
+          )}
           {torrent.error === null ? null : (
             <Alert
               className="border-transparent bg-(--danger-soft) text-[12px]"
@@ -115,7 +124,11 @@ export const Detail = memo(function DetailView({
             >
               <AlertTitle>{torrentStatusLabel(torrent)}</AlertTitle>
               <AlertDescription className="[&_p]:mb-0!">
-                <p>{torrent.error}</p>
+                <p>
+                  {unfinished && !manage
+                    ? "An interrupted file operation is not finished for this torrent. The files to check are named on a device that manages Tofu."
+                    : torrent.error}
+                </p>
                 {manage && host?.storageIssue ? (
                   <ul
                     aria-label={unfinished ? "Listed files" : undefined}

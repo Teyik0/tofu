@@ -20,3 +20,4 @@ furin-env.d.ts
 *.p12
 *.p8
 *.keychain-db
+__pycache__/

@@ -33,13 +33,15 @@ export interface StorageClaim {
 }
 
 export interface Entry {
+  awaitingVerification?: boolean;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   hold?: OperationHold;
-  incoming?: StorageClaim;
+  locating?: boolean;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
+  otherClaim?: StorageClaim;
   paused: boolean;
   queued?: boolean;
   readOnly?: boolean;
@@ -51,7 +53,7 @@ export interface Entry {
   torrent: Torrent | null;
   unwatch?: () => void;
   validateRetained?: boolean;
-  verifying?: boolean;
+  verifying?: AbortController;
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
@@ -62,6 +64,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
+  validateRetained?: boolean;
 };
 
 export interface EngineOpenOptions {
@@ -136,7 +139,7 @@ export interface EngineState {
   storageCheck: Promise<void> | null;
   telemetryRevision: number;
   telemetryTimer: ReturnType<typeof setTimeout> | null;
-  telemetryValues: number[];
+  telemetryValues: (number | string)[];
   timer: ReturnType<typeof setInterval>;
   trafficDirty: boolean;
   transport: TorrentTransport | null;
@@ -223,6 +226,7 @@ function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
 
 export function summarizeTorrent(entry: Entry): TorrentDetail {
   const { torrent, detail } = entry;
+  detail.awaitingVerification = entry.awaitingVerification === true;
   detail.sharedData = entry.readOnly === true;
   detail.status = entryStatus(entry);
   detail.downloadSpeed = torrent?.downloadSpeed ?? 0;

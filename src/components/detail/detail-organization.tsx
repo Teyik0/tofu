@@ -2,7 +2,7 @@ import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 import * as v from "valibot";
 
-import { torrentOrganizationSchema } from "../../api/modules/torrents/model";
+import { tagListInputSchema, torrentOrganizationSchema } from "../../api/modules/torrents/model";
 import type { DetailActionsProps } from "../../hooks/use-detail-actions";
 import { api } from "../../lib/client";
 import { OptionSelect } from "../option-select";
@@ -34,18 +34,7 @@ export function DetailOrganization({ torrent, data, busy, act }: Omit<DetailActi
         v.transform((value) => (value === "none" ? null : value)),
         torrentOrganizationSchema.entries.categoryId,
       ),
-      tags: v.pipe(
-        v.string(),
-        v.transform((value) => [
-          ...new Set(
-            value
-              .split(",")
-              .map((tag) => tag.trim())
-              .filter(Boolean),
-          ),
-        ]),
-        torrentOrganizationSchema.entries.tags,
-      ),
+      tags: tagListInputSchema,
     }),
   });
   const categoryId = useField(form, { path: ["categoryId"] });
