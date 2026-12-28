@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { open, utimes } from "node:fs/promises";
 
+import type { StoredFileIdentity } from "../../src/api/modules/torrents/helpers/storage";
 import { openDatabase } from "./database";
 
 export function changeStorageDevice(databasePath: string, id: string) {
