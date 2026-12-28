@@ -33,16 +33,22 @@ Date.now = () => now() + clockOffset;
 
 function heldStream(...args: Parameters<typeof createReadStream>) {
   const held: { stream?: Readable } = {};
-  held.stream = Readable.from(
-    (async function* waiting() {
+  const wait = async (control: MoveControl) => {
+    if (requested(control)) {
       digests += 1;
       writeFileSync(join(instance.dataDir, "digests"), String(digests));
-      while (requested("digest") && !held.stream?.destroyed) {
-        // biome-ignore lint/performance/noAwaitInLoops: The digest waits until the test lets it continue.
-        await Bun.sleep(20);
-      }
+    }
+    while (requested(control) && !held.stream?.destroyed) {
+      // biome-ignore lint/performance/noAwaitInLoops: The digest waits until the test lets it continue.
+      await Bun.sleep(20);
+    }
+  };
+  held.stream = Readable.from(
+    (async function* waiting() {
+      await wait("digest");
       if (!held.stream?.destroyed) {
         yield* createReadStream(...args);
+        await wait("compared");
       }
     })(),
   );
@@ -53,7 +59,9 @@ mock.module("node:fs", () => {
   const controlled = {
     ...files,
     createReadStream: (...args: Parameters<typeof createReadStream>) =>
-      requested("digest") ? heldStream(...args) : createReadStream(...args),
+      requested("digest") || requested("compared")
+        ? heldStream(...args)
+        : createReadStream(...args),
   };
   return { ...controlled, default: controlled };
 });

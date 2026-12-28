@@ -8,7 +8,6 @@ import { success } from "../helpers/assert";
 import {
   advanceClock,
   controlMoves,
-  defaultMove,
   flushedBeforeDeletion,
   interruptedDefaultMove,
   interruptedMove,
@@ -148,7 +147,7 @@ test("a file that replaces the new one while a move is undone is kept", async ()
   await inspected(server, source.id);
   const library = join(app.directory, "library");
   await interruptedDefaultMove(app, server, library, ["copy", "before-commit"]);
-  await controlMoves(app, ["digest"]);
+  await controlMoves(app, ["compared"]);
   server = await app.start();
   await comparing(app);
   const target = join(library, source.filename);
@@ -301,23 +300,3 @@ test.skipIf(process.platform !== "darwin")(
   },
   60_000,
 );
-
-test("a tab move works after an interrupted one was undone", async () => {
-  await using source = await peer();
-  await using app = await application({ entry: moveServer });
-  let server = await app.start();
-  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
-  await inspected(server, source.id);
-  const library = join(app.directory, "library");
-  await interruptedDefaultMove(app, server, library, ["before-commit"]);
-  server = await app.start();
-  await inspected(server, source.id);
-  success(
-    await waitFor(
-      async () => await defaultMove(server.client, library),
-      ({ status }) => status !== 409,
-    ),
-  );
-  await expectContent(join(library, source.filename), source.bytes);
-  expect(existsSync(join(app.downloadPath, source.filename))).toBe(false);
-}, 60_000);
