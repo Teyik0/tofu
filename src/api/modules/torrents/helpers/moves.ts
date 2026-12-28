@@ -808,6 +808,19 @@ export function torrentMoves(
     return planned;
   }
 
+  function claimTargets(
+    entries: Entry[],
+    savePath: string,
+    renamed: ReadonlyMap<string, string> | undefined,
+  ) {
+    for (const entry of entries) {
+      entry.otherClaim = {
+        paths: entry.detail.files.map((file) => renamed?.get(file.path) ?? file.path),
+        savePath,
+      };
+    }
+  }
+
   async function planMove(
     entries: Entry[],
     downloadPath: string,
@@ -830,6 +843,7 @@ export function torrentMoves(
         detail: `The file ${conflict.file.path} is already used by another torrent${owner ? `: ${torrentLabel(owner.detail)}` : ""}. Choose another folder.`,
       });
     }
+    claimTargets(entries, downloadPath, renamed);
     const partsFiles = await plannedParts(entries, downloadPath, staging, renaming);
     if (partsFiles instanceof ElysiaStatus) {
       return partsFiles;
@@ -1254,7 +1268,7 @@ export function torrentMoves(
   /** Stops the torrents, checks their sources and plans the staged copies. */
   const stageMove = Effect.fnUntraced(function* (
     { downloadPath, id }: Destination,
-    { affected, entries }: { affected: Entry[]; entries: Entry[] },
+    entries: Entry[],
     move: MoveProgress,
     options?: MoveOptions,
   ) {
@@ -1266,7 +1280,7 @@ export function torrentMoves(
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }
-    move.rollback = rollbackPoint(affected, id, options);
+    move.rollback = rollbackPoint(entries, id, options);
     yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => Promise.all(entries.map((entry) => stop(entry))),
@@ -1518,7 +1532,17 @@ export function torrentMoves(
     // Commit the journal, paths and organization together before removing any source.
     yield* Effect.try({
       catch: (cause) => cause,
-      try: () =>
+      try: () => {
+        const retargeted = waiting.filter(
+          (entry) =>
+            state.entries.get(entry.detail.id) === entry && entry.detail.finalPath !== null,
+        );
+        const restoreMoved = move.rollback;
+        const restoreRetargeted = rollbackPoint(retargeted, id, options);
+        move.rollback = () => {
+          restoreRetargeted();
+          restoreMoved?.();
+        };
         durableTransaction(db, (tx) => {
           tx.update(operationReceipts)
             .set({ result: JSON.stringify({ ...journal, committed: true }) })
@@ -1528,7 +1552,7 @@ export function torrentMoves(
             relocateEntry(entry, downloadPath, movedRoot, options, organizationUpdate);
             save(entry, tx);
           }
-          for (const entry of waiting.filter((item) => state.entries.has(item.detail.id))) {
+          for (const entry of retargeted) {
             retargetEntry(entry, downloadPath, movedRoot, organizationUpdate);
             save(entry, tx);
           }
@@ -1539,7 +1563,8 @@ export function torrentMoves(
             engineSettings.downloadPath = downloadPath;
             config("settings", engineSettings, tx);
           }
-        }),
+        });
+      },
     });
     move.committed = true;
     changed("state");
@@ -1591,6 +1616,7 @@ export function torrentMoves(
     });
     cleanup.defer(async () => {
       for (const entry of entries) {
+        entry.otherClaim = undefined;
         entry.moving = false;
       }
       await Promise.all(
@@ -1607,7 +1633,7 @@ export function torrentMoves(
     const moved = await Effect.runPromise(
       Effect.result(
         Effect.gen(function* () {
-          const staged = yield* stageMove(destination, { affected, entries }, move, options);
+          const staged = yield* stageMove(destination, entries, move, options);
           if (staged instanceof ElysiaStatus) {
             return staged;
           }

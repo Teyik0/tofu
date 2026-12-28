@@ -7,6 +7,7 @@ import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { changeStorageDevice, recordError, storageDevice } from "../helpers/storage";
+import { torrentFile } from "../helpers/torrent-files";
 
 type Server = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>;
 
@@ -271,3 +272,35 @@ test.each([
   },
   60_000,
 );
+
+test("no other torrent takes the previous files of a torrent while it is located elsewhere", async () => {
+  await using source = await peer();
+  await using app = await application({ entry });
+  const server = await app.start();
+  const { held, torrent } = await holdChecks(app, server, source);
+  const other = await torrentFile(source.filename);
+  success(
+    await server.client.torrents.file.post({
+      downloadPath: join(app.directory, "staging"),
+      file: other.file,
+      paused: "true",
+    }),
+  );
+  const library = join(app.directory, "library");
+  await Bun.write(join(library, source.filename), source.bytes);
+  const locating = torrent.locate.post({ downloadPath: library });
+  await waitFor(
+    async () => success(await torrent.host.get()),
+    ({ savePath }) => savePath === library,
+  );
+  const refused = await server.client
+    .torrents({ id: other.id })
+    .locate.post({ downloadPath: app.downloadPath });
+  expect(refused.error).toMatchObject({
+    status: 409,
+    value: { detail: expect.stringContaining("already used by another torrent") },
+  });
+  await rm(held);
+  success(await locating);
+  expect(success(await torrent.host.get()).savePath).toBe(library);
+}, 60_000);

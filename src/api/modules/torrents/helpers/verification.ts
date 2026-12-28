@@ -666,6 +666,7 @@ export function torrentVerification(
     });
     return () => {
       entry.locating = false;
+      entry.otherClaim = undefined;
       Object.assign(entry, claim);
       Object.assign(detail, shown);
       save(entry);
@@ -681,6 +682,12 @@ export function torrentVerification(
     }
     save(entry);
     entry.locating = true;
+    if (entry.storageClaimed) {
+      entry.otherClaim = {
+        paths: entry.detail.files.map((file) => file.path),
+        savePath: entry.storageRoot?.canonicalPath ?? entry.detail.savePath,
+      };
+    }
     const { completion } = entry;
     entry.completion = "announced";
     entry.detail.finalPath = null;
@@ -700,6 +707,7 @@ export function torrentVerification(
     }
     rollback.move();
     entry.locating = false;
+    entry.otherClaim = undefined;
   }
 
   function locate(id: string, downloadPath: string) {
