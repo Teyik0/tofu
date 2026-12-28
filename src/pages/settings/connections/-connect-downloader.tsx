@@ -187,7 +187,7 @@ function DownloaderDialog({
                 <strong>Allow deleting files after import</strong>
                 <small>
                   {session.caller.canDeleteFiles
-                    ? "Applies only to torrents added by Sonarr or Radarr, once seeding ends. Without it, they stay in Tofu."
+                    ? "Sonarr and Radarr remove a torrent with its files after import. This covers only torrents they added. Without it, those torrents stay in Tofu."
                     : "You can grant only permissions you hold."}
                 </small>
               </span>
