@@ -1315,7 +1315,7 @@ export class NativeTorrent extends EventEmitter {
       return false;
     }
     this.manualPeers.add(address);
-    if (this.handle !== null && this.admitted && !this.paused) {
+    if (this.handle !== null && (this.admitted || this.placeholder) && !this.paused) {
       this.client.command("connect peer", this.client.engine.connect_peer(this.handle, address));
     }
     return true;
