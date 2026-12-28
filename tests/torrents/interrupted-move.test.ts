@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
-import { mkdir, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
@@ -404,38 +404,54 @@ test.skipIf(process.platform !== "darwin").each(filesystems)(
   60_000,
 );
 
-test("a finished download moves to its new final folder while the previous one is away", async () => {
-  await using source = await peer();
-  await using app = await application({ entry: moveServer });
-  const { destination, library, original, target } = await interruptedMove(app, source, [
-    "before-commit",
-  ]);
-  await rename(library, `${library}-away`);
-  await Bun.write(library, "Not a folder while the drive is away");
-  let server = await app.start();
-  const elsewhere = join(app.directory, "elsewhere");
-  success(
-    await waitFor(
-      async () =>
-        await server.client
-          .destinations({ id: destination.id })
-          .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" }),
-      (saved) => saved.status !== 409,
-    ),
-  );
-  await moved(server, source);
-  expect(existsSync(original)).toBe(false);
-  await expectContent(join(elsewhere, source.filename), source.bytes);
-  await server.stop();
-  await rm(library);
-  await rename(`${library}-away`, library);
-  server = await app.start();
-  await moved(server, source);
-  await settledJournals(app);
-  await expectContent(join(elsewhere, source.filename), source.bytes);
-  expect(existsSync(target)).toBe(false);
-  expect(await names(library)).toEqual([]);
-}, 60_000);
+test.each([
+  { changed: false, copies: "and its copies there are deleted" },
+  { changed: true, copies: "and a parts file with other data stays there" },
+])(
+  "a finished download moves to its new final folder while the previous one is away, $copies",
+  async ({ changed }) => {
+    await using source = await peer();
+    await using app = await application({ entry: moveServer });
+    const { destination, library, original, target } = await interruptedMove(app, source, [
+      "before-commit",
+    ]);
+    await rename(library, `${library}-away`);
+    await Bun.write(library, "Not a folder while the drive is away");
+    let server = await app.start();
+    const elsewhere = join(app.directory, "elsewhere");
+    success(
+      await waitFor(
+        async () =>
+          await server.client
+            .destinations({ id: destination.id })
+            .put({ downloadPath: elsewhere, moveFiles: true, name: "Library" }),
+        (saved) => saved.status !== 409,
+      ),
+    );
+    await moved(server, source);
+    expect(existsSync(original)).toBe(false);
+    await expectContent(join(elsewhere, source.filename), source.bytes);
+    await server.stop();
+    await rm(library);
+    await rename(`${library}-away`, library);
+    const partsFiles = (await readdir(library, { recursive: true }))
+      .filter((name) => changed && name.endsWith(".parts"))
+      .map((name) => join(library, name));
+    await Promise.all(partsFiles.map((path) => appendFile(path, "Data of another moment")));
+    server = await app.start();
+    await moved(server, source);
+    await settledJournals(app);
+    await expectContent(join(elsewhere, source.filename), source.bytes);
+    expect(existsSync(target)).toBe(false);
+    if (changed) {
+      expect(partsFiles).not.toEqual([]);
+      expect(partsFiles.filter((path) => !existsSync(path))).toEqual([]);
+    } else {
+      expect(await names(library)).toEqual([]);
+    }
+  },
+  60_000,
+);
 
 test.each(filesystems)(
   "quitting during a move $name announces the download once, after the restart",

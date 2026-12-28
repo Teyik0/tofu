@@ -10,7 +10,7 @@ import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { storageRoot } from "./storage";
-import { enginePartsFiles, entryPartsPath } from "./storage-paths";
+import { enginePartsFiles, entryPartsPath, holdsPieces } from "./storage-paths";
 import type { TorrentCompletion } from "./types";
 
 const playbackPauseMs = 120_000;
@@ -55,7 +55,7 @@ async function finalFolderProblem(entry: Entry, finalPath: string) {
     id,
     files.map((file) => file.path),
   );
-  const partsPath = ownParts.length > 0 && entryPartsPath(entry, finalPath);
+  const partsPath = ownParts.some(holdsPieces) && entryPartsPath(entry, finalPath);
   const occupied = [
     ...files.map((file) => join(finalPath, file.path)),
     ...(partsPath ? [partsPath] : []),

@@ -121,6 +121,7 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
   return [...directories].sort((a, b) => b.length - a.length);
 }
 
+const enginePartsHeaderBytes = 32;
 const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
 
 export async function ownsPartsFile(path: string, id: string) {
@@ -131,6 +132,11 @@ export async function ownsPartsFile(path: string, id: string) {
     }).pipe(Effect.catchIf(missingPath, () => Effect.succeed(null))),
   );
   return header !== null && Buffer.compare(header, Buffer.from(id, "hex")) === 0;
+}
+
+export function holdsPieces(partsPath: string) {
+  const stored = lstatSync(partsPath, { throwIfNoEntry: false });
+  return stored !== undefined && stored.size > enginePartsHeaderBytes;
 }
 
 export function enginePartsPath(savePath: string, id: string, path: string, renamed: boolean) {

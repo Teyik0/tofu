@@ -45,8 +45,11 @@ import type { StoragePaths } from "./storage-paths";
 import {
   enginePartsFiles,
   enginePartsPath,
+  entryPartsPath,
+  holdsPieces,
   missingPath,
   parentDirectories,
+  realFolder,
   recordedFile,
   recordedFiles,
   sharesFiles,
@@ -257,7 +260,34 @@ function unsettledData(entry: Entry) {
   return Boolean(damaged || locating || moving || verifying || validateRetained || !storageClaimed);
 }
 
-async function resumedData(entry: Entry, file: JournaledFile): Promise<SurvivingData | null> {
+async function currentPartsFile(
+  entry: Entry,
+  { staged, target }: JournaledFile,
+  signal: AbortSignal,
+) {
+  const path = entryPartsPath(entry, realFolder(entry));
+  const observed = path && (await observedFile(path));
+  if (!observed) {
+    return null;
+  }
+  const copies = [staged, target].filter((copy) => existsSync(copy));
+  const [current, ...copied] = await Promise.all(
+    [path, ...copies].map((copy) => fileDigest(copy, signal)),
+  );
+  return copied.every((digest) => digest === current) ? { observed, path } : null;
+}
+
+async function resumedData(
+  entry: Entry,
+  file: JournaledFile,
+  signal: AbortSignal,
+): Promise<SurvivingData | null> {
+  if (file.resumedIndex === -1) {
+    const current = await currentPartsFile(entry, file, signal);
+    if (current) {
+      return current;
+    }
+  }
   const verified = await verifiedFile(entry, file.resumedIndex ?? -1);
   if (verified) {
     return verified;
@@ -789,6 +819,9 @@ export function torrentMoves(
       renaming?.filePaths ?? filePaths,
     );
     if (target !== source && existsSync(target)) {
+      if (!found.some(holdsPieces)) {
+        return { files: [], found: true, leftovers: found };
+      }
       return problem(409, {
         detail: `A file already exists in the destination folder : ${target}. It will not be overwritten.`,
       });
@@ -975,7 +1008,7 @@ export function torrentMoves(
     if (unsettledData(entry)) {
       return false;
     }
-    const kept = await resumedData(entry, file);
+    const kept = await resumedData(entry, file, state.shutdown.signal);
     if (kept) {
       return await discardCopies(file, kept, {
         claimed,
