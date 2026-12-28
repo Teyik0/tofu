@@ -1,0 +1,14 @@
+src/api/modules/torrents/helpers/verification.ts
+  h_a2cbd1b0e3ae6e 631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "beef2fcd184e3258ca30d363703a85950a13c296",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
