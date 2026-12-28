@@ -26,6 +26,7 @@ import {
 } from "./modules/player";
 import { pluginsPlugin } from "./modules/plugins";
 import { pluginRegistryPlugin } from "./modules/plugins/plugin";
+import { qbittorrentImportPlugin } from "./modules/qbittorrent-import";
 import { remoteServersApiPlugin } from "./modules/remote-servers";
 import { remoteServersPlugin } from "./modules/remote-servers/plugin";
 import { telemetryPlugin } from "./modules/telemetry";
@@ -62,6 +63,7 @@ export const apiPlugin = new Elysia({
       .use(torrentPlugin)
       .use(completionWebhookPlugin)
       .use(transmissionPlugin)
+      .use(qbittorrentImportPlugin)
       .use(destinationsPlugin)
       .use(storageRootsPlugin)
       .use(anilistPlugin)
