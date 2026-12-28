@@ -87,6 +87,9 @@ function restoredEntry(
   const { detail } = stored;
   detail.destinationId ??= destinationId();
   detail.storageIssue ??= null;
+  if (detail.error?.includes("MissingPieceLayers")) {
+    detail.error = null;
+  }
   detail.forceStart ??= false;
   detail.queuePosition ??= queuePosition;
   detail.seeding ??= { inactiveMinutes: null, minutes: null, ratio: null };

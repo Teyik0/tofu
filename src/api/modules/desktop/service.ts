@@ -5,9 +5,9 @@ import { fileURLToPath } from "node:url";
 
 import { Context, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import parseTorrent from "parse-torrent";
 
 import type { TorrentAddOptions } from "../torrents/helpers/entries";
+import { invalidMetainfo, parseMetainfo } from "../torrents/helpers/metainfo";
 import { TorrentClient } from "../torrents/service";
 
 export class Openings extends Context.Service<Openings, Effect.Success<typeof make>>()(
@@ -55,11 +55,9 @@ const make = Effect.gen(function* () {
     } else {
       return problem(400, { detail: "Only magnet links and .torrent files can be opened" });
     }
-    const parsing = yield* Effect.result(Effect.tryPromise(() => parseTorrent(source)));
+    const parsing = yield* Effect.result(Effect.tryPromise(() => parseMetainfo(source)));
     if (Result.isFailure(parsing)) {
-      return problem(400, {
-        detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
-      });
+      return invalidMetainfo(parsing.failure);
     }
     const parsed = parsing.success;
     const waiting = [...serviceStaged.values()].find(
