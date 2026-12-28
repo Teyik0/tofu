@@ -271,6 +271,7 @@ test.each([
       value: { detail: expect.stringContaining(ownerId.slice(0, 8)) },
     });
     success(await client.torrents({ id: ownerId }).delete({ deleteFiles: false }));
+    success(await client.torrents({ id: addedId }).verify.post());
     success(await client.torrents({ id: addedId }).delete({ deleteFiles: true }));
     expect(await Bun.file(path).exists()).toBe(false);
   },
@@ -462,14 +463,19 @@ test.each([
   60_000,
 );
 
-test.each([{ kept: "replaced" }, { kept: "unchanged" }])(
+test.each([{ kept: "replaced" }, { kept: "replaced without a record" }, { kept: "unchanged" }])(
   "removing a torrent added again with its data finds its kept file $kept",
   async ({ kept }) => {
     await using app = await application();
     const { data, id, path } = await addedAgainPaused(app);
     const replaced = new Uint8Array(randomBytes(data.length));
-    if (kept === "replaced") {
+    if (kept !== "unchanged") {
       await Bun.write(path, replaced);
+    }
+    if (kept.endsWith("record")) {
+      changeStored(app.directory, id, (entry) => {
+        entry.storageFiles = [];
+      });
     }
     const { client } = await app.start();
     const removed = await client.torrents({ id }).delete({ deleteFiles: true });
