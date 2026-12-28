@@ -1,0 +1,21 @@
+src/pages/settings/connections/-authorized-devices.tsx
+  s_a0bba9a6ed8763::t_43d18e9e8b8295 2,149
+src/pages/settings/connections/-connect-downloader.tsx
+  s_a0bba9a6ed8763::t_6986e29046391f 102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2a33957dce48b48ef6d1bb93614e0be5c0b500ec",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
