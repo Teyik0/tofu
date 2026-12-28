@@ -1,0 +1,16 @@
+tests/library/bulk.test.ts
+  h_a2cbd1b0e3ae6e 194-199,203-212
+tests/torrents/readded.test.ts
+  h_a2cbd1b0e3ae6e 595
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a87e64562a8f5c77dcc313f82bb5b5f3aa194dff",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
