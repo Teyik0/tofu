@@ -27,8 +27,11 @@ export async function seededSeason(seed: Application, episodes: Record<string, U
   const { infoHash: id } = await parseTorrent(new Uint8Array(await torrent.arrayBuffer()));
   const { port } = success(await client.host.get()).session;
   return {
-    connect: async (other: Client) =>
-      success(await other.torrents({ id }).peers.post({ peer: `127.0.0.1:${port}` })),
+    async connect(other: Client) {
+      success(await client.torrents({ id }).resume.post());
+      success(await other.torrents({ id }).peers.post({ peer: `127.0.0.1:${port}` }));
+    },
+    disconnect: async () => success(await client.torrents({ id }).pause.post()),
     file: torrent,
     id,
   };

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { rename } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
@@ -194,4 +195,47 @@ test("a .torrent file is deleted after adding, unless another file took its plac
   );
   await Bun.sleep(1000);
   expect(await Bun.file(kept).text()).toBe("Another file of the user");
+}, 60_000);
+
+test("an opened .torrent file is deleted after adding, unless it changed or is in the library", async () => {
+  const [same, replaced, inner] = await Promise.all([
+    torrentFile("Same.mkv"),
+    torrentFile("Other.mkv"),
+    torrentFile("Inner.mkv"),
+  ]);
+  const bytes = Buffer.from(await inner.file.arrayBuffer());
+  await using source = await peer(undefined, "Inner.torrent", { bytes });
+  await using app = await application({
+    entry: "tests/helpers/servers/opened-torrent-server.ts",
+  });
+  const replies: unknown[] = [];
+  const { child, client } = await app.start({ onMessage: (message) => replies.push(message) });
+  const request = async (message: { accept: string } | { stage: string }) => {
+    const count = replies.length;
+    child.send(message);
+    await waitFor(
+      () => replies.length,
+      (length) => length > count,
+    );
+    return String(replies.at(-1));
+  };
+  const open = async (path: string) => await request({ stage: pathToFileURL(path).href });
+  success(await client.settings.patch({ deleteTorrentFileAfterAdd: true }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await downloaded(client, source.id, 0);
+  const owned = join(app.downloadPath, "Inner.torrent");
+  const deleted = join(app.directory, "Same.torrent");
+  const kept = join(app.directory, "Replaced.torrent");
+  await Promise.all([Bun.write(deleted, same.file), Bun.write(kept, replaced.file)]);
+
+  await request({ accept: await open(deleted) });
+  const opened = await open(kept);
+  await replaceFile(kept, Buffer.from("Another file of the user"));
+  await request({ accept: opened });
+  await request({ accept: await open(owned) });
+
+  await Promise.all([same, replaced, inner].map(async ({ id }) => await detailOf(client, id)));
+  expect(existsSync(deleted)).toBe(false);
+  expect(await Bun.file(kept).text()).toBe("Another file of the user");
+  expect(await contentOf(owned)).toEqual(bytes);
 }, 60_000);
