@@ -45,6 +45,12 @@ export function recordedFile(entry: Entry, filePath: string, path: string) {
   );
 }
 
+export function realFolder({ detail, storageRoot }: Entry) {
+  const folder = resolvePath(detail.savePath);
+  const linked = lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink();
+  return (linked && storageRoot?.canonicalPath) || detail.savePath;
+}
+
 /** Resolves a torrent file inside its save path, refusing traversal and symbolic links. */
 export function storagePath(savePath: string, filePath: string) {
   const path = resolvePath(savePath, filePath);
@@ -66,6 +72,16 @@ export function storagePath(savePath: string, filePath: string) {
     }
   }
   return path;
+}
+
+export function sharesFiles({ detail }: Entry) {
+  return detail.files.some((file) => {
+    const path = storagePath(detail.savePath, file.path);
+    return (
+      !(path instanceof ElysiaStatus) &&
+      (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
+    );
+  });
 }
 
 /** The parent directories of each path below the root, deepest first. */

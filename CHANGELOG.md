@@ -41,6 +41,8 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Accept a download folder that is itself a symbolic link. Tofu keeps showing the path you chose and gives the engine the real folder. A link that leads somewhere else later counts as unavailable storage and is not followed, and an interrupted operation waits for the drive behind its link. A folder that cannot be used is now refused with its reason instead of an internal error.
+- Refuse to reuse files that are on another drive than the destination before anything is stopped or changed. A shared copy that is refused, cancelled or interrupted no longer leaves any source torrent marked as shared.
 - Save the totals and activity times of all torrents before stopping them. When the app was closed by force while many torrents were stopping, up to a minute of them was lost.
 - Protect a file that an earlier version let two torrents claim. Neither torrent can write to it or delete it, and each one names the other. Remove one of them and keep its files, then resume the other. Resuming a torrent in error now tries again.
 - Refuse to add a removed torrent again when another torrent has claimed its kept files since. Both used to claim them, so the other torrent could fail at the next start and lose its files when the first one was removed with its data.

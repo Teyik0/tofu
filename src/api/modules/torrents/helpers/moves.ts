@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { copyFile, link, lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
@@ -27,7 +27,7 @@ import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, storagePath, storedFile } from "./storage-paths";
+import { missingPath, sharesFiles, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
@@ -120,19 +120,22 @@ export function torrentMoves(
     const bound = [...state.entries.values()].filter(
       (entry) => entry.storageRoot && resolvePath(entry.detail.savePath) === resolvePath(path),
     );
-    if (!bound.length) {
-      await mkdir(path, { recursive: true });
-      return;
-    }
     // A bound folder must still be the volume its torrents were written to.
     const root = await Effect.runPromise(
       Effect.result(
         Effect.gen(function* () {
+          if (!bound.length) {
+            yield* Effect.tryPromise({
+              catch: (cause) => cause,
+              try: () => mkdir(path, { recursive: true }),
+            });
+          }
           const observed = yield* Effect.tryPromise({
             catch: (cause) => cause,
             try: () => storageRoot(path, null),
           });
           if (
+            bound.length > 0 &&
             !bound.some(
               (entry) =>
                 entry.storageRoot?.dev === observed.dev && entry.storageRoot.ino === observed.ino,
@@ -567,16 +570,6 @@ export function torrentMoves(
     return resolved;
   }
 
-  function sharesFiles({ detail }: Entry) {
-    return detail.files.some((file) => {
-      const path = storagePath(detail.savePath, file.path);
-      return (
-        !(path instanceof ElysiaStatus) &&
-        (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
-      );
-    });
-  }
-
   function refreshSharing(entries: Set<Entry>) {
     for (const entry of entries) {
       if (entry.readOnly) {
@@ -593,7 +586,7 @@ export function torrentMoves(
       return;
     }
     const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
-    if (!(journal.committed || (await storedFile(dirname(journal.staging))))) {
+    if (!(journal.committed || existsSync(dirname(journal.staging)))) {
       return problem(409, {
         detail: "The destination folder is unavailable. Connect its drive, then restart Tofu.",
       });
