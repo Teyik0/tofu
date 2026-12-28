@@ -636,7 +636,7 @@ export function torrentVerification(
     }
     save(entry);
     entry.locating = true;
-    if (entry.storageClaimed) {
+    if (entry.storageClaimed && !entry.locating) {
       entry.otherClaim = {
         paths: entry.detail.files.map((file) => file.path),
         savePath: entry.storageRoot?.canonicalPath ?? entry.detail.savePath,

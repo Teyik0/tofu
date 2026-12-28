@@ -282,7 +282,7 @@ export function storagePaths(ctx: EngineContext) {
     const root = reachableRoot(otherClaim.savePath) ?? otherClaim.savePath;
     return otherClaim.paths.map((path) => ({
       evidence: "verified" as const,
-      key: resolvePath(root, path),
+      key: foldedPath(resolvePath(root, path)),
     }));
   }
 
