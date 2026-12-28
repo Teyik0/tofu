@@ -1,0 +1,164 @@
+.github/workflows/bench.yml
+  h_a2cbd1b0e3ae6e 1-238
+.gitignore
+  h_a2cbd1b0e3ae6e 23
+CHANGELOG.md
+  h_a2cbd1b0e3ae6e 13,15-16,20-22,45-47,53-54,56
+bench/README.md
+  h_a2cbd1b0e3ae6e 1-107
+bench/clients.py
+  h_a2cbd1b0e3ae6e 1-353
+bench/fleet.py
+  h_a2cbd1b0e3ae6e 1-193
+bench/payload.py
+  h_a2cbd1b0e3ae6e 1-88
+bench/report.py
+  h_a2cbd1b0e3ae6e 1-141
+bench/results/2026-12-27-zigtorrent-pr3.md
+  h_a2cbd1b0e3ae6e 1-48
+bench/results/2026-12-27.md
+  h_a2cbd1b0e3ae6e 1-418
+bench/run.py
+  h_a2cbd1b0e3ae6e 1-233
+bench/scenarios.py
+  h_a2cbd1b0e3ae6e 1-412
+bench/system.py
+  h_a2cbd1b0e3ae6e 1-264
+src/api/modules/access/service.ts
+  h_a2cbd1b0e3ae6e 31-32,697-710,811
+src/api/modules/dashboard/index.ts
+  h_a2cbd1b0e3ae6e 6,40,57-59
+src/api/modules/remote-servers/helpers/remote-threads.ts
+  h_a2cbd1b0e3ae6e 10,488,493,556-559
+src/api/modules/torrents/helpers/add.ts
+  h_a2cbd1b0e3ae6e 391
+src/api/modules/torrents/helpers/bulk.ts
+  h_a2cbd1b0e3ae6e 1-100
+src/api/modules/torrents/helpers/controls.ts
+  h_a2cbd1b0e3ae6e 9,13,121,147,194,201-219,327,436-438,509,531
+src/api/modules/torrents/helpers/engine.ts
+  h_a2cbd1b0e3ae6e 23,238-245,302,371-376,482,487,543,549,553
+src/api/modules/torrents/helpers/entries.ts
+  h_a2cbd1b0e3ae6e 31,135,222
+src/api/modules/torrents/helpers/library-changes.ts
+  h_a2cbd1b0e3ae6e 1-57
+src/api/modules/torrents/helpers/moves.ts
+  h_a2cbd1b0e3ae6e 1,30-37,52-54,57,73,121,134-139,145,596,612,644-646,669-671,675,750,763,961,977,990,1002,1013,1027-1029,1042
+src/api/modules/torrents/helpers/projection.ts
+  h_a2cbd1b0e3ae6e 2,22,26,61,111-114,139-144,157
+src/api/modules/torrents/helpers/queue.ts
+  h_a2cbd1b0e3ae6e 1-2,6,48-55,164-170,172-184,196,198,207-209,212-214,217-230,260,267
+src/api/modules/torrents/helpers/reuse-operations.ts
+  h_a2cbd1b0e3ae6e 1-2,23-30,67-77,86,95,117,202,262-281,302,346-347,352,364,367,399-402,519,526,553-557,598-611,667,689-691,703
+src/api/modules/torrents/helpers/start.ts
+  h_a2cbd1b0e3ae6e 19,449
+src/api/modules/torrents/helpers/storage-inspection.ts
+  h_a2cbd1b0e3ae6e 194,224
+src/api/modules/torrents/helpers/storage-paths.ts
+  h_a2cbd1b0e3ae6e 66-71,95-104,270,272-274,276-277,281-290,304,309
+src/api/modules/torrents/helpers/telemetry.ts
+  h_a2cbd1b0e3ae6e 2,6-7,39,48,124-126,175
+src/api/modules/torrents/helpers/transfers.ts
+  h_a2cbd1b0e3ae6e 82,98,100-101
+src/api/modules/torrents/helpers/types.ts
+  h_a2cbd1b0e3ae6e 73,85,109,113-116
+src/api/modules/torrents/helpers/verification.ts
+  h_a2cbd1b0e3ae6e 1,54,66-90,93,95,99,101-110,127-167,173-203,205-210,213-253,276,280,307,530,656
+src/api/modules/torrents/index.ts
+  h_a2cbd1b0e3ae6e 8,13,15,39,42-43,60-85,254-258,286-289,305-308,327,350-392
+src/api/modules/torrents/model.ts
+  h_a2cbd1b0e3ae6e 99-154,223,352
+src/components/app.tsx
+  h_a2cbd1b0e3ae6e 4,17,47,92-106,109-110
+src/components/detail/detail-organization.tsx
+  h_a2cbd1b0e3ae6e 5,37
+src/components/detail/detail.tsx
+  h_a2cbd1b0e3ae6e 111-119
+src/components/failure-list.tsx
+  h_a2cbd1b0e3ae6e 1-17
+src/components/modals/category-modal.tsx
+  h_a2cbd1b0e3ae6e 1-68
+src/components/modals/modal-form.tsx
+  h_a2cbd1b0e3ae6e 8-9,102,116,153-156
+src/components/modals/modal.tsx
+  h_a2cbd1b0e3ae6e 8,17,40-43,54-56
+src/components/modals/remove-torrent-modal.tsx
+  h_a2cbd1b0e3ae6e 2,5,7,10,12-14,16-19,22-45,51,53,55,58-59,61-74,76-77,81-90,92-93,95-99
+src/components/modals/tags-modal.tsx
+  h_a2cbd1b0e3ae6e 1-85
+src/components/modals/torrent-names.tsx
+  h_a2cbd1b0e3ae6e 1-23
+src/components/modals/use-bulk-submission.ts
+  h_a2cbd1b0e3ae6e 1-43
+src/components/tofu-state-sync.tsx
+  h_a2cbd1b0e3ae6e 19,33,74,79,83,119,121,169,175,178,189,213
+src/components/torrent-library-grid.tsx
+  h_a2cbd1b0e3ae6e 1-505
+src/components/torrent-library-views.tsx
+  h_a2cbd1b0e3ae6e 4,6,20,22,25,40-42,73,85-86,88,124,152,172,207,209-211,214,222,230-241,270-288,295,304-315,317-334,336-349,353-373,375-433,435-436,438-440,442-449,451-452,454,456-460,464-469,471,473-487,489-557,561,598,603-605,607,610-615,620-660,667,670-671,674,677-678,685-726,728-738,740-755,757-892,897,901-908,911-914,917,927,929-933,935-939,941,943
+src/components/torrent-menu.tsx
+  h_a2cbd1b0e3ae6e 10,111-124,172-175,184-292,294,300,329-335,348-354,365
+src/components/workspace-dialogs.tsx
+  h_a2cbd1b0e3ae6e 5,17-19,37,43-46,48-49
+src/hooks/use-bulk-action.ts
+  h_a2cbd1b0e3ae6e 1-17
+src/hooks/use-detail-actions.ts
+  h_a2cbd1b0e3ae6e 4-8,19
+src/hooks/use-library-refresh.ts
+  h_a2cbd1b0e3ae6e 1-24
+src/hooks/use-library-selection.ts
+  h_a2cbd1b0e3ae6e 1-43
+src/hooks/use-torrent-library.ts
+  h_a2cbd1b0e3ae6e 3,7-9,12-14,17-27,49-54,70-72,80-84,88,91,97,128-129,137-143,154,173,178-182,194-207,209,219,223,226,234
+src/hooks/use-virtual-rows.ts
+  h_a2cbd1b0e3ae6e 1-58
+src/lib/bulk-report.ts
+  h_a2cbd1b0e3ae6e 1-42
+src/lib/library-sort.ts
+  h_a2cbd1b0e3ae6e 1-84
+src/lib/protocol.ts
+  h_a2cbd1b0e3ae6e 2-3
+src/lib/torrent-replica.ts
+  h_a2cbd1b0e3ae6e 1-39
+src/pages/__root.tsx
+  h_a2cbd1b0e3ae6e 9,11-16,28
+src/state/workspace.ts
+  h_a2cbd1b0e3ae6e 9-11,21,35,46,56,69
+tests/helpers/journal-recovery.ts
+  h_a2cbd1b0e3ae6e 2,112-116,139,141,144-148,152-157
+tests/helpers/reuse-recovery.ts
+  h_a2cbd1b0e3ae6e 93-99
+tests/helpers/servers/engine-removals-server.ts
+  h_a2cbd1b0e3ae6e 1-9
+tests/helpers/servers/engine-removals.ts
+  h_a2cbd1b0e3ae6e 1-28
+tests/helpers/servers/exit-while-stopping-server.ts
+  h_a2cbd1b0e3ae6e 1-37
+tests/library/bulk.test.ts
+  h_a2cbd1b0e3ae6e 1-589
+tests/library/journal-recovery.test.ts
+  h_a2cbd1b0e3ae6e 8,136-191,224,422,451,594
+tests/remote/state-changes.test.ts
+  h_a2cbd1b0e3ae6e 1-47
+tests/remote/threads.test.ts
+  h_a2cbd1b0e3ae6e 231-249
+tests/torrents/linked-folder.test.ts
+  h_a2cbd1b0e3ae6e 1-222
+tests/torrents/persistence.test.ts
+  h_a2cbd1b0e3ae6e 6,64-104
+tests/torrents/renames.test.ts
+  h_a2cbd1b0e3ae6e 312-362
+tests/torrents/reuse.test.ts
+  h_a2cbd1b0e3ae6e 2-12,17,20,22,252-403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "328924c4d7aa1abf2fd467852b32896ad2621e70",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
