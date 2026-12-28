@@ -289,7 +289,10 @@ test("no other torrent takes the previous files of a torrent while it is located
   const library = join(app.directory, "library");
   await Bun.write(join(library, source.filename), source.bytes);
   const locating = torrent.locate.post({ downloadPath: library });
-  await reaches(server, source, "checking");
+  await waitFor(
+    async () => success(await torrent.host.get()),
+    ({ savePath }) => savePath === library,
+  );
   const refused = await server.client
     .torrents({ id: other.id })
     .locate.post({ downloadPath: app.downloadPath });

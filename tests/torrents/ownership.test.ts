@@ -240,3 +240,21 @@ test("a claimed file stays claimed while its folder is away, replaced or mounted
   await expectRefused(mount);
   await expectRefused(drive);
 }, 30_000);
+
+test("a crash just after a torrent is located keeps its new folder and its claim", async () => {
+  const torrent = await torrentFile("Located.mkv");
+  await using app = await application();
+  const server = await app.start();
+  const library = join(app.directory, "library");
+  const path = join(library, torrent.name);
+  await Bun.write(path, torrent.bytes);
+  await addPaused(server.client, torrent);
+  success(await server.client.torrents({ id: torrent.id }).locate.post({ downloadPath: library }));
+  await server.kill();
+  const { client } = await app.start();
+  const located = client.torrents({ id: torrent.id });
+  expect(success(await located.host.get()).savePath).toBe(library);
+  expect(success(await located.get())).toMatchObject({ progress: 1, status: "paused" });
+  success(await located.delete({ deleteFiles: true }));
+  expect(await Bun.file(path).exists()).toBe(false);
+});
