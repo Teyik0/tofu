@@ -2,7 +2,7 @@ import { lstatSync, statfsSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { Effect, Result } from "effect";
-import { ElysiaStatus, problem } from "elysia";
+import { problem } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
@@ -24,6 +24,10 @@ function selectedFiles(entry: Entry) {
 function selectionComplete(entry: Entry) {
   const selected = selectedFiles(entry);
   return selected.length > 0 && selected.every((file) => file.progress === 1);
+}
+
+function unavailable({ detail, lastReadAt }: Entry) {
+  return Boolean(detail.storageIssue) || Date.now() - (lastReadAt ?? 0) < playbackPauseMs;
 }
 
 function existingFolder(path: string): string {
@@ -120,10 +124,14 @@ export function torrentCompletion(
     }
     const controller = new AbortController();
     state.completionMove = controller;
-    return yield* Effect.tryPromise({
+    let postponed = false;
+    const moved = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () =>
         moveCompleted(entry, finalPath, {
+          postpone: () => {
+            postponed = true;
+          },
           ready: () => finalFolderProblem(entry, finalPath),
           signal: controller.signal,
         }),
@@ -134,16 +142,13 @@ export function torrentCompletion(
         }),
       ),
     );
+    return postponed ? undefined : moved;
   });
 
   async function moveToFinalFolder(entry: Entry, finalPath: string) {
     const previous = retries.get(entry);
     const waiting = previous?.finalPath === finalPath ? previous : undefined;
-    if (
-      (waiting && Date.now() < waiting.at) ||
-      Date.now() - (entry.lastReadAt ?? 0) < playbackPauseMs ||
-      entry.detail.storageIssue
-    ) {
+    if ((waiting && Date.now() < waiting.at) || unavailable(entry)) {
       return;
     }
     const moved = await Effect.runPromise(Effect.result(relocate(entry, finalPath)));
@@ -151,7 +156,8 @@ export function torrentCompletion(
       retries.delete(entry);
       return;
     }
-    if (state.closed || state.networkOperation) {
+    const refused = Result.isSuccess(moved) ? moved.success : null;
+    if (state.closed || state.networkOperation || refused === undefined) {
       return;
     }
     const failures = (waiting?.failures ?? 0) + 1;
@@ -163,10 +169,9 @@ export function torrentCompletion(
     if (Result.isFailure(moved)) {
       report("move", moved.failure, entry.detail.id);
     }
-    entry.detail.moveError =
-      Result.isSuccess(moved) && moved.success instanceof ElysiaStatus
-        ? (moved.success.response.detail ?? "Unable to move files")
-        : "The final folder is unavailable. Reconnect its drive or check its permissions.";
+    entry.detail.moveError = refused
+      ? (refused.response.detail ?? "Unable to move files")
+      : "The final folder is unavailable. Reconnect its drive or check its permissions.";
     save(entry);
   }
 

@@ -97,6 +97,7 @@ interface Reconciliation {
 }
 
 interface CompletionMove {
+  postpone: () => void;
   ready: () => Promise<ElysiaStatus<409, { detail: string }> | undefined>;
   signal: AbortSignal;
 }
@@ -254,6 +255,10 @@ async function removeLeftovers(leftovers: PartsFile[]) {
       }
     }),
   );
+}
+
+function checking({ torrent, verifying }: Entry) {
+  return verifying !== undefined || (torrent !== null && !torrent.ready);
 }
 
 /** Destination tabs, journaled file moves and renames between them. */
@@ -603,7 +608,7 @@ export function torrentMoves(
         detail: `The metadata for ${name} is not available yet.`,
       });
     }
-    if (entry.verifying || (entry.torrent && !entry.torrent.ready)) {
+    if (checking(entry)) {
       return problem(409, {
         detail: `${name} is being verified. Try again after verification completes.`,
       });
@@ -615,7 +620,7 @@ export function torrentMoves(
     }
   }
 
-  function validateMove(entries: Entry[]) {
+  function validateMove(entries: Entry[], options?: MoveOptions) {
     if (state.reuseTransition) {
       return problem(409, { detail: "Wait for shared data verification to finish" });
     }
@@ -625,6 +630,9 @@ export function torrentMoves(
     for (const entry of entries) {
       const conflict = entryMoveConflict(entry);
       if (conflict) {
+        if (checking(entry)) {
+          options?.completion?.postpone();
+        }
         return conflict;
       }
     }
@@ -1276,7 +1284,7 @@ export function torrentMoves(
     move.running = entries.filter(
       (entry) => !entry.paused && state.entries.get(entry.detail.id) === entry,
     );
-    const invalid = validateMove(entries);
+    const invalid = validateMove(entries, options);
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }
@@ -1587,7 +1595,7 @@ export function torrentMoves(
     );
     const entries = affected.filter((entry) => relocated || entry.detail.finalPath === null);
     const waiting = affected.filter((entry) => !entries.includes(entry));
-    const invalid = (await settlePendingMoves(entries)) ?? validateMove(entries);
+    const invalid = (await settlePendingMoves(entries)) ?? validateMove(entries, options);
     if (invalid) {
       return invalid;
     }

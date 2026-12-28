@@ -6,7 +6,7 @@ import { success } from "./assert";
 import type { peer } from "./peer";
 
 export type MoveControl =
-  "after-commit" | "before-commit" | "copy" | "digest" | "hold" | "prune" | "reserved";
+  "after-commit" | "before-commit" | "copy" | "digest" | "hold" | "inspect" | "prune" | "reserved";
 
 export interface CommitDurability {
   database: number;

@@ -275,11 +275,11 @@ test("linked incomplete and final folders keep their chosen paths and are not fo
   await rm(occupied);
   await advanceClock(app, 10);
   await moved(server, source.id);
+  expect(await settled(server, source.id)).toMatchObject({ error: null, status: "seeding" });
   await expectContent(occupied, source.bytes);
   expect(await names(realFinal)).toEqual([source.filename]);
   expect(await readdir(realIncomplete)).toEqual([]);
   expect((await hostOf(server, source.id)).savePath).toBe(downloadPath);
-  expect(await settled(server, source.id)).toMatchObject({ error: null, status: "seeding" });
   success(await server.client.torrents({ id: source.id }).delete({ deleteFiles: true }));
   expect(existsSync(occupied)).toBe(false);
 }, 60_000);
@@ -353,6 +353,7 @@ test("a failed locate keeps a postponed move, and a successful one ends it", asy
 
   const located = join(app.directory, "located");
   await Bun.write(join(located, source.filename), source.bytes);
+  await settled(server, source.id);
   success(await torrent.locate.post({ downloadPath: located }));
   await rm(occupied);
   await advanceClock(app, 20);
@@ -383,8 +384,41 @@ test("a failed locate does not cancel the automatic move that follows", async ()
   success(await client.torrents({ id: source.id }).resume.post());
   await advanceClock(app, 20);
   await moved(server, source.id);
+  await settled(server, source.id);
   await expectContent(occupied, source.bytes);
   expect(await readdir(join(app.directory, "incomplete"))).toEqual([]);
+}, 60_000);
+
+test("a move that meets the check of a starting torrent runs as soon as the check ends", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: moveServer });
+  const { occupied, server } = await occupiedMove(app, source);
+  const heldCheck = join(app.directory, "state", "held-check");
+  const torrent = server.client.torrents({ id: source.id });
+  success(await torrent.pause.post());
+  await rm(occupied);
+  await controlMoves(app, ["inspect"]);
+  await Bun.write(heldCheck, "");
+  const resuming = Promise.all([torrent.resume.post()]);
+  await waitFor(
+    async () => await detailOf(server, source.id),
+    ({ status }) => status !== "paused",
+  );
+  await advanceClock(app, 20);
+  await waitFor(
+    async () => await detailOf(server, source.id),
+    ({ status }) => status === "moving",
+  );
+  await controlMoves(app, []);
+  await waitFor(
+    async () => await detailOf(server, source.id),
+    ({ status }) => status === "checking",
+  );
+  await rm(heldCheck);
+  const [resumed] = await resuming;
+  success(resumed);
+  await moved(server, source.id);
+  await expectContent(occupied, source.bytes);
 }, 60_000);
 
 test("a finished download moves only after its verification ends, however long it takes", async () => {

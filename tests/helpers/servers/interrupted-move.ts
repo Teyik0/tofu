@@ -16,7 +16,7 @@ function requested(control: MoveControl) {
 }
 
 const isStaged = (path: unknown) => String(path).includes(".tofu-move-");
-const { link, rename, rmdir } = fs;
+const { link, realpath, rename, rmdir } = fs;
 const { createReadStream } = files;
 const { dlopen } = ffi;
 const fullSyncCommand = 51;
@@ -95,6 +95,13 @@ mock.module("node:fs/promises", () => {
         throw Object.assign(new Error("This drive has no hard links"), { code: "EPERM" });
       }
       return await link(...args);
+    },
+    realpath: async (path: string) => {
+      while (requested("inspect")) {
+        // biome-ignore lint/performance/noAwaitInLoops: The storage check waits until the test lets it continue.
+        await Bun.sleep(20);
+      }
+      return await realpath(path);
     },
     rename: async (...args: Parameters<typeof rename>) => {
       if (isStaged(args[0]) && requested("reserved")) {
