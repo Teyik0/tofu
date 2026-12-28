@@ -45,7 +45,7 @@ test("update checks publish releases, download installers and reject untrusted r
   expect((await client.updates.download.get()).status).toBe(409);
 });
 
-test("a container reports a new version without offering an installer", async () => {
+test("a container finds a new version by itself without offering an installer", async () => {
   await using upstream = updatesProvider();
   await using app = await application({
     entry: "tests/helpers/servers/container-server.ts",
@@ -53,7 +53,11 @@ test("a container reports a new version without offering an installer", async ()
   });
   const { client } = await app.start();
 
-  expect(success(await client.updates.check.post())).toMatchObject({
+  const found = await waitFor(
+    async () => success(await client.updates.get()),
+    ({ status }) => status === "available",
+  );
+  expect(found).toMatchObject({
     container: true,
     downloadName: null,
     error: null,
