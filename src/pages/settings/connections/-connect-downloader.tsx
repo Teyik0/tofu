@@ -99,7 +99,7 @@ function DownloaderDialog({
           <DialogDescription>
             {credentials
               ? "In Sonarr or Radarr, open Settings → Download Clients, add a Transmission client and enter these values."
-              : `Sonarr or Radarr sends its downloads to ${session.server.name} and imports them when they are complete. Create one connection for each application.`}
+              : `Sonarr or Radarr sends its downloads to ${session.server.name} and imports them when they are complete. Create one connection for each application. Every Sonarr or Radarr connection manages the same torrents.`}
           </DialogDescription>
         </DialogHeader>
         {credentials ? (

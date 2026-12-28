@@ -1,4 +1,5 @@
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
+import { cn } from "cn";
 import {
   BotIcon,
   CopyIcon,
@@ -145,7 +146,7 @@ export function AuthorizedDevices({
   const others = (devices ?? []).filter((device) => device.id !== session.caller.id);
   return (
     <section aria-labelledby="devices-title" className="flex flex-col gap-2.5" ref={loadDevices}>
-      <div className={header}>
+      <div className={cn(header, "max-[620px]:flex-col max-[620px]:items-start")}>
         <h3 id="devices-title">Authorized devices</h3>
         <div className="flex flex-wrap gap-2">
           <Button
