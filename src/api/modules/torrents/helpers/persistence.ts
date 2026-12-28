@@ -78,6 +78,10 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
   }
 
   function save(entry: Entry, connection?: DatabaseConnection) {
+    const settled = state.persistedEntries.get(entry);
+    if (entry.locating && settled !== undefined) {
+      return settled;
+    }
     const database = connection ?? db;
     const { detail, metadata } = entry;
     const value = JSON.stringify({
@@ -91,6 +95,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       storageClaimed: entry.storageClaimed,
       storageFiles: entry.storageFiles,
       storageRoot: entry.storageRoot,
+      validateRetained: entry.validateRetained,
     } satisfies StoredEntry);
     const metadataSaved =
       state.persistedMetadata.has(entry) && state.persistedMetadata.get(entry) === metadata;

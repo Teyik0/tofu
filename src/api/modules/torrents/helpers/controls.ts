@@ -15,17 +15,30 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
-import type { StoragePaths } from "./storage-paths";
-import { storagePath } from "./storage-paths";
+import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
+import { deletionEvidence, recordedFiles, sameFileKeys, storagePath } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FilePriority } from "./types";
 
 const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
+
+function deletionDoubt(path: string, evidence: FileEvidence, other: Entry | undefined) {
+  if (other) {
+    return `The file ${path} may belong to another torrent: ${torrentLabel(other.detail)}. Remove that torrent and keep its files, or remove this one and keep its files.`;
+  }
+  if (evidence === "unreadable") {
+    return `The file ${path} cannot be read. Restore access to it, or remove the torrent and keep its files.`;
+  }
+  return evidence === "changed"
+    ? `The file ${path} changed since this torrent used it. Verify the torrent and try again, or remove it and keep its files.`
+    : null;
+}
 
 /**
  * Deletes the engine's parts file for a removed torrent and the folders its data leaves empty. The engine keeps
@@ -356,8 +369,41 @@ export function torrentControls(
       .run();
   }
 
+  function deletableFiles(entry: Entry, shared: StorageReservations) {
+    const { files, savePath } = entry.detail;
+    const paths: { path: string; shared: boolean }[] = [];
+    const recorded = recordedFiles(entry);
+    const keysOf = sameFileKeys(shared);
+    for (const file of files) {
+      const key = storageKey(savePath, file.path);
+      if (key instanceof ElysiaStatus) {
+        return key;
+      }
+      const path = storagePath(savePath, file.path);
+      if (path instanceof ElysiaStatus) {
+        return path;
+      }
+      const evidence = deletionEvidence(entry, file, recorded.get(file.path), path);
+      if (evidence === "none") {
+        continue;
+      }
+      const keys = keysOf(key);
+      const kept = keys.some((held) => shared.has(held));
+      const other = keys.map((held) => shared.unconfirmed(held)).find((held) => held);
+      const doubt = kept ? null : deletionDoubt(file.path, evidence, other);
+      if (doubt) {
+        return problem(409, { detail: doubt });
+      }
+      paths.push({ path, shared: kept });
+    }
+    return paths;
+  }
+
   /** Deletes the torrent's files that no other torrent claims. */
   async function deleteOwnedFiles(entry: Entry) {
+    if (!entry.storageClaimed && entry.detail.pieces === 0) {
+      return;
+    }
     const root = await Effect.runPromise(
       Effect.result(Effect.tryPromise(() => storageRoot(entry.detail.savePath, entry.storageRoot))),
     );
@@ -371,24 +417,12 @@ export function torrentControls(
     if (shared instanceof ElysiaStatus) {
       return shared;
     }
-    const paths: { key: string; path: string }[] = [];
-    for (const file of entry.detail.files) {
-      const key = storageKey(entry.detail.savePath, file.path);
-      if (key instanceof ElysiaStatus) {
-        return key;
-      }
-      const path = storagePath(entry.detail.savePath, file.path);
-      if (path instanceof ElysiaStatus) {
-        return path;
-      }
-      paths.push({ key, path });
+    const paths = deletableFiles(entry, shared);
+    if (paths instanceof ElysiaStatus) {
+      return paths;
     }
     await Promise.all(
-      paths.map(async ({ key, path }) => {
-        if (!shared.has(key)) {
-          await rm(path, { force: true });
-        }
-      }),
+      paths.filter((file) => !file.shared).map(({ path }) => rm(path, { force: true })),
     );
     await removeEngineLeftovers(entry.detail.savePath, entry.detail.id, paths);
   }
@@ -474,7 +508,7 @@ export function torrentControls(
           return heldProblem();
         }
         await stop(entry);
-        if (deleteFiles && entry.storageClaimed) {
+        if (deleteFiles) {
           const deleted = await deleteOwnedFiles(entry);
           if (deleted instanceof ElysiaStatus) {
             return deleted;
