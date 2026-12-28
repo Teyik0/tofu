@@ -284,7 +284,7 @@ test("a torrent the engine refuses to stop never fails the others changed with i
     { detail: expect.any(String), id: second.id, outcome: "failed", status: 500 },
     { id: third.id, outcome: "done" },
   ]);
-  await rm(failing);
+  await Bun.write(failing, "");
 
   const queue = { enabled: true, maxActive: 1, maxDownloads: 1, maxSeeds: 1 };
   success(await client.settings.patch({ queue }));
@@ -295,7 +295,7 @@ test("a torrent the engine refuses to stop never fails the others changed with i
     { id: first.id, outcome: "done" },
   ]);
   await waitForTorrent(client, first.id, (torrent) => torrent.status === "seeding");
-  await rm(failing);
+  await Bun.write(failing, "");
 }, 60_000);
 
 test("a waiting verification follows single checks and keeps only its own failure", async () => {
@@ -320,7 +320,7 @@ test("a waiting verification follows single checks and keeps only its own failur
   });
   const repeated = await client.bulk.post({ action: "verify", ids: [first.id] });
   expect(repeated.data?.results).toMatchObject([{ id: first.id, outcome: "failed", status: 409 }]);
-  await rm(held);
+  await Bun.write(held, "");
   const verified = await waitForTorrent(
     client,
     first.id,
@@ -333,7 +333,7 @@ test("a waiting verification follows single checks and keeps only its own failur
   success(await client.bulk.post({ action: "verify", ids }));
   await waitForTorrent(client, second.id, (torrent) => torrent.verificationError !== null);
   expect(success(await client.torrents({ id: first.id }).get()).verificationError).toBeNull();
-  await rm(failing);
+  await Bun.write(failing, "");
   success(await one.repair.post());
   expect(success(await one.get()).verificationError).toBeNull();
 }, 60_000);
@@ -417,7 +417,7 @@ test.each([
       (library) => library.every((torrent) => torrent.id !== first.id),
     );
     await stopAccess(paired);
-    await rm(held);
+    await Bun.write(held, "");
     const result = await deletion;
     expect(result.status).toBe(207);
     expect(result.data?.results).toMatchObject([
@@ -453,7 +453,7 @@ async function overlappingChanges(app: Awaited<ReturnType<typeof application>>, 
     categoryId: category.id,
     folder,
     async finish() {
-      await rm(held);
+      await Bun.write(held, "");
       success(await pausing);
       success(await tagging);
       const [moved] = (await moving).data?.results ?? [];
@@ -506,7 +506,7 @@ test("a torrent removed while its verification waits never returns after a resta
   await Bun.write(held, second.id);
   await waitForTorrent(client, first.id, (torrent) => torrent.status === "seeding");
   await Bun.sleep(300);
-  await rm(held);
+  await Bun.write(held, "");
   success(await removal);
   const checkpointInterval = 5000;
   await Bun.sleep(checkpointInterval + 1500);
@@ -536,7 +536,7 @@ test("a network change delays waiting verifications without failing them", async
     network: { ...network, dht: false, lsd: false, natPmp: false, natUpnp: false },
   });
   await Bun.sleep(300);
-  await rm(held);
+  await Bun.write(held, "");
   success(await changing);
   const checked = await waitForTorrent(client, second.id, (torrent) => torrent.progress === 0);
   expect(checked).toMatchObject({ awaitingVerification: false, verificationError: null });
