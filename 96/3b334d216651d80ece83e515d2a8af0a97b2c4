@@ -1,0 +1,25 @@
+tests/helpers/storage.ts
+  s_54826580f867cf::t_1ff2770eefd449 73,76-84,87-99,101-105,107-110
+  s_54826580f867cf::t_9b7d9250eb100a 2,8,74-75,85-86,100,106
+tests/helpers/peer.ts
+  s_54826580f867cf::t_c1bfddd0a87e49 63-65,72,108
+  s_54826580f867cf::t_a9a5de98375094 7,56
+tests/lifecycle/restart-seeding.test.ts
+  s_54826580f867cf::t_9b7d9250eb100a 1-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "963b334d216651d80ece83e515d2a8af0a97b2c4",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
