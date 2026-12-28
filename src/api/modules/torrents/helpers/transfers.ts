@@ -144,6 +144,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       entry.hold = { error, operationIds, storageIssue };
     } else {
       entry.hold = undefined;
+      entry.moveRetry = undefined;
       entry.detail.error = error;
       entry.detail.storageIssue = storageIssue;
     }

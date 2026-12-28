@@ -45,6 +45,7 @@ export interface Entry {
   lastReadAt?: number;
   locating?: boolean;
   metadata: string | null;
+  moveRetry?: { at: number; failures: number; finalPath: string };
   moving?: boolean;
   operation: Promise<void>;
   otherClaim?: StorageClaim;

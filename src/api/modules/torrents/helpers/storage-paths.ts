@@ -185,11 +185,13 @@ function sameFile(first: string, second: string) {
   return one !== undefined && one.dev === other?.dev && one.ino === other.ino;
 }
 
+function canonicalFolder(folder: string) {
+  const real = Effect.runSync(Effect.result(Effect.try(() => realpathSync.native(folder))));
+  return Result.isSuccess(real) ? real.success : folder;
+}
+
 function canonicalFile(path: string) {
-  const folder = Effect.runSync(
-    Effect.result(Effect.try(() => realpathSync.native(dirname(path)))),
-  );
-  return Result.isSuccess(folder) ? join(folder.success, basename(path)) : path;
+  return join(canonicalFolder(dirname(path)), basename(path));
 }
 
 export type FileEvidence = "changed" | "none" | "unreadable" | "verified";
@@ -268,12 +270,48 @@ function ownedKeys(entry: Entry, folder: string) {
   );
 }
 
+type KnownClaim = ReturnType<typeof claimOf>;
+
+function claimOf(entry: Entry) {
+  return {
+    canonicalPath: entry.storageRoot?.canonicalPath,
+    entry,
+    filePaths: entry.filePaths,
+    files: entry.detail.files,
+    otherClaim: entry.otherClaim,
+    savePath: entry.detail.savePath,
+    storageClaimed: entry.storageClaimed,
+  };
+}
+
+function sameClaims(before: KnownClaim[], after: KnownClaim[]) {
+  return (
+    before.length === after.length &&
+    before.every((claim, index) => {
+      const current = after[index];
+      return (
+        current !== undefined &&
+        claim.entry === current.entry &&
+        claim.savePath === current.savePath &&
+        claim.storageClaimed === current.storageClaimed &&
+        claim.canonicalPath === current.canonicalPath &&
+        claim.otherClaim === current.otherClaim &&
+        claim.filePaths === current.filePaths &&
+        (claim.files === current.files ||
+          (claim.files.length === current.files.length &&
+            claim.files.every(({ path }, file) => path === current.files[file]?.path)))
+      );
+    })
+  );
+}
+
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);
 
 /** Physical file ownership keys shared by every torrent that claims its storage. */
 export function storagePaths(ctx: EngineContext) {
   const { state } = ctx;
-  const settlingFiles = new Map<string, Entry>();
+  const journals = new Map<string, { id: string; path: string }[]>();
+  let known: { claims: KnownClaim[]; files: Map<string, Entry> } | null = null;
 
   function canonicalStorageRoot(root: StorageIdentity) {
     return (
@@ -375,8 +413,31 @@ export function storagePaths(ctx: EngineContext) {
     });
   }
 
+  function journalReservations(excluded: Set<Entry>) {
+    const reserved = new Map<string, Entry>();
+    const folders = new Map<string, string>();
+    for (const { id, path } of [...journals.values()].flat()) {
+      const entry = state.entries.get(id);
+      if (entry && !excluded.has(entry)) {
+        const folder = folders.get(dirname(path)) ?? canonicalFolder(dirname(path));
+        folders.set(dirname(path), folder);
+        reserved.set(foldedPath(path), entry);
+        reserved.set(foldedPath(join(folder, basename(path))), entry);
+      }
+    }
+    return reserved;
+  }
+
+  function reserveJournal(operationId: string, files: { id: string; path: string }[]) {
+    journals.set(operationId, files);
+  }
+
+  function releaseJournal(operationId: string) {
+    journals.delete(operationId);
+  }
+
   function storageReservations(excluded: Set<Entry>) {
-    const reserved = new Map([...settlingFiles].filter(([, entry]) => !excluded.has(entry)));
+    const reserved = journalReservations(excluded);
     const changed = new Map<string, Entry>();
     const roots = new Map<string, string>();
     for (const entry of state.entries.values()) {
@@ -401,40 +462,56 @@ export function storagePaths(ctx: EngineContext) {
     } satisfies StorageReservations;
   }
 
-  function reserveSettling(files: { entry: Entry; path: string }[]) {
-    const keys = files.map(({ entry, path }) => {
-      const key = foldedPath(canonicalFile(path));
-      settlingFiles.set(key, entry);
-      return key;
-    });
-    return () => {
-      for (const key of keys) {
-        settlingFiles.delete(key);
-      }
-    };
-  }
-
-  function libraryFiles(entries: Iterable<Entry> = state.entries.values()) {
+  function ownedFiles() {
+    const claims = [...state.entries.values()].map(claimOf);
+    if (known && sameClaims(known.claims, claims)) {
+      known.claims = claims;
+      return known.files;
+    }
     const files = new Map<string, Entry>();
     const reachable = new Map<string, string>();
-    for (const entry of entries) {
-      const { savePath } = entry.detail;
+    const own = (entry: Entry, savePath: string, keysIn: (folder: string) => string[]) => {
       const root = reachable.get(savePath) ?? reachableRoot(savePath) ?? savePath;
       reachable.set(savePath, root);
       for (const folder of new Set([savePath, root, entry.storageRoot?.canonicalPath ?? root])) {
-        for (const key of ownedKeys(entry, folder)) {
+        for (const key of keysIn(folder)) {
           if (entry.storageClaimed || !files.has(key)) {
             files.set(key, entry);
           }
         }
       }
+    };
+    for (const entry of state.entries.values()) {
+      own(entry, entry.detail.savePath, (folder) => ownedKeys(entry, folder));
+      for (const { paths, savePath } of entry.otherClaim ? [entry.otherClaim] : []) {
+        own(entry, savePath, (folder) =>
+          paths.map((path) => foldedPath(resolvePath(folder, path))),
+        );
+      }
     }
+    known = { claims, files };
+    return files;
+  }
+
+  function libraryFiles() {
+    const files = ownedFiles();
     const get = (path: string) =>
       files.get(foldedPath(path)) ?? files.get(foldedPath(canonicalFile(path)));
     return { get, has: (path: string) => get(path) !== undefined };
   }
 
-  return { libraryFiles, reserveSettling, storageKey, storageReservations };
+  function pathClaimed(path: string) {
+    return libraryFiles().has(path);
+  }
+
+  return {
+    claimed: pathClaimed,
+    libraryFiles,
+    releaseJournal,
+    reserveJournal,
+    storageKey,
+    storageReservations,
+  };
 }
 
 export type StoragePaths = ReturnType<typeof storagePaths>;

@@ -1,5 +1,4 @@
-import { existsSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Result } from "effect";
@@ -50,16 +49,11 @@ function deletionDoubt(path: string, evidence: FileEvidence, other: Entry | unde
  * boundary pieces beside the data (".zigtorrent.parts" in a multi-file root, ".zigtorrent-<hash>.parts" in the
  * save folder); its header holds the info hash, so another torrent's parts file is never touched.
  */
-async function removeEngineLeftovers(savePath: string, id: string, paths: { path: string }[]) {
-  const files = paths.map(({ path }) => path);
+async function removeEngineLeftovers({ files: listed, id, savePath }: Entry["detail"]) {
+  const files = listed.map(({ path }) => path);
   const leftovers = await enginePartsFiles(savePath, id, files);
   await Promise.all(leftovers.map((path) => rm(path, { force: true })));
-  for (const folder of parentDirectories(savePath, files, false)) {
-    // biome-ignore lint/performance/noAwaitInLoops: Deepest folders go first so a parent left empty by its children is removed too.
-    if (existsSync(folder) && (await readdir(folder)).length === 0) {
-      await rm(folder, { force: true, recursive: true });
-    }
-  }
+  await Effect.runPromise(pruneRenameDirectories(parentDirectories(savePath, files, false)));
 }
 
 /** Per-torrent commands: pause, resume, options, priorities, trackers, peers and removal. */
@@ -77,8 +71,8 @@ export function torrentControls(
 ) {
   const { db, settings: engineSettings, state } = ctx;
   const { get, save } = parts.persistence;
-  const { storageKey, storageReservations } = parts.paths;
-  const { dropStagedCopies } = parts.moves;
+  const { releaseJournal, storageKey, storageReservations } = parts.paths;
+  const { dropStagedCopies, journalEntries } = parts.moves;
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
@@ -408,7 +402,7 @@ export function torrentControls(
     await Promise.all(
       paths.filter((file) => !file.shared).map(({ path }) => rm(path, { force: true })),
     );
-    await removeEngineLeftovers(entry.detail.savePath, entry.detail.id, paths);
+    await removeEngineLeftovers(entry.detail);
   }
 
   /** Removes the entry and its record, retaining its file identities when data is kept. */
@@ -417,8 +411,12 @@ export function torrentControls(
     state.entries.delete(id);
     const abandoned = (entry.hold?.operationIds ?? []).filter(
       (held) =>
+        journalEntries(held).size === 0 &&
         ![...state.entries.values()].some((other) => other.hold?.operationIds.includes(held)),
     );
+    for (const held of abandoned) {
+      releaseJournal(held);
+    }
     state.dirtyEntries.delete(entry);
     state.clockedEntries.delete(entry);
     state.persistedEntries.delete(entry);

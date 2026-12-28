@@ -26,8 +26,11 @@ function selectionComplete(entry: Entry) {
   return selected.length > 0 && selected.every((file) => file.progress === 1);
 }
 
-function unavailable({ detail, lastReadAt }: Entry) {
-  return Boolean(detail.storageIssue) || Date.now() - (lastReadAt ?? 0) < playbackPauseMs;
+function moveDue({ lastReadAt, moveRetry }: Entry, finalPath: string) {
+  return (
+    !(moveRetry?.finalPath === finalPath && Date.now() < moveRetry.at) &&
+    Date.now() - (lastReadAt ?? 0) >= playbackPauseMs
+  );
 }
 
 function existingFolder(path: string): string {
@@ -78,7 +81,6 @@ export function torrentCompletion(
   const { options: engineOptions, state } = ctx;
   const { moveCompleted, retryUnavailableMoves } = parts.moves;
   const { save } = parts.persistence;
-  const retries = new Map<Entry, { at: number; failures: number; finalPath: string }>();
   let recoveredAt = Date.now();
 
   function report(operation: string, error: unknown, torrentId?: string) {
@@ -145,34 +147,41 @@ export function torrentCompletion(
     return postponed ? undefined : moved;
   });
 
+  function postponeMove(entry: Entry, finalPath: string, reason: string) {
+    const { moveRetry } = entry;
+    const failures = (moveRetry?.finalPath === finalPath ? moveRetry.failures : 0) + 1;
+    entry.moveRetry = {
+      at: Date.now() + Math.min(2 ** (failures - 1), longestRetryMinutes) * 60_000,
+      failures,
+      finalPath,
+    };
+    entry.detail.moveError = reason;
+    save(entry);
+  }
+
   async function moveToFinalFolder(entry: Entry, finalPath: string) {
-    const previous = retries.get(entry);
-    const waiting = previous?.finalPath === finalPath ? previous : undefined;
-    if ((waiting && Date.now() < waiting.at) || unavailable(entry)) {
+    if (entry.detail.storageIssue || !moveDue(entry, finalPath)) {
       return;
     }
     const moved = await Effect.runPromise(Effect.result(relocate(entry, finalPath)));
     if (entry.detail.finalPath !== finalPath || state.entries.get(entry.detail.id) !== entry) {
-      retries.delete(entry);
+      entry.moveRetry = undefined;
       return;
     }
     const refused = Result.isSuccess(moved) ? moved.success : null;
     if (state.closed || state.networkOperation || refused === undefined) {
       return;
     }
-    const failures = (waiting?.failures ?? 0) + 1;
-    retries.set(entry, {
-      at: Date.now() + Math.min(2 ** (failures - 1), longestRetryMinutes) * 60_000,
-      failures,
-      finalPath,
-    });
     if (Result.isFailure(moved)) {
       report("move", moved.failure, entry.detail.id);
     }
-    entry.detail.moveError = refused
-      ? (refused.response.detail ?? "Unable to move files")
-      : "The final folder is unavailable. Reconnect its drive or check its permissions.";
-    save(entry);
+    postponeMove(
+      entry,
+      finalPath,
+      refused
+        ? (refused.response.detail ?? "Unable to move files")
+        : "The final folder is unavailable. Reconnect its drive or check its permissions.",
+    );
   }
 
   function completionOf(entry: Entry): TorrentCompletion {

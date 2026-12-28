@@ -1,13 +1,13 @@
 import { dlopen, FFIType } from "bun:ffi";
 import type { Stats } from "node:fs";
-import { createReadStream } from "node:fs";
+import { createReadStream, lstatSync } from "node:fs";
 import { link, lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { pipeline } from "node:stream/promises";
 
 import { Effect, Result } from "effect";
 
-import { missingPath } from "./storage-paths";
+import { missingPath, parentDirectories } from "./storage-paths";
 
 type FileIdentity = Pick<Stats, "dev" | "ino">;
 
@@ -15,6 +15,7 @@ export interface JournaledFile extends FileIdentity {
   mtimeMs: number;
   published?: { ino: number; mtimeMs: number };
   resumedBy?: string;
+  resumedIndex?: number;
   sha256?: string;
   size: number;
   source: string;
@@ -137,7 +138,16 @@ export async function publishFile(file: JournaledFile): Promise<JournaledFile> {
   return { ...file, published: { ino, mtimeMs } };
 }
 
-async function identity(path: string) {
+export type ObservedFile = Stats & { exactIno: bigint };
+
+export interface ProvenFile {
+  observed: ObservedFile;
+  path: string;
+}
+
+export type SurvivingData = ProvenFile | "linked" | "unneeded";
+
+export async function observedFile(path: string): Promise<ObservedFile | null> {
   return await Effect.runPromise(
     Effect.tryPromise({
       catch: (cause) => cause,
@@ -149,7 +159,11 @@ async function identity(path: string) {
   );
 }
 
-type ObservedFile = Stats & { exactIno: bigint };
+function presentFile(path: string): ObservedFile | null {
+  const exact = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  const current = lstatSync(path, { throwIfNoEntry: false });
+  return exact && current ? Object.assign(current, { exactIno: exact.ino }) : null;
+}
 
 function sameFile(first: ObservedFile | null, second: ObservedFile | null) {
   return (
@@ -161,6 +175,50 @@ function sameFile(first: ObservedFile | null, second: ObservedFile | null) {
   );
 }
 
+function stillProven(current: ObservedFile | null, proven: ObservedFile) {
+  return (
+    current !== null &&
+    current.dev === proven.dev &&
+    current.exactIno === proven.exactIno &&
+    current.size === proven.size &&
+    current.mtimeMs === proven.mtimeMs
+  );
+}
+
+function survives(kept: SurvivingData, deleted: ObservedFile) {
+  if (kept === "unneeded") {
+    return true;
+  }
+  const linked = deleted.nlink > 1;
+  if (kept === "linked") {
+    return linked;
+  }
+  const current = presentFile(kept.path);
+  return stillProven(current, kept.observed) && (linked || !sameFile(current, deleted));
+}
+
+export async function deleteProvenFile(
+  { observed, path }: ProvenFile,
+  kept: SurvivingData,
+  claimed: (path: string) => boolean,
+): Promise<"claimed" | "deleted" | "replaced" | "unproven"> {
+  const current = presentFile(path);
+  if (!current) {
+    return "deleted";
+  }
+  if (!stillProven(current, observed)) {
+    return "replaced";
+  }
+  if (claimed(path)) {
+    return "claimed";
+  }
+  if (!survives(kept, current)) {
+    return "unproven";
+  }
+  await rm(path);
+  return "deleted";
+}
+
 interface Copies {
   source: ObservedFile | null;
   staged: ObservedFile | null;
@@ -168,15 +226,34 @@ interface Copies {
 }
 
 interface Settlement {
+  claimed: (path: string) => boolean;
+  keep: (path: string) => void;
   originalAway?: boolean;
   signal?: AbortSignal;
 }
 
+async function deleteCopy(
+  file: ProvenFile,
+  kept: SurvivingData,
+  { claimed, keep }: Settlement,
+  reasons: { replaced: string | null; unproven: string },
+): Promise<Unsettled | undefined> {
+  const outcome = await deleteProvenFile(file, kept, claimed);
+  if (outcome === "deleted") {
+    return;
+  }
+  const reason = outcome === "claimed" ? null : reasons[outcome];
+  if (reason) {
+    return { paths: [file.path], reason };
+  }
+  keep(file.path);
+}
+
 async function observe(file: JournaledFile, originalAway?: boolean): Promise<Copies> {
   const [source, staged, target] = await Promise.all([
-    originalAway ? null : identity(file.source),
-    identity(file.staged),
-    identity(file.target),
+    originalAway ? null : observedFile(file.source),
+    observedFile(file.staged),
+    observedFile(file.target),
   ]);
   return { source, staged, target };
 }
@@ -213,7 +290,7 @@ async function originalIntact(
 }
 
 export async function originalRemains(file: JournaledFile, signal: AbortSignal) {
-  return await originalIntact(file, await identity(file.source), signal);
+  return await originalIntact(file, await observedFile(file.source), signal);
 }
 
 async function publishedByMove(
@@ -246,10 +323,56 @@ async function copyIntact(
   );
 }
 
+const originalReasons = {
+  replaced: interruptedFileReasons.changedOriginal,
+  unproven: interruptedFileReasons.unverified,
+};
+
+const stagedReasons = {
+  replaced: interruptedFileReasons.replacedCopy,
+  unproven: interruptedFileReasons.unverified,
+};
+
+const undoneReasons = {
+  replaced: interruptedFileReasons.replacedCopy,
+  unproven: interruptedFileReasons.missingOriginal,
+};
+
+async function deletePublished(
+  file: JournaledFile,
+  { staged, target }: Copies,
+  published: boolean,
+  kept: SurvivingData,
+  settlement: Settlement,
+) {
+  if (target && !published) {
+    settlement.keep(file.target);
+  }
+  const refused =
+    target &&
+    published &&
+    (await deleteCopy({ observed: target, path: file.target }, kept, settlement, {
+      ...undoneReasons,
+      replaced: null,
+    }));
+  if (refused) {
+    return refused;
+  }
+  if (staged) {
+    return await deleteCopy(
+      { observed: staged, path: file.staged },
+      kept,
+      settlement,
+      undoneReasons,
+    );
+  }
+}
+
 async function rollBackFile(
   file: JournaledFile,
-  { signal }: Settlement,
+  settlement: Settlement,
 ): Promise<Unsettled | undefined> {
+  const { signal } = settlement;
   const copies = await observe(file);
   if (!(copies.source || copies.staged || copies.target)) {
     return;
@@ -262,26 +385,21 @@ async function rollBackFile(
     };
   }
   const published = await publishedByMove(file, copies, signal);
-  if (!(copies.staged || published)) {
-    return;
-  }
   const copy = copies.staged ? file.staged : file.target;
-  if (!(await originalIntact(file, copies.source, signal, copy))) {
+  if ((copies.staged || published) && !(await originalIntact(file, copies.source, signal, copy))) {
     return { paths: [copy], reason: interruptedFileReasons.missingOriginal };
   }
-  if (published) {
-    await rm(file.target);
-  }
-  await rm(file.staged, { force: true });
+  const original = { observed: copies.source, path: file.source };
+  return await deletePublished(file, copies, published, original, settlement);
 }
 
 async function finishWithoutStagedCopy(
   file: JournaledFile,
-  copies: Copies,
-  signal: AbortSignal | undefined,
+  { source, target }: Copies,
+  settlement: Settlement,
 ): Promise<Unsettled | undefined> {
-  const { source, target } = copies;
-  if (!(target || (await identity(dirname(file.staged))))) {
+  const { signal } = settlement;
+  if (!(target || (await observedFile(dirname(file.staged))))) {
     return { paths: [file.target], reason: interruptedFileReasons.unavailable };
   }
   if (!source) {
@@ -293,26 +411,64 @@ async function finishWithoutStagedCopy(
     if (!intact) {
       return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
     }
-    await rm(file.source);
-    return;
+    return await deleteCopy(
+      { observed: source, path: file.source },
+      { observed: target, path: file.target },
+      settlement,
+      originalReasons,
+    );
   }
   return intact ? { paths: [file.source], reason: interruptedFileReasons.unverified } : undefined;
 }
 
+async function publishAgain(file: JournaledFile) {
+  await publishFile(file);
+  await syncFolders(parentDirectories(dirname(dirname(file.staged)), [file.target], true));
+  return await observedFile(file.target);
+}
+
+async function deleteOriginal(
+  file: JournaledFile,
+  { source, staged }: { source: ObservedFile; staged: ObservedFile },
+  moved: ProvenFile,
+  settlement: Settlement,
+): Promise<Unsettled | undefined> {
+  const { signal } = settlement;
+  if (!(await originalIntact(file, source, signal))) {
+    return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
+  }
+  const compared =
+    file.sha256 !== undefined ||
+    sameFile(source, staged) ||
+    (await sameContent(file, file.source, source, signal, file.target));
+  if (!compared) {
+    return { paths: [file.source], reason: interruptedFileReasons.unverified };
+  }
+  return await deleteCopy(
+    { observed: source, path: file.source },
+    moved,
+    settlement,
+    originalReasons,
+  );
+}
+
 async function finishFile(
   file: JournaledFile,
-  { originalAway, signal }: Settlement,
+  settlement: Settlement,
 ): Promise<Unsettled | undefined> {
-  const observed = await observe(file, originalAway);
-  const { source, staged, target } = observed;
+  const { originalAway, signal } = settlement;
+  const copies = await observe(file, originalAway);
+  const { source, staged } = copies;
   if (!staged) {
-    return await finishWithoutStagedCopy(file, observed, signal);
+    return await finishWithoutStagedCopy(file, copies, settlement);
   }
   const damaged = !(await copyIntact(file, file.staged, staged, signal));
-  const replaced = target !== null && !sameFile(target, staged);
+  const target = copies.target ?? (await publishAgain(file));
   if (!target) {
-    await publishFile(file);
-  } else if (replaced && !(await sameContent(file, file.target, target, signal))) {
+    return { paths: [file.staged], reason: interruptedFileReasons.unavailable };
+  }
+  const replaced = copies.target !== null && !sameFile(target, staged);
+  if (replaced && !(await sameContent(file, file.target, target, signal))) {
     if (damaged) {
       return { paths: [file.staged], reason: interruptedFileReasons.damagedCopies };
     }
@@ -321,52 +477,47 @@ async function finishFile(
       reason: `The moved file listed below was changed or replaced. Tofu kept an intact copy in the hidden folder ${keptCopy(file.staged)}. Move the listed file to another folder, then retry to put the intact copy back.`,
     };
   }
+  const moved = { observed: target, path: file.target };
+  const discardStaged = () =>
+    deleteCopy({ observed: staged, path: file.staged }, moved, settlement, stagedReasons);
   if (damaged && !replaced) {
-    await rm(file.staged, { force: true });
+    const refused = await discardStaged();
     return (await originalIntact(file, source, signal))
       ? { paths: [file.source], reason: interruptedFileReasons.unverified }
-      : undefined;
+      : refused;
   }
-  if (source) {
-    if (!(await originalIntact(file, source, signal))) {
-      return { paths: [file.source], reason: interruptedFileReasons.changedOriginal };
-    }
-    const compared =
-      file.sha256 !== undefined ||
-      sameFile(source, staged) ||
-      (await sameContent(file, file.source, source, signal, file.target));
-    if (!compared) {
-      return { paths: [file.source], reason: interruptedFileReasons.unverified };
-    }
-    await rm(file.source);
-  }
-  await rm(file.staged, { force: true });
+  const refused = source && (await deleteOriginal(file, { source, staged }, moved, settlement));
+  return refused ?? (await discardStaged());
 }
 
-export function settleMovedFile(committed: boolean, file: JournaledFile, options: Settlement) {
-  return committed ? finishFile(file, options) : rollBackFile(file, options);
+export function settleMovedFile(committed: boolean, file: JournaledFile, settlement: Settlement) {
+  return committed ? finishFile(file, settlement) : rollBackFile(file, settlement);
 }
 
 export async function discardCopies(
   file: JournaledFile,
-  inUse: () => boolean,
-  signal: AbortSignal,
+  kept: SurvivingData,
+  settlement: Settlement,
 ) {
   const copies = await observe(file);
-  const published = !inUse() && (await publishedByMove(file, copies, signal));
-  const used = inUse();
-  if (published && !used) {
-    await rm(file.target);
-  }
-  await rm(file.staged, { force: true });
-  return { targetKept: copies.target !== null && !(published || used) };
+  const published =
+    !settlement.claimed(file.target) && (await publishedByMove(file, copies, settlement.signal));
+  return (await deletePublished(file, copies, published, kept, settlement)) === undefined;
 }
 
-export async function dropStagedCopy(visible: string, staged: string) {
-  const [kept, copy] = await Promise.all([identity(visible), identity(staged)]);
-  if (copy && sameFile(kept, copy)) {
-    await rm(staged);
-    return true;
+export async function dropStagedCopy(
+  visible: string,
+  staged: string,
+  claimed: Settlement["claimed"],
+) {
+  const [kept, copy] = await Promise.all([observedFile(visible), observedFile(staged)]);
+  if (!(kept && copy && sameFile(kept, copy))) {
+    return copy === null;
   }
-  return copy === null;
+  const outcome = await deleteProvenFile(
+    { observed: copy, path: staged },
+    { observed: kept, path: visible },
+    claimed,
+  );
+  return outcome === "deleted";
 }

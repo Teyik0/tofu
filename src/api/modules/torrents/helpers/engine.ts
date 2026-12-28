@@ -533,6 +533,9 @@ export async function openTorrentEngine(
         receipt.kind === "move" ? moves.interruptedEntries(receipt.id) : target && [target],
       );
       interrupted.set(receipt, entries);
+      (receipt.kind === "move" ? moves.reserveMoveFiles : verification.reserveDetachedFiles)(
+        receipt.id,
+      );
       for (const entry of entries) {
         entry.moving = true;
       }
@@ -543,6 +546,9 @@ export async function openTorrentEngine(
     for (const [receipt, entries] of [...interrupted]) {
       if (state.closed) {
         return;
+      }
+      if ([...moves.journalEntries(receipt.id)].some((entry) => entry.locating)) {
+        continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: Each interrupted operation finishes before the next one.
       const settled = await Effect.runPromise(
