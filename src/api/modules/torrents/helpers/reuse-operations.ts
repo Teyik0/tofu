@@ -1,6 +1,6 @@
 import type { Stats } from "node:fs";
 import { existsSync, lstatSync } from "node:fs";
-import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { link, mkdir, mkdtemp } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
 import { eq } from "drizzle-orm";
@@ -14,6 +14,7 @@ import type { TorrentAdd } from "./add";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
 import type { Unsettled } from "./interrupted-files";
+import { deleteProvenFile, observedFile } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
@@ -89,7 +90,7 @@ export function reuseOperations(
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { add } = parts.add;
-  const { libraryFiles } = parts.paths;
+  const { claimed } = parts.paths;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
   const { changed } = parts.telemetry;
@@ -185,7 +186,17 @@ export function reuseOperations(
         detail: "A provisional file was replaced; it was preserved for owner review",
       });
     }
-    await rm(join(root, file.path));
+    const path = join(root, file.path);
+    const observed = await observedFile(path);
+    if (
+      observed &&
+      (observed.ino !== file.ino ||
+        (await deleteProvenFile({ observed, path }, "linked", claimed)) !== "deleted")
+    ) {
+      return problem(409, {
+        detail: "A provisional file changed; it was preserved for owner review",
+      });
+    }
   }
 
   /** Removes the provisional links of an uncommitted operation, preserving any that changed. */
@@ -206,8 +217,7 @@ export function reuseOperations(
       }
       return;
     }
-    const library = libraryFiles();
-    for (const file of journal.files.filter(({ path }) => !library.has(join(journal.root, path)))) {
+    for (const file of journal.files.filter(({ path }) => !claimed(join(journal.root, path)))) {
       // biome-ignore lint/performance/noAwaitInLoops: Reconcile ownership before removing each provisional link.
       const removed = await removeProvisionalLink(journal.root, file);
       if (removed instanceof ElysiaStatus) {
@@ -645,6 +655,7 @@ export function reuseOperations(
       state.reuseTransition ||
       state.networkOperation ||
       state.destinationOperation ||
+      state.recovery ||
       state.closed
     ) {
       return problem(409, {

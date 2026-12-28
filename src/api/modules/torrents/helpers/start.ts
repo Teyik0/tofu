@@ -23,6 +23,7 @@ import {
   recordedFiles,
   storagePath,
   storedFile,
+  untickedInPartsFile,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -86,7 +87,7 @@ export function torrentStart(
   },
 ) {
   const { options: engineOptions, state } = ctx;
-  const { save } = parts.persistence;
+  const { checkpoint, save } = parts.persistence;
   const { storageKey, storageReservations } = parts.paths;
   const { queueTelemetry } = parts.telemetry;
   const { applyRuntimeOptions, blockStorage, markStorageIssue, selectFiles, serial } =
@@ -350,6 +351,9 @@ export function torrentStart(
     const { detail } = entry;
     detail.completedAt ??= Date.now();
     buildDetail(entry);
+    if (entry.completion === "pending" && detail.files.some((file) => file.priority !== "skip")) {
+      entry.completion = detail.received > 0 ? "reached" : "announced";
+    }
     applyRuntimeOptions(entry);
     save(entry);
     // Record completed file identities independently of periodic storage validation.
@@ -395,11 +399,15 @@ export function torrentStart(
     });
     torrent.on("metadata", () => admitMetadata(entry, torrent));
     torrent.on("download", (bytes) => {
+      const first = detail.received === 0;
       state.dirtyEntries.add(entry);
       state.trafficDirty = true;
       detail.received += bytes;
       state.received += bytes;
       detail.lastTransferAt = Date.now();
+      if (first) {
+        checkpoint();
+      }
       queueTelemetry();
     });
     torrent.on("upload", (bytes) => {
@@ -446,6 +454,7 @@ export function torrentStart(
     // The expected bytes are read before the native client can report progress.
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
+    const unticked = await untickedInPartsFile(entry);
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
@@ -454,7 +463,8 @@ export function torrentStart(
             client.add(parsed, {
               complete:
                 entry.detail.files.length > 0 &&
-                entry.detail.files.every((file) => file.progress === 1),
+                entry.detail.files.every((file) => file.progress === 1) &&
+                !unticked,
               filePaths: entry.filePaths,
               path: realFolder(entry),
               paused: checking || entry.paused,

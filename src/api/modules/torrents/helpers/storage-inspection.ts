@@ -14,7 +14,13 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { claimFiles, foreignFile, storagePath, storedFile } from "./storage-paths";
+import {
+  claimFiles,
+  enginePartsFiles,
+  foreignFile,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats, TorrentDetail } from "./types";
 
@@ -109,6 +115,17 @@ async function matchesPiece({ detail, metadata, verifying }: Entry, { index }: F
   return false;
 }
 
+async function onlyInPartsFile(
+  { files, id, savePath }: TorrentDetail,
+  before: StoredFileIdentity | undefined,
+) {
+  if (before) {
+    return false;
+  }
+  const paths = files.map((file) => file.path);
+  return (await enginePartsFiles(savePath, id, paths)).length > 0;
+}
+
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
 export function storageInspection(
   ctx: EngineContext,
@@ -137,7 +154,9 @@ export function storageInspection(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (!stored) {
-        missing.push(file.path);
+        if (!(await onlyInPartsFile(detail, before))) {
+          missing.push(file.path);
+        }
         continue;
       }
       if (storageFileChanged(file, stored, before)) {

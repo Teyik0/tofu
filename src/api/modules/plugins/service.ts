@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { Clock, Context, Effect, Layer, Result, Schema, Semaphore, Stream } from "effect";
+import { Clock, Context, Effect, Layer, Result, Schema, Semaphore } from "effect";
 import { HttpClient } from "effect/http";
 import { ElysiaStatus, problem } from "elysia";
 
@@ -11,6 +11,16 @@ import type { FeedRelease } from "../discovery/model";
 import { TorrentClient } from "../torrents/service";
 import { normalizePluginCredential, validatePluginCredential } from "./helpers/credentials";
 import { parseNyaaHtml, parseRss, parseTsundere } from "./helpers/feeds";
+import {
+  downloadFromIndexer,
+  inspectTorznab,
+  paddedSeasons,
+  readBounded,
+  searchTorznab,
+  splitSeries,
+  torznabAccess,
+  torznabQuery,
+} from "./helpers/torznab";
 import type {
   CredentialPluginId,
   PluginId,
@@ -18,6 +28,7 @@ import type {
   RssSourceInput,
   SourcePluginId,
   StoredPlugin,
+  TorznabSourceInput,
 } from "./model";
 import { isCredentialPlugin } from "./model";
 
@@ -26,14 +37,19 @@ export class Plugins extends Context.Service<Plugins, Effect.Success<typeof make
 ) {}
 
 const feedFailure = /^(?:Source unavailable|Invalid RSS feed|RSS feed missing|Invalid JSON feed)/u;
-const seasonMarker = /\bS(?<season>\d{1,3})(?:E(?<episode>\d{1,4}))?\b/iu;
-const repeatedSpaces = /\s+/gu;
 const decodeStoredPlugin = Schema.decodeUnknownSync(
   Schema.fromJsonString(
     Schema.Struct({
       apiKey: Schema.optional(Schema.String),
       callsDay: Schema.optional(Schema.String),
       callsToday: Schema.optional(Schema.Number),
+      capabilities: Schema.optional(
+        Schema.Struct({
+          limit: Schema.Number,
+          search: Schema.Boolean,
+          tvParameters: Schema.NullOr(Schema.Array(Schema.String).pipe(Schema.mutable)),
+        }),
+      ),
       checkedAt: Schema.optional(Schema.NullOr(Schema.Number)),
       dailyLimit: Schema.optional(Schema.Number),
       description: Schema.optional(Schema.String),
@@ -44,6 +60,7 @@ const decodeStoredPlugin = Schema.decodeUnknownSync(
       name: Schema.optional(Schema.String),
       removed: Schema.optional(Schema.Boolean),
       rssUrl: Schema.optional(Schema.String),
+      torznabUrl: Schema.optional(Schema.String),
     }),
   ),
 );
@@ -58,6 +75,8 @@ const defaults = {
   hasApiKey: false,
 };
 const rssDescription = "Custom RSS feed. Searches filter the releases currently in this feed.";
+const torznabDescription = "Custom Torznab indexer, searched directly.";
+const maxCustomSources = 32;
 export const plugins: Pick<PluginState, "id" | "name" | "description">[] = [
   {
     description: "Browse your anime library, sync watched episodes, and customize download rules.",
@@ -84,16 +103,13 @@ export const plugins: Pick<PluginState, "id" | "name" | "description">[] = [
 ];
 
 function configureC411Search(url: URL, query: string) {
-  const series = query.match(seasonMarker);
-  const title = series
-    ? query.replace(seasonMarker, " ").replace(repeatedSpaces, " ").trim()
-    : query;
-  url.searchParams.set("t", series && title ? "tvsearch" : "search");
-  url.searchParams.set("q", series && title ? title : query);
-  if (series && title) {
-    url.searchParams.set("season", String(Number(series.groups?.season)));
-    if (series.groups?.episode) {
-      url.searchParams.set("ep", String(Number(series.groups.episode)));
+  const series = splitSeries(query);
+  url.searchParams.set("t", series ? "tvsearch" : "search");
+  url.searchParams.set("q", series ? series.title : query);
+  if (series) {
+    url.searchParams.set("season", String(series.season));
+    if (series.episode !== null) {
+      url.searchParams.set("ep", String(series.episode));
     }
   }
 }
@@ -110,6 +126,7 @@ const make = Effect.gen(function* () {
   const serviceRequests = new Map<PluginId, Set<AbortController>>();
   const serviceC411Queue = yield* Semaphore.make(1);
   let serviceC411NextAt = 0;
+  const servicePauses = new Map<string, number>();
   const serviceSearches = new Map<
     string,
     { expires: number; operation: ReturnType<typeof serviceFetchUncached> }
@@ -126,7 +143,7 @@ const make = Effect.gen(function* () {
     const sources = new Set(serviceSourceIds());
     return Array.from(servicePlugins.values())
       .filter((plugin) => !plugin.removed)
-      .map(({ apiKey, callsDay, rssUrl, removed, ...plugin }) => ({
+      .map(({ apiKey, callsDay, capabilities, rssUrl, removed, torznabUrl, ...plugin }) => ({
         ...plugin,
         callsToday:
           callsDay === new Date(Date.now()).toISOString().slice(0, 10) ? plugin.callsToday : 0,
@@ -141,13 +158,95 @@ const make = Effect.gen(function* () {
         : [],
     );
   }
+  function serviceTorznabSources() {
+    return Array.from(servicePlugins.values()).flatMap((plugin) =>
+      plugin.torznabUrl && !plugin.removed
+        ? [
+            {
+              enabled: plugin.enabled,
+              error: plugin.error,
+              hasApiKey: Boolean(plugin.apiKey),
+              id: plugin.id,
+              name: plugin.name,
+              url: plugin.torznabUrl,
+            },
+          ]
+        : [],
+    );
+  }
+  function serviceCustomSourcesFull() {
+    return serviceRssSources().length + serviceTorznabSources().length >= maxCustomSources;
+  }
+  function servicePause(id: string) {
+    return (milliseconds: number) => {
+      servicePauses.set(id, Date.now() + milliseconds);
+    };
+  }
+  const serviceSaveTorznab = Effect.fn("Plugins.saveTorznab")(function* (
+    id: string | null,
+    input: TorznabSourceInput,
+  ) {
+    const current = id === null ? undefined : servicePlugins.get(id);
+    if (id !== null && (!current?.torznabUrl || current.removed)) {
+      return problem(404, { detail: "Unknown Torznab indexer" });
+    }
+    if (!current && serviceCustomSourcesFull()) {
+      return problem(409, { detail: "At most 32 custom sources are allowed" });
+    }
+    const access = torznabAccess(input, current);
+    if (access instanceof ElysiaStatus) {
+      return access;
+    }
+    const { apiKey, url } = access;
+    const sourceId = id ?? `torznab.${crypto.randomUUID()}`;
+    const known =
+      access.known ??
+      (yield* inspectTorznab({ apiKey, id: sourceId, url }, servicePause(sourceId)).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+      ));
+    if (known instanceof ElysiaStatus) {
+      return known;
+    }
+    if (serviceLifecycle.closed || (id !== null && servicePlugins.get(id) !== current)) {
+      return problem(409, { detail: "This indexer changed. Try again." });
+    }
+    const plugin: StoredPlugin = {
+      ...defaults,
+      description: torznabDescription,
+      ...current,
+      apiKey,
+      capabilities: known.capabilities,
+      enabled: input.enabled,
+      error: null,
+      id: sourceId,
+      name: input.name,
+      torznabUrl: known.url,
+    };
+    serviceAbort(plugin.id);
+    serviceForgetSearches(plugin.id);
+    servicePlugins.set(plugin.id, plugin);
+    serviceStorePlugin(plugin);
+    return serviceTorznabSources();
+  });
+  function serviceRemoveTorznab(id: string) {
+    const plugin = servicePlugins.get(id);
+    if (!plugin?.torznabUrl || plugin.removed) {
+      return problem(404, { detail: "Unknown Torznab indexer" });
+    }
+    serviceAbort(id);
+    serviceForgetSearches(id);
+    const removed = { ...plugin, apiKey: "", enabled: false, removed: true, torznabUrl: "" };
+    servicePlugins.set(id, removed);
+    serviceStorePlugin(removed);
+    return serviceTorznabSources();
+  }
   function serviceSaveRss(id: string | null, input: RssSourceInput) {
     const current = id === null ? null : servicePlugins.get(id);
     if (id !== null && (!current?.rssUrl || current.removed)) {
       return problem(404, { detail: "Unknown RSS source" });
     }
-    if (!current && serviceRssSources().length >= 32) {
-      return problem(409, { detail: "At most 32 custom RSS sources are allowed" });
+    if (!current && serviceCustomSourcesFull()) {
+      return problem(409, { detail: "At most 32 custom sources are allowed" });
     }
     const plugin: StoredPlugin = {
       ...defaults,
@@ -186,7 +285,14 @@ const make = Effect.gen(function* () {
     }
   }
   function serviceSourceIds() {
-    return ["nyaa", "tsundere", "c411", "v3x", ...serviceRssSources().map((source) => source.id)];
+    return [
+      "nyaa",
+      "tsundere",
+      "c411",
+      "v3x",
+      ...serviceRssSources().map((source) => source.id),
+      ...serviceTorznabSources().map((source) => source.id),
+    ];
   }
   function serviceRecordCheck(id: PluginId, error: string | null) {
     const plugin = servicePlugins.get(id);
@@ -250,6 +356,20 @@ const make = Effect.gen(function* () {
     serviceForgetSearches(id);
     if (id === "tsundere") {
       serviceTsundereCache = null;
+    }
+    const plugin = servicePlugins.get(id);
+    if (plugin?.torznabUrl) {
+      const { apiKey, torznabUrl: url } = plugin;
+      const inspected = yield* inspectTorznab({ apiKey, id, url }, servicePause(id)).pipe(
+        Effect.provideService(HttpClient.HttpClient, client),
+      );
+      if (inspected instanceof ElysiaStatus) {
+        return inspected;
+      }
+      servicePauses.delete(id);
+      plugin.capabilities = inspected.capabilities;
+      serviceRecordCheck(id, null);
+      return serviceSnapshot();
     }
     const releases = yield* serviceFetchUncached(id, "");
     if (releases instanceof ElysiaStatus) {
@@ -454,19 +574,8 @@ const make = Effect.gen(function* () {
             if (response.status < 200 || response.status >= 300) {
               return problem(502, { detail: `Source unavailable (HTTP ${response.status})` });
             }
-            const body = yield* Stream.runFoldEffect(
-              response.stream,
-              () => ({ chunks: [] as Uint8Array[], length: 0 }),
-              (previous, chunk) => {
-                if (previous.length + chunk.byteLength > 8 * 1024 * 1024) {
-                  return Effect.fail(new Error("Invalid RSS feed: exceeds 8 MiB"));
-                }
-                previous.chunks.push(chunk);
-                previous.length += chunk.byteLength;
-                return Effect.succeed(previous);
-              },
-            );
-            return yield* parseRss(Buffer.concat(body.chunks).toString("utf8"), sourceId);
+            const body = yield* readBounded(response);
+            return yield* parseRss(body.toString("utf8"), sourceId);
           }),
         );
         if (Result.isFailure(fetched)) {
@@ -496,6 +605,38 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.scoped),
     );
   });
+  const serviceTorznabSearch = Effect.fn("Plugins.torznabSearch")(function* (
+    sourceId: SourcePluginId,
+    query: string,
+    plugin: StoredPlugin,
+  ) {
+    const { apiKey, capabilities, torznabUrl: url } = plugin;
+    if (!(url && capabilities)) {
+      return problem(409, { detail: "Plugin unavailable" });
+    }
+    if ((servicePauses.get(sourceId) ?? 0) > Date.now()) {
+      return problem(429, {
+        detail: "The indexer's request limit was reached. Tofu tries again later.",
+      });
+    }
+    return yield* serviceRequest(sourceId, 45_000, null, () =>
+      Effect.gen(function* () {
+        const releases = yield* searchTorznab(
+          { apiKey, id: sourceId, url },
+          torznabQuery(query, capabilities),
+          servicePause(sourceId),
+        ).pipe(Effect.provideService(HttpClient.HttpClient, client));
+        if (releases instanceof ElysiaStatus) {
+          return releases;
+        }
+        if (servicePlugins.get(sourceId) !== plugin || !plugin.enabled || serviceLifecycle.closed) {
+          return [];
+        }
+        serviceRecordCheck(sourceId, null);
+        return releases;
+      }),
+    );
+  });
   const serviceFetchUncached = Effect.fn("Plugins.fetchUncached")(function* (
     sourceId: SourcePluginId,
     query: string,
@@ -506,6 +647,9 @@ const make = Effect.gen(function* () {
     }
     if (plugin.rssUrl) {
       return yield* serviceRssCatalog(sourceId, query, plugin);
+    }
+    if (plugin.torznabUrl) {
+      return yield* serviceTorznabSearch(sourceId, query, plugin);
     }
     if (sourceId !== "nyaa" && sourceId !== "tsundere" && !isCredentialPlugin(sourceId)) {
       return problem(409, { detail: "Plugin unavailable" });
@@ -523,14 +667,7 @@ const make = Effect.gen(function* () {
         configureC411Search(url, query);
       } else {
         url.searchParams.set("t", "search");
-        url.searchParams.set(
-          "q",
-          query.replace(
-            seasonMarker,
-            (_match, season: string, episode?: string) =>
-              `S${season.padStart(2, "0")}${episode ? `E${episode.padStart(2, "0")}` : ""}`,
-          ),
-        );
+        url.searchParams.set("q", paddedSeasons(query));
       }
       url.searchParams.set("apikey", plugin.apiKey);
       url.searchParams.set("limit", "100");
@@ -688,6 +825,25 @@ const make = Effect.gen(function* () {
     return downloaded.success;
   });
   const serviceDownloadFile = Effect.fn("Plugins.downloadFile")(function* (release: FeedRelease) {
+    const indexerUrl = servicePlugins.get(release.sourceId)?.torznabUrl;
+    if (indexerUrl) {
+      return yield* serviceRequest(release.sourceId, 45_000, null, () =>
+        Effect.gen(function* () {
+          const downloaded = yield* Effect.result(
+            downloadFromIndexer(release.downloadUrl, indexerUrl).pipe(
+              Effect.provideService(HttpClient.HttpClient, client),
+            ),
+          );
+          if (Result.isFailure(downloaded)) {
+            return problem(502, { detail: "Unable to download the torrent file" });
+          }
+          const file = downloaded.success;
+          return typeof file === "string" && !file.startsWith("magnet:")
+            ? yield* serviceDownloadTorrent(file)
+            : file;
+        }),
+      );
+    }
     return yield* serviceRequest(release.sourceId, 15_000, null, () =>
       serviceDownloadTorrent(release.downloadUrl),
     );
@@ -720,17 +876,18 @@ const make = Effect.gen(function* () {
     });
   }
   for (const row of db.select().from(automationPlugins).all()) {
-    if (!row.id.startsWith("rss.")) {
+    const torznab = row.id.startsWith("torznab.");
+    if (!(torznab || row.id.startsWith("rss."))) {
       continue;
     }
     const stored = decodeStoredPlugin(row.value);
-    if (stored.rssUrl === undefined) {
+    if ((torznab ? stored.torznabUrl : stored.rssUrl) === undefined) {
       continue;
     }
     servicePlugins.set(row.id, {
       ...defaults,
-      description: rssDescription,
-      name: "RSS source",
+      description: torznab ? torznabDescription : rssDescription,
+      name: torznab ? "Torznab indexer" : "RSS source",
       ...stored,
       id: row.id,
     });
@@ -744,12 +901,15 @@ const make = Effect.gen(function* () {
     plugin: servicePlugin,
     recordCheck: serviceRecordCheck,
     removeRss: serviceRemoveRss,
+    removeTorznab: serviceRemoveTorznab,
     rssSources: serviceRssSources,
     saveRss: serviceSaveRss,
+    saveTorznab: serviceSaveTorznab,
     snapshot: serviceSnapshot,
     sourceIds: serviceSourceIds,
     subscribeChanges: serviceSubscribeChanges,
     test: serviceTest,
+    torznabSources: serviceTorznabSources,
   };
 });
 

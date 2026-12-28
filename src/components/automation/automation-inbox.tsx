@@ -10,6 +10,7 @@ import {
 import type { AutomationDecision, AutomationState } from "../../api/modules/automation/model";
 import type { Destination } from "../../api/modules/destinations/model";
 import type { FeedRelease } from "../../api/modules/discovery/model";
+import { customSourceName } from "../../api/modules/plugins/model";
 import { useNow } from "../../hooks/use-now";
 import { bytes, relative } from "../format";
 import { Badge } from "../ui/badge";
@@ -34,8 +35,7 @@ export function ReleaseLine({ release }: { release: FeedRelease }) {
       </strong>
       <div className="text-muted-foreground mt-[5px] flex flex-wrap items-center gap-2 text-[11.5px] tabular-nums">
         <Badge variant="outline">
-          {sourceNames[release.sourceId] ??
-            (release.sourceId.startsWith("rss.") ? "RSS feed" : release.sourceId)}
+          {sourceNames[release.sourceId] ?? customSourceName(release.sourceId)}
         </Badge>
         <span>{release.language ?? "—"}</span>
         <span>{release.resolution ?? "—"}</span>

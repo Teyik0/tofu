@@ -51,6 +51,9 @@ function changesOwnerSettings(current: Settings, input: SettingsInput) {
     input.network !== undefined ||
     input.clearProxyPassword === true ||
     (input.downloadPath !== undefined && input.downloadPath !== current.downloadPath) ||
+    (input.incompletePath !== undefined && input.incompletePath !== current.incompletePath) ||
+    (input.notifyOnCompletion !== undefined &&
+      input.notifyOnCompletion !== current.notifyOnCompletion) ||
     (input.runInBackground !== undefined && input.runInBackground !== current.runInBackground) ||
     (input.deleteTorrentFileAfterAdd !== undefined &&
       input.deleteTorrentFileAfterAdd !== current.deleteTorrentFileAfterAdd)

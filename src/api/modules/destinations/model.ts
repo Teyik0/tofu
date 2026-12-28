@@ -20,6 +20,7 @@ export const updateDestinationSchema = v.strictObject({
   deleteTorrentFileAfterAdd: v.optional(v.nullable(v.boolean())),
   downloadPath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
   icon: v.optional(v.picklist(destinationIconNames)),
+  incompletePath: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(4096)))),
   moveFiles: v.optional(v.boolean()),
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
   pinned: v.optional(v.boolean()),
@@ -56,6 +57,7 @@ export interface Destination {
   downloadPath: string;
   icon: DestinationIconName;
   id: string;
+  incompletePath: string | null;
   name: string;
   pinned: boolean;
 }
