@@ -13,7 +13,7 @@ import { waitFor } from "./poll";
 const portRange = 20_000 + ((Number(process.env.BUN_TEST_WORKER_ID ?? "1") - 1) % 8) * 1500;
 const issuedPorts = new Set<number>();
 
-function availablePort() {
+export function availablePort() {
   // bind(0) can hand a just-released port to the parallel test process before the child listens.
   // Ports below the ephemeral ranges (Linux 32768, macOS and Windows 49152) are never assigned so.
   for (let attempt = 0; attempt < 50; attempt += 1) {
