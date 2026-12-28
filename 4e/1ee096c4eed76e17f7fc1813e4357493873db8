@@ -1,0 +1,14 @@
+src/api/modules/torrents/helpers/transfers.ts
+  h_a2cbd1b0e3ae6e 107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4e1ee096c4eed76e17f7fc1813e4357493873db8",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
