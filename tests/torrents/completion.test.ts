@@ -21,7 +21,7 @@ async function seeding(client: Client, id: string) {
   );
 }
 
-test("a download completes once across rechecks, restarts, upgrades and re-added data", async () => {
+test("a download completes once across rechecks, locates, restarts, upgrades and re-added data", async () => {
   await using source = await peer();
   await using receiver = webhookReceiver();
   await using app = await application();
@@ -57,6 +57,10 @@ test("a download completes once across rechecks, restarts, upgrades and re-added
     contentType: "application/json",
   });
   success(await server.client.torrents({ id: source.id }).verify.post());
+  await seeding(server.client, source.id);
+  const located = join(app.directory, "located");
+  await Bun.write(join(located, source.filename), source.bytes);
+  success(await server.client.torrents({ id: source.id }).locate.post({ downloadPath: located }));
   await seeding(server.client, source.id);
   await server.stop();
   using database = new Database(join(app.directory, "state", "tofu.sqlite"));
