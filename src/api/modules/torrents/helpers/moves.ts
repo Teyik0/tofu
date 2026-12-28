@@ -28,6 +28,8 @@ import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
+  claimFiles,
+  foreignFile,
   missingPath,
   recordedFile,
   recordedFiles,
@@ -717,6 +719,7 @@ export function torrentMoves(
         {
           files: entry.detail.files,
           filePaths: entry.filePaths,
+          openedFiles: entry.openedFiles,
           organization: {
             autoManaged: entry.detail.autoManaged,
             categoryId: entry.detail.categoryId,
@@ -738,6 +741,7 @@ export function torrentMoves(
         entry.detail.savePath = original.savePath;
         entry.filePaths = original.filePaths;
         entry.detail.files = original.files;
+        entry.openedFiles = original.openedFiles;
         Object.assign(entry.detail, original.organization);
         entry.storageRoot = original.root;
         entry.readOnly = original.readOnly;
@@ -819,6 +823,7 @@ export function torrentMoves(
     options: MoveOptions | undefined,
     organizationUpdate: object | undefined,
   ) {
+    const owned = entry.detail.files.map((file) => !foreignFile(entry, file));
     entry.detail.savePath = downloadPath;
     const renamed = options?.rename;
     if (renamed) {
@@ -834,6 +839,7 @@ export function torrentMoves(
       entry.readOnly = false;
     }
     entry.storageFiles = [];
+    claimFiles(entry, (file) => owned[file.index] === true);
     entry.validateRetained = false;
   }
 

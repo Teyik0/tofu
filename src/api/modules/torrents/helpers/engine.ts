@@ -31,6 +31,7 @@ import { torrentQueue } from "./queue";
 import { reuseOperations } from "./reuse-operations";
 import { engineSettingsUpdate } from "./settings";
 import type { Settings } from "./settings-model";
+import { sourceFiles } from "./source-files";
 import { torrentStart } from "./start";
 import { storageInspection } from "./storage-inspection";
 import { storagePaths } from "./storage-paths";
@@ -540,6 +541,7 @@ export async function openTorrentEngine(
     cancelTorrentFetch: network.cancelTorrentFetch,
     close,
     connectionDiagnostics: telemetry.connectionDiagnostics,
+    deleteSource: sourceFiles(ctx).deleteSource,
     detail: readDetail,
     editTags: controls.editTags,
     fetchTorrentFile: network.fetchTorrentFile,

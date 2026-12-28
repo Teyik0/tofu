@@ -40,6 +40,7 @@ export interface Entry {
   locating?: boolean;
   metadata: string | null;
   moving?: boolean;
+  openedFiles?: (string | null)[];
   operation: Promise<void>;
   otherClaim?: StorageClaim;
   paused: boolean;
@@ -61,6 +62,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
   hold?: OperationHold;
+  openedFiles?: (string | null)[];
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];

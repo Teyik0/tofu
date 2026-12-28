@@ -1,0 +1,35 @@
+import { join } from "node:path";
+
+import parseTorrent from "parse-torrent";
+
+import type { application } from "./app";
+import { success } from "./assert";
+
+type Application = Awaited<ReturnType<typeof application>>;
+type Client = Awaited<ReturnType<Application["start"]>>["client"];
+
+export async function seededSeason(seed: Application, episodes: Record<string, Uint8Array>) {
+  const { client } = await seed.start();
+  const folder = join(seed.downloadPath, "Season");
+  await Promise.all(
+    Object.entries(episodes).map(([name, bytes]) => Bun.write(join(folder, name), bytes)),
+  );
+  const { torrent } = success(
+    await client["torrent-creation"].post({
+      comment: "",
+      path: folder,
+      pieceSize: "16384",
+      private: false,
+      startSeeding: true,
+      trackers: [],
+    }),
+  );
+  const { infoHash: id } = await parseTorrent(new Uint8Array(await torrent.arrayBuffer()));
+  const { port } = success(await client.host.get()).session;
+  return {
+    connect: async (other: Client) =>
+      success(await other.torrents({ id }).peers.post({ peer: `127.0.0.1:${port}` })),
+    file: torrent,
+    id,
+  };
+}

@@ -1,9 +1,10 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
+import parseTorrent from "parse-torrent";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
@@ -13,9 +14,9 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { storagePath, storedFile } from "./storage-paths";
+import { claimFiles, foreignFile, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
-import type { TorrentDetail } from "./types";
+import type { FileStats, TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
 
@@ -75,6 +76,39 @@ function verificationOutcome(
   });
 }
 
+async function matchesPiece({ detail, metadata, verifying }: Entry, { index }: FileStats) {
+  const { pieceLength, pieces } = await parseTorrent(Buffer.from(metadata ?? "", "base64"));
+  let length = 0;
+  const files = detail.files.map((file) => {
+    const start = length;
+    length += file.length;
+    return { end: length, path: join(detail.savePath, file.path), start };
+  });
+  const own = files[index];
+  if (!(own && pieceLength && pieces)) {
+    return false;
+  }
+  for (let piece = Math.floor(own.start / pieceLength); piece * pieceLength < own.end; piece += 1) {
+    if (verifying?.signal.aborted) {
+      return false;
+    }
+    const from = piece * pieceLength;
+    const to = Math.min(from + pieceLength, length);
+    const hash = new Bun.CryptoHasher("sha1");
+    for (const file of files) {
+      if (file.start < to && file.end > from && existsSync(file.path)) {
+        const range = Bun.file(file.path).slice(Math.max(from - file.start, 0), to - file.start);
+        // biome-ignore lint/performance/noAwaitInLoops: The bytes of a piece are hashed in order.
+        hash.update(await range.bytes());
+      }
+    }
+    if (hash.digest("hex") === pieces[piece]) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
 export function storageInspection(
   ctx: EngineContext,
@@ -83,7 +117,7 @@ export function storageInspection(
   const { options: engineOptions, state } = ctx;
   const { save } = parts.persistence;
   const { attachTorrent, startableClient } = parts.start;
-  const { blockStorage, serial, stop } = parts.transfers;
+  const { blockStorage, recordOpened, serial, stop } = parts.transfers;
 
   async function inspectFiles(entry: Entry) {
     const { detail } = entry;
@@ -252,6 +286,22 @@ export function storageInspection(
     entry.detail.verificationError = null;
   });
 
+  async function claimVerified(entry: Entry) {
+    const matching = new Set<string>();
+    const unknown = entry.detail.files.filter(
+      (file) => file.priority === "skip" && foreignFile(entry, file),
+    );
+    for (const file of unknown) {
+      // biome-ignore lint/performance/noAwaitInLoops: One file is read at a time.
+      if (await matchesPiece(entry, file)) {
+        matching.add(file.path);
+      }
+    }
+    claimFiles(entry, (file) =>
+      file.priority === "skip" ? matching.has(file.path) : Boolean(file.downloaded),
+    );
+  }
+
   async function verifyData(entry: Entry) {
     // Unavailable or unreadable storage becomes a storage issue instead of a failed request.
     const preflight = await Effect.runPromise(Effect.result(preflightVerification(entry)));
@@ -285,7 +335,7 @@ export function storageInspection(
       return problem(409, { detail: entry.detail.error ?? "Unable to verify" });
     }
     // A native verification failure stops the torrent and records its error before propagating.
-    return await Effect.runPromise(
+    const verified = await Effect.runPromise(
       awaitVerification(entry, torrent).pipe(
         Effect.tapError((cause) =>
           Effect.promise(async () => {
@@ -297,6 +347,10 @@ export function storageInspection(
         ),
       ),
     );
+    if (!(verified instanceof ElysiaStatus)) {
+      await claimVerified(entry);
+    }
+    return verified;
   }
 
   /** The identities of retained files on a remounted volume, or false when any differs. */
@@ -429,6 +483,7 @@ export function storageInspection(
     const detail = summarizeTorrent(entry);
     if (entry.torrent?.ready) {
       refreshFiles(entry, entry.torrent);
+      recordOpened(entry);
     }
     // Filesystem failures while inspecting this torrent's storage become its storage issue.
     const inspected = await Effect.runPromise(Effect.result(inspectRoot(entry, detail)));

@@ -10,6 +10,7 @@ import { buildDetail } from "./entries";
 import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
+import { claimFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
 
 /** Per-torrent operation queue and the native transfer primitives every operation shares. */
@@ -43,6 +44,14 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
+  function recordOpened(entry: Entry) {
+    const { openedFiles, storageClaimed, torrent, validateRetained } = entry;
+    const writing = torrent && !torrent.paused && !torrent.verifying;
+    if (writing && storageClaimed && !validateRetained) {
+      claimFiles(entry, (file) => file.priority !== "skip" && !openedFiles?.[file.index]);
+    }
+  }
+
   async function stop(entry: Entry) {
     cancelRanges(entry.detail.id);
     const { torrent } = entry;
@@ -50,6 +59,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       return;
     }
     buildDetail(entry);
+    recordOpened(entry);
     entry.unwatch?.();
     entry.torrent = null;
     const { client } = state;
@@ -277,6 +287,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     heldProblem,
     interruptVerifications,
     markStorageIssue,
+    recordOpened,
     selectFiles,
     serial,
     settleJournal,

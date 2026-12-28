@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import type { FSWatcher } from "node:fs";
+import type { FSWatcher, Stats } from "node:fs";
 import { watch } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, extname, join } from "node:path";
@@ -218,7 +218,7 @@ const make = Effect.gen(function* () {
       }
       return;
     }
-    const infoHash = yield* importTorrentFile(path, destination, info.success.size, age);
+    const infoHash = yield* importTorrentFile(path, destination, info.success, age);
     if (infoHash instanceof ElysiaStatus) {
       return infoHash;
     }
@@ -239,9 +239,10 @@ const make = Effect.gen(function* () {
   const importTorrentFile = Effect.fn("TorrentFolders.importTorrentFile")(function* (
     path: string,
     destination: Destination,
-    size: number,
+    read: Stats,
     age: number,
   ) {
+    const { size } = read;
     if (size > 8 * 1024 * 1024) {
       const log = createLogger({
         component: "torrent-folders",
@@ -296,7 +297,7 @@ const make = Effect.gen(function* () {
     if (!(destination.deleteTorrentFileAfterAdd ?? engine.settings().deleteTorrentFileAfterAdd)) {
       return infoHash;
     }
-    const deleted = yield* Effect.result(Effect.tryPromise(() => Bun.file(path).delete()));
+    const deleted = yield* Effect.result(Effect.tryPromise(() => engine.deleteSource(path, read)));
     if (Result.isFailure(deleted)) {
       const log = createLogger({
         component: "torrent-folders",
@@ -307,6 +308,15 @@ const make = Effect.gen(function* () {
       });
       log.setLevel("warn");
       log.emit();
+      return infoHash;
+    }
+    if (!deleted.success) {
+      logOperation("info", {
+        component: "torrent-folders",
+        context,
+        dataDir,
+        operation: "keep-source",
+      });
       return infoHash;
     }
     db.delete(watchedTorrentFiles).where(eq(watchedTorrentFiles.path, path)).run();

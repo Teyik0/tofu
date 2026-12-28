@@ -53,12 +53,12 @@ export async function fixtureEngine() {
 export async function peer(
   length?: number,
   filename?: string,
-  options: { bindAddress?: string } = {},
+  options: { bindAddress?: string; bytes?: Buffer<ArrayBuffer> } = {},
 ) {
   const directory = await mkdtemp(join(tmpdir(), "tofu-peer-"));
   await using startup = new AsyncDisposableStack();
   startup.defer(() => rm(directory, { force: true, recursive: true }));
-  const bytes = randomBytes(length ?? 65_536);
+  const bytes = options.bytes ?? randomBytes(length ?? 65_536);
   const name = filename ?? "Example - 01.mkv";
   const source = join(directory, name);
   await Bun.write(source, bytes);

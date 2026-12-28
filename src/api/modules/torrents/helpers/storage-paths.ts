@@ -95,6 +95,50 @@ export function storagePath(savePath: string, filePath: string) {
   return path;
 }
 
+function diskFile({ detail }: Entry, file: FileStats) {
+  const path = storagePath(detail.savePath, file.path);
+  if (path instanceof ElysiaStatus) {
+    return null;
+  }
+  const stored = lstatSync(path, { throwIfNoEntry: false });
+  return stored ? { mark: `${stored.ino}:${stored.birthtimeMs}`, path, size: stored.size } : null;
+}
+
+export function claimFiles(entry: Entry, claimed: (file: FileStats) => boolean) {
+  const known = entry.openedFiles;
+  entry.openedFiles = entry.detail.files.map((file) => {
+    if (claimed(file) || (!known && file.priority !== "skip")) {
+      const stored = Effect.runSync(Effect.result(Effect.try(() => diskFile(entry, file))));
+      return Result.isSuccess(stored) ? (stored.success?.mark ?? null) : null;
+    }
+    return known?.[file.index] ?? null;
+  });
+}
+
+export function foreignFile(entry: Entry, file: FileStats) {
+  const stored = Effect.runSync(Effect.result(Effect.try(() => diskFile(entry, file))));
+  return (
+    Result.isSuccess(stored) &&
+    stored.success !== null &&
+    stored.success.size > 0 &&
+    stored.success.mark !== entry.openedFiles?.[file.index] &&
+    !recordedFile(recordedFiles(entry).get(file.path), stored.success.path)
+  );
+}
+
+export function foreignFileMessage(path: string) {
+  return `Tofu did not create the file that is already at ${path}, so it was not changed. Verify the torrent to use this file, or move it to another folder.`;
+}
+
+export function foreignSelection(entry: Entry) {
+  const { openedFiles, readOnly, storageClaimed, validateRetained } = entry;
+  return !openedFiles || readOnly || !storageClaimed || validateRetained
+    ? []
+    : entry.detail.files.filter(
+        (file) => file.priority !== "skip" && file.progress !== 1 && foreignFile(entry, file),
+      );
+}
+
 export function sharesFiles({ detail }: Entry) {
   return detail.files.some((file) => {
     const path = storagePath(detail.savePath, file.path);

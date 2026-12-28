@@ -16,7 +16,14 @@ import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { realFolder, recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
+import {
+  claimFiles,
+  realFolder,
+  recordedFile,
+  recordedFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -303,6 +310,9 @@ export function torrentStart(
         return;
       }
       selectFiles(entry);
+    }
+    if (!checking) {
+      claimFiles(entry, (file) => file.priority !== "skip");
     }
     applyRuntimeOptions(entry);
     save(entry);
