@@ -29,7 +29,7 @@ function statusText(state: UpdateState) {
     : status === "restarting"
       ? "Saving downloads and restarting to install the update…"
       : status === "available"
-        ? `Version ${state.latestVersion} is available.`
+        ? `Version ${state.latestVersion} is available.${state.container ? " Pull the new image and recreate the container to install it." : ""}`
         : status === "current"
           ? "Current version of the application."
           : status === "no-release"
@@ -210,7 +210,7 @@ function useUpdateControls() {
     error: downloadAction.error,
   };
   const checking = check.busy || data?.status === "checking";
-  const available = data?.status === "available";
+  const available = data?.status === "available" && !data.container;
   const ready = data?.status === "ready";
   const updating = data?.status === "downloading" || data?.status === "restarting";
   const activate = () => {
@@ -250,7 +250,9 @@ function sidebarLabel({ data, checking, available, ready, updating, download }: 
           ? "Checking for updates…"
           : available && data
             ? `Update ${data.latestVersion} ready to download`
-            : "Check for updates";
+            : data?.status === "available"
+              ? statusText(data)
+              : "Check for updates";
 }
 function panelLabel({ data, checking, available, ready, download }: UpdateControls) {
   return data?.status === "restarting" || (download.busy && ready)

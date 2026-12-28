@@ -120,6 +120,7 @@ const make = Effect.gen(function* () {
   const current: UpdateState = {
     automatic: false,
     checkedAt: null,
+    container: instance.container,
     currentVersion: version,
     downloadName: null,
     error: null,
@@ -229,6 +230,11 @@ const make = Effect.gen(function* () {
     current.releaseUrl = `https://github.com/${repository}/releases/tag/v${latestVersion}`;
     if (!newer(candidate, installed)) {
       current.status = "current";
+      return snapshot();
+    }
+    if (instance.container) {
+      current.status = "available";
+      yield* announce(latestVersion);
       return snapshot();
     }
     const target = desktopTarget(process.platform, process.arch);
@@ -551,6 +557,7 @@ export const updatesLayer = Layer.effect(Updates, make);
 export interface UpdateState {
   automatic: boolean;
   checkedAt: number | null;
+  container: boolean;
   currentVersion: string;
   downloadName: string | null;
   error: string | null;

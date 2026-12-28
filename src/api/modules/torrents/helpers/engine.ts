@@ -39,7 +39,10 @@ import { torrentTransfers } from "./transfers";
 import { torrentVerification } from "./verification";
 
 /** Stored settings merged with their defaults, so fields added later exist for older rows. */
-function loadSettings(db: Database, downloadPath: string): Settings {
+function loadSettings(
+  db: Database,
+  { defaultNetwork, downloadPath }: Pick<EngineOpenOptions, "defaultNetwork" | "downloadPath">,
+): Settings {
   const defaults: Settings = {
     alternateSpeed: {
       days: [0, 1, 2, 3, 4, 5, 6],
@@ -53,7 +56,7 @@ function loadSettings(db: Database, downloadPath: string): Settings {
     deleteTorrentFileAfterAdd: false,
     downloadLimit: -1,
     downloadPath,
-    network: structuredClone(defaultTorrentNetwork),
+    network: { ...structuredClone(defaultTorrentNetwork), ...defaultNetwork },
     queue: { enabled: false, maxActive: 5, maxDownloads: 3, maxSeeds: 3 },
     runInBackground: false,
     seeding: { inactiveMinutes: -1, minutes: -1, ratio: -1 },
@@ -211,7 +214,7 @@ export async function openTorrentEngine(
     uploaded: 0,
   };
   startup.defer(() => clearInterval(state.timer));
-  const engineSettings = loadSettings(db, engineOptions.downloadPath);
+  const engineSettings = loadSettings(db, engineOptions);
   const ctx: EngineContext = {
     db,
     engine,

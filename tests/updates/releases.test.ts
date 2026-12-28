@@ -45,6 +45,25 @@ test("update checks publish releases, download installers and reject untrusted r
   expect((await client.updates.download.get()).status).toBe(409);
 });
 
+test("a container reports a new version without offering an installer", async () => {
+  await using upstream = updatesProvider();
+  await using app = await application({
+    entry: "tests/helpers/servers/container-server.ts",
+    provider: upstream.url,
+  });
+  const { client } = await app.start();
+
+  expect(success(await client.updates.check.post())).toMatchObject({
+    container: true,
+    downloadName: null,
+    error: null,
+    latestVersion: "99.0.0",
+    status: "available",
+  });
+  expect((await client.updates.download.get()).status).toBe(409);
+  expect((await client.updates.prepare.post()).status).toBe(409);
+});
+
 test("installer streams release their upstream connection on cancellation and shutdown", async () => {
   await using upstream = updatesProvider();
   await using app = await application({
