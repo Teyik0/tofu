@@ -2,7 +2,6 @@ import { inArray, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { ElysiaStatus, problem } from "elysia";
-import parseTorrent from "parse-torrent";
 
 import { automationReleases } from "../../../db/schema";
 import { Database } from "../../lib/db";
@@ -11,6 +10,7 @@ import { normalizeTitle } from "../../lib/title";
 import { publicRelease } from "../plugins/helpers/releases";
 import type { SourcePluginId } from "../plugins/model";
 import { Plugins } from "../plugins/service";
+import { invalidMetainfo, parseMetainfo } from "../torrents/helpers/metainfo";
 import { TorrentClient } from "../torrents/service";
 import type { AnimeMapping } from "./helpers/anime-mapping";
 import { animeMappingSchema } from "./helpers/anime-mapping";
@@ -264,9 +264,9 @@ const make = Effect.gen(function* () {
       }
       input = file;
     }
-    const parsedTorrent = yield* Effect.result(Effect.tryPromise(() => parseTorrent(input)));
+    const parsedTorrent = yield* Effect.result(Effect.tryPromise(() => parseMetainfo(input)));
     if (Result.isFailure(parsedTorrent)) {
-      return problem(400, { detail: "Invalid torrent file" });
+      return invalidMetainfo(parsedTorrent.failure);
     }
     const parsed = parsedTorrent.success;
     if (parsed.infoHash && release.infoHash !== parsed.infoHash) {
