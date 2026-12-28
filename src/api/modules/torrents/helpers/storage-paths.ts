@@ -275,6 +275,17 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
   }
 
+  function otherClaimFiles({ otherClaim }: Entry) {
+    if (!otherClaim) {
+      return [];
+    }
+    const root = reachableRoot(otherClaim.savePath) ?? otherClaim.savePath;
+    return otherClaim.paths.map((path) => ({
+      evidence: "verified" as const,
+      key: foldedPath(resolvePath(root, path)),
+    }));
+  }
+
   function protectedFiles(entry: Entry, roots: Map<string, string>) {
     const { files, pieces, savePath } = entry.detail;
     const claimed = entry.storageClaimed;
@@ -318,7 +329,7 @@ export function storagePaths(ctx: EngineContext) {
       if (files instanceof ElysiaStatus) {
         return files;
       }
-      for (const { evidence, key } of files) {
+      for (const { evidence, key } of [...otherClaimFiles(entry), ...files]) {
         if (evidence !== "none") {
           (evidence === "changed" ? changed : reserved).set(key, entry);
         }

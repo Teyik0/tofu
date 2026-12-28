@@ -127,6 +127,7 @@ export function torrentMoves(
     const bound = [...state.entries.values()].filter(
       (entry) => entry.storageRoot && resolvePath(entry.detail.savePath) === resolvePath(path),
     );
+    const identities = bound.map((entry) => entry.storageRoot);
     // A bound folder must still be the volume its torrents were written to.
     const root = await Effect.runPromise(
       Effect.result(
@@ -142,15 +143,14 @@ export function torrentMoves(
             try: () => storageRoot(path, null),
           });
           if (
-            bound.length > 0 &&
-            !bound.some(
-              (entry) =>
-                entry.storageRoot?.dev === observed.dev && entry.storageRoot.ino === observed.ino,
+            identities.length > 0 &&
+            !identities.some(
+              (identity) => identity?.dev === observed.dev && identity.ino === observed.ino,
             )
           ) {
             yield* Effect.tryPromise({
               catch: (cause) => cause,
-              try: () => storageRoot(path, bound[0]?.storageRoot ?? null),
+              try: () => storageRoot(path, identities[0] ?? null),
             });
           }
         }),
@@ -160,7 +160,7 @@ export function torrentMoves(
       return problem(409, {
         detail: storageFailure(root.failure, [], {
           dataDir: engineOptions.dataDir,
-          expected: bound[0]?.storageRoot,
+          expected: identities[0],
           savePath: path,
         }).message,
       });
@@ -578,6 +578,12 @@ export function torrentMoves(
         detail: `The file ${conflict.file.path} is already used by another torrent${owner ? `: ${torrentLabel(owner.detail)}` : ""}. Choose another folder.`,
       });
     }
+    for (const entry of entries) {
+      entry.otherClaim = {
+        paths: entry.detail.files.map((file) => renamed?.get(file.path) ?? file.path),
+        savePath: downloadPath,
+      };
+    }
     const files = await Promise.all(
       planned.map((item, index) => plannedCopy(item, join(staging, String(index)))),
     );
@@ -971,6 +977,7 @@ export function torrentMoves(
     });
     cleanup.defer(async () => {
       for (const entry of entries) {
+        entry.otherClaim = undefined;
         entry.moving = false;
       }
       await Promise.all(

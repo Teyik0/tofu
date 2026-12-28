@@ -27,6 +27,11 @@ interface OperationHold {
   storageIssue: TorrentStorageIssue | null;
 }
 
+export interface StorageClaim {
+  paths: string[];
+  savePath: string;
+}
+
 export interface Entry {
   awaitingVerification?: boolean;
   detail: TorrentDetail;
@@ -36,6 +41,7 @@ export interface Entry {
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
+  otherClaim?: StorageClaim;
   paused: boolean;
   queued?: boolean;
   readOnly?: boolean;
