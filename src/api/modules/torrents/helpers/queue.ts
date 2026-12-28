@@ -163,6 +163,9 @@ export function torrentQueue(
 
   async function settleTransition<Value>(entry: Entry, run: () => Promise<Value>) {
     const { id } = entry.detail;
+    if (entry.verifying) {
+      return { id, result: undefined };
+    }
     const settled = await Effect.runPromise(
       Effect.result(Effect.tryPromise({ catch: (cause) => cause, try: run })),
     );

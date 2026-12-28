@@ -34,10 +34,10 @@ import {
   syncPath,
 } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
-import { localName } from "./projection";
+import { localName, torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories, renamedPaths } from "./renames";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
@@ -47,6 +47,9 @@ import {
   missingPath,
   ownsPartsFile,
   parentDirectories,
+  recordedFile,
+  recordedFiles,
+  sharesFiles,
   storagePath,
   storedFile,
   writtenEntirely,
@@ -86,7 +89,7 @@ interface Reconciliation {
   journal: MoveJournal;
   justCommitted: boolean;
   keptOriginals: string[];
-  library: Map<string, Entry>;
+  library: ReturnType<StoragePaths["libraryFiles"]>;
   otherFolders: string[];
   postponed: boolean;
   unfinished: Map<Entry, Unsettled[]>;
@@ -180,6 +183,16 @@ async function requireSpace(folder: string, bytes: number) {
   }
 }
 
+function missingSource(file: FileStats, source: string) {
+  const unselected = file.priority === "skip" && file.progress !== 1;
+  const downloaded = (file.downloaded ?? 0) > 0 || (file.progress === 1 && file.length > 0);
+  return downloaded && !unselected
+    ? problem(404, {
+        detail: `The downloaded file is no longer present : ${source}. Restore it or verify the torrent before retrying.`,
+      })
+    : null;
+}
+
 /** Publishes staged copies on the same volume without overwriting any file. */
 async function publishMove(files: JournaledFile[]) {
   const results = await Promise.allSettled(files.map(publishFile));
@@ -214,9 +227,11 @@ function inFolders(folders: Iterable<string>, path: string) {
 
 const folderSignature = (folders: Set<string>) => JSON.stringify([...folders].sort());
 
-async function holdsItsFiles({ detail, moving, storageFiles, storageRoot: root }: Entry) {
+async function holdsItsFiles(entry: Entry) {
+  const { detail, moving, storageFiles, storageRoot: root } = entry;
   const damaged = detail.storageIssue && detail.storageIssue.kind !== "storage-unavailable";
-  if (damaged || moving || storageFiles.length === 0) {
+  const owned = entry.storageClaimed && !entry.validateRetained;
+  if (damaged || moving || !owned || storageFiles.length === 0) {
     return false;
   }
   const observed = await Promise.allSettled([
@@ -255,7 +270,7 @@ export function torrentMoves(
 ) {
   const { db, options: engineOptions, settings: engineSettings, state } = ctx;
   const { config, get, save, storeDestination, writeDestination } = parts.persistence;
-  const { libraryFiles, storageKey, storageReservations } = parts.paths;
+  const { libraryFiles, reserveSettling, storageKey, storageReservations } = parts.paths;
   const { reconcileQueue, startAdmitted } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
@@ -271,19 +286,22 @@ export function torrentMoves(
       const identity = entry.detail.finalPath === null ? entry.storageRoot : entry.finalRoot;
       return identity && finalFolder(entry) === resolvePath(path) ? [identity] : [];
     });
-    if (!bound.length) {
-      await mkdir(path, { recursive: true });
-      return;
-    }
     // A bound folder must still be the volume its torrents were written to.
     const root = await Effect.runPromise(
       Effect.result(
         Effect.gen(function* () {
+          if (!bound.length) {
+            yield* Effect.tryPromise({
+              catch: (cause) => cause,
+              try: () => mkdir(path, { recursive: true }),
+            });
+          }
           const observed = yield* Effect.tryPromise({
             catch: (cause) => cause,
             try: () => storageRoot(path, null),
           });
           if (
+            bound.length > 0 &&
             !bound.some(
               (identity) => identity.dev === observed.dev && identity.ino === observed.ino,
             )
@@ -636,7 +654,7 @@ export function torrentMoves(
     if (targetKey instanceof ElysiaStatus) {
       return targetKey;
     }
-    return { file, source, sourceKey, target, targetKey };
+    return { entry, file, source, sourceKey, target, targetKey };
   }
 
   /** Source and target ownership keys of each file that the move relocates. */
@@ -645,8 +663,11 @@ export function torrentMoves(
     downloadPath: string,
     renamed?: ReadonlyMap<string, string>,
   ) {
-    const planned: Extract<ReturnType<typeof plannedFile>, { file: FileStats }>[] = [];
+    const planned: (Extract<ReturnType<typeof plannedFile>, { file: FileStats }> & {
+      recorded: StoredFileIdentity | undefined;
+    })[] = [];
     for (const entry of entries) {
+      const recorded = recordedFiles(entry);
       for (const file of entry.detail.files) {
         const item = plannedFile(entry, file, downloadPath, renamed);
         if (item instanceof ElysiaStatus) {
@@ -655,7 +676,7 @@ export function torrentMoves(
         if (renamed && item.sourceKey === item.targetKey) {
           continue;
         }
-        planned.push(item);
+        planned.push({ ...item, recorded: recorded.get(file.path) });
       }
     }
     return planned;
@@ -663,7 +684,19 @@ export function torrentMoves(
 
   /** Checks that the source file exists intact and that the move will not overwrite a target. */
   async function plannedCopy(
-    { file, source, target }: { file: FileStats; source: string; target: string },
+    {
+      entry,
+      file,
+      recorded,
+      source,
+      target,
+    }: {
+      entry: Entry;
+      file: FileStats;
+      recorded: StoredFileIdentity | undefined;
+      source: string;
+      target: string;
+    },
     staged: string,
     inPartsFile: boolean,
   ) {
@@ -674,18 +707,15 @@ export function torrentMoves(
       });
     }
     if (!stored) {
-      if (inPartsFile || (file.priority === "skip" && file.progress !== 1)) {
-        return null;
-      }
-      if ((file.downloaded ?? 0) > 0 || (file.progress === 1 && file.length > 0)) {
-        return problem(404, {
-          detail: `The downloaded file is no longer present : ${source}. Restore it or verify the torrent before retrying.`,
-        });
-      }
-      return null;
+      return inPartsFile ? null : missingSource(file, source);
     }
     if (!stored.isFile()) {
       return problem(409, { detail: `This path is not a file : ${source}` });
+    }
+    if ((entry.validateRetained || !entry.storageClaimed) && !recordedFile(recorded, source)) {
+      return problem(409, {
+        detail: `This file is not the one that the torrent used : ${source}. Locate the torrent's files before moving them.`,
+      });
     }
     if (stored.size < (file.downloaded ?? 0)) {
       return problem(409, {
@@ -789,19 +819,15 @@ export function torrentMoves(
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
-    const insensitiveRename =
-      renamed !== undefined && (process.platform === "darwin" || process.platform === "win32");
-    const folded = (path: string) =>
-      insensitiveRename ? path.normalize("NFC").toLowerCase() : path;
-    const reservedNames = insensitiveRename ? new Set([...reserved.keys()].map(folded)) : reserved;
     const planned = plannedFiles(entries, downloadPath, renamed);
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
-    const conflict = conflictingFile(planned, (path) => reservedNames.has(folded(path)));
+    const conflict = conflictingFile(planned, reserved.has);
     if (conflict) {
+      const owner = reserved.get(conflict.sourceKey) ?? reserved.get(conflict.targetKey);
       return problem(409, {
-        detail: `The file ${conflict.file.path} is already used by another torrent. Choose another folder.`,
+        detail: `The file ${conflict.file.path} is already used by another torrent${owner ? `: ${torrentLabel(owner.detail)}` : ""}. Choose another folder.`,
       });
     }
     const partsFiles = await plannedParts(entries, downloadPath, staging, renaming);
@@ -841,16 +867,6 @@ export function torrentMoves(
     return receipt?.status === "pending"
       ? (JSON.parse(receipt.result ?? "{}") as MoveJournal)
       : null;
-  }
-
-  function sharesFiles({ detail }: Entry) {
-    return detail.files.some((file) => {
-      const path = storagePath(detail.savePath, file.path);
-      return (
-        !(path instanceof ElysiaStatus) &&
-        (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
-      );
-    });
   }
 
   function refreshSharing(entries: Set<Entry>) {
@@ -900,7 +916,7 @@ export function torrentMoves(
     }
     const { targetKept } = await discardCopies(
       file,
-      library.has(file.target),
+      () => library.has(file.target) || libraryFiles([entry]).has(file.target),
       state.shutdown.signal,
     );
     warnKept("keep-published-file", id, targetKept ? [file.target] : []);
@@ -975,15 +991,22 @@ export function torrentMoves(
     return file;
   }
 
+  function settledOwner(
+    { committed }: MoveJournal,
+    library: Reconciliation["library"],
+    file: JournaledFile,
+  ) {
+    const [current, stale] = committed ? [file.target, file.source] : [file.source, file.target];
+    const owner = library.get(current);
+    const other = library.get(stale);
+    return { current, entry: other && other !== owner ? undefined : owner, stale };
+  }
+
   async function settleFile(move: Reconciliation, file: JournaledFile) {
     if (file.resumedBy !== undefined) {
       return await settleResumed(move, file);
     }
-    const { journal, library } = move;
-    const [current, stale] = journal.committed
-      ? [file.target, file.source]
-      : [file.source, file.target];
-    const entry = library.has(stale) ? undefined : library.get(current);
+    const { current, entry } = settledOwner(move.journal, move.library, file);
     if (entry) {
       return await settleOwned(move, entry, file);
     }
@@ -1030,6 +1053,15 @@ export function torrentMoves(
     const away = await unavailableFolders(journal);
     const destination = resolvePath(dirname(journal.staging));
     const library = libraryFiles();
+    using reservation = new DisposableStack();
+    reservation.defer(
+      reserveSettling(
+        journal.files.flatMap((file) => {
+          const { entry, stale } = settledOwner(journal, library, file);
+          return entry ? [{ entry, path: stale }] : [];
+        }),
+      ),
+    );
     const move: Reconciliation = {
       away,
       destinationAway: away.has(destination),
@@ -1187,6 +1219,7 @@ export function torrentMoves(
           root: entry.storageRoot,
           savePath: entry.detail.savePath,
           storageFiles: entry.storageFiles,
+          validateRetained: entry.validateRetained,
         },
       ]),
     );
@@ -1206,6 +1239,7 @@ export function torrentMoves(
         entry.storageRoot = original.root;
         entry.readOnly = original.readOnly;
         entry.storageFiles = original.storageFiles;
+        entry.validateRetained = original.validateRetained;
       }
       if (options?.updateDestination === false) {
         return;
@@ -1313,6 +1347,7 @@ export function torrentMoves(
       entry.finalRoot = null;
     }
     entry.storageFiles = [];
+    entry.validateRetained = false;
   }
 
   function retargetEntry(

@@ -37,6 +37,12 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
+  function interruptVerifications() {
+    for (const entry of state.entries.values()) {
+      entry.verifying?.abort();
+    }
+  }
+
   async function stop(entry: Entry) {
     cancelRanges(entry.detail.id);
     const { torrent } = entry;
@@ -56,11 +62,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
-  async function serial<Outcome>(
-    entry: Entry,
-    action: () => Outcome,
-    options?: { allowHeld?: boolean; checkpoint?: boolean },
-  ) {
+  function busyProblem(entry: Entry) {
     if (state.reuseTransition || state.networkOperation) {
       return problem(409, {
         detail: "Wait for the network or shared data operation to finish before changing a torrent",
@@ -68,6 +70,22 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
     if (entry.moving) {
       return problem(409, { detail: "This torrent's files are being moved. Try again afterward." });
+    }
+    if (entry.verifying && !entry.verifying.signal.aborted) {
+      return problem(409, {
+        detail: "Wait for the verification to finish, or pause the torrent to stop it",
+      });
+    }
+  }
+
+  async function serial<Outcome>(
+    entry: Entry,
+    action: () => Outcome,
+    options?: { allowHeld?: boolean; checkpoint?: boolean },
+  ) {
+    const busy = busyProblem(entry);
+    if (busy) {
+      return busy;
     }
     const previous = entry.operation;
     const reserved = Promise.withResolvers<void>();
@@ -264,6 +282,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     cancelRange,
     cancelRanges,
     heldProblem,
+    interruptVerifications,
     markStorageIssue,
     selectFiles,
     serial,

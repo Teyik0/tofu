@@ -349,16 +349,17 @@ export function settleMovedFile(committed: boolean, file: JournaledFile, options
 
 export async function discardCopies(
   file: JournaledFile,
-  targetInUse: boolean,
+  inUse: () => boolean,
   signal: AbortSignal,
 ) {
   const copies = await observe(file);
-  const published = !targetInUse && (await publishedByMove(file, copies, signal));
-  if (published) {
+  const published = !inUse() && (await publishedByMove(file, copies, signal));
+  const used = inUse();
+  if (published && !used) {
     await rm(file.target);
   }
   await rm(file.staged, { force: true });
-  return { targetKept: copies.target !== null && !(published || targetInUse) };
+  return { targetKept: copies.target !== null && !(published || used) };
 }
 
 export async function dropStagedCopy(visible: string, staged: string) {

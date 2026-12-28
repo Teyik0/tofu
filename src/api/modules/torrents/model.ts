@@ -361,7 +361,7 @@ export interface DetachJournal {
     copy?: { dev: number; ino: number };
   }[];
   previousRoot: string;
-  previousRootIdentity: { dev: number; ino: number };
+  previousRootIdentity: { canonicalPath?: string; dev: number; ino: number };
   root: string;
   rootIdentity: { dev: number; ino: number };
 }

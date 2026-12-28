@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { copyFile, link, lstat, mkdir, mkdtemp } from "node:fs/promises";
+import { copyFile, link, lstat, mkdir, mkdtemp, realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
@@ -116,7 +116,11 @@ export async function interruptedMove(directory: string, ids: string[], committe
   return files;
 }
 
-export async function committedDetach(directory: string, id: string, extra: string[] = []) {
+export async function interruptedDetach(
+  directory: string,
+  id: string,
+  { committed = true, extra = [] }: { committed?: boolean; extra?: string[] } = {},
+) {
   using database = databaseOf(directory);
   const { file, stored } = storedTorrent(database, id);
   const previousRoot = stored.detail.savePath;
@@ -139,15 +143,24 @@ export async function committedDetach(directory: string, id: string, extra: stri
       };
     }),
   );
-  const [privateFolder, sharedFolder] = await Promise.all([lstat(root), lstat(previousRoot)]);
+  const [privateFolder, sharedFolder] = await Promise.all([lstat(root), stat(previousRoot)]);
   const result: DetachJournal = {
-    committed: true,
+    committed,
     files,
     previousRoot,
-    previousRootIdentity: { dev: sharedFolder.dev, ino: sharedFolder.ino },
+    previousRootIdentity: {
+      canonicalPath: await realpath(previousRoot),
+      dev: sharedFolder.dev,
+      ino: sharedFolder.ino,
+    },
     root,
     rootIdentity: { dev: privateFolder.dev, ino: privateFolder.ino },
   };
-  commitJournal(database, { kind: "detach", result, target: id }, [{ id, stored }], root);
+  commitJournal(
+    database,
+    { kind: "detach", result, target: id },
+    committed ? [{ id, stored }] : [],
+    root,
+  );
   return { source, target };
 }

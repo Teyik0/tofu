@@ -23,7 +23,6 @@ export function useDetailActions({ torrent }: Pick<DetailActionsProps, "torrent"
   const endpoint = api.torrents({ id: torrent.id });
   const pause = useMutation(endpoint.pause.post);
   const resume = useMutation(endpoint.resume.post);
-  const verify = useMutation(endpoint.verify.post);
   const repair = useMutation(endpoint.repair.post);
   const reveal = useMutation(endpoint.reveal.post);
   const announce = useMutation(endpoint.announce.post);
@@ -70,6 +69,5 @@ export function useDetailActions({ torrent }: Pick<DetailActionsProps, "torrent"
       waiting: "Waiting",
       working: "Connected",
     },
-    verify,
   };
 }

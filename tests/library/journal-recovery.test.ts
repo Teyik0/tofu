@@ -6,7 +6,7 @@ import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { advanceClock, controlMoves, moveServer, openDigests } from "../helpers/interrupted-move";
 import {
-  committedDetach,
+  interruptedDetach,
   interruptedMove,
   journalStatuses,
   markShared,
@@ -16,6 +16,7 @@ import {
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { provisionalReuse } from "../helpers/reuse-recovery";
+import { torrentFile } from "../helpers/torrent-files";
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Server = Awaited<ReturnType<Application["start"]>>;
@@ -112,6 +113,30 @@ test("a committed move whose old source changed holds only its torrent until it 
   expect(journalStatuses(app.directory)).toEqual(["done"]);
 }, 60_000);
 
+test("a torrent that only lists the path of a moved file is not held by the unfinished move", async () => {
+  await using moved = await peer();
+  const listing = await torrentFile(moved.filename);
+  await using app = await application();
+  await downloaded(app, [moved]);
+  let server = await app.start();
+  success(
+    await server.client.torrents.file.post({
+      downloadPath: join(app.directory, "moved"),
+      file: listing.file,
+      paused: "true",
+    }),
+  );
+  await server.stop();
+  const [kept] = await interruptedMove(app.directory, [moved.id]);
+  if (!kept) {
+    throw new Error("The move must relocate the torrent");
+  }
+  await replacedByStranger(kept.source);
+  server = await app.start();
+  await expectHeld(server, moved);
+  expect(success(await server.client.torrents({ id: listing.id }).get()).storageIssue).toBeNull();
+}, 60_000);
+
 test("bulk actions refuse a held torrent with its reason, keep its files and change the others", async () => {
   await using blocked = await peer();
   await using other = await peer(undefined, "Example - 02.mkv");
@@ -200,7 +225,7 @@ test("removing the last torrent held by an operation closes it without deleting 
   await using source = await peer();
   await using app = await application();
   await downloaded(app, [source]);
-  const { source: shared, target } = await committedDetach(app.directory, source.id);
+  const { source: shared, target } = await interruptedDetach(app.directory, source.id);
   await replacedByStranger(shared);
 
   let server = await app.start();
@@ -398,7 +423,7 @@ test("a separation interrupted after its last deletion finishes at the next star
   await using source = await peer();
   await using app = await application();
   await downloaded(app, [source]);
-  const { source: shared, target } = await committedDetach(app.directory, source.id);
+  const { source: shared, target } = await interruptedDetach(app.directory, source.id);
   await rm(shared);
 
   const server = await app.start();
@@ -478,7 +503,7 @@ test("interrupted operations finish on a volume that returned with another devic
   await using app = await application();
   await downloaded(app, [moving, separating]);
   const [moved] = await interruptedMove(app.directory, [moving.id]);
-  const separated = await committedDetach(app.directory, separating.id);
+  const separated = await interruptedDetach(app.directory, separating.id);
   if (!moved) {
     throw new Error("The move must relocate the torrent");
   }
@@ -626,7 +651,7 @@ test.skipIf(process.platform === "win32")(
     const folder = join(app.downloadPath, "Locked");
     const extra = join("Locked", "extra.bin");
     await Bun.write(join(folder, "extra.bin"), "shared");
-    await committedDetach(app.directory, source.id, [extra]);
+    await interruptedDetach(app.directory, source.id, { extra: [extra] });
     await chmod(folder, 0);
     const server = await app.start();
     await expectHeld(server, source);

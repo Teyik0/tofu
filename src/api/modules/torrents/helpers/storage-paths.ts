@@ -1,13 +1,21 @@
 import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { access, lstat, readdir } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve as resolvePath,
+  sep,
+} from "node:path";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
@@ -32,18 +40,37 @@ export async function storedFile(path: string) {
   return stored;
 }
 
-export function recordedFile(entry: Entry, filePath: string, path: string) {
-  const recorded = entry.storageFiles.find((file) => file.path === filePath);
-  if (!recorded) {
-    return false;
-  }
-  const stored = lstatSync(path, { throwIfNoEntry: false });
+export function recordedFiles({ storageFiles }: Entry) {
+  return new Map(storageFiles.map((file) => [file.path, file]));
+}
+
+export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
+  const stored = recorded && lstatSync(path, { throwIfNoEntry: false });
   return (
     stored !== undefined &&
-    stored.ino === recorded.ino &&
+    stored.ino === recorded?.ino &&
     stored.size === recorded.size &&
     stored.mtimeMs === recorded.mtimeMs
   );
+}
+
+function replacedFile(recorded: StoredFileIdentity | undefined, path: string, length: number) {
+  const stored = lstatSync(path, { throwIfNoEntry: false });
+  if (!stored) {
+    return false;
+  }
+  if (!recorded || stored.size > length) {
+    return stored.size > length;
+  }
+  return recorded.complete
+    ? !recordedFile(recorded, path)
+    : stored.ino !== recorded.ino || stored.size < recorded.size;
+}
+
+export function realFolder({ detail, storageRoot }: Entry) {
+  const folder = resolvePath(detail.savePath);
+  const linked = lstatSync(folder, { throwIfNoEntry: false })?.isSymbolicLink();
+  return (linked && storageRoot?.canonicalPath) || detail.savePath;
 }
 
 /** Resolves a torrent file inside its save path, refusing traversal and symbolic links. */
@@ -67,6 +94,16 @@ export function storagePath(savePath: string, filePath: string) {
     }
   }
   return path;
+}
+
+export function sharesFiles({ detail }: Entry) {
+  return detail.files.some((file) => {
+    const path = storagePath(detail.savePath, file.path);
+    return (
+      !(path instanceof ElysiaStatus) &&
+      (lstatSync(path, { throwIfNoEntry: false })?.nlink ?? 0) > 1
+    );
+  });
 }
 
 /** The parent directories of each path below the root, deepest first. */
@@ -133,11 +170,110 @@ export async function enginePartsFiles(savePath: string, id: string, paths: stri
   return owned.flat();
 }
 
+const caseInsensitive = process.platform === "darwin" || process.platform === "win32";
+
+function foldedName(path: string) {
+  return path.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
+}
+
+function foldedPath(path: string) {
+  return caseInsensitive ? foldedName(path) : path;
+}
+
+function sameFile(first: string, second: string) {
+  const [one, other] = [first, second].map((path) => lstatSync(path, { throwIfNoEntry: false }));
+  return one !== undefined && one.dev === other?.dev && one.ino === other.ino;
+}
+
+function canonicalFile(path: string) {
+  const folder = Effect.runSync(
+    Effect.result(Effect.try(() => realpathSync.native(dirname(path)))),
+  );
+  return Result.isSuccess(folder) ? join(folder.success, basename(path)) : path;
+}
+
+export type FileEvidence = "changed" | "none" | "unreadable" | "verified";
+
+function fileEvidence(
+  entry: Entry,
+  file: FileStats,
+  recorded: StoredFileIdentity | undefined,
+  path: string,
+): FileEvidence {
+  if (!entry.validateRetained && (file.downloaded === 0 || entry.detail.pieces === 0)) {
+    return "none";
+  }
+  const present = Effect.runSync(
+    Effect.result(Effect.try(() => lstatSync(path, { throwIfNoEntry: false }) !== undefined)),
+  );
+  if (Result.isSuccess(present) && !present.success) {
+    return "none";
+  }
+  const unchanged = Effect.runSync(Effect.result(Effect.try(() => recordedFile(recorded, path))));
+  if (Result.isFailure(unchanged)) {
+    return "unreadable";
+  }
+  return unchanged.success ? "verified" : "changed";
+}
+
+export function deletionEvidence(
+  entry: Entry,
+  file: FileStats,
+  recorded: StoredFileIdentity | undefined,
+  path: string,
+): FileEvidence {
+  if (!entry.storageClaimed || entry.validateRetained) {
+    return fileEvidence(entry, file, recorded, path);
+  }
+  if (!recorded && file.priority === "skip" && file.downloaded === 0) {
+    return "none";
+  }
+  const replaced = Effect.runSync(
+    Effect.result(Effect.try(() => replacedFile(recorded, path, file.length))),
+  );
+  if (Result.isFailure(replaced)) {
+    return "unreadable";
+  }
+  return replaced.success ? "changed" : "verified";
+}
+
+export interface StorageReservations {
+  get: (key: string) => Entry | undefined;
+  has: (key: string) => boolean;
+  keys: () => string[];
+  unconfirmed: (key: string) => Entry | undefined;
+}
+
+export function sameFileKeys(shared: StorageReservations) {
+  const names = new Map<string, string[]>();
+  for (const key of caseInsensitive ? [] : shared.keys()) {
+    const name = foldedName(key);
+    const keys = names.get(name);
+    if (keys) {
+      keys.push(key);
+    } else {
+      names.set(name, [key]);
+    }
+  }
+  return (key: string) => [
+    key,
+    ...(names.get(foldedName(key)) ?? []).filter((other) => other !== key && sameFile(key, other)),
+  ];
+}
+
+function ownedKeys(entry: Entry, folder: string) {
+  const partsPath = entryPartsPath(entry, folder);
+  return [...entry.detail.files.map(({ path }) => path), ...(partsPath ? [partsPath] : [])].map(
+    (path) => foldedPath(resolvePath(folder, path)),
+  );
+}
+
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);
 
 /** Physical file ownership keys shared by every torrent that claims its storage. */
 export function storagePaths(ctx: EngineContext) {
   const { state } = ctx;
+  const settlingFiles = new Map<string, Entry>();
 
   function canonicalStorageRoot(root: StorageIdentity) {
     return (
@@ -172,7 +308,7 @@ export function storagePaths(ctx: EngineContext) {
     return Effect.runSync(
       Effect.try({
         catch: (cause) => cause,
-        try: () => canonicalStorageRoot(statSync(savePath)) ?? realpathSync(savePath),
+        try: () => canonicalStorageRoot(statSync(savePath)) ?? realpathSync.native(savePath),
       }).pipe(
         Effect.catchIf(
           (cause) => unavailableStorageCodes.has(errorCode(cause) ?? ""),
@@ -197,22 +333,10 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
   }
 
-  function verifiedOwner(entry: Entry, { downloaded, path }: FileStats, key: string) {
-    if (downloaded === 0) {
-      return false;
-    }
-    const recorded = Effect.runSync(
-      Effect.result(
-        Effect.try({ catch: (cause) => cause, try: () => recordedFile(entry, path, key) }),
-      ),
-    );
-    return Result.isFailure(recorded) || recorded.success;
-  }
-
-  function protectedKeys(entry: Entry, roots: Map<string, string>) {
+  function protectedFiles(entry: Entry, roots: Map<string, string>) {
     const { files, pieces, savePath } = entry.detail;
     const claimed = entry.storageClaimed;
-    if (!claimed && (pieces === 0 || entry.storageFiles.length === 0)) {
+    if (!claimed && pieces === 0) {
       return [];
     }
     const root =
@@ -224,47 +348,82 @@ export function storagePaths(ctx: EngineContext) {
       return root;
     }
     roots.set(savePath, root);
-    return files
-      .filter((file) => claimed || verifiedOwner(entry, file, resolvePath(root, file.path)))
-      .map(({ path }) => resolvePath(root, path));
+    if (claimed) {
+      return files.map(({ path }) => ({
+        evidence: "verified" as const,
+        key: foldedPath(resolvePath(root, path)),
+      }));
+    }
+    const recorded = recordedFiles(entry);
+    return files.map((file) => {
+      const target = resolvePath(root, file.path);
+      return {
+        evidence: fileEvidence(entry, file, recorded.get(file.path), target),
+        key: foldedPath(target),
+      };
+    });
   }
 
   function storageReservations(excluded: Set<Entry>) {
-    const reserved = new Map<string, Entry>();
+    const reserved = new Map([...settlingFiles].filter(([, entry]) => !excluded.has(entry)));
+    const changed = new Map<string, Entry>();
     const roots = new Map<string, string>();
     for (const entry of state.entries.values()) {
       if (excluded.has(entry)) {
         continue;
       }
-      const keys = protectedKeys(entry, roots);
-      if (keys instanceof ElysiaStatus) {
-        return keys;
+      const files = protectedFiles(entry, roots);
+      if (files instanceof ElysiaStatus) {
+        return files;
       }
+      for (const { evidence, key } of files) {
+        if (evidence !== "none") {
+          (evidence === "changed" ? changed : reserved).set(key, entry);
+        }
+      }
+    }
+    return {
+      get: (key) => reserved.get(foldedPath(key)),
+      has: (key) => reserved.has(foldedPath(key)),
+      keys: () => [...reserved.keys(), ...changed.keys()],
+      unconfirmed: (key) => changed.get(foldedPath(key)),
+    } satisfies StorageReservations;
+  }
+
+  function reserveSettling(files: { entry: Entry; path: string }[]) {
+    const keys = files.map(({ entry, path }) => {
+      const key = foldedPath(canonicalFile(path));
+      settlingFiles.set(key, entry);
+      return key;
+    });
+    return () => {
       for (const key of keys) {
-        reserved.set(key, entry);
+        settlingFiles.delete(key);
       }
-    }
-    return reserved;
+    };
   }
 
-  function libraryFiles() {
+  function libraryFiles(entries: Iterable<Entry> = state.entries.values()) {
     const files = new Map<string, Entry>();
-    for (const entry of state.entries.values()) {
+    const reachable = new Map<string, string>();
+    for (const entry of entries) {
       const { savePath } = entry.detail;
-      for (const root of new Set([savePath, entry.storageRoot?.canonicalPath ?? savePath])) {
-        for (const file of entry.detail.files) {
-          files.set(resolvePath(root, file.path), entry);
-        }
-        const partsPath = entryPartsPath(entry, root);
-        if (partsPath) {
-          files.set(resolvePath(partsPath), entry);
+      const root = reachable.get(savePath) ?? reachableRoot(savePath) ?? savePath;
+      reachable.set(savePath, root);
+      for (const folder of new Set([savePath, root, entry.storageRoot?.canonicalPath ?? root])) {
+        for (const key of ownedKeys(entry, folder)) {
+          if (entry.storageClaimed || !files.has(key)) {
+            files.set(key, entry);
+          }
         }
       }
     }
-    return files;
+    const get = (path: string) =>
+      files.get(foldedPath(path)) ?? files.get(foldedPath(canonicalFile(path)));
+    return { get, has: (path: string) => get(path) !== undefined };
   }
 
-  return { libraryFiles, storageKey, storageReservations };
+  return { libraryFiles, reserveSettling, storageKey, storageReservations };
 }
 
 export type StoragePaths = ReturnType<typeof storagePaths>;

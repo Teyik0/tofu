@@ -6,7 +6,7 @@ import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { changeStorageDevice } from "../helpers/storage";
+import { changeBlockedStorageDevice } from "../helpers/storage";
 
 test.each([false, true])(
   "periodic storage checks detect truncated files without detail reads (paused: %s)",
@@ -56,7 +56,7 @@ test("a stale torrent cannot block a destination validated by another torrent", 
     }),
   );
   await server.stop();
-  changeStorageDevice(join(app.directory, "state", "tofu.sqlite"), source.id);
+  changeBlockedStorageDevice(join(app.directory, "state", "tofu.sqlite"), source.id);
   server = await app.start();
   expect(success(await server.client.torrents({ id: source.id }).get()).storageIssue?.kind).toBe(
     "no-space",
@@ -95,7 +95,7 @@ test("a renumbered volume is the same storage: new downloads proceed and repair 
     (detail) => detail.status === "seeding",
   );
   await server.stop();
-  changeStorageDevice(join(app.directory, "state", "tofu.sqlite"), source.id);
+  changeBlockedStorageDevice(join(app.directory, "state", "tofu.sqlite"), source.id);
   server = await app.start();
   success(await server.client.torrents.post({ paused: false, source: added.magnet }));
   await waitFor(

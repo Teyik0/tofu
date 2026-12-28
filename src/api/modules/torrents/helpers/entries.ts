@@ -38,6 +38,7 @@ export interface Entry {
   finalRoot: StorageIdentity | null;
   hold?: OperationHold;
   lastReadAt?: number;
+  locating?: boolean;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
@@ -52,7 +53,7 @@ export interface Entry {
   torrent: Torrent | null;
   unwatch?: () => void;
   validateRetained?: boolean;
-  verifying?: boolean;
+  verifying?: AbortController;
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
@@ -65,6 +66,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
+  validateRetained?: boolean;
 };
 
 export interface EngineOpenOptions {

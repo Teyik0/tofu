@@ -11,11 +11,12 @@ import { buildDetail, canonicalPath } from "./entries";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
-import { localName } from "./projection";
+import { torrentLabel } from "./projection";
 import { watchTrackers } from "./stats";
+import type { StoredFileIdentity } from "./storage";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { recordedFile, storagePath, storedFile } from "./storage-paths";
+import { realFolder, recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -98,12 +99,12 @@ export function torrentStart(
     return client;
   }
 
-  function ownsExistingFile(entry: Entry, filePath: string, path: string) {
+  function ownsExistingFile(recorded: StoredFileIdentity | undefined, path: string) {
     // A missing file has no owner; other filesystem failures propagate to the metadata handler.
     if (!lstatSync(path, { throwIfNoEntry: false })) {
       return true;
     }
-    return recordedFile(entry, canonicalPath(filePath), path);
+    return recordedFile(recorded, path);
   }
 
   function storageCollision(entry: Entry, torrent: Torrent) {
@@ -111,6 +112,7 @@ export function torrentStart(
     if (reserved instanceof ElysiaStatus) {
       return reserved;
     }
+    const recorded = recordedFiles(entry);
     for (const file of torrent.files) {
       const key = storageKey(entry.detail.savePath, file.path);
       if (key instanceof ElysiaStatus) {
@@ -118,8 +120,7 @@ export function torrentStart(
       }
       const owner = reserved.get(key);
       if (owner) {
-        const { files, id, name } = owner.detail;
-        return `The file ${canonicalPath(file.path)} is already used by another torrent: ${localName(files, name)} (${id.slice(0, 8)}). Remove one of the two torrents and keep its files, then resume the other one.`;
+        return `The file ${canonicalPath(file.path)} is already used by another torrent: ${torrentLabel(owner.detail)}. Remove one of the two torrents and keep its files, then resume the other one.`;
       }
       const path = storagePath(entry.detail.savePath, file.path);
       if (path instanceof ElysiaStatus) {
@@ -128,7 +129,7 @@ export function torrentStart(
       if (entry.storageClaimed && !entry.validateRetained) {
         continue;
       }
-      if (!ownsExistingFile(entry, file.path, path)) {
+      if (!ownsExistingFile(recorded.get(canonicalPath(file.path)), path)) {
         return `A file already exists at ${canonicalPath(file.path)}. Choose another folder.`;
       }
     }
@@ -452,7 +453,7 @@ export function torrentStart(
                 entry.detail.files.length > 0 &&
                 entry.detail.files.every((file) => file.progress === 1),
               filePaths: entry.filePaths,
-              path: entry.detail.savePath,
+              path: realFolder(entry),
               paused: checking || entry.paused,
               priorities: entry.detail.files.map((file) => file.priority),
               readOnly: entry.readOnly === true,

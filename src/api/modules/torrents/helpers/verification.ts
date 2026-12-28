@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
@@ -15,13 +15,21 @@ import { buildDetail, entryStatus } from "./entries";
 import type { Unsettled } from "./interrupted-files";
 import { fileDigest, interruptedFileReasons, syncFolders, syncPath } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuseFile } from "./reuse";
+import type { StorageIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
+import {
+  missingPath,
+  parentDirectories,
+  recordedFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -43,7 +51,7 @@ export function torrentVerification(
   const { db, options: engineOptions, state } = ctx;
   const { get, save } = parts.persistence;
   const { libraryFiles, storageKey, storageReservations } = parts.paths;
-  const { reconcileQueue, startTorrent } = parts.queue;
+  const { reconcileQueue } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed, subscribeChanges } = parts.telemetry;
   const { cancelRanges, heldProblem, serial, settleJournal, stop } = parts.transfers;
@@ -83,13 +91,13 @@ export function torrentVerification(
 
   async function runChecked<Result>(entry: Entry, action: () => Promise<Result>) {
     const operation = serial(entry, action);
-    entry.verifying = true;
+    entry.verifying = new AbortController();
     stopAwaiting(entry);
     cancelRanges(entry.detail.id);
     changed("state");
     using verification = new DisposableStack();
     verification.defer(() => {
-      entry.verifying = false;
+      entry.verifying = undefined;
       changed("state");
     });
     return await operation;
@@ -118,26 +126,44 @@ export function torrentVerification(
       .every((file) => file.progress === 1);
   }
 
-  function reportVerification(entry: Entry, detail: string) {
+  function reportVerification(entry: Entry, failure: unknown) {
     if (state.entries.get(entry.detail.id) !== entry || checksBlocked(entry)) {
       return;
     }
-    entry.detail.verificationError = detail;
+    logOperation("error", {
+      component: "torrent-verification",
+      context: { torrentId: entry.detail.id },
+      dataDir: engineOptions.dataDir,
+      error: failure,
+      operation: "verify",
+    });
+    entry.detail.verificationError =
+      failure instanceof ElysiaStatus
+        ? failure.response.detail
+        : "Verification stopped on an unexpected error";
     state.dirtyEntries.add(entry);
     changed("state");
   }
 
   async function verifyFiles(entry: Entry) {
+    const { verificationError } = entry.detail;
     entry.detail.verificationError = null;
     const expected = new Map(
       buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
     );
     await inspectStorage(entry);
+    const recorded = entry.storageFiles;
     const verified = await verifyData(entry);
     if (verified instanceof ElysiaStatus) {
-      reportVerification(entry, verified.response.detail);
+      if (entry.verifying?.signal.aborted) {
+        entry.detail.verificationError = verificationError;
+      } else {
+        reportVerification(entry, verified);
+      }
       return verified;
     }
+    const observed = recordedFiles(entry);
+    entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
     const invalid = entry.detail.files.filter(
       (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
     );
@@ -182,23 +208,11 @@ export function torrentVerification(
     if (failure === undefined) {
       return;
     }
-    if (failure instanceof ElysiaStatus && checksBlocked(entry)) {
+    if (!(failure instanceof ElysiaStatus)) {
+      reportVerification(entry, failure);
+    } else if (checksBlocked(entry)) {
       startAwaiting(entry);
-      return;
     }
-    logOperation("error", {
-      component: "torrent-verification",
-      context: { torrentId: entry.detail.id },
-      dataDir: engineOptions.dataDir,
-      error: failure,
-      operation: "verify",
-    });
-    reportVerification(
-      entry,
-      failure instanceof ElysiaStatus
-        ? failure.response.detail
-        : "Verification stopped on an unexpected error",
-    );
   }
 
   async function verifyAwaiting() {
@@ -211,7 +225,7 @@ export function torrentVerification(
       if (!entry) {
         break;
       }
-      // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps each within its verification timeout.
+      // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps the drive reading one file in order.
       await verifyAwaitingEntry(entry);
     }
     verifyingAwaited = false;
@@ -264,34 +278,36 @@ export function torrentVerification(
   }
 
   async function removeSharedLink(
-    { previousRoot, root }: DetachJournal,
+    { previousRoot, previousRootIdentity, root }: DetachJournal,
     { copy, path, source }: DetachJournal["files"][number],
   ): Promise<Unsettled | undefined> {
-    const shared = await detachedCopy(previousRoot, path, source);
+    const sharedRoot = previousRootIdentity.canonicalPath ?? previousRoot;
+    const shared = await detachedCopy(sharedRoot, path, source);
     if (shared.missing) {
       return;
     }
-    const sharedPath = join(previousRoot, path);
+    const sharedPath = join(sharedRoot, path);
+    const paths = [join(previousRoot, path)];
     const { signal } = state.shutdown;
     if (!shared.kept) {
-      return { paths: [sharedPath], reason: interruptedFileReasons.changedOriginal };
+      return { paths, reason: interruptedFileReasons.changedOriginal };
     }
     const separated = await detachedCopy(root, path, { ...copy, size: source.size });
     if (
       !separated.kept ||
       (await fileDigest(sharedPath, signal)) !== (await fileDigest(join(root, path), signal))
     ) {
-      return { paths: [sharedPath], reason: interruptedFileReasons.unverified };
+      return { paths, reason: interruptedFileReasons.unverified };
     }
     await rm(sharedPath);
   }
 
   async function removePrivateCopy(
-    { previousRoot, root }: DetachJournal,
+    { previousRoot, previousRootIdentity, root }: DetachJournal,
     { copy, path, source }: DetachJournal["files"][number],
   ): Promise<Unsettled | undefined> {
     const [shared, separated] = await Promise.all([
-      detachedCopy(previousRoot, path, source),
+      detachedCopy(previousRootIdentity.canonicalPath ?? previousRoot, path, source),
       detachedCopy(root, path, { ...copy }),
     ]);
     const separatedPath = join(root, path);
@@ -323,7 +339,7 @@ export function torrentVerification(
       ),
     );
     if (Result.isFailure(observed)) {
-      if (!committed && missingPath(observed.failure) && (await storedFile(journal.previousRoot))) {
+      if (!committed && missingPath(observed.failure) && existsSync(journal.previousRoot)) {
         return;
       }
       return { paths: [root], reason: interruptedFileReasons.unavailable };
@@ -547,6 +563,9 @@ export function torrentVerification(
       return entry;
     }
     return checkedOperation(entry, async () => {
+      if (!entry.storageClaimed) {
+        return problem(409, { detail: "Locate the files of this torrent before repairing it" });
+      }
       if (entry.readOnly) {
         await stop(entry);
         const separated = await detachShared(entry);
@@ -580,9 +599,10 @@ export function torrentVerification(
       if (key instanceof ElysiaStatus) {
         return key;
       }
-      if (reserved.has(key)) {
+      const owner = reserved.get(key);
+      if (owner) {
         return problem(409, {
-          detail: "These files are already used by another torrent. Choose another folder.",
+          detail: `These files are already used by another torrent: ${torrentLabel(owner.detail)}. Choose another folder.`,
         });
       }
     }
@@ -618,19 +638,68 @@ export function torrentVerification(
     return location.success;
   }
 
-  /** Checks the location again once stopped; a refused or failed check restarts the torrent. */
-  async function recheckLocation(entry: Entry, path: string) {
-    await using restart = new AsyncDisposableStack();
-    restart.defer(async () => {
-      if (!(entry.paused || entry.queued || entry.detail.storageIssue)) {
-        await startTorrent(entry);
-      }
+  function locationPoint(entry: Entry) {
+    const { detail } = entry;
+    const claim = {
+      completion: entry.completion,
+      finalRoot: entry.finalRoot,
+      readOnly: entry.readOnly,
+      storageClaimed: entry.storageClaimed,
+      storageFiles: entry.storageFiles,
+      storageRoot: entry.storageRoot,
+      validateRetained: entry.validateRetained,
+    };
+    const shown = structuredClone({
+      completedAt: detail.completedAt,
+      downloaded: detail.downloaded,
+      error: detail.error,
+      eta: detail.eta,
+      files: detail.files,
+      finalPath: detail.finalPath,
+      moveError: detail.moveError,
+      pieceMap: detail.pieceMap,
+      pieces: detail.pieces,
+      progress: detail.progress,
+      savePath: detail.savePath,
+      storageIssue: detail.storageIssue,
+      verifiedPieces: detail.verifiedPieces,
     });
+    return () => {
+      entry.locating = false;
+      Object.assign(entry, claim);
+      Object.assign(detail, shown);
+      save(entry);
+    };
+  }
+
+  async function verifyLocation(entry: Entry, path: string, root: StorageIdentity) {
+    using rollback = new DisposableStack();
+    rollback.defer(locationPoint(entry));
     const checked = assertLocation(entry, path);
     if (checked instanceof ElysiaStatus) {
       return checked;
     }
-    restart.move();
+    save(entry);
+    entry.locating = true;
+    const { completion } = entry;
+    entry.completion = "announced";
+    entry.detail.finalPath = null;
+    entry.detail.moveError = null;
+    entry.finalRoot = null;
+    entry.detail.savePath = path;
+    entry.storageRoot = root;
+    entry.storageFiles = [];
+    entry.storageClaimed = true;
+    entry.validateRetained = false;
+    const verified = await verifyData(entry);
+    if (verified instanceof ElysiaStatus) {
+      return verified;
+    }
+    if (!verifiedSelection(entry)) {
+      entry.completion = completion;
+    }
+    rollback.move();
+    entry.locating = false;
   }
 
   function locate(id: string, downloadPath: string) {
@@ -648,23 +717,7 @@ export function torrentVerification(
         return root;
       }
       await stop(entry);
-      const checked = await recheckLocation(entry, path);
-      if (checked instanceof ElysiaStatus) {
-        return checked;
-      }
-      entry.detail.savePath = path;
-      entry.storageRoot = root;
-      entry.storageFiles = [];
-      entry.storageClaimed = true;
-      entry.detail.finalPath = null;
-      entry.detail.moveError = null;
-      entry.finalRoot = null;
-      const { completion } = entry;
-      entry.completion = "announced";
-      const verified = await verifyData(entry);
-      if (verified instanceof ElysiaStatus || !verifiedSelection(entry)) {
-        entry.completion = completion;
-      }
+      const verified = await verifyLocation(entry, path, root);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }

@@ -38,7 +38,8 @@ async function finalFolderProblem(entry: Entry, finalPath: string) {
   }
   const folder = existingFolder(finalPath);
   const { dev } = statSync(folder);
-  if (entry.finalRoot && dev !== entry.finalRoot.dev) {
+  const linked = lstatSync(finalPath, { throwIfNoEntry: false })?.isSymbolicLink();
+  if (entry.finalRoot && (linked || dev !== entry.finalRoot.dev)) {
     await storageRoot(finalPath, entry.finalRoot);
   }
   const { files, id, savePath } = entry.detail;
