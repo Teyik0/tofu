@@ -1,0 +1,39 @@
+name: Affected tests
+
+on:
+  push:
+    branches: [ci/linked-merge]
+
+concurrency:
+  group: affected-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  affected:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, name: 81 final win, ref: d0b1a3d935fd01c1a21ed8ab73242451fc8b41d5, tests: "tests/library/bulk.test.ts tests/torrents/ownership.test.ts tests/torrents/verification-limits.test.ts" }
+    name: ${{ matrix.name }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run setup
+      - run: bun run codegen
+      - run: bun test --parallel=2 --isolate --max-concurrency 2 --timeout 60000 ${{ matrix.tests }}
