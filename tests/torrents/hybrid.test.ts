@@ -29,8 +29,10 @@ const pieceLength = 16_384;
 const missingLayers =
   "The BitTorrent v2 piece layers of this hybrid torrent are missing. Tofu is asking peers for them. Its files and progress stay as they are until then.";
 const v2Hash = /&xt=urn:btmh:[0-9a-f]+/u;
+const peerAddress = /&x\.pe=[^&]+/u;
 const v1Hash = /xt=urn:btih:[0-9a-f]+&/u;
 const onlyV1Hash = ({ magnet }: Source) => magnet.replace(v2Hash, "");
+const withoutPeers = ({ magnet }: Source) => magnet.replace(peerAddress, "");
 const onlyV2Hash = ({ magnet }: Source) => magnet.replace(v1Hash, "");
 
 async function add({ client }: Server, input: string | File) {
@@ -59,6 +61,7 @@ test.each([
   ["a .torrent file", folder, {}, ({ file }: Source) => file],
   ["a magnet link", folder, {}, ({ magnet }: Source) => magnet],
   ["a magnet link with only its v1 hash", folder, {}, onlyV1Hash],
+  ["a magnet link whose only peer is added by hand", folder, {}, withoutPeers],
   [
     "a .torrent file with a single file",
     { "Film.mkv": 100_000 },
@@ -73,7 +76,7 @@ test.each([
     await using app = await application();
     let server = await app.start();
     expect(success(await add(server, input(source)))).toEqual({ id });
-    await server.client.torrents({ id }).peers.post({ peer: address });
+    success(await server.client.torrents({ id }).peers.post({ peer: address }));
     const torrent = await seeds(server, id);
     const { files: paths } = success(await server.client.torrents({ id }).host.get());
     expect(paths.map(({ path }) => path)).toEqual(files.map(({ path }) => path));
