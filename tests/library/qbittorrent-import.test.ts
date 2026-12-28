@@ -6,7 +6,12 @@ import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { versionedPeer } from "../helpers/hybrid-peer";
 import type { SavedTorrent } from "../helpers/qbittorrent";
-import { completedSeconds, resumeDatabase, resumeFolder } from "../helpers/qbittorrent";
+import {
+  completedSeconds,
+  resumeDatabase,
+  resumeFolder,
+  runningProgram,
+} from "../helpers/qbittorrent";
 import { torrentFiles } from "../helpers/torrent-files";
 
 const pieceLength = 16_384;
@@ -99,10 +104,14 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
       "qBt-shareLimitAction": "Remove",
       "qBt-tags": ["été", "4K"],
     }),
-    saved(renamed, { mapped_files: ["Films/New name.mkv"], "qBt-name": "My name" }),
-    saved(touched),
+    saved(renamed, {
+      mapped_files: ["Films/New name.mkv"],
+      "qBt-category": "anime",
+      "qBt-name": "My name",
+    }),
+    saved(touched, { "qBt-category": "films" }),
     saved(partial, { pieces }),
-    saved(short),
+    saved(short, { "qBt-category": "refused only" }),
     saved(missing),
     saved(unfinished, { mapped_files: ["Unfinished.mkv.!qB"], pieces }),
     saved(outside, { mapped_files: ["../Outside.mkv"] }),
@@ -112,6 +121,9 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
   await Bun.write(join(profile, "BT_backup", `${"b".repeat(40)}.fastresume`), "d1:ali5");
   const { client } = await app.start();
   success(await client.torrents.file.post({ file: library.file, paused: "true" }));
+  const anime = success(
+    await client.destinations.post({ downloadPath: join(app.directory, "anime"), name: "Anime" }),
+  );
   const before = [await contents(profile), await contents(media)];
 
   const preview = success(
@@ -120,7 +132,15 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
       replacements: [{ from: "/downloads/", to: media }],
     }),
   );
-  expect(preview).toMatchObject({ missingFolders: [], storage: "folder", unreadable: 1 });
+  expect(preview).toMatchObject({
+    categories: [
+      { destinationId: null, folder: media.replaceAll("\\", "/"), name: "films" },
+      { destinationId: anime.id, folder: anime.downloadPath, name: "Anime" },
+    ],
+    missingFolders: [],
+    storage: "folder",
+    unreadable: 1,
+  });
   expect(preview.torrents.map(({ id, verdict }) => [id, verdict])).toEqual([
     [complete.id, "accepted"],
     [renamed.id, "accepted"],
@@ -214,4 +234,19 @@ test("a preview of a folder without qBittorrent data is refused", async () => {
     replacements: [],
   });
   expect(refused.status).toBe(404);
+});
+
+test("a preview says whether qBittorrent is open", async () => {
+  const source = await sources(["Complete.mkv"]);
+  await using app = await application();
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [saved(source("Complete.mkv"))]);
+  const { client } = await app.start();
+  const running = async () =>
+    success(await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }))
+      .running;
+  expect(await running()).toBe(false);
+  await using open = await runningProgram(app.directory, "qbittorrent");
+  expect(open.exitCode).toBeNull();
+  expect(await running()).toBe(true);
 });

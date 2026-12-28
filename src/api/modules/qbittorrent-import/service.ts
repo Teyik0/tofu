@@ -3,12 +3,19 @@ import { stat } from "node:fs/promises";
 import { Context, Effect, Layer, Result } from "effect";
 import { problem } from "elysia";
 
+import type { Destination } from "../destinations/model";
 import { TorrentClient } from "../torrents/service";
 import type { ImportPlan } from "./helpers/plan";
 import { planImport } from "./helpers/plan";
 import { resumedTorrent } from "./helpers/resume";
+import { qbittorrentRuns } from "./helpers/running";
 import { readStorage } from "./helpers/storages";
-import type { ImportPreview, QbittorrentImportInput } from "./model";
+import type {
+  ImportPreview,
+  ImportPreviewCategory,
+  ImportPreviewTorrent,
+  QbittorrentImportInput,
+} from "./model";
 
 export class QbittorrentImport extends Context.Service<
   QbittorrentImport,
@@ -39,6 +46,26 @@ function claimOnce(plans: ImportPlan[]) {
   });
 }
 
+function categoriesOf(previews: ImportPreviewTorrent[], destinations: Destination[]) {
+  const wanted = Map.groupBy(
+    previews.filter(({ category, verdict }) => category !== null && verdict !== "refused"),
+    ({ category }) => category ?? "",
+  );
+  return [...wanted].map(([name, torrents]): ImportPreviewCategory => {
+    const [[folder] = [""]] = [...Map.groupBy(torrents, ({ savePath }) => savePath)].sort(
+      ([, first], [, second]) => second.length - first.length,
+    );
+    const existing = destinations.find(
+      (destination) => destination.name.toLowerCase() === name.toLowerCase(),
+    );
+    return {
+      destinationId: existing?.id ?? null,
+      folder: existing?.downloadPath ?? folder,
+      name: existing?.name ?? name,
+    };
+  });
+}
+
 const make = Effect.gen(function* () {
   const torrents = yield* TorrentClient;
 
@@ -57,7 +84,8 @@ const make = Effect.gen(function* () {
       });
     }
     const { sources, storage } = read.success;
-    const known = new Set(torrents.snapshot(null, false).torrents.map(({ id }) => id));
+    const library = torrents.snapshot(null, false);
+    const known = new Set(library.torrents.map(({ id }) => id));
     const plans = yield* Effect.forEach(
       sources,
       (source) =>
@@ -85,8 +113,10 @@ const make = Effect.gen(function* () {
       { concurrency: torrentsReadAtOnce },
     );
     return {
+      categories: categoriesOf(previews, library.destinations),
       folder: read.success.folder,
       missingFolders: missing.flat(),
+      running: yield* qbittorrentRuns(),
       storage,
       torrents: previews,
       unreadable: plans.length - readable.length,
