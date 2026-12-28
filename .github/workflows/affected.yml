@@ -1,0 +1,40 @@
+name: Affected tests
+
+on:
+  push:
+    branches: [ci/engine-scale]
+
+concurrency:
+  group: affected-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  affected:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, name: 72 merged, ref: 74f4b60f27488a638a00e6d1841cbb0febc66567, tests: "tests/library tests/torrents" }
+          - { runner: windows-latest, name: 72 merged win, ref: 74f4b60f27488a638a00e6d1841cbb0febc66567, tests: "tests/torrents/ownership.test.ts tests/torrents/file-names.test.ts tests/torrents/readded.test.ts tests/torrents/linked-folder.test.ts tests/library/removal.test.ts" }
+    name: ${{ matrix.name }} (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run setup
+      - run: bun run codegen
+      - run: bun test --parallel=2 --isolate --max-concurrency 2 --timeout 60000 ${{ matrix.tests }}
