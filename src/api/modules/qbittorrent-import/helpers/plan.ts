@@ -10,6 +10,7 @@ import { invalidMetainfo, parseMetainfo } from "../../torrents/helpers/metainfo"
 import { storagePath } from "../../torrents/helpers/storage-paths";
 import type { ImportPreviewTorrent, QbittorrentImportInput } from "../model";
 import type { ResumedTorrent } from "./resume";
+import { everyPiece } from "./resume";
 
 type Replacement = QbittorrentImportInput["replacements"][number];
 
@@ -137,14 +138,17 @@ function refusedFiles(states: FileState[], complete: boolean) {
   );
 }
 
-function checkedFirst(torrent: ResumedTorrent, files: PlannedFile[], states: FileState[]) {
-  if (!torrent.everyPiece) {
+function checkedFirst(
+  { completedAt }: ResumedTorrent,
+  files: PlannedFile[],
+  { complete, states }: { complete: boolean; states: FileState[] },
+) {
+  if (!complete) {
     return "The download is not finished: its files are checked first.";
   }
   if (files.some(({ priority }) => priority === "skip")) {
     return "Some files were skipped: the others are checked first.";
   }
-  const { completedAt } = torrent;
   if (completedAt === null) {
     return "qBittorrent did not record when this download finished: its files are checked first.";
   }
@@ -220,11 +224,12 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
     (file) => Effect.promise(() => fileState(savePath, file)),
     { concurrency: 16 },
   );
-  const problem = refusedFiles(states, torrent.everyPiece);
+  const complete = everyPiece(torrent, parsed.success.pieces?.length ?? 0);
+  const problem = refusedFiles(states, complete);
   if (problem) {
     return refused(problem.reason, problem.paths);
   }
-  const reason = checkedFirst(torrent, plan.files, states);
+  const reason = checkedFirst(torrent, plan.files, { complete, states });
   plan.preview.reason = reason;
   plan.preview.verdict = reason === null ? "accepted" : "checked";
   return plan;
