@@ -11,8 +11,10 @@ import {
   advanceClock,
   commitDurability,
   controlMoves,
+  defaultMove,
   interruptedMove,
   moveServer,
+  settledJournals,
 } from "../helpers/interrupted-move";
 import { forgetMoveFolders, journalStatuses } from "../helpers/journal-recovery";
 import { peer } from "../helpers/peer";
@@ -211,11 +213,6 @@ test("a copy damaged after the commit never replaces the original", async () => 
   expect(journalStatuses(app.directory)).toEqual(["pending"]);
 }, 60_000);
 
-const defaultMove = async ({ client }: Server, downloadPath: string) =>
-  await client
-    .destinations({ id: "default" })
-    .put({ downloadPath, moveFiles: true, name: "Downloads" });
-
 const inspected = async ({ client }: Server, { id }: Peer) =>
   await waitFor(
     async () => success(await client.torrents({ id }).get()),
@@ -233,7 +230,7 @@ test.each(filesystems)(
     const first = join(app.directory, "first");
     const second = join(app.directory, "second");
     await controlMoves(app, [...controls, "before-commit"]);
-    await Promise.allSettled([defaultMove(server, first), server.child.exited]);
+    await Promise.allSettled([defaultMove(server.client, first), server.child.exited]);
     await server.stop();
     await controlMoves(app, []);
     const original = join(app.downloadPath, source.filename);
@@ -242,18 +239,14 @@ test.each(filesystems)(
     await rename(first, `${first}-away`);
     server = await app.start();
     await moved(server, source);
-    success(await defaultMove(server, second));
+    success(await defaultMove(server.client, second));
     await expectContent(join(second, source.filename), source.bytes);
     expect(existsSync(original)).toBe(false);
     expect(journalStatuses(app.directory)).toEqual(["pending", "done"]);
     await moved(server, source);
 
     await rename(`${first}-away`, first);
-    await advanceClock(app, 2);
-    await waitFor(
-      () => journalStatuses(app.directory),
-      ([status]) => status !== "pending",
-    );
+    await settledJournals(app);
     expect(await names(first)).toEqual([]);
     await expectContent(join(second, source.filename), source.bytes);
     expect((await inspected(server, source)).status).toBe("seeding");
@@ -279,7 +272,7 @@ test.each([
     );
     const target = join(app.directory, "drive");
     await controlMoves(app, ["copy", "before-commit"]);
-    await Promise.allSettled([defaultMove(server, target), server.child.exited]);
+    await Promise.allSettled([defaultMove(server.client, target), server.child.exited]);
     await server.stop();
     await controlMoves(app, []);
     if (!withFolders) {
@@ -295,11 +288,7 @@ test.each([
     expect(journalStatuses(app.directory)).toEqual(["pending"]);
 
     await rename(`${target}-away`, target);
-    await advanceClock(app, 4);
-    await waitFor(
-      () => journalStatuses(app.directory),
-      ([status]) => status === "failed",
-    );
+    expect(await settledJournals(app)).toEqual(["failed"]);
     expect(await names(target)).toEqual([]);
     expect((await inspected(server, source)).status).toBe("seeding");
     await expectContent(join(app.downloadPath, source.filename), source.bytes);
@@ -315,7 +304,7 @@ test("copies stay on a returned drive while the torrent has lost its original", 
   await inspected(server, source);
   const library = join(app.directory, "library");
   await controlMoves(app, ["copy", "before-commit"]);
-  await Promise.allSettled([defaultMove(server, library), server.child.exited]);
+  await Promise.allSettled([defaultMove(server.client, library), server.child.exited]);
   await server.stop();
   await controlMoves(app, []);
   const original = join(app.downloadPath, source.filename);
@@ -333,11 +322,7 @@ test("copies stay on a returned drive while the torrent has lost its original", 
 
   await rename(`${original}.away`, original);
   success(await repaired(server, source));
-  await advanceClock(app, 2);
-  await waitFor(
-    () => journalStatuses(app.directory),
-    ([status]) => status === "failed",
-  );
+  expect(await settledJournals(app)).toEqual(["failed"]);
   expect(await names(library)).toEqual([]);
   await expectContent(original, source.bytes);
 }, 60_000);
@@ -446,10 +431,7 @@ test("a finished download moves to its new final folder while the previous one i
   await rename(`${library}-away`, library);
   server = await app.start();
   await moved(server, source);
-  await waitFor(
-    () => journalStatuses(app.directory),
-    (statuses) => !statuses.includes("pending"),
-  );
+  await settledJournals(app);
   await expectContent(join(elsewhere, source.filename), source.bytes);
   expect(existsSync(target)).toBe(false);
   expect(await names(library)).toEqual([]);

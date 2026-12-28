@@ -16,7 +16,7 @@ function requested(control: MoveControl) {
 }
 
 const isStaged = (path: unknown) => String(path).includes(".tofu-move-");
-const { link, realpath, rename, rmdir } = fs;
+const { link, realpath, rename, rm, rmdir } = fs;
 const { createReadStream } = files;
 const { dlopen } = ffi;
 const fullSyncCommand = 51;
@@ -108,6 +108,15 @@ mock.module("node:fs/promises", () => {
         process.exit(0);
       }
       return await rename(...args);
+    },
+    rm: async (...args: Parameters<typeof rm>) => {
+      if (!isStaged(args[0])) {
+        writeFileSync(
+          join(instance.dataDir, "flushed-before-deletion"),
+          JSON.stringify(driveFlushed),
+        );
+      }
+      await rm(...args);
     },
     rmdir: async (...args: Parameters<typeof rmdir>) => {
       await rmdir(...args);

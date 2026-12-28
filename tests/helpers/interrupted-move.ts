@@ -3,7 +3,9 @@ import { join } from "node:path";
 
 import type { application } from "./app";
 import { success } from "./assert";
+import { journalStatuses } from "./journal-recovery";
 import type { peer } from "./peer";
+import { waitFor } from "./poll";
 
 export type MoveControl =
   "after-commit" | "before-commit" | "copy" | "digest" | "hold" | "inspect" | "prune" | "reserved";
@@ -14,6 +16,8 @@ export interface CommitDurability {
 }
 
 type Application = Awaited<ReturnType<typeof application>>;
+type Server = Awaited<ReturnType<Application["start"]>>;
+type Client = Server["client"];
 
 export const moveServer = "tests/helpers/servers/interrupted-move-server.ts";
 
@@ -29,6 +33,37 @@ export async function advanceClock(app: Application, minutes: number) {
   await Bun.write(join(app.directory, "state", "clock"), String(minutes * 60_000));
 }
 
+export async function settledJournals(app: Application) {
+  let minutes = 20;
+  return await waitFor(
+    async () => {
+      await advanceClock(app, minutes);
+      minutes += 2;
+      await Bun.sleep(500);
+      return journalStatuses(app.directory);
+    },
+    (statuses) => !statuses.includes("pending"),
+    30_000,
+  );
+}
+
+export const defaultMove = async (client: Client, downloadPath: string) =>
+  await client
+    .destinations({ id: "default" })
+    .put({ downloadPath, moveFiles: true, name: "Downloads" });
+
+export async function interruptedDefaultMove(
+  app: Application,
+  { child, client, stop }: Server,
+  downloadPath: string,
+  controls: MoveControl[],
+) {
+  await controlMoves(app, controls);
+  await Promise.allSettled([defaultMove(client, downloadPath), child.exited]);
+  await stop();
+  await controlMoves(app, []);
+}
+
 export async function openDigests({ directory }: Application) {
   const digests = Bun.file(join(directory, "state", "digests"));
   return (await digests.exists()) ? Number(await digests.text()) : 0;
@@ -36,6 +71,10 @@ export async function openDigests({ directory }: Application) {
 
 export async function commitDurability({ directory }: Application): Promise<CommitDurability> {
   return await Bun.file(join(directory, "state", "commit-durability")).json();
+}
+
+export async function flushedBeforeDeletion({ directory }: Application) {
+  return await Bun.file(join(directory, "state", "flushed-before-deletion")).json();
 }
 
 export async function interruptedMove(
