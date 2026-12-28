@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { mkdir } from "node:fs/promises";
+import { copyFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 const { default: bencode } = await import(Bun.resolveSync("bencode", import.meta.dir));
@@ -84,4 +84,19 @@ export async function resumeDatabase(
     );
   }
   return db;
+}
+
+export async function runningProgram(folder: string, name: string) {
+  const path = join(folder, process.platform === "win32" ? `${name}.exe` : name);
+  await copyFile(process.execPath, path);
+  const child = Bun.spawn([path, "-e", "await Bun.sleep(60_000)"], {
+    stderr: "ignore",
+    stdout: "ignore",
+  });
+  return Object.assign(child, {
+    async [Symbol.asyncDispose]() {
+      child.kill();
+      await child.exited;
+    },
+  });
 }

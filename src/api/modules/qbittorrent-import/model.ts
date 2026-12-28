@@ -21,9 +21,17 @@ export interface ImportPreviewTorrent {
   verdict: "accepted" | "checked" | "refused";
 }
 
+export interface ImportPreviewCategory {
+  destinationId: string | null;
+  folder: string;
+  name: string;
+}
+
 export interface ImportPreview {
+  categories: ImportPreviewCategory[];
   folder: string;
   missingFolders: string[];
+  running: boolean | null;
   storage: "database" | "folder";
   torrents: ImportPreviewTorrent[];
   unreadable: number;
