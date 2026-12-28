@@ -48,11 +48,16 @@ async function download({ client }: Server, source: Peer, incompletePath: string
   success(await client.torrents.post({ paused: false, source: source.magnet }));
 }
 
-const moved = (server: Server, id: string) =>
-  waitFor(
+async function moved(server: Server, id: string) {
+  await waitFor(
     async () => await hostOf(server, id),
     ({ finalPath }) => finalPath === null,
   );
+  await waitFor(
+    async () => await detailOf(server, id),
+    ({ status }) => status !== "moving",
+  );
+}
 
 const postponed = (server: Server, id: string, reason: string) =>
   waitFor(
@@ -394,15 +399,20 @@ test("a move that meets the check of a starting torrent runs as soon as the chec
   await using app = await application({ entry: moveServer });
   const { occupied, server } = await occupiedMove(app, source);
   const heldCheck = join(app.directory, "state", "held-check");
-  const torrent = server.client.torrents({ id: source.id });
-  success(await torrent.pause.post());
+  const { settings } = server.client;
+  const queue = { enabled: true, maxActive: 0, maxDownloads: 0, maxSeeds: 0 };
+  success(await settings.patch({ queue }));
+  await waitFor(
+    async () => await detailOf(server, source.id),
+    ({ status }) => status === "queued",
+  );
   await rm(occupied);
   await controlMoves(app, ["inspect"]);
   await Bun.write(heldCheck, "");
-  const resuming = Promise.all([torrent.resume.post()]);
+  const starting = Promise.all([settings.patch({ queue: { ...queue, enabled: false } })]);
   await waitFor(
     async () => await detailOf(server, source.id),
-    ({ status }) => status !== "paused",
+    ({ status }) => status !== "queued",
   );
   await advanceClock(app, 20);
   await waitFor(
@@ -415,8 +425,8 @@ test("a move that meets the check of a starting torrent runs as soon as the chec
     ({ status }) => status === "checking",
   );
   await rm(heldCheck);
-  const [resumed] = await resuming;
-  success(resumed);
+  const [started] = await starting;
+  success(started);
   await moved(server, source.id);
   await expectContent(occupied, source.bytes);
 }, 60_000);
