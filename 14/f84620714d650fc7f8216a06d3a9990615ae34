@@ -5,6 +5,7 @@ tests/helpers/storage.ts
   s_54826580f867cf::t_1ff2770eefd449 21,24-32,35-47,49-53,55-58
   s_54826580f867cf::t_9b7d9250eb100a 2,4,22-23,33-34,48,54
   s_54826580f867cf::t_eb8c3d361b0d60 59
+  s_54826580f867cf::t_77b20bf03d41d8 3
 tests/helpers/piece-request.ts
   s_54826580f867cf::t_eba27b9018fc2c 1-68
 ---
