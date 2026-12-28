@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -7,6 +6,7 @@ import { treaty } from "@elysia/eden";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
+import { openDatabase } from "../helpers/database";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { remoteRelay } from "../helpers/remote-relay";
@@ -427,7 +427,7 @@ test("saved servers keep their threads and permissions independent when one goes
   expect(beforeResponse.status).toBe(200);
   const before = (await beforeResponse.json()) as { cursor: string };
   {
-    using database = new Database(join(desktopApp.directory, "state", "tofu.sqlite"));
+    using database = openDatabase(desktopApp.directory);
     database.exec("BEGIN IMMEDIATE");
     using transaction = new DisposableStack();
     transaction.defer(() => database.exec("ROLLBACK"));
