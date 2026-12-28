@@ -92,6 +92,7 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    entry.verifying?.abort();
     const paused = await serial(
       entry,
       async () => {
@@ -465,6 +466,7 @@ export function torrentControls(
       beginRemoval(entry, deleteFiles, operationKey);
       attempt.defer(() => failPendingRemoval(operationKey));
     }
+    entry.verifying?.abort();
     const removed = await serial(
       entry,
       async () => {

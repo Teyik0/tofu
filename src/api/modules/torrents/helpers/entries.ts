@@ -46,7 +46,7 @@ export interface Entry {
   torrent: Torrent | null;
   unwatch?: () => void;
   validateRetained?: boolean;
-  verifying?: boolean;
+  verifying?: AbortController;
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {

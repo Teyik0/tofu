@@ -5,6 +5,7 @@ import type { ReactElement, SyntheticEvent } from "react";
 import { useState } from "react";
 
 import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
+import { useBulkAction } from "../hooks/use-bulk-action";
 import type { DetailActionsProps } from "../hooks/use-detail-actions";
 import type { useTorrentLibrary } from "../hooks/use-torrent-library";
 import { torrentCount } from "../lib/bulk-report";
@@ -54,11 +55,17 @@ export function TorrentMenuItems({
   const resume = useMutation(endpoint.resume.post);
   const repair = useMutation(endpoint.repair.post);
   const reveal = useMutation(endpoint.reveal.post);
-  const verify = useMutation(endpoint.verify.post);
+  const runBulkAction = useBulkAction();
   const announce = useMutation(endpoint.announce.post);
   const queue = useMutation(endpoint.queue.post);
   const options = useMutation(endpoint.options.patch);
   const organize = useMutation(endpoint.organization.put);
+  const verify = async () => {
+    const refused = await runBulkAction({ action: "verify", ids: [torrent.id] }, [torrent]);
+    if (refused) {
+      throw new Error(refused.failures[0]?.detail ?? refused.message);
+    }
+  };
   const stopped = torrent.status === "paused" || torrent.status === "error";
   const transfer = torrent.storageIssue ? repair : stopped ? resume : pause;
   const copyMagnet = async () => {
@@ -154,7 +161,7 @@ export function TorrentMenuItems({
       <DropdownMenuGroup>
         <DropdownMenuItem
           disabled={busy || torrent.fileCount === 0}
-          onClick={() => void act(torrent.id, () => verify.mutateAsync())}
+          onClick={() => void act(torrent.id, verify)}
         >
           <Icon name="shield" />
           Verify files

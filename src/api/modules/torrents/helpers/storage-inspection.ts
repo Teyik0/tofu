@@ -16,19 +16,33 @@ import type { TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
 
-/** Resolves when a checking torrent is ready, closes, or exceeds the verification timeout. */
-function verificationOutcome(torrent: Torrent) {
+function verificationOutcome(
+  torrent: Torrent,
+  interruption: AbortSignal | undefined,
+  progress: () => unknown[],
+) {
   return new Promise<"ready" | "timeout" | "closed">((resolve, reject) => {
+    let previous = progress();
+    let idleTicks = 0;
     const cleanup = () => {
-      clearTimeout(timeout);
+      clearInterval(timer);
+      interruption?.removeEventListener("abort", closed);
       torrent.off("error", failed);
       torrent.off("ready", ready);
       torrent.off("close", closed);
     };
-    const timeout = setTimeout(() => {
-      cleanup();
-      resolve("timeout");
-    }, 60_000);
+    const timer = setInterval(() => {
+      const current = progress();
+      const idle =
+        current.length === previous.length &&
+        current.every((value, index) => value === previous[index]);
+      previous = current;
+      idleTicks = idle ? idleTicks + 1 : 0;
+      if (idleTicks === 120) {
+        cleanup();
+        resolve("timeout");
+      }
+    }, 500);
     const ready = () => {
       cleanup();
       resolve("ready");
@@ -44,6 +58,10 @@ function verificationOutcome(torrent: Torrent) {
     torrent.once("ready", ready);
     torrent.once("error", failed);
     torrent.once("close", closed);
+    interruption?.addEventListener("abort", closed);
+    if (interruption?.aborted) {
+      closed();
+    }
   });
 }
 
@@ -157,17 +175,32 @@ export function storageInspection(
     }
   });
 
+  function interruptedProblem() {
+    return problem(409, { detail: "Verification stopped before completion" });
+  }
+
+  function progressOfEveryCheck() {
+    return [...state.entries.values()].flatMap(({ torrent }) =>
+      torrent && !torrent.ready ? [torrent.progress, torrent.pieces] : [],
+    );
+  }
+
   /** Hashes the checking torrent, then records the identity of every verified file. */
   const awaitVerification = Effect.fnUntraced(function* (entry: Entry, torrent: Torrent) {
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => verificationOutcome(torrent),
+      try: () => verificationOutcome(torrent, entry.verifying?.signal, progressOfEveryCheck),
     });
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
-      return outcome === "timeout"
-        ? problem(408, { detail: "Verification exceeded the 60-second timeout" })
-        : problem(409, { detail: "Verification stopped before completion" });
+      const { downloaded, length } = entry.detail;
+      entry.detail.progress = downloaded === null || length === 0 ? null : downloaded / length;
+      if (outcome === "closed") {
+        return interruptedProblem();
+      }
+      return problem(408, {
+        detail: "Verification stopped after 60 seconds without progress",
+      });
     }
     buildDetail(entry);
     entry.storageFiles = [];
@@ -215,6 +248,9 @@ export function storageInspection(
       return preflight.success;
     }
     await stop(entry);
+    if (entry.verifying?.signal.aborted) {
+      return interruptedProblem();
+    }
     const client = startableClient();
     if (client) {
       await attachTorrent(entry, client, true);
@@ -269,7 +305,18 @@ export function storageInspection(
     return expected;
   }
 
-  /** Accepts a new device identity for the same canonical folder once its retained data verifies. */
+  function liftStorageIssue({ detail, validateRetained }: Entry, expected: Map<string, number>) {
+    for (const file of detail.files) {
+      const retained = expected.get(file.path) ?? file.downloaded ?? 0;
+      file.downloaded = validateRetained ? 0 : retained;
+      file.progress = file.length ? file.downloaded / file.length : 1;
+    }
+    detail.downloaded = detail.files.reduce((sum, file) => sum + (file.downloaded ?? 0), 0);
+    detail.progress = detail.length ? detail.downloaded / detail.length : 0;
+    detail.storageIssue = null;
+    detail.error = null;
+  }
+
   async function recoverStorage(entry: Entry, root: StorageIdentity) {
     const previous = entry.storageRoot;
     if (
@@ -287,41 +334,20 @@ export function storageInspection(
     if (expected === false || expected instanceof ElysiaStatus) {
       return expected;
     }
-    const { verifying } = entry;
-    entry.verifying = true;
-    using verification = new DisposableStack();
-    verification.defer(() => {
-      entry.verifying = verifying;
-    });
     await stop(entry);
+    const { detail } = entry;
     entry.storageRoot = root;
     entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, dev: root.dev }));
-    // Hash existing pieces with networking paused before accepting the new device identity.
-    const verified = await verifyData(entry);
-    if (verified instanceof ElysiaStatus) {
-      return verified;
+    if (detail.storageIssue) {
+      liftStorageIssue(entry, expected);
     }
-    const invalid = entry.detail.files.filter(
-      (file) => (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
-    );
-    if (invalid.length) {
-      await blockStorage(entry, {
-        detectedAt: Date.now(),
-        kind: "modified-files",
-        message:
-          "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
-        paths: invalid.map((file) => file.path),
-      });
-    } else {
-      entry.detail.storageIssue = null;
-      entry.detail.error = null;
-      logOperation("info", {
-        component: "storage",
-        context: { previous, root, savePath: entry.detail.savePath, torrentId: entry.detail.id },
-        dataDir: engineOptions.dataDir,
-        operation: "recovered",
-      });
-    }
+    save(entry);
+    logOperation("info", {
+      component: "storage",
+      context: { previous, root, savePath: detail.savePath, torrentId: detail.id },
+      dataDir: engineOptions.dataDir,
+      operation: "recovered",
+    });
     return true;
   }
 

@@ -364,6 +364,7 @@ export async function openTorrentEngine(
       return;
     }
     state.closed = true;
+    transfers.interruptVerifications();
     clearInterval(state.timer);
     for (const entry of state.entries.values()) {
       summarizeTorrent(entry);
