@@ -1,0 +1,29 @@
+tests/helpers/database.ts
+  s_f37e331b4d60b9::t_b7ce003f49219f 1-8
+tests/remote/threads.test.ts
+  s_f37e331b4d60b9::t_b7ce003f49219f 9,430
+tests/helpers/double-claim.ts
+  s_f37e331b4d60b9::t_b7ce003f49219f 3,15,53,67,72
+tests/helpers/journal-recovery.ts
+  s_f37e331b4d60b9::t_b7ce003f49219f 1,7,10,63,72,87,92,123
+  s_f37e331b4d60b9::t_57b39a136fc7a5 80
+tests/torrents/completion.test.ts
+  s_f37e331b4d60b9::t_57b39a136fc7a5 66,91
+  s_f37e331b4d60b9::t_78444511f94849 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1bbfe26bce323a65186ca1ab9ef1e9c28c3befdf",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
