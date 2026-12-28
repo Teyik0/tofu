@@ -103,7 +103,7 @@ function DownloaderDialog({
           </DialogDescription>
         </DialogHeader>
         {credentials ? (
-          <div className="flex flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-3">
             <OptionSelect
               ariaLabel="Address the application connects to"
               className="w-full"
@@ -115,7 +115,7 @@ function DownloaderDialog({
               }))}
               value={address}
             />
-            <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-4 gap-y-1.5 text-[12px]">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 text-[12px]">
               {settings.map(([name, value]) => (
                 <div className="contents" key={name}>
                   <dt className="text-muted-foreground">{name}</dt>
@@ -130,10 +130,10 @@ function DownloaderDialog({
               revoke this connection.
             </p>
             <p className={muted}>
-              <strong>From Docker or another computer:</strong> 127.0.0.1 does not reach Tofu there.
-              Turn on local network sharing above and choose this server&apos;s network address with
-              SSL. The application must trust Tofu&apos;s certificate, or have certificate
-              validation disabled for local addresses.
+              <strong>From Docker or another computer:</strong> 127.0.0.1 does not reach Tofu there,
+              and host.docker.internal is refused. Turn on local network sharing above and choose
+              this server&apos;s network address with SSL. The application must trust Tofu&apos;s
+              certificate, or have certificate validation disabled for local addresses.
             </p>
             <p className={muted}>
               <strong>Folders:</strong> the application must be able to open Tofu&apos;s download
