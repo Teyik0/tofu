@@ -1,8 +1,6 @@
-import { Database } from "bun:sqlite";
-import { join } from "node:path";
-
 import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
 import type { TorrentDetail } from "../../src/api/modules/torrents/helpers/types";
+import { openDatabase } from "./database";
 
 interface TorrentRow {
   id: string;
@@ -10,13 +8,11 @@ interface TorrentRow {
   value: string;
 }
 
-const databaseOf = (directory: string) => new Database(join(directory, "state", "tofu.sqlite"));
-
 const refusal = (path: string) =>
   `The file ${path} is already used by another torrent. Choose another folder.`;
 
 export function storedTorrent(directory: string, id: string) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   const row = database
     .query<TorrentRow, [string]>("SELECT id, metadata, value FROM torrents WHERE id = ?")
     .get(id);
@@ -54,7 +50,7 @@ export function addAgainAsVersion060(
     owner.storageClaimed = false;
     owner.detail.error = refusal(path);
   }
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   database.transaction(() => {
     database
       .query("INSERT INTO torrents (id, metadata, value) VALUES (?, ?, ?)")
@@ -68,12 +64,12 @@ export function addAgainAsVersion060(
 export function changeStored(directory: string, id: string, change: (entry: StoredEntry) => void) {
   const entry = JSON.parse(storedTorrent(directory, id).value) as StoredEntry;
   change(entry);
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   database.query("UPDATE torrents SET value = ? WHERE id = ?").run(JSON.stringify(entry), id);
 }
 
 export function torrentUpdates(directory: string, allowed: boolean) {
-  using database = databaseOf(directory);
+  using database = openDatabase(directory);
   database.run(
     allowed
       ? "DROP TRIGGER refuse_torrents"
