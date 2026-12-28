@@ -184,7 +184,7 @@ async function check() {
   const owner = (await stat(directory)).uid;
   await start(folders, [
     ...accounts,
-    ...["--volume", `${films}:/config/my films:ro`, "--volume", `${music}:/config/music`],
+    ...["--volume", `${films}:/config/my films [4K]:ro`, "--volume", `${music}:/config/music`],
   ]);
   for (const kept of mounted.flatMap((folder) => [folder, join(folder, "file")])) {
     // biome-ignore lint/performance/noAwaitInLoops: Each owner is compared on its own.
