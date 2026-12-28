@@ -65,8 +65,8 @@ export const route = defineRoute("/settings")
 
     return (
       <div className="@container/settings flex h-svh min-h-0 min-w-0 flex-col overflow-hidden md:h-[calc(100svh-16px)]">
-        <header className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-3.5 max-md:px-3">
-          <SidebarToggle className="md:hidden" />
+        <header className="flex min-h-[72px] shrink-0 items-center gap-3 px-5 pt-4 pb-3.5 max-md:px-3">
+          <SidebarToggle />
           <h1 className="min-w-0 flex-1 truncate text-[21px]/[1.15] font-bold tracking-[-0.03em]">
             Settings
           </h1>

@@ -7,6 +7,7 @@ import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
 
 import { PROTOCOL_MAJOR } from "../../../../lib/protocol";
+import { torrentReplica } from "../../../../lib/torrent-replica";
 import { instance } from "../../../lib/instance";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { accessRoutesPlugin } from "../../access";
@@ -484,11 +485,12 @@ export class RemoteThreads extends EventEmitter {
           fetch: { signal: AbortSignal.timeout(2000) },
         });
       });
+      const replica = torrentReplica();
       const client = createSyncClient({
         createWebSocket: (url, socketHeaders) =>
           new NativeWebSocket(url, { headers: Object.fromEntries(socketHeaders) }),
         fetch: { redirect: "error" },
-        headers,
+        headers: () => ({ ...headers, ...replica.headers() }),
         url: origin,
       });
       resources.defer(client.close);
@@ -551,7 +553,10 @@ export class RemoteThreads extends EventEmitter {
               completed.resolve(problem(409, { detail: "The response belongs to another server" }));
               return;
             }
-            const snapshot = project(data.viewer.capabilities, data);
+            const snapshot = project(data.viewer.capabilities, {
+              ...data,
+              torrents: replica.apply(data),
+            });
             const projection = JSON.stringify(snapshot);
             if (projection === previous && this.#states.get(serverId)?.connection === "ready") {
               return;

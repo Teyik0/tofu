@@ -7,7 +7,6 @@ import type { AniListState } from "../../api/modules/anilist/helpers/types";
 import { ActionTooltip } from "../../components/action-tooltip";
 import { AniListIcon } from "../../components/anilist/icon";
 import { aniListStatusLabel, aniListStatusLabels } from "../../components/anilist/status";
-import { SidebarToggle } from "../../components/sidebar-toggle";
 import { Button } from "../../components/ui/button";
 import {
   DropdownMenu,
@@ -22,7 +21,7 @@ import { useRefresh } from "../../lib/navigation";
 import { genreMenuClass } from "./-browse-filters";
 
 export const pageHeaderClass =
-  "mx-auto mt-0 mb-5 flex h-auto min-h-20 w-full max-w-[1140px] shrink-0 items-center justify-between gap-4 bg-background px-6 pt-5 pb-0 max-[851px]:px-5 max-[561px]:mb-[22px] max-[561px]:flex-wrap max-[561px]:gap-2.5";
+  "mx-auto mt-0 mb-5 flex h-auto min-h-[58px] w-full max-w-[1140px] shrink-0 items-center justify-between gap-4 bg-background px-6 pt-4 pb-0 max-[851px]:px-5 max-[561px]:mb-[22px] max-[561px]:flex-wrap max-[561px]:gap-2.5";
 export const pageBodyClass =
   "m-auto flex max-w-[1140px] flex-col gap-[30px] px-6 pt-0 pb-9 max-[851px]:px-5 max-[851px]:pb-[25px]";
 const navigationLinkClass =
@@ -56,8 +55,7 @@ export function AniListHeader({
       <h1 className="sr-only">
         {path === "/anilist" ? "AniList library" : "AniList notifications"}
       </h1>
-      <div className="flex min-w-0 items-center gap-3 max-[561px]:w-full [&>svg]:size-[30px] [&>svg]:shrink-0">
-        <SidebarToggle className="md:hidden" />
+      <div className="flex min-w-0 items-center gap-3 pl-10 max-[561px]:w-full @min-[1230px]/anilist:pl-0 [&>svg]:size-[30px] [&>svg]:shrink-0">
         <AniListIcon />
         <nav
           aria-label="AniList pages"

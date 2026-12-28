@@ -13,6 +13,7 @@ import { canonicalPath, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageRoot } from "./storage";
@@ -238,8 +239,11 @@ export function torrentAdd(
     if (key instanceof ElysiaStatus) {
       return key;
     }
-    if (reserved.has(key)) {
-      return problem(409, { detail: "These files are already used by another torrent" });
+    const owner = reserved.get(key);
+    if (owner) {
+      return problem(409, {
+        detail: `These files are already used by another torrent: ${torrentLabel(owner.detail)}`,
+      });
     }
     return path;
   }
@@ -384,7 +388,7 @@ export function torrentAdd(
         .where(eq(operationReceipts.id, options.operationKey))
         .run();
     }
-    const queued = await reconcileQueue();
+    const queued = await reconcileQueue(id);
     if (queued instanceof ElysiaStatus) {
       return queued;
     }

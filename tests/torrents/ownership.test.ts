@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, rename, rm, symlink } from "node:fs/promises";
+import { mkdir, rename, rm, symlink, watch } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -64,6 +64,62 @@ test("only one of several torrents located in the same folder at once owns their
     expect(error).toMatchObject(claimedByAnotherTorrent);
   }
 });
+
+async function locateDuringMove(client: Client, id: string, library: string) {
+  for await (const { filename } of watch(library)) {
+    if (filename?.startsWith(".tofu-move-")) {
+      return await client.torrents({ id }).locate.post({ downloadPath: library });
+    }
+  }
+  throw new Error("The move must create its staging folder");
+}
+
+const sharedNames = [
+  ["Shared.mkv", "Shared.mkv"],
+  ...(process.platform === "linux" ? [] : [["Film.mkv", "film.mkv"]]),
+];
+
+test.each(sharedNames)(
+  "a torrent cannot be located on the file that another one is being moved to (%s, %s)",
+  async (...names) => {
+    const [moving, locating] = await torrentFiles(names, 96 * 1024 * 1024);
+    if (!(moving && locating)) {
+      throw new Error("The fixture engine created no torrent");
+    }
+    await using app = await application();
+    const { client } = await app.start();
+    const library = join(app.directory, "library");
+    await addPaused(client, moving);
+    await Bun.write(join(app.downloadPath, moving.name), moving.bytes);
+    success(
+      await client.torrents({ id: moving.id }).locate.post({ downloadPath: app.downloadPath }),
+    );
+    success(
+      await client.torrents.file.post({
+        downloadPath: join(app.directory, "staging"),
+        file: locating.file,
+        paused: "true",
+      }),
+    );
+    const category = success(
+      await client.destinations.post({ downloadPath: library, name: "Library" }),
+    );
+    const results = await Promise.all([
+      locateDuringMove(client, locating.id, library),
+      client
+        .torrents({ id: moving.id })
+        .organization.put({ autoManaged: true, categoryId: category.id, tags: [] }),
+    ]);
+    const hosts = await Promise.all(
+      [moving, locating].map(({ id }) => client.torrents({ id }).host.get()),
+    );
+    expect(hosts.filter((host) => success(host).savePath === library)).toHaveLength(1);
+    const refused = results.filter(({ status }) => status !== 200);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.error).toMatchObject(claimedByAnotherTorrent);
+  },
+  60_000,
+);
 
 test("a claimed file stays refused to other torrents by add, locate, move and rename, before and after a restart", async () => {
   const owner = await torrentFile("Claimed.mkv");
@@ -184,3 +240,21 @@ test("a claimed file stays claimed while its folder is away, replaced or mounted
   await expectRefused(mount);
   await expectRefused(drive);
 }, 30_000);
+
+test("a crash just after a torrent is located keeps its new folder and its claim", async () => {
+  const torrent = await torrentFile("Located.mkv");
+  await using app = await application();
+  const server = await app.start();
+  const library = join(app.directory, "library");
+  const path = join(library, torrent.name);
+  await Bun.write(path, torrent.bytes);
+  await addPaused(server.client, torrent);
+  success(await server.client.torrents({ id: torrent.id }).locate.post({ downloadPath: library }));
+  await server.kill();
+  const { client } = await app.start();
+  const located = client.torrents({ id: torrent.id });
+  expect(success(await located.host.get()).savePath).toBe(library);
+  expect(success(await located.get())).toMatchObject({ progress: 1, status: "paused" });
+  success(await located.delete({ deleteFiles: true }));
+  expect(await Bun.file(path).exists()).toBe(false);
+});

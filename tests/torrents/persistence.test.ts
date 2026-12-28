@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
@@ -60,3 +61,44 @@ test.each(["raw", "wrapped"])(
   },
   60_000,
 );
+
+test("an app that ends while its torrents are stopping keeps their totals and states", async () => {
+  await using source = await peer();
+  await using paused = await peer(undefined, "Example - 02.mkv");
+  await using app = await application({
+    entry: "tests/helpers/servers/exit-while-stopping-server.ts",
+  });
+  let server = await app.start();
+  const read = async (id: string) => success(await server.client.torrents({ id }).get());
+  for (const { id, magnet } of [source, paused]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each torrent finishes before the next one starts.
+    success(await server.client.torrents.post({ paused: false, source: magnet }));
+    await waitFor(
+      () => read(id),
+      (torrent) => torrent.status === "seeding",
+    );
+  }
+  success(await server.client.torrents({ id: paused.id }).pause.post());
+  using database = new Database(join(app.directory, "state", "tofu.sqlite"), { readonly: true });
+  const saved = () => {
+    const row = database
+      .query<{ value: string }, [string]>("SELECT value FROM torrents WHERE id = ?")
+      .get(source.id);
+    return (JSON.parse(row?.value ?? "{}") as StoredEntry).detail.activeSeconds;
+  };
+  const first = await waitFor(saved, (seconds) => seconds > 0);
+  const before = await waitFor(
+    () => read(source.id),
+    (torrent) => torrent.activeSeconds > first + 3,
+  );
+  await server.stop();
+  expect(saved()).toBeGreaterThanOrEqual(before.activeSeconds);
+  server = await app.start();
+  const after = await waitFor(
+    () => read(source.id),
+    (torrent) => torrent.status === "seeding",
+  );
+  expect(after.activeSeconds).toBeGreaterThanOrEqual(before.activeSeconds);
+  expect(after.received).toBe(before.received);
+  expect((await read(paused.id)).status).toBe("paused");
+}, 60_000);

@@ -1,7 +1,7 @@
 import { useQuery } from "@teyik0/furin/client";
 import { cn } from "cn";
 import { useAtomValue } from "jotai";
-import { AlertCircleIcon, PlusIcon, ZapIcon } from "lucide-react";
+import { AlertCircleIcon, InfoIcon, PlusIcon, ZapIcon } from "lucide-react";
 import { useId } from "react";
 
 import type {
@@ -14,6 +14,7 @@ import { dashboardAtom, detailPositionAtom, sessionAtom } from "../state/workspa
 import { ActionTooltip } from "./action-tooltip";
 import type { AutomationSection } from "./automation/automation-center";
 import { Detail } from "./detail/detail";
+import { FailureList } from "./failure-list";
 import { speed } from "./format";
 import { Icon } from "./icon";
 import { SidebarToggle } from "./sidebar-toggle";
@@ -43,7 +44,7 @@ export function App({
   const capabilities = useAtomValue(sessionAtom)?.capabilities;
   const position = useAtomValue(detailPositionAtom);
   const model = useTorrentLibrary({ activeDestination, dashboard: data, requested });
-  const { setModal, pending, error, setError, selectedId, destination, add, act } = model;
+  const { setModal, pending, report, setReport, selectedId, destination, add, act } = model;
   const folder = data.host?.destinations.find((item) => item.id === destination?.id)?.downloadPath;
   // The live stream follows the same selection; the loader detail covers the time until it does.
   const selectedDetail = [data.detail, detail].find((item) => item && item.id === selectedId);
@@ -51,7 +52,7 @@ export function App({
   return (
     <div className="@container/main flex h-svh min-h-0 min-w-0 flex-none flex-col overflow-hidden md:h-[calc(100svh-16px)]">
       <header className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-3.5 max-md:px-3">
-        <SidebarToggle className="md:hidden" />
+        <SidebarToggle />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h1 className="truncate text-[21px]/[1.15] font-bold tracking-[-0.03em]">
             {destination?.name ?? "All torrents"}
@@ -88,15 +89,25 @@ export function App({
           ) : null}
         </div>
       </header>
-      {error !== null && (
-        <Alert className="text-destructive mx-5 mb-3 w-auto shrink-0 border-(--danger-border) bg-(--danger-soft) max-md:mx-3">
-          <AlertCircleIcon />
-          <AlertDescription className="flex items-center justify-between gap-3">
-            {error}
+      {report !== null && (
+        <Alert
+          className={cn(
+            "mx-5 mb-3 w-auto shrink-0 max-md:mx-3",
+            report.tone === "error" &&
+              "text-destructive border-(--danger-border) bg-(--danger-soft)",
+          )}
+          role={report.tone === "error" ? "alert" : "status"}
+        >
+          {report.tone === "error" ? <AlertCircleIcon /> : <InfoIcon />}
+          <AlertDescription className="flex items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              {report.message}
+              <FailureList failures={report.failures} />
+            </div>
             <ActionTooltip>
               <Button
-                aria-label="Dismiss error"
-                onClick={() => setError(null)}
+                aria-label="Dismiss message"
+                onClick={() => setReport(null)}
                 size="icon-sm"
                 type="button"
                 variant="ghost"

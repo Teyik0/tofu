@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from "../../../components/ui/dialog";
 import { Field, FieldDescription, FieldLabel, FieldTitle } from "../../../components/ui/field";
+import { Label } from "../../../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
@@ -317,8 +318,8 @@ function GrantFields({
           {(invitation ? roles : [...roles].reverse()).map((item) => {
             const allowed = holds(session.caller, { canDeleteFiles: false, role: item.value });
             return (
-              <label
-                className="border-border [&_small]:text-muted-foreground flex cursor-pointer items-start gap-2.5 rounded-[8px] border p-3 data-[disabled=true]:cursor-default data-[disabled=true]:opacity-60 [&_small]:text-[10px] [&_strong]:text-[12px] [&_strong]:font-[550] [&>span]:flex [&>span]:flex-col [&>span]:gap-[3px]"
+              <Label
+                className="border-border [&_small]:text-muted-foreground cursor-pointer items-start gap-2.5 rounded-[8px] border p-3 leading-normal font-normal data-[disabled=true]:cursor-default data-[disabled=true]:opacity-60 [&_small]:text-[10px] [&_strong]:text-[12px] [&_strong]:font-[550] [&>span]:flex [&>span]:flex-col [&>span]:gap-[3px]"
                 data-disabled={!allowed}
                 htmlFor={`${prefix}-role-${item.value}`}
                 key={item.value}
@@ -336,13 +337,13 @@ function GrantFields({
                     </small>
                   ) : null}
                 </span>
-              </label>
+              </Label>
             );
           })}
         </RadioGroup>
       </Field>
-      <label
-        className="border-border [&_small]:text-muted-foreground flex cursor-pointer items-start gap-2.5 rounded-[8px] border p-3 [&_small]:text-[10px] [&_strong]:text-[12px] [&_strong]:font-[550] [&>span]:flex [&>span]:flex-col [&>span]:gap-[3px]"
+      <Label
+        className="border-border [&_small]:text-muted-foreground cursor-pointer items-start gap-2.5 rounded-[8px] border p-3 leading-normal font-normal [&_small]:text-[10px] [&_strong]:text-[12px] [&_strong]:font-[550] [&>span]:flex [&>span]:flex-col [&>span]:gap-[3px]"
         htmlFor={`${prefix}-delete-files`}
       >
         <Checkbox
@@ -361,7 +362,7 @@ function GrantFields({
                 : "You can grant only permissions you hold."}
           </small>
         </span>
-      </label>
+      </Label>
     </>
   );
 }

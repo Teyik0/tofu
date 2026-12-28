@@ -117,6 +117,9 @@ const nativeQueueBelowCapacity = {
   active_limit: 28,
   active_seeds: -1,
   dont_count_slow_torrents: false,
+  seed_time_limit: -1,
+  seed_time_ratio_limit: -1,
+  share_ratio_limit: -1,
 };
 const priorityValues = { high: 7, normal: 4, skip: 0 } as const;
 const errnoCodes: Record<string, string> = {

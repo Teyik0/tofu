@@ -42,7 +42,7 @@ export function WorkspaceLayout({
       <TofuStateSync dashboard={loaded} path={path} />
       <TooltipProvider>
         <SidebarProvider
-          style={{ "--sidebar-width": "232px", "--sidebar-width-icon": "56px" } as CSSProperties}
+          style={{ "--sidebar-width": "232px", "--sidebar-width-icon": "57px" } as CSSProperties}
         >
           {/* The full-screen player stays inside the inset's stacking context, under a fixed sidebar. */}
           {!path.startsWith("/player/") && (
@@ -52,7 +52,7 @@ export function WorkspaceLayout({
               remoteThread={remoteThread}
             />
           )}
-          <SidebarInset className="isolate min-w-0 overflow-hidden before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-1 before:h-[220px] before:bg-[radial-gradient(60%_100%_at_20%_0%,var(--glow),transparent_70%)] md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-(--line) md:peer-data-[variant=inset]:shadow-(--raised-shadow) md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0.5">
+          <SidebarInset className="isolate min-w-0 overflow-hidden before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-1 before:h-[220px] before:bg-[radial-gradient(60%_100%_at_20%_0%,var(--glow),transparent_70%)] md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-(--line) md:peer-data-[variant=inset]:shadow-(--raised-shadow) md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0">
             {children}
           </SidebarInset>
           {remoteThread === null && (

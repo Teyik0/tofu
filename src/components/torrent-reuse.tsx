@@ -25,6 +25,7 @@ import {
 } from "./ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet } from "./ui/field";
 import { Input } from "./ui/input";
+import { Progress } from "./ui/progress";
 import {
   Select,
   SelectContent,
@@ -316,8 +317,9 @@ function ReuseConfirmation({
                   ? "Activating verified torrent…"
                   : "Preparing protected storage…"}
             </p>
-            <progress
-              className="mt-2 w-full"
+            <Progress
+              aria-label="Verification progress"
+              className="mt-2"
               max={progress?.total || 1}
               value={progress?.verified ?? 0}
             />
