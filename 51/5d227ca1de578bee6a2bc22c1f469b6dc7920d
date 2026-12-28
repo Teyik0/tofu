@@ -1,13 +1,18 @@
 src/api/modules/torrents/helpers/verification.ts
   s_54826580f867cf::t_616a29a4fb562b 639
+  s_54826580f867cf::t_10fd23746c12b4 60
 src/api/modules/torrents/helpers/moves.ts
   s_54826580f867cf::t_616a29a4fb562b 45,688,695,704,715,724,893
+  s_54826580f867cf::t_10fd23746c12b4 319
 src/api/modules/torrents/helpers/storage-paths.ts
   s_54826580f867cf::t_616a29a4fb562b 9,18,246,310-464,479,496,513-521,523,549-550,552-555,557-565,567-571,574,576,578-579,581-601,605-606,611-613,615-622,624-625,627-631,641
+  s_54826580f867cf::t_a68603bd6ff874 472,556,566,572-573
+  s_54826580f867cf::t_d6f8b27fc3d60c 551,607-610,614,623
 CHANGELOG.md
   s_54826580f867cf::t_616a29a4fb562b 47
 src/api/modules/torrents/helpers/controls.ts
   s_54826580f867cf::t_616a29a4fb562b 356
+  s_54826580f867cf::t_10fd23746c12b4 74
 src/api/modules/torrents/helpers/start.ts
   s_54826580f867cf::t_616a29a4fb562b 83,117
 src/api/modules/torrents/helpers/add.ts
