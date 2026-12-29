@@ -4,6 +4,7 @@ import { Elysia, ElysiaStatus, problem } from "elysia";
 
 import { databasePlugin, services } from "../../lib/services-runtime";
 import { rank } from "./helpers/grants";
+import type { SessionKind } from "./model";
 import type { Caller } from "./service";
 import { callers } from "./service";
 import { Access } from "./services/access";
@@ -92,6 +93,18 @@ export const accessPlugin = new Elysia({
         return { caller: caller ?? ({ kind: "in-process" } as const) };
       },
     },
+    session: (kind: SessionKind) => ({
+      derive({ request }) {
+        const caller = member(request);
+        if (caller instanceof ElysiaStatus) {
+          return caller;
+        }
+        if (caller.kind !== "device" || caller.session.kind !== kind) {
+          return problem(401, { detail: "Use a connection created for this endpoint" });
+        }
+        return { caller };
+      },
+    }),
     public: {
       derive({ request }) {
         return { caller: callers.get(request) ?? ({ kind: "in-process" } as const) };
