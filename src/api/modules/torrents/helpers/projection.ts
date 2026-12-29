@@ -98,8 +98,10 @@ export function libraryDetail(detail: TorrentDetail) {
 export function hostDetail(detail: TorrentDetail) {
   return {
     files: detail.files.map((file) => ({ index: file.index, path: file.path })),
+    finalPath: detail.finalPath,
     id: detail.id,
     magnet: detail.magnet,
+    moveError: detail.moveError,
     peerList: detail.peerList,
     savePath: detail.savePath,
     storageIssue: detail.storageIssue,

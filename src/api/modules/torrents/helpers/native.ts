@@ -54,6 +54,7 @@ export interface TorrentOptions {
   priorities?: FilePriority[];
   readOnly?: boolean;
   strategy?: "rarest" | "sequential";
+  trusted?: boolean;
   /** Hash the existing data once, publish it through `ready`, then honor `paused`. */
   verify?: boolean;
 }
@@ -112,6 +113,7 @@ export interface SessionSnapshot {
 
 const signaling = /^wss?:\/\//iu;
 const engineTrackersMax = 16;
+const seedModePiecesMax = 65_536;
 const nativeQueueBelowCapacity = {
   active_downloads: -1,
   active_limit: 28,
@@ -764,10 +766,15 @@ export class NativeTorrent extends EventEmitter {
       (this.options.readOnly || (this.options.complete && !this.verifying)),
     );
     // shortcut: read-only shared data restarts as a seed, so an incomplete shared torrent fails verification; add an upload-only download path if that case appears.
+    const trusted =
+      !this.verifying &&
+      this.options.trusted === true &&
+      (parsed?.pieces?.length ?? 0) <= seedModePiecesMax;
     const started = this.seeding
       ? await engine.start_seed({
           // A full check reads every piece without writing, which keeps shared hard links intact.
           ...(this.verifying ? { check_mode: "full" as const } : {}),
+          ...(trusted ? { seed_mode: true } : {}),
           // Seeds default to TCP; a uTP-only session serves them over uTP.
           ...(this.client.transport === "utp" ? { transport: "utp" as const } : {}),
           ...(mappings.length ? { file_paths: mappings } : {}),

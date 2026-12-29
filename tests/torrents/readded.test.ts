@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { chmod, link, mkdir, stat, utimes, writeFile } from "node:fs/promises";
+import { chmod, link, stat, utimes, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-import { $ } from "bun";
 import parseTorrent from "parse-torrent";
 
 import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
@@ -19,6 +18,7 @@ import {
 } from "../helpers/double-claim";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { smallVolume } from "../helpers/small-volume";
 import { changeRetainedDevice } from "../helpers/storage";
 import { torrentFile } from "../helpers/torrent-files";
 
@@ -600,27 +600,11 @@ test.skipIf(process.platform === "win32")(
   60_000,
 );
 
-async function vfatDrive(directory: string) {
-  const image = join(directory, "drive.img");
-  const path = join(directory, "drive");
-  const owner = `uid=${process.getuid?.()},gid=${process.getgid?.()}`;
-  await mkdir(path);
-  await $`truncate -s 64M ${image}`;
-  await $`mkfs.vfat ${image}`.quiet();
-  await $`sudo -n mount -o loop,${owner} ${image} ${path}`;
-  return {
-    path,
-    [Symbol.asyncDispose]: async () => {
-      await $`sudo -n umount --lazy ${path}`;
-    },
-  };
-}
-
 test.skipIf(!(process.platform === "linux" && process.env.CI))(
   "on a drive that ignores case, a torrent does not delete the file of another torrent",
   async () => {
     await using app = await application();
-    await using drive = await vfatDrive(app.directory);
+    await using drive = await smallVolume({ hardLinks: false });
     const server = await app.start();
     const path = join(drive.path, "Movie.mkv");
     const other = await torrentFile("movie.mkv");

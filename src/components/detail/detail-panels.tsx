@@ -390,6 +390,7 @@ export function DetailInformation({
   const stats = [
     ["Torrent hash", torrent.id],
     host ? ["Folder", host.savePath] : null,
+    host?.finalPath ? ["Folder once complete", host.finalPath] : null,
     ["Downloaded", bytes(torrent.downloaded)],
     ["Uploaded", bytes(torrent.uploaded)],
     ["Ratio", ratio(torrent.ratio)],
