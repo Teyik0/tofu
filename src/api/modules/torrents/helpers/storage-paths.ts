@@ -6,7 +6,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
@@ -31,15 +31,15 @@ export async function storedFile(path: string) {
   return stored;
 }
 
-export function recordedFile(entry: Entry, filePath: string, path: string) {
-  const recorded = entry.storageFiles.find((file) => file.path === filePath);
-  if (!recorded) {
-    return false;
-  }
-  const stored = lstatSync(path, { throwIfNoEntry: false });
+export function recordedFiles({ storageFiles }: Entry) {
+  return new Map(storageFiles.map((file) => [file.path, file]));
+}
+
+export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
+  const stored = recorded && lstatSync(path, { throwIfNoEntry: false });
   return (
     stored !== undefined &&
-    stored.ino === recorded.ino &&
+    stored.ino === recorded?.ino &&
     stored.size === recorded.size &&
     stored.mtimeMs === recorded.mtimeMs
   );
@@ -147,13 +147,17 @@ export function storagePaths(ctx: EngineContext) {
     return Result.isFailure(root) || root.success instanceof ElysiaStatus ? null : root.success;
   }
 
-  function verifiedOwner(entry: Entry, { downloaded, path }: FileStats, key: string) {
+  function verifiedOwner(
+    { downloaded }: FileStats,
+    identity: StoredFileIdentity | undefined,
+    key: string,
+  ) {
     if (downloaded === 0) {
       return false;
     }
     const recorded = Effect.runSync(
       Effect.result(
-        Effect.try({ catch: (cause) => cause, try: () => recordedFile(entry, path, key) }),
+        Effect.try({ catch: (cause) => cause, try: () => recordedFile(identity, key) }),
       ),
     );
     return Result.isFailure(recorded) || recorded.success;
@@ -170,8 +174,11 @@ export function storagePaths(ctx: EngineContext) {
     if (root === null) {
       return [];
     }
+    const identities = recordedFiles(entry);
     return files
-      .filter((file) => verifiedOwner(entry, file, resolvePath(root, file.path)))
+      .filter((file) =>
+        verifiedOwner(file, identities.get(file.path), resolvePath(root, file.path)),
+      )
       .map(({ path }) => resolvePath(root, path));
   }
 

@@ -4,12 +4,14 @@ import { isAbsolute } from "node:path";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import parseTorrent, { toMagnetURI } from "parse-torrent";
+import { toMagnetURI } from "parse-torrent";
 
 import { operationReceipts } from "../../../../db/schema";
 import type { Destination } from "../../destinations/model";
 import type { EngineContext, Entry, TorrentAddOptions } from "./entries";
 import { canonicalPath, trackerStats, trackerUrls } from "./entries";
+import type { Metainfo } from "./metainfo";
+import { invalidMetainfo, parseMetainfo } from "./metainfo";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
@@ -20,13 +22,11 @@ import type { StoragePaths } from "./storage-paths";
 import { missingPath, storagePath } from "./storage-paths";
 import type { TorrentDetail } from "./types";
 
-type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
-
 const torrentUrl = /^https?:\/\//u;
 
 /** The initial record of a torrent that has not started yet. */
 function newDetail(
-  parsed: ParsedTorrent,
+  parsed: Metainfo,
   destination: Destination,
   savePath: string,
   queuePosition: number,
@@ -251,7 +251,7 @@ export function torrentAdd(
   /** Checks every torrent file path for safety, shared ownership and existing data. */
   function admitFiles(
     entry: Entry,
-    parsed: ParsedTorrent,
+    parsed: Metainfo,
     savePath: string,
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,
@@ -286,14 +286,12 @@ export function torrentAdd(
       Effect.result(
         Effect.tryPromise({
           catch: (cause) => cause,
-          try: () => parseTorrent(source),
+          try: () => parseMetainfo(source),
         }),
       ),
     );
     if (Result.isFailure(decoded)) {
-      return problem(400, {
-        detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
-      });
+      return invalidMetainfo(decoded.failure);
     }
     if (options.claimExisting && !decoded.success.info) {
       return problem(400, { detail: "Existing files require complete torrent metadata" });
@@ -329,7 +327,7 @@ export function torrentAdd(
 
   /** The new entry, owning retained or claimed files of the same folder. */
   function newEntry(
-    decoded: { parsed: ParsedTorrent; source: string | Uint8Array },
+    decoded: { parsed: Metainfo; source: string | Uint8Array },
     target: { destination: Destination; root: StorageIdentity; savePath: string },
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,

@@ -5,12 +5,13 @@ import { createLogger } from "evlog";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { storagePath, storedFile } from "./storage-paths";
+import { recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
@@ -81,6 +82,7 @@ export function storageInspection(
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
+      const verified = before?.verified === true && recordedFile(before, path);
       observed.push({
         complete: file.progress === 1,
         dev: stored.dev,
@@ -88,6 +90,7 @@ export function storageInspection(
         mtimeMs: stored.mtimeMs,
         path: file.path,
         size: stored.size,
+        ...(verified ? { verified } : {}),
       });
     }
     await recordFileIssues(entry, { missing, modified, observed });
@@ -221,6 +224,10 @@ export function storageInspection(
     const { torrent } = entry;
     if (!torrent) {
       return problem(500, { detail: "Unable to verify" });
+    }
+    if (torrent.missingPieceLayers) {
+      await stop(entry);
+      return problem(409, { detail: missingPieceLayersMessage });
     }
     // A native verification failure stops the torrent and records its error before propagating.
     return await Effect.runPromise(
