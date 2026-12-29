@@ -146,7 +146,7 @@ export function AuthorizedDevices({
   const others = (devices ?? []).filter((device) => device.id !== session.caller.id);
   return (
     <section aria-labelledby="devices-title" className="flex flex-col gap-2.5" ref={loadDevices}>
-      <div className={cn(header, "max-[620px]:flex-col max-[620px]:items-start")}>
+      <div className={cn(header, "flex-wrap")}>
         <h3 id="devices-title">Authorized devices</h3>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -212,6 +212,7 @@ export function AuthorizedDevices({
                 <p>
                   {`${roles.find((item) => item.value === device.role)?.label}${device.role === "playback" ? "" : device.canDeleteFiles ? " · Can delete files" : " · Cannot delete files"}`}{" "}
                   · {lastActive(device.lastSeenAt)}
+                  {device.kind === "downloader" ? " · Does not expire" : ""}
                 </p>
               </div>
               {holds(session.caller, device) && device.id !== session.caller.id ? (

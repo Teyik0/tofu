@@ -55,6 +55,10 @@ export function ConnectDownloader({ onCreated, session, state }: Props) {
   );
 }
 
+function focusHeading(heading: HTMLHeadingElement | null) {
+  heading?.focus();
+}
+
 function DownloaderDialog({
   close,
   onCreated,
@@ -92,10 +96,23 @@ function DownloaderDialog({
     : [];
 
   return (
-    <Dialog onOpenChange={(open) => !open && close()} open>
+    <Dialog
+      onOpenChange={(_open, { reason }) => {
+        if (!form.isSubmitting && (credentials === null || reason === "close-press")) {
+          close();
+        }
+      }}
+      open
+    >
       <DialogContent className={dialogClass}>
         <DialogHeader>
-          <DialogTitle>{credentials ? "Connection ready" : "Connect Sonarr or Radarr"}</DialogTitle>
+          <DialogTitle
+            className="outline-none"
+            ref={credentials ? focusHeading : undefined}
+            tabIndex={-1}
+          >
+            {credentials ? "Connection ready" : "Connect Sonarr or Radarr"}
+          </DialogTitle>
           <DialogDescription>
             {credentials
               ? "In Sonarr or Radarr, open Settings → Download Clients, add a Transmission client and enter these values."
@@ -202,6 +219,7 @@ function DownloaderDialog({
                 onClick={async () => {
                   try {
                     await navigator.clipboard.writeText(credentials.password);
+                    setError(null);
                     setCopied(true);
                   } catch {
                     setError("Clipboard unavailable. Select and copy the password above.");
@@ -215,7 +233,7 @@ function DownloaderDialog({
             </>
           ) : (
             <>
-              <Button onClick={close} variant="ghost">
+              <Button disabled={form.isSubmitting} onClick={close} variant="ghost">
                 Cancel
               </Button>
               <Button
