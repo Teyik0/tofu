@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 
@@ -13,7 +14,7 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { recordedFile, storagePath, storedFile } from "./storage-paths";
+import { enginePartsFiles, recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
@@ -75,6 +76,34 @@ function verificationOutcome(
   });
 }
 
+async function onlyInPartsFile(
+  { files, id, savePath }: TorrentDetail,
+  before: StoredFileIdentity | undefined,
+) {
+  if (before) {
+    return false;
+  }
+  const paths = files.map((file) => file.path);
+  return (await enginePartsFiles(savePath, id, paths)).length > 0;
+}
+
+function observedIdentity(
+  file: TorrentDetail["files"][number],
+  stored: Stats,
+  { before, path }: { before: StoredFileIdentity | undefined; path: string },
+): StoredFileIdentity {
+  const verified = before?.verified === true && recordedFile(before, path);
+  return {
+    complete: file.progress === 1,
+    dev: stored.dev,
+    ino: stored.ino,
+    mtimeMs: stored.mtimeMs,
+    path: file.path,
+    size: stored.size,
+    ...(verified ? { verified } : {}),
+  };
+}
+
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
 export function storageInspection(
   ctx: EngineContext,
@@ -103,22 +132,15 @@ export function storageInspection(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (!stored) {
-        missing.push(file.path);
+        if (!(await onlyInPartsFile(detail, before))) {
+          missing.push(file.path);
+        }
         continue;
       }
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
-      const verified = before?.verified === true && recordedFile(before, path);
-      observed.push({
-        complete: file.progress === 1,
-        dev: stored.dev,
-        ino: stored.ino,
-        mtimeMs: stored.mtimeMs,
-        path: file.path,
-        size: stored.size,
-        ...(verified ? { verified } : {}),
-      });
+      observed.push(observedIdentity(file, stored, { before, path }));
     }
     await recordFileIssues(entry, { missing, modified, observed });
   }

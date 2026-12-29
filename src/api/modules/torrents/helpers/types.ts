@@ -118,8 +118,10 @@ export interface TorrentDetail extends Omit<
   comment: string;
   createdBy: string;
   files: FileStats[];
+  finalPath: string | null;
   lastTransferAt: number | null;
   magnet: string;
+  moveError: string | null;
   payloadUploaded: number;
   peerList: PeerStats[];
   pieceLength: number;
@@ -165,6 +167,19 @@ export interface DashboardState {
   session: SessionStats;
   settings: Settings;
   torrents: TorrentSummary[];
+}
+
+export interface TorrentCompletion {
+  category: string | null;
+  completedAt: number;
+  contentPath: string;
+  files: number;
+  infoHash: string;
+  name: string;
+  pendingMoveTo: string | null;
+  savePath: string;
+  size: number;
+  tags: string[];
 }
 
 export interface EngineChange {

@@ -16,10 +16,13 @@ import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
   SpeedSample,
+  TorrentCompletion,
   TorrentDetail,
   TorrentStorageIssue,
   TrackerStats,
 } from "./types";
+
+export type CompletionState = "pending" | "reached" | "announced";
 
 interface OperationHold {
   error: string | null;
@@ -34,11 +37,15 @@ export interface StorageClaim {
 
 export interface Entry {
   awaitingVerification?: boolean;
+  completion: CompletionState;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
+  finalRoot: StorageIdentity | null;
   hold?: OperationHold;
+  lastReadAt?: number;
   locating?: boolean;
   metadata: string | null;
+  moveRetry?: { at: number; failures: number; finalPath: string };
   moving?: boolean;
   operation: Promise<void>;
   otherClaim?: StorageClaim;
@@ -57,6 +64,8 @@ export interface Entry {
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
+  completion?: CompletionState;
+  finalRoot?: StorageIdentity | null;
   readOnly?: boolean;
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
@@ -97,6 +106,9 @@ export interface EngineState {
   /** Entries whose only change is their activity clock, persisted less often. */
   clockedEntries: Set<Entry>;
   closed: boolean;
+  completionListener: ((completion: TorrentCompletion) => void) | null;
+  completionMove: AbortController | null;
+  completionOperation: Promise<void> | null;
   /** The running destination move or rename; other storage operations wait for it. */
   destinationOperation: Promise<unknown> | null;
   destinations: Map<string, Destination>;
@@ -125,6 +137,7 @@ export interface EngineState {
   readAhead: Map<string, { id: string; release: () => void; timer: ReturnType<typeof setTimeout> }>;
   ready: boolean;
   received: number;
+  recovery: Promise<void> | null;
   /** The running shared data operation; it blocks other storage and network changes. */
   reuseTransition: {
     id: string;
@@ -134,6 +147,7 @@ export interface EngineState {
   } | null;
   sampledReceived: number;
   sampledUploaded: number;
+  shutdown: AbortController;
   startedAt: number;
   stateRevision: number;
   storageCheck: Promise<void> | null;

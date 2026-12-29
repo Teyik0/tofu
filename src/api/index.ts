@@ -31,6 +31,7 @@ import { remoteServersPlugin } from "./modules/remote-servers/plugin";
 import { telemetryPlugin } from "./modules/telemetry";
 import { torrentPlugin } from "./modules/torrents";
 import { torrentServicePlugin } from "./modules/torrents/plugin";
+import { completionWebhookPlugin } from "./modules/torrents/routes/completion-webhook";
 import { transmissionPlugin } from "./modules/transmission";
 import { updatesPlugin } from "./modules/updates";
 
@@ -59,6 +60,7 @@ export const apiPlugin = new Elysia({
       .use(healthPlugin)
       .use(dashboardPlugin)
       .use(torrentPlugin)
+      .use(completionWebhookPlugin)
       .use(transmissionPlugin)
       .use(destinationsPlugin)
       .use(storageRootsPlugin)
