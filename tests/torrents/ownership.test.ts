@@ -188,6 +188,29 @@ test("a claimed file stays refused to other torrents by add, locate, move and re
   expect(await Bun.file(join(library, owner.name)).exists()).toBe(false);
 }, 60_000);
 
+test("a refused add creates no destination, and one folder is one destination", async () => {
+  const [first, second] = await torrentFiles(["Movie.mkv", "Other.mkv"]);
+  if (!(first && second)) {
+    throw new Error("The fixture engine created no torrent");
+  }
+  await using app = await application();
+  const { client } = await app.start();
+  const add = ({ file }: typeof first, folder: string) =>
+    client.torrents.file.post({ downloadPath: join(app.directory, folder), file, paused: "true" });
+  const names = async () =>
+    success(await client.state.get()).destinations.map((destination) => destination.name);
+  const initial = await names();
+  success(await add(first, "tv-sonarr"));
+  expect((await add(first, "refused")).status).toBe(409);
+  expect(await names()).toEqual([...initial, "tv-sonarr"]);
+  success(await add(second, "TV-Sonarr"));
+  expect(await names()).toEqual(
+    process.platform === "linux"
+      ? [...initial, "tv-sonarr", "TV-Sonarr"]
+      : [...initial, "tv-sonarr"],
+  );
+});
+
 test("a torrent added again cannot take back a file that another torrent has claimed since", async () => {
   const first = await torrentFile("Kept.mkv");
   const second = await torrentFile("Kept.mkv");

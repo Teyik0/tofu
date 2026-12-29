@@ -186,7 +186,7 @@ function foldedName(path: string) {
   return path.normalize("NFC").toLowerCase().toUpperCase().normalize("NFC");
 }
 
-function foldedPath(path: string) {
+export function foldedPath(path: string) {
   return caseInsensitive ? foldedName(path) : path;
 }
 

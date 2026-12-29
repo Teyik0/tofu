@@ -12,6 +12,7 @@ import type { Destination } from "../../destinations/model";
 import type { EngineContext, Entry, StoredEntry } from "./entries";
 import { databaseFullMessage } from "./entries";
 import type { Settings } from "./settings-model";
+import { foldedPath } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 
 /** Durable torrent records, destinations and settings, with the periodic checkpoint. */
@@ -147,12 +148,12 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     return destination;
   }
 
-  function destinationForPath(downloadPath: string) {
+  function plannedDestination(downloadPath: string): Destination {
+    const key = foldedPath(downloadPath);
     return (
       [...state.destinations.values()].find(
-        (destination) => destination.downloadPath === downloadPath,
-      ) ??
-      storeDestination({
+        (destination) => foldedPath(destination.downloadPath) === key,
+      ) ?? {
         autoAddTorrentFilesSince: null,
         deleteTorrentFileAfterAdd: null,
         downloadPath,
@@ -161,8 +162,13 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
         incompletePath: null,
         name: basename(downloadPath) || "Downloads",
         pinned: false,
-      })
+      }
     );
+  }
+
+  function destinationForPath(downloadPath: string) {
+    const destination = plannedDestination(downloadPath);
+    return state.destinations.get(destination.id) ?? storeDestination(destination);
   }
 
   function pauseDownloadsOnDatabaseVolume() {
@@ -256,7 +262,16 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     state.trafficDirty = false;
   }
 
-  return { checkpoint, config, destinationForPath, get, save, storeDestination, writeDestination };
+  return {
+    checkpoint,
+    config,
+    destinationForPath,
+    get,
+    plannedDestination,
+    save,
+    storeDestination,
+    writeDestination,
+  };
 }
 
 export type TorrentPersistence = ReturnType<typeof torrentPersistence>;
