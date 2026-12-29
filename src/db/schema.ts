@@ -21,6 +21,7 @@ export const torrentDestinations = sqliteTable("destinations", {
   downloadPath: text().notNull(),
   icon: text().$type<Destination["icon"]>().notNull().default("folder"),
   id: text().primaryKey(),
+  incompletePath: text(),
   name: text().notNull(),
   pinned: integer({ mode: "boolean" }).notNull().default(false),
 });

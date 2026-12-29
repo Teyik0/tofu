@@ -7,7 +7,7 @@ import parseTorrent from "parse-torrent";
 
 import { fixtureEngine } from "./peer";
 
-export async function torrentFiles(names: string[]) {
+export async function torrentFiles(names: string[], size = 32_768) {
   const directory = await mkdtemp(join(tmpdir(), "tofu-torrents-"));
   await using cleanup = new AsyncDisposableStack();
   cleanup.defer(() => rm(directory, { force: true, recursive: true }));
@@ -15,7 +15,7 @@ export async function torrentFiles(names: string[]) {
   cleanup.use(lease);
   const torrents: { bytes: Uint8Array; file: File; id: string; name: string }[] = [];
   for (const [index, name] of names.entries()) {
-    const bytes = new Uint8Array(randomBytes(32_768));
+    const bytes = new Uint8Array(randomBytes(size));
     const path = join(directory, String(index), name);
     // biome-ignore lint/performance/noAwaitInLoops: The fixture engine creates one torrent at a time.
     await mkdir(join(directory, String(index)), { recursive: true });

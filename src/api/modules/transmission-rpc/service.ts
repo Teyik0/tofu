@@ -29,7 +29,7 @@ type Member = Exclude<Caller, { kind: "anonymous" }>;
 function ownsFile(entry: Entry, file: FileStats, path: string, inode: number) {
   const recorded = entry.storageFiles.find((item) => item.path === file.path);
   if (recorded?.complete) {
-    return recordedFile(entry, file.path, path);
+    return recordedFile(recorded, path);
   }
   if (recorded) {
     return recorded.ino === inode;

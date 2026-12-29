@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "e66fe1ae-14ce-41b5-ba78-044e8c3eed17",
+  "id": "d8d53a18-50d4-44a3-93ca-cda9714ce54c",
   "prevIds": [
-    "afa77729-066e-4597-b967-e519e6c6072f"
+    "77951e60-0077-4f81-91cc-aa3dc3c191b3"
   ],
   "ddl": [
     {
@@ -1195,6 +1195,16 @@
     {
       "table": "destinations",
       "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "destinations",
+      "name": "incompletePath",
       "type": "text",
       "notNull": false,
       "autoincrement": false,

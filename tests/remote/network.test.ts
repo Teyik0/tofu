@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { treaty } from "@elysia/eden";
 
 import type { Api } from "../../src/api";
-import { application } from "../helpers/app";
+import { application, availablePort } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
 
 test("the network companion starts explicitly and rejected changes keep sharing off", async () => {
@@ -43,13 +43,7 @@ test("local HTTPS forwarding is restored during initialization and released on s
   const certificate = success(await server.client.connections.certificate.post());
   expect(certificate.fingerprint).toBeString();
 
-  const reservation = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: { data: () => undefined },
-  });
-  const lanPort = reservation.port;
-  reservation.stop();
+  const lanPort = availablePort();
   const shared = await server.client.connections.put({
     enabled: true,
     lanPort,

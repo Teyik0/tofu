@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, readFile, rm, symlink } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
@@ -64,6 +64,10 @@ test("renamed partial downloads retain their hash, state, bytes and mapping acro
   expect(success(await server.client.torrents({ id: source.id }).host.get()).magnet).toBe(
     originalHost.magnet,
   );
+  const partsFiles = async () =>
+    (await readdir(app.downloadPath)).filter((name) => name.endsWith(".parts"));
+  const renamedParts = await partsFiles();
+  expect(renamedParts).toHaveLength(1);
   await server.stop();
   server = await app.start();
   expect(success(await server.client.torrents({ id: source.id }).get()).files[0]?.name).toBe(
@@ -71,6 +75,7 @@ test("renamed partial downloads retain their hash, state, bytes and mapping acro
   );
   success(await server.client.torrents({ id: source.id }).verify.post());
   expect(success(await server.client.torrents({ id: source.id }).get()).status).toBe("paused");
+  expect(await partsFiles()).toEqual(renamedParts);
   success(await server.client.torrents({ id: source.id }).resume.post());
   await waitFor(
     async () => success(await server.client.torrents({ id: source.id }).get()),
@@ -291,7 +296,13 @@ test("startup rolls back unpublished rename paths and completes committed rename
   success(await server.client.torrents({ id: source.id }).pause.post());
   await server.stop();
   const rolledBack = await interruptedRename(app.directory, source.id, "Uncommitted.mkv", false);
+  const settled = async () =>
+    await waitFor(
+      async () => success(await server.client.torrents({ id: source.id }).get()),
+      ({ status }) => status === "paused",
+    );
   server = await app.start();
+  await settled();
   expect(await Bun.file(rolledBack.target).exists()).toBe(false);
   expect(new Uint8Array(await readFile(rolledBack.source))).toEqual(new Uint8Array(source.bytes));
   expect(success(await server.client.torrents({ id: source.id }).get()).files[0]?.name).toBe(
@@ -300,6 +311,7 @@ test("startup rolls back unpublished rename paths and completes committed rename
   await server.stop();
   const committed = await interruptedRename(app.directory, source.id, "Committed.mkv", true);
   server = await app.start();
+  await settled();
   expect(await Bun.file(committed.source).exists()).toBe(false);
   expect(success(await server.client.torrents({ id: source.id }).get()).files[0]?.name).toBe(
     "Committed.mkv",
