@@ -14,7 +14,7 @@ import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
-import { storageFailure } from "./storage";
+import { engineCode, filesInUseMessage, storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
   claimFiles,
@@ -234,7 +234,8 @@ export function torrentStart(
       return;
     }
     const { detail } = entry;
-    detail.error = String(error);
+    detail.error =
+      engineCode(error) === "WouldBlock" ? filesInUseMessage(detail.savePath) : String(error);
     const log = createLogger({
       component: "torrent-engine",
       context: { savePath: detail.savePath, torrentId: detail.id },

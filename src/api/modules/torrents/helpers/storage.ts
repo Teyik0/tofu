@@ -103,6 +103,15 @@ export function storageFailure(
   return { detectedAt: Date.now(), kind, message: description, paths };
 }
 
+export function engineCode(failure: unknown) {
+  const cause = failure instanceof Error ? failure.cause : null;
+  return typeof cause === "object" && cause !== null && "code" in cause ? cause.code : null;
+}
+
+export function filesInUseMessage(folder: string) {
+  return `Another program or torrent is using the files of this torrent in ${folder}. Close that program or pause that torrent, then try again.`;
+}
+
 export async function storageRoot(path: string, expected: StorageIdentity | null) {
   const root = await stat(path);
   // An OS update can renumber the volume while the folder is untouched: the same inode created at

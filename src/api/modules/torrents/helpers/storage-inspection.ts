@@ -13,7 +13,13 @@ import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
-import { storageFailure, storageFileChanged, storageRoot } from "./storage";
+import {
+  engineCode,
+  filesInUseMessage,
+  storageFailure,
+  storageFileChanged,
+  storageRoot,
+} from "./storage";
 import {
   claimFiles,
   enginePartsFiles,
@@ -25,13 +31,6 @@ import type { TorrentTransfers } from "./transfers";
 import type { FileStats, TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
-
-function fileTooLarge(failure: unknown) {
-  const cause = failure instanceof Error ? failure.cause : null;
-  return (
-    typeof cause === "object" && cause !== null && "code" in cause && cause.code === "FileTooLarge"
-  );
-}
 
 function verificationOutcome(
   torrent: Torrent,
@@ -250,6 +249,14 @@ export function storageInspection(
     return problem(409, { detail: message });
   }
 
+  function filesInUseProblem(entry: Entry) {
+    const { detail } = entry;
+    const message = filesInUseMessage(detail.savePath);
+    detail.error = detail.storageIssue?.message ?? message;
+    save(entry);
+    return problem(409, { detail: message });
+  }
+
   function interruptedProblem() {
     return problem(409, { detail: "Verification stopped before completion" });
   }
@@ -265,13 +272,25 @@ export function storageInspection(
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => verificationOutcome(torrent, entry.verifying?.signal, progressOfEveryCheck),
-    }).pipe(Effect.catchIf(fileTooLarge, () => Effect.succeed("oversized" as const)));
+    }).pipe(
+      Effect.catchIf(
+        (cause) => engineCode(cause) === "FileTooLarge",
+        () => Effect.succeed("oversized" as const),
+      ),
+      Effect.catchIf(
+        (cause) => engineCode(cause) === "WouldBlock",
+        () => Effect.succeed("in-use" as const),
+      ),
+    );
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
       const { downloaded, length } = entry.detail;
       entry.detail.progress = downloaded === null || length === 0 ? null : downloaded / length;
       if (outcome === "oversized") {
         return oversizedProblem(entry);
+      }
+      if (outcome === "in-use") {
+        return filesInUseProblem(entry);
       }
       if (outcome === "closed") {
         return interruptedProblem();
