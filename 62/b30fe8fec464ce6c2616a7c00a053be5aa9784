@@ -1,0 +1,16 @@
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 1-45
+tests/torrents/shared-root.test.ts
+  h_a2cbd1b0e3ae6e 1-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "62b30fe8fec464ce6c2616a7c00a053be5aa9784",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
