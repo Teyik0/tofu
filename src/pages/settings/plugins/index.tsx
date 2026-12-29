@@ -19,6 +19,7 @@ import type { PluginForms } from "../../../lib/plugin-forms";
 import { sessionAtom } from "../../../state/workspace";
 import { PluginCard } from "./-plugin-card";
 import { RssSources } from "./-rss-sources";
+import { TorznabSources } from "./-torznab-sources";
 import { TransmissionServers } from "./-transmission";
 
 export const route = defineRoute("/settings/plugins/")
@@ -129,6 +130,7 @@ function PluginSections({ desktop, state }: { desktop: boolean; state: Automatio
   return (
     <>
       {group("Torrent sources", ["nyaa", "tsundere", "c411", "v3x"])}
+      <TorznabSources />
       <RssSources />
       {group("Account integrations", ["anilist"])}
       {group("Torrent clients", ["transmission"])}

@@ -44,8 +44,10 @@ export const settingsSchema = v.strictObject({
   deleteTorrentFileAfterAdd: v.optional(v.boolean()),
   downloadLimit: v.pipe(integerInput, bandwidthLimit),
   downloadPath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
+  incompletePath: v.optional(v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(4096)))),
   moveFiles: v.optional(v.boolean()),
   network: v.optional(torrentNetworkSchema),
+  notifyOnCompletion: v.optional(v.boolean()),
   queue: v.optional(queueSchema),
   runInBackground: v.optional(v.boolean()),
   seeding: v.optional(seedingLimitsSchema),
@@ -81,8 +83,10 @@ export interface Settings {
   deleteTorrentFileAfterAdd: boolean;
   downloadLimit: number;
   downloadPath: string;
+  incompletePath: string | null;
   network?: TorrentNetworkConfig;
   networkHasProxyPassword?: boolean;
+  notifyOnCompletion: boolean;
   queue: v.InferOutput<typeof queueSchema>;
   runInBackground: boolean;
   seeding: v.InferOutput<typeof seedingLimitsSchema>;

@@ -16,6 +16,7 @@ import {
 import type { DatabaseInstance as Database } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
+import { torrentCompletion } from "./completion";
 import { torrentControls } from "./controls";
 import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
 import { buildDetail, summarizeTorrent } from "./entries";
@@ -53,7 +54,9 @@ function loadSettings(db: Database, downloadPath: string): Settings {
     deleteTorrentFileAfterAdd: false,
     downloadLimit: -1,
     downloadPath,
+    incompletePath: null,
     network: structuredClone(defaultTorrentNetwork),
+    notifyOnCompletion: true,
     queue: { enabled: false, maxActive: 5, maxDownloads: 3, maxSeeds: 3 },
     runInBackground: false,
     seeding: { inactiveMinutes: -1, minutes: -1, ratio: -1 },
@@ -103,9 +106,17 @@ function restoredEntry(
   detail.strategy ??= "sequential";
   detail.firstLastPriority ??= false;
   detail.superSeeding ??= false;
+  detail.finalPath ??= null;
+  detail.moveError ??= null;
   return {
     ...stored,
+    completion:
+      stored.completion ??
+      (detail.completedAt === null && (detail.storageIssue === null || detail.seedSeconds === 0)
+        ? "pending"
+        : "announced"),
     filePaths: stored.filePaths ?? {},
+    finalRoot: stored.finalRoot ?? null,
     metadata,
     operation: Promise.resolve(),
     storageClaimed,
@@ -135,6 +146,7 @@ function restoreDestinations(ctx: EngineContext, persistence: TorrentPersistence
       downloadPath: settings.downloadPath,
       icon: "folder",
       id: "default",
+      incompletePath: null,
       name: "Downloads",
       pinned: false,
     });
@@ -149,6 +161,9 @@ function restoreDestinations(ctx: EngineContext, persistence: TorrentPersistence
   state.sampledUploaded = state.uploaded;
 }
 
+const deferredKinds = new Set(["detach", "move"]);
+const recoveryRetryMs = 60_000;
+
 /**
  * Opens the torrent engine: it restores settings, destinations and torrents, opens the network,
  * reconciles interrupted operations and inspects storage before any torrent may start.
@@ -162,6 +177,8 @@ export async function openTorrentEngine(
   await using startup = new AsyncDisposableStack();
 
   const now = Date.now();
+  const interrupted = new Map<typeof operationReceipts.$inferSelect, Set<Entry>>();
+  let lastRecovery = now;
   const state: EngineState = {
     alternateActive: null,
     appliedDownloadLimit: null,
@@ -169,6 +186,9 @@ export async function openTorrentEngine(
     client: null,
     clockedEntries: new Set(),
     closed: false,
+    completionListener: null,
+    completionMove: null,
+    completionOperation: null,
     destinationOperation: null,
     destinations: new Map(),
     dirtyEntries: new Set(),
@@ -196,9 +216,11 @@ export async function openTorrentEngine(
     readAhead: new Map(),
     ready: false,
     received: 0,
+    recovery: null,
     reuseTransition: null,
     sampledReceived: 0,
     sampledUploaded: 0,
+    shutdown: new AbortController(),
     startedAt: now,
     stateRevision: 0,
     storageCheck: null,
@@ -230,6 +252,7 @@ export async function openTorrentEngine(
   const queue = torrentQueue(ctx, { persistence, start, storage, telemetry, transfers });
   const storageParts = { paths, persistence, queue, storage, telemetry, transfers };
   const moves = torrentMoves(ctx, storageParts);
+  const completion = torrentCompletion(ctx, { moves, persistence });
   const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
   const controls = torrentControls(ctx, { ...storageParts, moves });
   const verification = torrentVerification(ctx, storageParts);
@@ -361,6 +384,10 @@ export async function openTorrentEngine(
       telemetry.diskSpace();
     }
     storage.sweepStorage(at);
+    completion.manageCompletions();
+    if (at - lastRecovery >= recoveryRetryMs) {
+      recoverInterrupted();
+    }
   }
 
   async function close() {
@@ -368,6 +395,7 @@ export async function openTorrentEngine(
       return;
     }
     state.closed = true;
+    state.shutdown.abort();
     transfers.interruptVerifications();
     clearInterval(state.timer);
     for (const entry of state.entries.values()) {
@@ -380,6 +408,7 @@ export async function openTorrentEngine(
       await state.reuseTransition.done;
     }
     transfers.cancelRanges();
+    state.completionMove?.abort();
     await using lifetime = new AsyncDisposableStack();
     lifetime.defer(network.closeNetwork);
     if (state.telemetryTimer) {
@@ -390,7 +419,11 @@ export async function openTorrentEngine(
     await state.storageCheck;
     await state.queueOperation;
     await state.networkOperation;
-    await Promise.allSettled(state.destinationOperation ? [state.destinationOperation] : []);
+    await Promise.allSettled([
+      state.destinationOperation,
+      state.completionOperation,
+      state.recovery,
+    ]);
     await Promise.allSettled([...state.entries.values()].map((entry) => entry.operation));
     // Drain torrent stores before bounding cleanup of remote router mappings.
     const stopped = await Promise.allSettled(
@@ -489,29 +522,98 @@ export async function openTorrentEngine(
     return settled instanceof ElysiaStatus ? settled : { ok: true };
   }
 
+  function pendingReceipts() {
+    return db.select().from(operationReceipts).where(eq(operationReceipts.status, "pending")).all();
+  }
+
+  function deferFileOperations() {
+    for (const receipt of pendingReceipts().filter(({ kind }) => deferredKinds.has(kind))) {
+      const target = state.entries.get(receipt.target);
+      const entries = new Set(
+        receipt.kind === "move" ? moves.interruptedEntries(receipt.id) : target && [target],
+      );
+      interrupted.set(receipt, entries);
+      (receipt.kind === "move" ? moves.reserveMoveFiles : verification.reserveDetachedFiles)(
+        receipt.id,
+      );
+      for (const entry of entries) {
+        entry.moving = true;
+      }
+    }
+  }
+
+  async function settleInterrupted() {
+    for (const [receipt, entries] of [...interrupted]) {
+      if (state.closed) {
+        return;
+      }
+      if ([...moves.journalEntries(receipt.id)].some((entry) => entry.locating)) {
+        continue;
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: Each interrupted operation finishes before the next one.
+      const settled = await Effect.runPromise(
+        Effect.result(
+          Effect.tryPromise({ catch: (cause) => cause, try: () => recoverReceipt(receipt) }),
+        ),
+      );
+      if (Result.isFailure(settled)) {
+        logOperation("error", {
+          component: "storage",
+          context: { operationId: receipt.id },
+          dataDir: engineOptions.dataDir,
+          error: settled.failure,
+          operation: "recover",
+        });
+        continue;
+      }
+      interrupted.delete(receipt);
+      for (const entry of entries) {
+        entry.moving = [...interrupted.values()].some((others) => others.has(entry));
+      }
+      telemetry.changed("state");
+    }
+  }
+
+  function recoverInterrupted() {
+    if (interrupted.size === 0 || state.recovery || state.closed || !state.ready) {
+      return;
+    }
+    lastRecovery = Date.now();
+    const recover = async () => {
+      using completed = new DisposableStack();
+      completed.defer(() => {
+        state.recovery = null;
+      });
+      await settleInterrupted();
+    };
+    state.recovery = recover();
+  }
+
   startup.move();
   await using recovery = new AsyncDisposableStack();
   recovery.defer(close);
   // Reconcile receipts before a restored torrent may resume writing to storage.
-  for (const receipt of db
-    .select()
-    .from(operationReceipts)
-    .where(eq(operationReceipts.status, "pending"))
-    .all()) {
+  for (const receipt of pendingReceipts().filter(({ kind }) => !deferredKinds.has(kind))) {
     // biome-ignore lint/performance/noAwaitInLoops: Recover each durable operation before starting any torrent.
     await recoverReceipt(receipt);
   }
+  deferFileOperations();
   if (state.entries.size === 0) {
     await mkdir(engineSettings.downloadPath, { recursive: true });
   }
   await telemetry.diskSpace();
-  await Promise.all([...state.entries.values()].map((entry) => storage.inspectStorage(entry)));
+  await Promise.all(
+    [...state.entries.values()]
+      .filter((entry) => !entry.moving)
+      .map((entry) => storage.inspectStorage(entry)),
+  );
   const queued = await queue.reconcileQueue();
   if (queued instanceof ElysiaStatus) {
     throw new Error(queued.response.detail);
   }
   state.telemetryValues = telemetry.measureTelemetry();
   state.ready = true;
+  recoverInterrupted();
 
   function assertReady() {
     if (!state.networkError && (!state.client || state.client.destroyed)) {
@@ -566,6 +668,9 @@ export async function openTorrentEngine(
     snapshot: telemetry.snapshot,
     startReuse: reuse.startReuse,
     stateRevision: telemetry.stateRevision,
+    startCompletions: (listener: NonNullable<EngineState["completionListener"]>) => {
+      state.completionListener = listener;
+    },
     subscribeChanges: telemetry.subscribeChanges,
     telemetryRevision: telemetry.telemetryRevision,
     updateDestinationPresentation: moves.updateDestinationPresentation,

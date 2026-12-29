@@ -59,12 +59,12 @@ function commitJournal(
   })();
 }
 
-export function receiptUpdates(directory: string, allowed: boolean) {
+export function receiptUpdates(directory: string, allowed: boolean, status = "%") {
   using database = openDatabase(directory);
   database.run(
     allowed
       ? "DROP TRIGGER refuse_receipts"
-      : "CREATE TRIGGER refuse_receipts BEFORE UPDATE ON operation_receipts BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
+      : `CREATE TRIGGER refuse_receipts BEFORE UPDATE ON operation_receipts WHEN NEW.status LIKE '${status}' BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`,
   );
 }
 
@@ -73,6 +73,13 @@ export function renumberVolume(directory: string) {
   database.run(
     `UPDATE operation_receipts SET result = json_set(result, '$.files[0].dev', -1,
       '$.files[0].source.dev', -1, '$.files[0].copy.dev', -1) WHERE status = 'pending'`,
+  );
+}
+
+export function forgetMoveFolders(directory: string) {
+  using database = openDatabase(directory);
+  database.run(
+    "UPDATE operation_receipts SET result = json_remove(result, '$.roots') WHERE status = 'pending'",
   );
 }
 

@@ -15,26 +15,48 @@ export const pluginFormSchema = v.strictObject({
   dailyLimit: v.pipe(v.string(), v.nonEmpty("Enter a daily call limit"), v.toNumber(), dailyLimit),
 });
 
+const sourceUrl = v.pipe(
+  v.string(),
+  v.trim(),
+  v.maxLength(4096),
+  v.check((value) => {
+    const parsed = URL.parse(value);
+    return Boolean(
+      parsed &&
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      !parsed.username &&
+      !parsed.password,
+    );
+  }, "Enter an HTTP or HTTPS feed URL without username/password credentials"),
+);
+
 export const rssSourceSchema = v.strictObject({
   enabled: v.boolean(),
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
-  url: v.pipe(
-    v.string(),
-    v.trim(),
-    v.maxLength(4096),
-    v.check((value) => {
-      const parsed = URL.parse(value);
-      return Boolean(
-        parsed &&
-        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-        !parsed.username &&
-        !parsed.password,
-      );
-    }, "Enter an HTTP or HTTPS feed URL without username/password credentials"),
-  ),
+  url: sourceUrl,
 });
 
 export type RssSourceInput = v.InferOutput<typeof rssSourceSchema>;
+
+export const torznabSourceSchema = v.strictObject({
+  ...rssSourceSchema.entries,
+  apiKey: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(4096))),
+});
+
+export type TorznabSourceInput = v.InferOutput<typeof torznabSourceSchema>;
+
+export interface TorznabCapabilities {
+  limit: number;
+  search: boolean;
+  tvParameters: string[] | null;
+}
+
+export function customSourceName(id: string) {
+  if (id.startsWith("torznab.")) {
+    return "Torznab indexer";
+  }
+  return id.startsWith("rss.") ? "RSS feed" : id;
+}
 
 export const pluginCredentialPages = {
   c411: "https://c411.org/user/integrations",
@@ -54,8 +76,10 @@ export type CredentialPluginId = keyof typeof pluginCredentialPages;
 export interface StoredPlugin extends Omit<PluginState, "source"> {
   apiKey: string;
   callsDay: string;
+  capabilities?: TorznabCapabilities;
   removed?: boolean;
   rssUrl?: string;
+  torznabUrl?: string;
 }
 
 export interface PluginState {

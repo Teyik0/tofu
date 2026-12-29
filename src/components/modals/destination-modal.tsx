@@ -14,6 +14,7 @@ import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "../ui/field";
+import { Input } from "../ui/input";
 import {
   Select,
   SelectContent,
@@ -59,11 +60,19 @@ function OwnerDestinationModal({
   } else if (destination?.deleteTorrentFileAfterAdd === false) {
     deleteTorrentFile = "never";
   }
+  let incompleteMode: "inherit" | "direct" | "custom" = "inherit";
+  if (destination?.incompletePath === "") {
+    incompleteMode = "direct";
+  } else if (destination?.incompletePath) {
+    incompleteMode = "custom";
+  }
   const form = useForm({
     initialInput: {
       autoAddTorrentFiles: destination ? destination.autoAddTorrentFilesSince !== null : false,
       deleteTorrentFile,
       destinationIcon: destination?.icon ?? "folder",
+      incompleteMode,
+      incompletePath: destination?.incompletePath ?? "",
       moveFiles: false,
       name: destination?.name ?? "",
       path: destination?.downloadPath ?? data.host?.settings.downloadPath ?? "",
@@ -78,6 +87,8 @@ function OwnerDestinationModal({
   const move = useField(form, { path: ["moveFiles"] });
   const autoAdd = useField(form, { path: ["autoAddTorrentFiles"] });
   const deleteFile = useField(form, { path: ["deleteTorrentFile"] });
+  const incompleteChoice = useField(form, { path: ["incompleteMode"] });
+  const incompletePath = useField(form, { path: ["incompletePath"] });
   const [deleting, setDeleting] = useState(false);
   const existing = destination
     ? data.torrents.filter((torrent) => torrent.destinationId === destination.id)
@@ -98,6 +109,9 @@ function OwnerDestinationModal({
           : deleteFile.input === "always",
       downloadPath: path.input ?? "",
       icon: icon.input ?? "folder",
+      incompletePath: { custom: incompletePath.input ?? "", direct: "", inherit: null }[
+        incompleteChoice.input ?? "inherit"
+      ],
       moveFiles: offerMove && move.input === true,
       name: name.input ?? "",
       pinned: pinned.input === true,
@@ -129,6 +143,14 @@ function OwnerDestinationModal({
     },
     { label: "Always delete", value: "always" },
     { label: "Always keep", value: "never" },
+  ];
+  const incompleteItems = [
+    {
+      label: `Use the global setting (${data.host?.settings.incompletePath ? "separate folder" : "off"})`,
+      value: "inherit",
+    },
+    { label: "Download directly to this folder", value: "direct" },
+    { label: "Use another folder", value: "custom" },
   ];
   const checkbox = (
     field: typeof pinned | typeof move | typeof autoAdd,
@@ -231,6 +253,45 @@ function OwnerDestinationModal({
         </Select>
         <FieldDescription>
           Applies to files opened from your file manager or added from this folder.
+        </FieldDescription>
+      </Field>
+      <Field data-invalid={Boolean(incompletePath.errors)}>
+        <FieldLabel htmlFor="thread-incomplete-mode">Incomplete downloads</FieldLabel>
+        <Select
+          disabled={busy}
+          items={incompleteItems}
+          onValueChange={(next) => {
+            if (next === "inherit" || next === "direct" || next === "custom") {
+              incompleteChoice.onChange(next);
+            }
+          }}
+          value={incompleteChoice.input ?? "inherit"}
+        >
+          <SelectTrigger className="w-full" id="thread-incomplete-mode">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent alignItemWithTrigger={false}>
+            <SelectGroup>
+              {incompleteItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+        {incompleteChoice.input === "custom" ? (
+          <Input
+            {...incompletePath.props}
+            aria-invalid={Boolean(incompletePath.errors)}
+            aria-label="Folder for incomplete downloads"
+            disabled={busy}
+            placeholder="/path/to/incomplete"
+            value={incompletePath.input ?? ""}
+          />
+        ) : null}
+        <FieldDescription>
+          Finished downloads move to this tab&apos;s folder and keep seeding.
         </FieldDescription>
       </Field>
       {offerMove ? (
