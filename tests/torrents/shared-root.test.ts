@@ -6,12 +6,13 @@ import { join } from "node:path";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { interruptedDefaultMove, moveServer } from "../helpers/interrupted-move";
+import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Client = Awaited<ReturnType<Application["start"]>>["client"];
-type Season = Awaited<ReturnType<typeof seededSeason>>;
+type Season = Pick<Awaited<ReturnType<typeof seededSeason>>, "connect" | "file" | "id">;
 
 const size = 70_000;
 const oldName = ".zigtorrent.parts";
@@ -257,4 +258,64 @@ test("a torrent with long and unusual names starts, verifies and restarts", asyn
   server = await app.start();
   expect(await settled(server.client, torrent)).toMatchObject(seeding);
   expect((await readdir(join(app.downloadPath, "Season"))).length).toBe(2);
+}, 60_000);
+
+test.each([
+  { fill: 141, names: ["\uFEFFEpisode 1.mkv", "\uFF25pisode 2.mkv"], which: "the first file" },
+  { fill: 151, names: ["\uFEFFEpisode 1.mkv", "\uFEFFEpisode 2.mkv"], which: "every file" },
+])(
+  "a byte order mark in the name of $which keeps the shared pieces after a restart",
+  async ({ fill, names }) => {
+    const contents = names.map((_, index) => Buffer.alloc(size, fill + index));
+    await using source = await peer(undefined, "Season", {
+      files: Object.fromEntries(names.map((name, index) => [name, contents[index] as Buffer])),
+    });
+    const { address, id } = source;
+    const torrent: Season = {
+      connect: async (client) =>
+        void success(await client.torrents({ id }).peers.post({ peer: address })),
+      file: new File([new Uint8Array(source.torrentFile)], "Season.torrent"),
+      id,
+    };
+    await using app = await application();
+    const season = join(app.downloadPath, "Season");
+    let server = await app.start();
+    await download(server.client, torrent, true);
+    const { received } = await detailOf(server.client, torrent);
+    const stored = (await readdir(season)).sort();
+    expect(stored).toEqual([ownName(torrent), "Episode 1.mkv"]);
+    await server.stop();
+    server = await app.start();
+    expect(await settled(server.client, torrent)).toMatchObject(seeding);
+    expect((await readdir(season)).sort()).toEqual(stored);
+    await expectKeptPieces(server.client, torrent, received);
+    expect(
+      await Promise.all(names.map((name) => contentOf(join(season, name.replace("\uFEFF", ""))))),
+    ).toEqual(contents);
+  },
+  60_000,
+);
+
+test("files that another program uses are refused with what to do", async () => {
+  await using seed = await application();
+  const torrent = await seededSeason(seed, episodes(1, 161));
+  await using holder = await application();
+  const { client, stop } = await holder.start();
+  await download(client, torrent, true);
+  await using app = await application();
+  const { client: other } = await app.start();
+  success(await other.torrents.file.post({ file: torrent.file, paused: "true" }));
+  await prioritize(other, torrent, "skip");
+  const locate = async () =>
+    await other.torrents({ id: torrent.id }).locate.post({ downloadPath: holder.downloadPath });
+  expect(await locate()).toMatchObject({
+    error: {
+      status: 409,
+      value: { detail: expect.stringContaining("Close that program or pause that torrent") },
+    },
+  });
+  await stop();
+  success(await locate());
+  success(await other.torrents({ id: torrent.id }).resume.post());
+  expect(await settled(other, torrent)).toMatchObject(seeding);
 }, 60_000);

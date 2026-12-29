@@ -715,21 +715,19 @@ export class NativeTorrent extends EventEmitter {
     const output = root
       ? join(this.options.path, folder ? root : (local[0] ?? root))
       : join(tmpdir(), `tofu-metadata-${this.infoHash}`);
+    const names: string[] = (parsed?.info?.files ?? []).map((file: { path: Uint8Array[] }) =>
+      file.path.map((part) => Buffer.from(part).toString()).join("/"),
+    );
     const mappings = folder
       ? local.flatMap((path, index) =>
-          path === files[index]?.path.split("\\").join("/")
+          path === files[index]?.path.split("\\").join("/") && !names[index]?.includes("\uFEFF")
             ? []
             : [{ file_index: index, path: posix.relative(root ?? "", path) }],
         )
       : [];
-    const [firstPath] = (parsed?.info?.files ?? []).map((file: { path: Uint8Array[] }) =>
-      file.path.map((part) => Buffer.from(part).toString()).join("/"),
-    );
     const ownMappings =
-      folder &&
-      mappings.length === 0 &&
-      !(this.options.oldPartsFile || firstPath?.startsWith("\uFEFF"))
-        ? [{ file_index: 0, path: firstPath }]
+      folder && mappings.length === 0 && !this.options.oldPartsFile
+        ? [{ file_index: 0, path: names[0] ?? "" }]
         : mappings;
     // parse-torrent always writes an announce-list, which the engine rejects when it is empty.
     const text = (value: string | Buffer) =>
