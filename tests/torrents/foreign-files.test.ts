@@ -14,8 +14,8 @@ import { torrentFile } from "../helpers/torrent-files";
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 
 const episodes = {
-  "Episode 1.mkv": Buffer.alloc(70_000, 1),
-  "Episode 2.mkv": Buffer.alloc(70_000, 2),
+  "Episode 1.mkv": Buffer.alloc(70_000, 5),
+  "Episode 2.mkv": Buffer.alloc(70_000, 6),
 };
 const first = "Episode 1.mkv";
 const second = "Episode 2.mkv";

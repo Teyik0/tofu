@@ -236,7 +236,14 @@ test("a move waits while another torrent has its parts file in the final folder"
   );
   await advanceClock(app, 5);
   await moved(server, later.id);
-  await prioritize(server, later.id, "normal");
+  await waitFor(
+    async () =>
+      await server.client
+        .torrents({ id: later.id })
+        .files({ index: "1" })
+        .put({ priority: "normal" }),
+    ({ status }) => status !== 409,
+  );
   await later.connect(server.client);
   await waitFor(
     async () => await detailOf(server, later.id),
