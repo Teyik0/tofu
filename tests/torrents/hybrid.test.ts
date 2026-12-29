@@ -13,6 +13,7 @@ import {
   ownedFiles,
   storedMetadata,
   storeMetadata,
+  verifiedRecords,
 } from "../helpers/storage";
 
 type Server = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>;
@@ -188,6 +189,31 @@ test("files after a padding file keep their number when one is renamed and anoth
   }
 });
 
+test("the padding of a hybrid torrent is neither owned, reserved nor deleted", async () => {
+  await using source = await versionedPeer("hybrid", folder);
+  await using rival = await versionedPeer("v1", { ".pad/9152": 9152 });
+  expect(source.torrentFile.includes("4:.pad4:9152")).toBe(true);
+  await using app = await application();
+  let server = await app.start();
+  for (const { address, file, id } of [source, rival]) {
+    // biome-ignore lint/performance/noAwaitInLoops: The second torrent arrives while the first owns its files.
+    success(await add(server, file));
+    success(await server.client.torrents({ id }).peers.post({ peer: address }));
+    await seeds(server, id);
+  }
+  await server.stop();
+  const owned: { path: string }[] = JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]");
+  expect(owned.map(({ path }) => path)).toEqual(source.files.map(({ path }) => path));
+  expect(verifiedRecords(app.directory, source.id)).toEqual(source.files.map(() => true));
+
+  server = await app.start();
+  await seeds(server, source.id);
+  success(await server.client.torrents({ id: source.id }).delete({ deleteFiles: true }));
+  expect(source.files.filter(({ path }) => existsSync(join(app.downloadPath, path)))).toEqual([]);
+  await seeds(server, rival.id);
+  await expectFiles(app.downloadPath, rival.files);
+}, 60_000);
+
 test("a hybrid torrent that an earlier version could not start begins after the update", async () => {
   await using source = await versionedPeer("hybrid", folder);
   await using app = await application();
@@ -306,6 +332,36 @@ test("malformed .torrent files are refused at once and the server keeps answerin
   expect(success(await client.state.get()).torrents).toEqual([]);
   success(await client.torrents.file.post({ file: source.file, paused: "true" }));
 });
+
+test("a malformed .torrent in a watched folder neither blocks the start nor the files beside it", async () => {
+  await using first = await versionedPeer("hybrid", folder);
+  await using second = await versionedPeer("v1", { "Film.mkv": 100_000 });
+  await using app = await application();
+  const configured = await app.start();
+  success(
+    await configured.client.destinations({ id: "default" }).put({
+      autoAddTorrentFiles: true,
+      downloadPath: app.downloadPath,
+      name: "Downloads",
+    }),
+  );
+  await configured.stop();
+
+  const malformed = join(app.downloadPath, "a-malformed.torrent");
+  await Bun.write(malformed, "d1:al-3:e");
+  for (const { id, torrentFile } of [first, second]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each start finds the malformed file and one new file.
+    await Bun.write(join(app.downloadPath, `${id}.torrent`), torrentFile);
+    const { client, stop } = await app.start();
+    const { torrents } = await waitFor(
+      async () => success(await client.state.get()),
+      (state) => state.torrents.some((torrent) => torrent.id === id),
+    );
+    expect(torrents).toHaveLength(id === first.id ? 1 : 2);
+    expect(await Bun.file(malformed).text()).toBe("d1:al-3:e");
+    await stop();
+  }
+}, 60_000);
 
 test.each([
   ["file", ({ file }: Source) => file],
