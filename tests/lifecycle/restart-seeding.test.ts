@@ -76,6 +76,28 @@ test("a restart seeds verified data at once, never uploads a piece damaged since
   });
 }, 60_000);
 
+test("a download moved to its final folder is recorded there and not read again at the next start", async () => {
+  await using source = await peer(4 * pieceLength);
+  await using app = await application();
+  let server = await app.start();
+  const incompletePath = join(app.directory, "incomplete");
+  success(await server.client.settings.patch({ incompletePath }));
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).host.get()),
+    ({ finalPath, savePath }) => finalPath === null && savePath === app.downloadPath,
+  );
+  await reaches(server, source.id, "seeding");
+  await recorded(app.directory, source.id);
+  await server.stop();
+
+  const path = join(app.downloadPath, source.filename);
+  await damageSilently(app.directory, source.id, { path, position: 1 });
+  server = await app.start();
+  expect((await reaches(server, source.id, "seeding")).error).toBeNull();
+  expect(verifiedRecords(app.directory, source.id)).toEqual([true]);
+});
+
 test("data that was never recorded as verified is read again before it is seeded", async () => {
   await using source = await peer(4 * pieceLength);
   await using app = await application();
