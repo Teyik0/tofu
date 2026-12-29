@@ -21,8 +21,10 @@ export type RpcTorrentSource = Pick<
   | "error"
   | "eta"
   | "files"
+  | "finalPath"
   | "id"
   | "length"
+  | "moveError"
   | "name"
   | "payloadUploaded"
   | "savePath"
@@ -33,7 +35,7 @@ export type RpcTorrentSource = Pick<
   | "storageIssue"
   | "tags"
   | "verificationError"
-> & { finalPath?: string | null; moveError?: string | null };
+>;
 
 function errorOf(torrent: RpcTorrentSource) {
   if (torrent.storageIssue) {
@@ -80,6 +82,7 @@ function state(torrent: RpcTorrentSource) {
   }
   const downloaded =
     torrent.completedAt !== null &&
+    torrent.files.some((file) => file.priority !== "skip") &&
     torrent.files.every((file) => file.priority === "skip" || file.progress === 1);
   if (!downloaded) {
     return { ...unavailable, status: downloadStatus(torrent) };
@@ -114,7 +117,7 @@ function seedLimits(torrent: RpcTorrentSource, defaults: Settings["seeding"], st
     seedIdleLimit: limit,
     seedIdleMode: timed ? 1 : 2,
     seedRatioLimit: Math.max(0, ratio),
-    seedRatioMode: ratio >= 0 ? 1 : 2,
+    seedRatioMode: ratio >= 0 && (reached || !stopped) ? 1 : 2,
   };
 }
 

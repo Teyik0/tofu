@@ -21,12 +21,12 @@ export const transmissionRpcPlugin = new Elysia({
   .use(transmissionRpcServicePlugin)
   .use(accessPlugin)
   .use(httpPolicyPlugin)
-  .get(RPC_PATH, { management: true, noStore: true }, ({ transmissionRpc }) =>
+  .get(RPC_PATH, { management: true, noStore: true, session: "rpc" }, ({ transmissionRpc }) =>
     sessionConflict(transmissionRpc.sessionId),
   )
   .post(
     RPC_PATH,
-    { management: true, noStore: true },
+    { management: true, noStore: true, session: "rpc" },
     async ({ body, caller, request, server, transmissionRpc }) => {
       if (request.headers.get("x-transmission-session-id") !== transmissionRpc.sessionId) {
         return sessionConflict(transmissionRpc.sessionId);

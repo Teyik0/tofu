@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
-import { basic, connect, downloader } from "../helpers/transmission-rpc";
+import { openDatabase } from "../helpers/database";
+import { pairPhone } from "../helpers/paired-phone";
+import { basic, connect, downloader, openedStatus } from "../helpers/transmission-rpc";
+
+const DAY = 86_400_000;
 
 function statuses(endpoint: string, attempts: Record<string, string>[]) {
   return Promise.all(attempts.map(async (headers) => (await fetch(endpoint, { headers })).status));
@@ -15,6 +19,7 @@ test("the Transmission endpoint admits only its own credentials", async () => {
   const closed = await fetch(endpoint);
   expect(closed.status).toBe(401);
   expect(closed.headers.has("www-authenticate")).toBe(false);
+  expect((await fetch(`${endpoint}/`)).status).toBe(401);
 
   const { authorization } = await connect(client, "sonarr");
   const opened = await fetch(endpoint, { headers: { authorization } });
@@ -95,26 +100,88 @@ test("a shared server admits a downloader through its enabled address until it i
       }).open()
     ).status,
   ).toBe(403);
+  const browser = { cookie, origin: url };
   expect((await fetch(`${url}/transmission/rpc`, { headers: { ...shared, cookie } })).status).toBe(
     401,
   );
+  expect((await fetch(`${url}/transmission/rpc/`, { headers: browser })).status).toBe(401);
   expect((await fetch(`${url}/api/state`, { headers: { authorization } })).status).toBe(401);
 
   const revoked = await fetch(`${url}/api/access/devices/${id}`, {
-    headers: { cookie, origin: url },
+    headers: browser,
     method: "DELETE",
   });
   expect(revoked.status).toBe(200);
   expect((await remote.open()).status).toBe(401);
 });
 
-test("repeated wrong passwords are refused for a minute", async () => {
+test("repeated wrong passwords are refused for a minute, for that client only", async () => {
   await using app = await application();
-  const { url } = await app.start();
-  const guess = downloader(url, basic("sonarr", "wrong"));
+  const { client, url } = await app.start();
+  const { authorization } = await connect(client, "sonarr");
+  success(
+    await client.connections.put({
+      enabled: true,
+      proxyOrigin: "https://tofu.example.test",
+      transport: "proxy",
+    }),
+  );
+  const from = (address: string) => ({
+    "x-forwarded-for": address,
+    "x-forwarded-host": "tofu.example.test",
+  });
+  const guess = downloader(url, basic("sonarr", "wrong"), from("203.0.113.7"));
   for (let attempt = 0; attempt < 30; attempt += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: Each failure must be recorded before the next.
-    expect((await guess.open()).status).toBe(401);
+    expect(await openedStatus(guess)).toBe(401);
   }
-  expect((await guess.open()).status).toBe(429);
+  expect(await openedStatus(guess)).toBe(429);
+  expect(await openedStatus(downloader(url, authorization, from("203.0.113.7")))).toBe(409);
+  const other = downloader(url, basic("sonarr", "wrong"), from("203.0.113.8"));
+  expect(await openedStatus(other)).toBe(401);
+});
+
+test("a connection stays valid after months without a request", async () => {
+  await using app = await application();
+  const first = await app.start();
+  const { authorization, id } = await connect(first.client, "sonarr");
+  await first.stop();
+  using database = openDatabase(app.directory);
+  const idleExpiresAt = () =>
+    database
+      .query<{ idleExpiresAt: number }, [string]>(
+        "SELECT idleExpiresAt FROM device_sessions WHERE deviceId = ?",
+      )
+      .get(id)?.idleExpiresAt ?? 0;
+  const years = Date.now() + 3650 * DAY;
+  expect(idleExpiresAt()).toBeGreaterThan(years);
+  database.run("UPDATE device_sessions SET lastSeenAt = ? WHERE deviceId = ?", [
+    Date.now() - 90 * DAY,
+    id,
+  ]);
+  const second = await app.start();
+  expect(await openedStatus(downloader(second.url, authorization))).toBe(409);
+  expect(idleExpiresAt()).toBeGreaterThan(years);
+});
+
+test("a connection holds only its creator's permissions and loses the ones removed from it", async () => {
+  await using app = await application();
+  const { client, url } = await app.start();
+  const { authorization, id } = await connect(client, "sonarr");
+  const rpc = downloader(url, authorization);
+  const { owner, phone } = await pairPhone(
+    { client, url },
+    { canDeleteFiles: false, role: "administration" },
+  );
+  const refused = await phone.access.downloaders.post({ canDeleteFiles: true, userName: "radarr" });
+  expect(refused.status).toBe(403);
+  success(await phone.access.downloaders.post({ canDeleteFiles: false, userName: "radarr" }));
+
+  const removal = { "delete-local-data": true, ids: ["0".repeat(40)] };
+  expect((await rpc.call("torrent-remove", removal)).result).toContain("was not added");
+  const device = owner.access.devices({ id });
+  success(await device.patch({ canDeleteFiles: false }));
+  expect((await rpc.call("torrent-remove", removal)).result).toContain("not allowed");
+  success(await device.patch({ role: "playback" }));
+  expect(await openedStatus(rpc)).toBe(403);
 });

@@ -69,6 +69,7 @@ const make = Effect.gen(function* () {
   const db = yield* Database;
   const access = yield* AccessControl;
 
+  /** Failed attempts are limited per client so one client cannot block pairing for others. */
   const serviceFailures = attemptLimiter();
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep one-time invitation validation and redemption atomic.
@@ -239,9 +240,13 @@ const make = Effect.gen(function* () {
       .get();
     return Boolean(issuer && issuer.revokedAt === null && holds(issuer, invitation));
   }
+  /** The client behind the companion or a trusted proxy, which overwrite X-Forwarded-For. */
+  function serviceClient(request: Request, peerAddress: string | undefined) {
+    return clientAddress(request, peerAddress, access.policy().trustedProxies);
+  }
   function servicePreview(input: PairingInput, request: Request, peerAddress: string | undefined) {
     const now = Date.now();
-    const client = clientAddress(request, peerAddress, access.policy().trustedProxies);
+    const client = serviceClient(request, peerAddress);
     if (serviceFailures.limited(client, now)) {
       return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
     }
@@ -271,7 +276,7 @@ const make = Effect.gen(function* () {
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep one-time invitation validation and redemption atomic.
   function serviceRedeem(input: PairingInput, request: Request, peerAddress: string | undefined) {
     const now = Date.now();
-    const client = clientAddress(request, peerAddress, access.policy().trustedProxies);
+    const client = serviceClient(request, peerAddress);
     if (serviceFailures.limited(client, now)) {
       return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
     }

@@ -141,9 +141,14 @@ const make = Effect.gen(function* () {
     if (!isAbsolute(path)) {
       return false;
     }
-    const real = yield* canonical(resolve(path));
+    const target = resolve(path);
+    const allowed = serviceList();
+    if (target.startsWith("\\\\") && !allowed.some((root) => within(target, root.path))) {
+      return false;
+    }
+    const real = yield* canonical(target);
     const roots = yield* Effect.all(
-      serviceList().map((root) => canonical(root.path)),
+      allowed.map((root) => canonical(root.path)),
       { concurrency: "unbounded" },
     );
     if (!roots.some((root) => within(real, root))) {
@@ -151,7 +156,7 @@ const make = Effect.gen(function* () {
     }
     // A dangling symbolic link at the target would be followed when the folder is created.
     const info = yield* Effect.result(
-      Effect.tryPromise({ catch: (error) => error, try: () => lstat(resolve(path)) }),
+      Effect.tryPromise({ catch: (error) => error, try: () => lstat(target) }),
     );
     if (Result.isFailure(info)) {
       return (

@@ -1,19 +1,19 @@
 import { basename, dirname, isAbsolute, resolve } from "node:path";
 
-import { eq } from "drizzle-orm";
+import { eq, notInArray } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent from "parse-torrent";
 import * as v from "valibot";
 
-import { transmissionRpcTorrents } from "../../../db/schema";
+import { operationReceipts, torrentRecords, transmissionRpcTorrents } from "../../../db/schema";
 import { Database } from "../../lib/db";
+import { logOperation } from "../../lib/logger.plugin";
 import { randomToken } from "../access/helpers/tokens";
 import type { Caller } from "../access/service";
 import { StorageRoots } from "../destinations/services/storage-roots";
 import type { Entry } from "../torrents/helpers/entries";
-import { recordedFile, storagePath, storedFile } from "../torrents/helpers/storage-paths";
-import type { FileStats } from "../torrents/helpers/types";
+import { foldedPath } from "../torrents/helpers/storage-paths";
 import { TorrentClient } from "../torrents/service";
 import { rpcTorrent } from "./helpers/torrent";
 import type { TorrentAddArguments, TorrentSetArguments } from "./model";
@@ -26,41 +26,38 @@ export class TransmissionRpc extends Context.Service<
 
 type Member = Exclude<Caller, { kind: "anonymous" }>;
 
-function ownsFile(entry: Entry, file: FileStats, path: string, inode: number) {
-  const recorded = entry.storageFiles.find((item) => item.path === file.path);
-  if (recorded?.complete) {
-    return recordedFile(recorded, path);
-  }
-  if (recorded) {
-    return recorded.ino === inode;
-  }
-  const { completedAt, storageIssue } = entry.detail;
-  return completedAt === null && storageIssue === null && (file.downloaded ?? 0) > 0;
-}
-
-async function replacedFile(entry: Entry) {
-  for (const file of entry.detail.files) {
-    const path = storagePath(entry.detail.savePath, file.path);
-    if (path instanceof ElysiaStatus) {
-      return path;
-    }
-    // biome-ignore lint/performance/noAwaitInLoops: Stop at the first file that is not the torrent's own.
-    const stored = await storedFile(path);
-    if (
-      stored &&
-      !(stored.isFile() && (stored.size === 0 || ownsFile(entry, file, path, stored.ino)))
-    ) {
-      return problem(409, {
-        detail: "A downloaded file was replaced or changed. Check this torrent in Tofu",
-      });
-    }
-  }
-}
-
 const make = Effect.gen(function* () {
   const db = yield* Database;
   const torrents = yield* TorrentClient;
   const storageRoots = yield* StorageRoots;
+
+  db.delete(transmissionRpcTorrents)
+    .where(
+      notInArray(
+        transmissionRpcTorrents.torrentId,
+        db.select({ id: torrentRecords.id }).from(torrentRecords),
+      ),
+    )
+    .run();
+
+  const attempt = Effect.fn("TransmissionRpc.attempt")(function* <Value>(
+    run: () => Promise<Value>,
+  ) {
+    const attempted = yield* Effect.result(
+      Effect.tryPromise({ catch: (cause) => cause, try: run }),
+    );
+    if (Result.isSuccess(attempted)) {
+      return attempted.success;
+    }
+    logOperation("error", {
+      component: "transmission-rpc",
+      error: attempted.failure,
+      operation: "change",
+    });
+    return problem(409, {
+      detail: "Tofu could not finish this change. Check that it can write to the download folder",
+    });
+  });
 
   function ownEntry(id: string, addedAt: number | undefined) {
     const entry = torrents.get(id);
@@ -120,7 +117,9 @@ const make = Effect.gen(function* () {
     const downloadPath = resolve(folder);
     const { destinations } = torrents.snapshot(null, false);
     const existing =
-      destinations.find((item) => resolve(item.downloadPath) === downloadPath) ??
+      destinations.find(
+        (item) => foldedPath(resolve(item.downloadPath)) === foldedPath(downloadPath),
+      ) ??
       (dirname(downloadPath) === resolve(torrents.settings().downloadPath)
         ? destinations.find((item) => item.name === basename(downloadPath))
         : undefined);
@@ -143,21 +142,27 @@ const make = Effect.gen(function* () {
     if (destination instanceof ElysiaStatus) {
       return destination;
     }
-    const added = yield* Effect.promise(() =>
-      torrents.add(source, { ...destination, paused: input.paused }),
+    const operationKey = `transmission-rpc:${crypto.randomUUID()}`;
+    const added = yield* attempt(() =>
+      torrents.add(source, { ...destination, operationKey, paused: input.paused }),
     );
-    if (added instanceof ElysiaStatus) {
-      return added;
-    }
+    const receipt = db
+      .select()
+      .from(operationReceipts)
+      .where(eq(operationReceipts.id, operationKey))
+      .get();
     const entry = torrents.get(id);
-    if (entry instanceof ElysiaStatus) {
-      return entry;
+    if (receipt?.completedAt && !(entry instanceof ElysiaStatus)) {
+      const { addedAt } = entry.detail;
+      if (addedAt <= receipt.completedAt) {
+        db.insert(transmissionRpcTorrents)
+          .values({ addedAt, torrentId: id })
+          .onConflictDoUpdate({ set: { addedAt }, target: transmissionRpcTorrents.torrentId })
+          .run();
+      }
     }
-    const { addedAt } = entry.detail;
-    db.insert(transmissionRpcTorrents)
-      .values({ addedAt, torrentId: id })
-      .onConflictDoUpdate({ set: { addedAt }, target: transmissionRpcTorrents.torrentId })
-      .run();
+    db.delete(operationReceipts).where(eq(operationReceipts.id, operationKey)).run();
+    return added instanceof ElysiaStatus ? added : undefined;
   });
 
   const add = Effect.fn("TransmissionRpc.add")(function* (input: TorrentAddArguments) {
@@ -177,9 +182,7 @@ const make = Effect.gen(function* () {
     if (refused) {
       return refused;
     }
-    const labelled = yield* Effect.promise(() =>
-      torrents.editTags(id, { add: input.labels, remove: [] }),
-    );
+    const labelled = yield* attempt(() => torrents.editTags(id, { add: input.labels, remove: [] }));
     if (labelled instanceof ElysiaStatus) {
       return labelled;
     }
@@ -193,7 +196,7 @@ const make = Effect.gen(function* () {
     { labels, seedIdleLimit, seedRatioLimit }: TorrentSetArguments,
   ) {
     if (labels) {
-      const labelled = yield* Effect.promise(() =>
+      const labelled = yield* attempt(() =>
         torrents.editTags(detail.id, { add: labels, remove: detail.tags }),
       );
       if (labelled instanceof ElysiaStatus) {
@@ -208,40 +211,18 @@ const make = Effect.gen(function* () {
       minutes: seedIdleLimit ?? detail.seeding.minutes,
       ratio: seedRatioLimit ?? detail.seeding.ratio,
     };
-    return yield* Effect.promise(() => torrents.updateOptions(detail.id, { seeding }));
-  });
-
-  const remove = Effect.fn("TransmissionRpc.remove")(function* (
-    entry: Entry,
-    deleteFiles: boolean,
-  ) {
-    const { id } = entry.detail;
-    if (deleteFiles) {
-      torrents.detail(id);
-      const replaced = yield* Effect.result(Effect.tryPromise(() => replacedFile(entry)));
-      if (Result.isFailure(replaced)) {
-        return problem(409, { detail: "Unable to read the downloaded files" });
-      }
-      if (replaced.success) {
-        return replaced.success;
-      }
-    }
-    const removed = yield* Effect.promise(() => torrents.remove(id, deleteFiles));
-    if (!(removed instanceof ElysiaStatus)) {
-      db.delete(transmissionRpcTorrents).where(eq(transmissionRpcTorrents.torrentId, id)).run();
-    }
-    return removed;
+    return yield* attempt(() => torrents.updateOptions(detail.id, { seeding }));
   });
 
   const change = Effect.fn("TransmissionRpc.change")(function* <Value, Failure>(
     ids: string[],
     run: (entry: Entry) => Effect.Effect<Value, Failure>,
   ) {
-    const entries = ids.map((id) => owned(id));
-    if (entries.includes(null)) {
-      return problem(404, { detail: "This torrent was not added through this connection" });
+    if (ids.some((id) => owned(id) === null)) {
+      return problem(404, { detail: "This torrent was not added by Sonarr or Radarr" });
     }
-    for (const entry of entries) {
+    for (const id of ids) {
+      const entry = owned(id);
       const changed = entry && (yield* run(entry));
       if (changed instanceof ElysiaStatus) {
         return changed;
@@ -269,7 +250,7 @@ const make = Effect.gen(function* () {
       }
       case "queue-move-top":
         return yield* change(request.arguments.ids, ({ detail }) =>
-          Effect.promise(() => torrents.moveQueue(detail.id, "top")),
+          attempt(() => torrents.moveQueue(detail.id, "top")),
         );
       case "torrent-remove": {
         const { "delete-local-data": deleteFiles, ids } = request.arguments;
@@ -278,7 +259,9 @@ const make = Effect.gen(function* () {
             detail: "Deleting downloaded files is not allowed for this connection",
           });
         }
-        return yield* change(ids, (entry) => remove(entry, deleteFiles));
+        return yield* change(ids, ({ detail }) =>
+          attempt(() => torrents.remove(detail.id, deleteFiles)),
+        );
       }
       default:
         return problem(400, { detail: "method name not recognized" });

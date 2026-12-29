@@ -112,6 +112,13 @@ function upgrade(value: ReturnType<typeof decodeSharingConfig>, defaultLanPort: 
   } satisfies SharingConfig;
 }
 
+function basicCredentials(request: Request) {
+  const [scheme, credentials] = (request.headers.get("authorization") ?? "").split(" ");
+  return scheme?.toLowerCase() === "basic" && credentials
+    ? Buffer.from(credentials, "base64").toString("utf8")
+    : null;
+}
+
 const make = Effect.gen(function* () {
   const db = yield* Database;
   const defaultLanPort = instance.profile === "dev" ? 3442 : 3443;
@@ -282,15 +289,12 @@ const make = Effect.gen(function* () {
     }
     const now = Date.now();
     const client = clientAddress(request, peerAddress, policy.trustedProxies);
-    if (serviceRpcFailures.limited(client, now)) {
-      return new Response("Too many attempts. Wait a minute and try again.", { status: 429 });
-    }
-    const [scheme, credentials] = (request.headers.get("authorization") ?? "").split(" ");
-    const authenticated =
-      scheme?.toLowerCase() === "basic" && credentials
-        ? serviceAuthenticate(Buffer.from(credentials, "base64").toString("utf8"), ["rpc"])
-        : null;
+    const credentials = basicCredentials(request);
+    const authenticated = credentials ? serviceAuthenticate(credentials, ["rpc"]) : null;
     if (!authenticated) {
+      if (serviceRpcFailures.limited(client, now)) {
+        return new Response("Too many attempts. Wait a minute and try again.", { status: 429 });
+      }
       if (credentials) {
         serviceRpcFailures.record(client, now);
       }

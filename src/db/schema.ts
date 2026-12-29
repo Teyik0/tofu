@@ -209,12 +209,12 @@ export const transmissionServers = sqliteTable("transmission_servers", {
   username: text(),
 });
 
-/** Durable receipts for torrent worker side effects, reconciled at startup. */
 export const transmissionRpcTorrents = sqliteTable("transmission_rpc_torrents", {
   addedAt: integer().notNull(),
   torrentId: text().primaryKey(),
 });
 
+/** Durable receipts for torrent worker side effects, reconciled at startup. */
 export const operationReceipts = sqliteTable("operation_receipts", {
   completedAt: integer(),
   createdAt: integer().notNull(),

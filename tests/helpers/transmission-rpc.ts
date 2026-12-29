@@ -41,6 +41,10 @@ export async function connect(client: Client, userName: string, canDeleteFiles =
   return { authorization: basic(userName, password), id: device.id };
 }
 
+export async function openedStatus(rpc: ReturnType<typeof downloader>) {
+  return (await rpc.open()).status;
+}
+
 export function downloader(url: string, authorization: string, extra: Record<string, string> = {}) {
   const endpoint = `${url}/transmission/rpc`;
   const open = () => fetch(endpoint, { headers: { ...extra, authorization } });

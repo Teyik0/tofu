@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
-import { link, mkdir, rm, symlink } from "node:fs/promises";
+import { chmod, link, mkdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { RpcTorrentSource } from "../../src/api/modules/transmission-rpc/helpers/torrent";
 import { rpcTorrent } from "../../src/api/modules/transmission-rpc/helpers/torrent";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { openDatabase } from "../helpers/database";
 import { downloadFrom, peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { connect, downloader, importable } from "../helpers/transmission-rpc";
@@ -84,7 +85,8 @@ test("a release is downloaded, imported, seeded to its limit and removed with it
   const { destinations } = success(await client.state.get());
   expect(destinations.filter(({ name }) => name === "tv-sonarr")).toHaveLength(1);
 
-  expect((await rpc.call("torrent-remove", { "delete-local-data": true, ids })).result).toBe(
+  const twice = [...ids, source.id];
+  expect((await rpc.call("torrent-remove", { "delete-local-data": true, ids: twice })).result).toBe(
     "success",
   );
   expect(await Bun.file(path).exists()).toBe(false);
@@ -94,14 +96,16 @@ test("a release is downloaded, imported, seeded to its limit and removed with it
 test("a downloader neither sees nor changes the torrents it did not add", async () => {
   await using source = await peer();
   await using app = await application();
-  const { client, url } = await app.start();
+  const first = await app.start();
+  const { client, url } = first;
   const { authorization } = await connect(client, "sonarr");
   const rpc = downloader(url, authorization);
   success(await client.torrents.post({ paused: true, source: source.magnet }));
   const ids = [source.id];
+  const folder = join(app.downloadPath, "tv-sonarr");
   expect(await rpc.torrents()).toEqual([]);
   for (const [method, input] of [
-    ["torrent-add", { filename: source.magnet }],
+    ["torrent-add", { "download-dir": folder, filename: source.magnet }],
     ["torrent-set", { ids, labels: ["tv-sonarr"] }],
     ["torrent-remove", { "delete-local-data": true, ids }],
     ["queue-move-top", { ids }],
@@ -110,6 +114,7 @@ test("a downloader neither sees nor changes the torrents it did not add", async 
     expect((await rpc.call(method, input)).result).not.toBe("success");
   }
   expect(success(await client.torrents({ id: source.id }).get()).tags).toEqual([]);
+  expect(success(await client.state.get()).destinations.map(({ id }) => id)).toEqual(["default"]);
 
   success(await client.torrents({ id: source.id }).delete({ deleteFiles: false }));
   expect((await rpc.call("torrent-add", { filename: source.magnet, paused: true })).result).toBe(
@@ -119,6 +124,14 @@ test("a downloader neither sees nor changes the torrents it did not add", async 
   success(await client.torrents({ id: source.id }).delete({ deleteFiles: false }));
   success(await client.torrents.post({ paused: true, source: source.magnet }));
   expect(await rpc.torrents()).toEqual([]);
+
+  using database = openDatabase(app.directory);
+  const rows = () => database.query("SELECT torrentId FROM transmission_rpc_torrents").all();
+  expect(rows()).toHaveLength(1);
+  success(await client.torrents({ id: source.id }).delete({ deleteFiles: false }));
+  await first.stop();
+  await app.start();
+  expect(rows()).toEqual([]);
 });
 
 test("a downloader is refused unknown methods, addresses, folders and deletions", async () => {
@@ -147,6 +160,8 @@ test("a downloader is refused unknown methods, addresses, folders and deletions"
     // biome-ignore lint/performance/noAwaitInLoops: Each refusal precedes the next request.
     expect((await rpc.call(method, input)).result, JSON.stringify(input)).not.toBe("success");
   }
+  const oversized = { metainfo: "A".repeat(11_184_813) };
+  expect((await rpc.call("torrent-add", oversized)).result).toContain("larger than 8 MiB");
   expect(success(await client.state.get()).torrents).toEqual([]);
 
   success(
@@ -187,16 +202,103 @@ test("a removal with data keeps a file the user replaced and its torrent", async
   await rm(path);
   await Bun.write(path, replacement);
   const remove = () => rpc.call("torrent-remove", { "delete-local-data": true, ids });
-  expect((await remove()).result).toContain("replaced or changed");
+  expect((await remove()).result).toContain("changed since this torrent used it");
   await waitFor(
     () => rpc.torrents(ids),
     ([torrent]) => torrent?.errorString !== "",
   );
-  expect((await remove()).result).toContain("replaced or changed");
+  expect((await remove()).result).toContain("changed since this torrent used it");
   expect(new Uint8Array(await Bun.file(path).bytes())).toEqual(new Uint8Array(replacement));
   const [kept] = await rpc.torrents(ids);
   expect(importable(kept)).toBe(false);
 });
+
+test.skipIf(process.platform === "win32")(
+  "a removal that the disk refuses is an RPC error and keeps the torrent",
+  async () => {
+    await using source = await peer();
+    await using app = await application();
+    const { client, url } = await app.start();
+    const { authorization } = await connect(client, "sonarr");
+    const rpc = downloader(url, authorization);
+    await rpc.call("torrent-add", { filename: source.magnet });
+    const ids = [source.id];
+    await waitFor(
+      () => rpc.torrents(ids),
+      ([torrent]) => importable(torrent),
+    );
+    const remove = () => rpc.call("torrent-remove", { "delete-local-data": true, ids });
+    await chmod(app.downloadPath, 0o555);
+    const refused = await remove();
+    await chmod(app.downloadPath, 0o755);
+    expect(refused.result).toContain("could not finish this change");
+    expect(await rpc.torrents(ids)).toHaveLength(1);
+    expect(await Bun.file(join(app.downloadPath, source.filename)).exists()).toBe(true);
+    expect((await remove()).result).toBe("success");
+  },
+);
+
+test("a torrent saved before its start failed stays visible to the downloader", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: "tests/helpers/servers/failed-start-server.ts" });
+  const { client, url } = await app.start();
+  const { authorization } = await connect(client, "sonarr");
+  const rpc = downloader(url, authorization);
+  const add = () => rpc.call("torrent-add", { filename: source.magnet });
+  expect((await add()).result).toContain("could not start");
+  expect(await rpc.torrents([source.id])).toHaveLength(1);
+  expect(await add()).toMatchObject({
+    arguments: { "torrent-duplicate": { hashString: source.id } },
+    result: "success",
+  });
+});
+
+test("a finished download is importable only once it left the incomplete folder", async () => {
+  await using source = await peer();
+  await using app = await application();
+  const first = await app.start();
+  const { authorization } = await connect(first.client, "sonarr");
+  success(await first.client.settings.patch({ incompletePath: join(app.directory, "incomplete") }));
+  const folder = join(app.downloadPath, "tv-sonarr");
+  const path = join(folder, source.filename);
+  await Bun.write(path, "Another file of the user");
+  const before = downloader(first.url, authorization);
+  await before.call("torrent-add", { "download-dir": folder, filename: source.magnet });
+  const [waiting] = await waitFor(
+    () => before.torrents(),
+    ([torrent]) => {
+      expect(importable(torrent)).toBe(false);
+      return torrent?.errorString !== "";
+    },
+  );
+  expect(waiting).toMatchObject({ downloadDir: folder, status: 0 });
+  await first.stop();
+  await rm(path);
+  const second = await app.start();
+  const [ready] = await waitFor(
+    () => downloader(second.url, authorization).torrents(),
+    ([torrent]) => importable(torrent),
+  );
+  expect(ready).toMatchObject({ downloadDir: folder });
+  expect(new Uint8Array(await Bun.file(path).bytes())).toEqual(new Uint8Array(source.bytes));
+});
+
+test.skipIf(process.platform !== "win32")(
+  "a network folder outside the storage locations is refused without contacting it",
+  async () => {
+    await using source = await peer();
+    await using app = await application();
+    const { client, url } = await app.start();
+    const { authorization } = await connect(client, "sonarr");
+    const started = performance.now();
+    const refused = await downloader(url, authorization).call("torrent-add", {
+      "download-dir": "\\\\192.0.2.1\\share\\tv",
+      filename: source.magnet,
+    });
+    expect(refused.result).toContain("outside");
+    expect(performance.now() - started).toBeLessThan(3000);
+  },
+);
 
 test.each([true, false])(
   "a finished download is importable after a restart only with its file (paused: %p)",
@@ -291,6 +393,8 @@ test("only a complete torrent at rest in its final folder is importable", async 
   const done: RpcTorrentSource = {
     ...detail,
     files: detail.files.map((file) => ({ ...file, path: file.name })),
+    finalPath: null,
+    moveError: null,
     payloadUploaded: 0,
     savePath: host.savePath,
     storageIssue: null,
@@ -321,6 +425,7 @@ test("only a complete torrent at rest in its final folder is importable", async 
     [{ ...unfinished, status: "downloading" }, 4],
     [{ ...unfinished, status: "idle" }, 4],
     [{ files, status: "paused" }, 0],
+    [{ files: files.map((file) => ({ ...file, priority: "skip" })), status: "paused" }, 0],
     [{ ...unfinished, files: [], length: 0, status: "metadata" }, 4],
   ];
   for (const [change, status] of waiting) {
@@ -351,8 +456,11 @@ test("only a complete torrent at rest in its final folder is importable", async 
     isFinished: false,
     seedIdleMode: 2,
     seedRatioLimit: 2,
-    seedRatioMode: 1,
+    seedRatioMode: 2,
   });
+  const byHand = { seedLimitReached: null, seeding: own, status: "paused", uploaded: 1e9 } as const;
+  expect(row(byHand).mapped).toMatchObject({ isFinished: false, seedRatioMode: 2, status: 0 });
+  expect(row({ seeding: own }).mapped).toMatchObject({ seedRatioLimit: 2, seedRatioMode: 1 });
   const timed = { ...defaults, minutes: 30 };
   expect(row({ ...stopped, seedLimitReached: "time" }, timed).mapped.secondsSeeding).toBe(1801);
   expect(row({ seedSeconds: 9000, status: "seeding" }, timed).mapped.secondsSeeding).toBe(1800);

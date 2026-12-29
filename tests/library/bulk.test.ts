@@ -2,12 +2,10 @@ import { expect, test } from "bun:test";
 import { chmod, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { treaty } from "@elysia/eden";
-
-import type { Api } from "../../src/api";
 import type { LibraryTorrentDetail } from "../../src/api/modules/torrents/helpers/projection";
 import { application } from "../helpers/app";
-import { sessionCookie, success } from "../helpers/assert";
+import { success } from "../helpers/assert";
+import { pairPhone } from "../helpers/paired-phone";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { reuseTorrent } from "../helpers/reuse-torrent";
@@ -42,41 +40,6 @@ async function selected(client: Client, ids: string[]) {
     addedAt: torrents.find((torrent) => torrent.id === id)?.addedAt ?? 0,
     id,
   }));
-}
-
-async function pairPhone(
-  { client, url }: { client: Client; url: string },
-  grants: { canDeleteFiles: boolean; role: "management" | "playback" },
-) {
-  const invitation = success(
-    await client.access.invitations.post({ ...grants, expiresInMinutes: 10, label: "Phone" }),
-  );
-  const sharing = await client.connections.put({
-    enabled: true,
-    proxyOrigin: "https://tofu.example.test",
-    transport: "proxy",
-  });
-  success(sharing);
-  const owner = treaty<Api>(url, {
-    headers: { cookie: sessionCookie(sharing.response), origin: url },
-  }).api;
-  const paired = await client.auth.pair.post(
-    {
-      kind: "browser",
-      label: "Phone",
-      nonce: crypto.randomUUID().replaceAll("-", ""),
-      secret: invitation.secret,
-    },
-    { headers: { origin: url } },
-  );
-  const pairing = success(paired);
-  if (!("device" in pairing)) {
-    throw new Error("The invitation was not redeemed");
-  }
-  const phone = treaty<Api>(url, {
-    headers: { cookie: sessionCookie(paired.response), origin: url },
-  }).api;
-  return { device: owner.access.devices({ id: pairing.device.id }), owner, phone };
 }
 
 test("bulk actions report each torrent, name every partial failure and keep data intact", async () => {
