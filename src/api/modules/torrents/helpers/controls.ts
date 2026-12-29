@@ -19,18 +19,11 @@ import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
-import { storagePath } from "./storage-paths";
+import { mayOwnPartsFile, ownsPartsFile, storagePath } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 import type { FilePriority } from "./types";
 
-const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
-
-/**
- * Deletes the engine's parts file for a removed torrent and the folders its data leaves empty. The engine keeps
- * boundary pieces beside the data (".zigtorrent.parts" in a multi-file root, ".zigtorrent-<hash>.parts" in the
- * save folder); its header holds the info hash, so another torrent's parts file is never touched.
- */
 async function removeEngineLeftovers(savePath: string, id: string, paths: { path: string }[]) {
   const folders = new Set<string>();
   for (const { path } of paths) {
@@ -38,7 +31,6 @@ async function removeEngineLeftovers(savePath: string, id: string, paths: { path
       folders.add(folder);
     }
   }
-  const infoHash = Buffer.from(id, "hex");
   const listed = await Promise.all(
     [savePath, ...folders]
       .filter((folder) => existsSync(folder))
@@ -47,10 +39,9 @@ async function removeEngineLeftovers(savePath: string, id: string, paths: { path
   await Promise.all(
     listed.flatMap(({ folder, names }) =>
       names
-        .filter((name) => enginePartsFile.test(name))
+        .filter((name) => mayOwnPartsFile(name, id))
         .map(async (name) => {
-          const header = await Bun.file(join(folder, name)).slice(4, 24).bytes();
-          if (Buffer.compare(header, infoHash) === 0) {
+          if (await ownsPartsFile(join(folder, name), id)) {
             await rm(join(folder, name), { force: true });
           }
         }),

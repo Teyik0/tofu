@@ -35,6 +35,8 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Download two torrents that have the same root folder, such as two parts of one season. The second one stopped with `WouldBlock` when a file of the first one was unselected, because both used the same hidden `.parts` file. Each torrent now has its own, and an existing one is renamed with its pieces. An older version of Tofu does not find the renamed file and downloads those pieces again.
+- Download torrents whose file names start with an invisible byte order mark. Tofu reported their files as missing.
 - Start seeding again right after a restart instead of reading every completed torrent in full. The first start after this update still reads them once, to record what was checked. Data is also read again when that record is missing, for example after a crash that follows a download. A file whose size or date changed is reported as before.
 - Download and seed hybrid torrents (BitTorrent v1 and v2 in one file). They stopped with `MissingPieceLayers`, from a `.torrent` file and from a magnet link. Tofu now keeps their original metadata, and no longer lists the padding files that these torrents contain. A torrent that only uses BitTorrent v2 is refused with that reason.
 - Refuse a malformed `.torrent` file at once. A damaged or crafted file could freeze the whole app, for example one with a negative length, and one in a watched folder could freeze it again at every start.

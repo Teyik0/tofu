@@ -1,4 +1,5 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync, renameSync } from "node:fs";
+import { join } from "node:path";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus } from "elysia";
@@ -17,7 +18,13 @@ import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
 import { flushedFile, storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { recordedFile, recordedFiles, storagePath, storedFile } from "./storage-paths";
+import {
+  ownsPartsFile,
+  recordedFile,
+  recordedFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -471,6 +478,38 @@ export function torrentStart(
     entry.unwatch = watchTrackers(torrent, detail.trackers);
   }
 
+  async function keepsOldPartsFile({ detail }: Entry) {
+    const [root, ...nested] = detail.files[0]?.path.split("/") ?? [];
+    const folder = join(detail.savePath, root ?? "");
+    const old = join(folder, ".zigtorrent.parts");
+    const own = join(folder, `.zigtorrent-${detail.id}.parts`);
+    if (nested.length === 0 || !existsSync(old) || existsSync(own)) {
+      return false;
+    }
+    const renamed = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: async () => {
+            if ((await ownsPartsFile(old, detail.id)) && !existsSync(own)) {
+              renameSync(old, own);
+            }
+          },
+        }),
+      ),
+    );
+    if (Result.isFailure(renamed)) {
+      logOperation("warn", {
+        component: "storage",
+        context: { path: old, torrentId: detail.id },
+        dataDir: engineOptions.dataDir,
+        error: renamed.failure,
+        operation: "rename-parts-file",
+      });
+    }
+    return Result.isFailure(renamed);
+  }
+
   /** Adds the entry to the native client; storage inspection happens before this call. */
   async function attachTorrent(entry: Entry, client: NativeClient, checking: boolean) {
     // Hard links mark shared data, which the native store must never write.
@@ -495,6 +534,7 @@ export function torrentStart(
     // The expected bytes are read before the native client can report progress.
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
+    const oldPartsFile = await keepsOldPartsFile(entry);
     const files = currentFiles(entry);
     const complete =
       entry.detail.files.length > 0 && entry.detail.files.every((file) => file.progress === 1);
@@ -510,6 +550,7 @@ export function torrentStart(
             client.add(parsed, {
               complete,
               filePaths: entry.filePaths,
+              oldPartsFile,
               path: entry.detail.savePath,
               paused: checking || entry.paused,
               priorities: entry.detail.files.map((file) => file.priority),
