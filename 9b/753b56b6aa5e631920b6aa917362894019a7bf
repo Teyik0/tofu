@@ -1,0 +1,19 @@
+src/api/modules/transmission-rpc/service.ts
+  s_a0bba9a6ed8763::t_de8ebe9411cc53 221,224
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9b753b56b6aa5e631920b6aa917362894019a7bf",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
