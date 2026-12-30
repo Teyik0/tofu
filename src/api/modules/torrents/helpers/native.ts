@@ -678,7 +678,7 @@ export class NativeTorrent extends EventEmitter {
   private lastError: string | null = null;
   private counted = { handle: -1, received: 0, uploaded: 0 };
   private verifiedPieces = -1;
-  private wantedDone = -1n;
+  private fileProgressPieces = -1;
   private trackersDue = true;
 
   constructor(client: NativeClient, parsed: Metainfo, options: TorrentOptions) {
@@ -975,7 +975,7 @@ export class NativeTorrent extends EventEmitter {
     }
     const current = status.data;
     const piecesChanged = current.pieces_verified !== this.verifiedPieces;
-    const filesChanged = current.total_wanted_done_bytes !== this.wantedDone;
+    const filesChanged = current.pieces_verified !== this.fileProgressPieces;
     const [availability, progress, peers, trackers] = await Promise.all([
       this.admitted && piecesChanged ? engine.availability(handle) : null,
       this.admitted && filesChanged && this.files.length ? engine.file_progress(handle) : null,
@@ -1015,7 +1015,6 @@ export class NativeTorrent extends EventEmitter {
     this.counted = { handle, received, uploaded };
     this.received += Math.max(0, deltas.received);
     this.uploaded += Math.max(0, deltas.uploaded);
-    this.downloaded = Number(current.total_wanted_done_bytes);
     this.progress = current.progress;
     this.numPeers = current.num_peers;
     this.uploadSpeed = current.upload_rate_bytes_s;
@@ -1038,7 +1037,8 @@ export class NativeTorrent extends EventEmitter {
           file.downloaded = Number(bytes);
         }
       }
-      this.wantedDone = current.total_wanted_done_bytes;
+      this.downloaded = Number(progress.data.reduce((sum, bytes) => sum + bytes, 0n));
+      this.fileProgressPieces = current.pieces_verified;
     }
     if (peers && peers.error === null) {
       this.peers = peers.data.map((peer) => ({

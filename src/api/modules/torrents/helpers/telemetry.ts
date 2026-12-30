@@ -47,7 +47,7 @@ export function engineTelemetry(ctx: EngineContext) {
       values.push(
         entryStatus(entry),
         entry.torrent?.numPeers ?? 0,
-        entry.torrent?.ready ? entry.torrent.progress : (entry.detail.progress ?? -1),
+        entry.torrent?.ready ? entry.torrent.downloaded : (entry.detail.progress ?? -1),
       );
     }
     return values;
