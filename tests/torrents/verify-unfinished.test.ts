@@ -3,8 +3,10 @@ import { randomBytes } from "node:crypto";
 import { mkdir, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { storedTorrent } from "../helpers/double-claim";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
@@ -49,7 +51,13 @@ test.each([{ damaged: false }, { damaged: true }])(
     await using source = await peer(length, "Unfinished.mkv");
     await using app = await application();
     let server = await app.start();
-    await partly(server.client, source.magnet, source.id);
+    success(await server.client.settings.patch({ downloadLimit: 128 * 1024 }));
+    success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+    await waitFor(
+      () => (JSON.parse(storedTorrent(app.directory, source.id).value) as StoredEntry).storageFiles,
+      (files) => (files?.length ?? 0) > 0,
+      30_000,
+    );
     await server.stop();
     const path = join(app.downloadPath, source.filename);
     await rename(path, `${path}.away`);
@@ -70,7 +78,7 @@ test.each([{ damaged: false }, { damaged: true }])(
     }
     await completes(server.client, source.id);
   },
-  60_000,
+  90_000,
 );
 
 test("an unfinished torrent continues after Locate finds all its data, and not without it", async () => {
