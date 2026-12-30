@@ -57,44 +57,34 @@ const magnet = `${toMagnetURI(parsed)}&x.pe=127.0.0.1:${bound.bound_address?.spl
     while (pieceMap[piece] === 1) piece += 1;
     return Math.round((piece - from) * size / pieceMap.length / MiB);
   };
-  const play = async (name: string, offset: number, seconds: number) => {
-    const first = (await get(`bytes=${offset}-${offset + MiB - 1}`)).first;
-    let clock = performance.now();
+  const play = async (name: string, offset: number, seconds: number, cut: number) => {
+    const waits: number[] = [];
+    const reserve: number[] = [];
+    let restored = Promise.resolve();
     let stalls = 0;
     let stalled = 0;
-    let slowest = 0;
-    const reserve: number[] = [];
+    const first = (await get(`bytes=${offset}-${offset + MiB - 1}`)).first;
+    let due = performance.now() + 1000;
     for (let second = 1; second < seconds; second += 1) {
-      const early = clock - performance.now() - 10_000;
+      if (second === cut) {
+        success(await client.settings.patch({ downloadLimit: bitrate / 8 }));
+        restored = Bun.sleep(10_000).then(async () => void success(await client.settings.patch({ downloadLimit: source })));
+      }
+      const early = due - 2000 - performance.now();
       if (early > 0) await Bun.sleep(early);
       const from = offset + second * MiB;
-      const took = (await get(`bytes=${from}-${from + MiB - 1}`)).first;
-      slowest = Math.max(slowest, took);
-      clock += 1000;
-      const late = performance.now() - clock;
-      if (late > 0) { stalls += 1; stalled += late; clock += late; }
-      if (second % 5 === 0) reserve.push(await ahead(from + MiB));
+      waits.push((await get(`bytes=${from}-${from + MiB - 1}`)).first);
+      const late = performance.now() - due;
+      if (late > 0) { stalls += 1; stalled += late; due += late; }
+      due += 1000;
+      if (second % 3 === 0) reserve.push(await ahead(from + MiB));
     }
-    console.log(`PLAY ${label} | ${name} | first byte ${first.toFixed(0)} ms | ${seconds} s played | stalls ${stalls}, ${stalled.toFixed(0)} ms | slowest later request ${slowest.toFixed(0)} ms | MiB ready ahead every 5 s ${reserve.join("/")}`);
+    await restored;
+    const sorted = waits.toSorted((a, b) => a - b);
+    console.log(`AHEAD ${label} | ${name} | first byte ${first.toFixed(0)} ms | ${seconds} s of film | source at an eighth of the bitrate for 10 s from second ${cut} | stalls ${stalls}, ${stalled.toFixed(0)} ms | later requests median ${sorted[Math.floor(sorted.length / 2)]?.toFixed(0)} ms, slowest ${sorted.at(-1)?.toFixed(0)} ms | MiB ready ahead every 3 s ${reserve.join("/")}`);
   };
-  await play("start", 0, 20);
-  await play("seek", 60 * MiB, 20);
-}
-{
-  await using app = await application();
-  const { client, url } = await app.start();
-  success(await client.settings.patch({ downloadLimit: source }));
-  success(await client.torrents.post({ paused: false, source: magnet }));
-  const torrent = client.torrents({ id: parsed.infoHash });
-  await waitFor(async () => success(await torrent.get()), (t) => (t.progress ?? 0) > 0);
-  for (const range of ["bytes=0-", `bytes=${60 * MiB}-`]) {
-    const started = performance.now();
-    const response = await fetch(`${url}/api/torrents/${parsed.infoHash}/files/0/stream/Film.mkv`, { headers: { range } });
-    const reader = response.body?.getReader();
-    await reader?.read();
-    console.log(`OPEN ${label} | ${range} | ${response.status} ${response.headers.get("content-range")} | first byte ${(performance.now() - started).toFixed(0)} ms`);
-    await reader?.cancel();
-  }
+  await play("start", 0, 40, 18);
+  await play("seek", 50 * MiB, 40, 18);
 }
 await engine.remove(seed.data);
 await lease.disposeAsync();
