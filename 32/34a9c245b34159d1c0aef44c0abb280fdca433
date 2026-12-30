@@ -1,0 +1,19 @@
+tests/torrents/verify-unfinished.test.ts
+  s_54826580f867cf::t_49b9ed0c9f78ca 6,9,54-60,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3234a9c245b34159d1c0aef44c0abb280fdca433",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
