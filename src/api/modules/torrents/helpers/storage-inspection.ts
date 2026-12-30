@@ -1,4 +1,4 @@
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 
 import { Effect, Result } from "effect";
@@ -10,24 +10,30 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
 import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
-import { missingPieceLayersMessage } from "./metainfo";
+import { missingPieceLayersMessage, parseMetainfo } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
-import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { enginePartsFiles, recordedFile, storagePath, storedFile } from "./storage-paths";
+import {
+  engineCode,
+  filesInUseMessage,
+  storageFailure,
+  storageFileChanged,
+  storageRoot,
+} from "./storage";
+import {
+  claimFiles,
+  enginePartsFiles,
+  foreignFile,
+  recordedFile,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
-import type { TorrentDetail } from "./types";
+import type { FileStats, TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
-
-function fileTooLarge(failure: unknown) {
-  const cause = failure instanceof Error ? failure.cause : null;
-  return (
-    typeof cause === "object" && cause !== null && "code" in cause && cause.code === "FileTooLarge"
-  );
-}
 
 function verificationOutcome(
   torrent: Torrent,
@@ -78,6 +84,44 @@ function verificationOutcome(
   });
 }
 
+async function matchesPiece({ detail, metadata, verifying }: Entry, { index }: FileStats) {
+  const parsed = await parseMetainfo(Buffer.from(metadata ?? "", "base64"));
+  const { lastPieceLength = 0, pieceLength, pieces } = parsed;
+  const files = detail.files.map((file) => {
+    const start = parsed.files?.[file.index]?.offset ?? 0;
+    return { end: start + file.length, path: join(detail.savePath, file.path), start };
+  });
+  const own = files[index];
+  if (!(own && pieceLength && pieces)) {
+    return false;
+  }
+  const length = (pieces.length - 1) * pieceLength + lastPieceLength;
+  for (let piece = Math.floor(own.start / pieceLength); piece * pieceLength < own.end; piece += 1) {
+    if (verifying?.signal.aborted) {
+      return false;
+    }
+    const from = piece * pieceLength;
+    const to = Math.min(from + pieceLength, length);
+    const hash = new Bun.CryptoHasher("sha1");
+    let hashed = from;
+    for (const { end, path, start } of files.filter((file) => file.start < to && file.end > from)) {
+      const [first, last] = [Math.max(from, start), Math.min(to, end)];
+      hash.update(new Uint8Array(first - hashed));
+      if (existsSync(path)) {
+        const range = Bun.file(path).slice(first - start, last - start);
+        // biome-ignore lint/performance/noAwaitInLoops: The bytes of a piece are hashed in order.
+        hash.update(await range.bytes());
+      }
+      hashed = last;
+    }
+    hash.update(new Uint8Array(to - hashed));
+    if (hash.digest("hex") === pieces[piece]) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function onlyInPartsFile(
   { files, id, savePath }: TorrentDetail,
   before: StoredFileIdentity | undefined,
@@ -113,7 +157,7 @@ export function storageInspection(
   const { options: engineOptions, state } = ctx;
   const { save } = parts.persistence;
   const { attachTorrent, startableClient } = parts.start;
-  const { blockStorage, serial, stop } = parts.transfers;
+  const { blockStorage, recordOpened, serial, stop } = parts.transfers;
 
   async function inspectFiles(entry: Entry) {
     const { detail } = entry;
@@ -219,6 +263,14 @@ export function storageInspection(
     return problem(409, { detail: message });
   }
 
+  function filesInUseProblem(entry: Entry) {
+    const { detail } = entry;
+    const message = filesInUseMessage(detail.savePath);
+    detail.error = detail.storageIssue?.message ?? message;
+    save(entry);
+    return problem(409, { detail: message });
+  }
+
   function interruptedProblem() {
     return problem(409, { detail: "Verification stopped before completion" });
   }
@@ -234,13 +286,25 @@ export function storageInspection(
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => verificationOutcome(torrent, entry.verifying?.signal, progressOfEveryCheck),
-    }).pipe(Effect.catchIf(fileTooLarge, () => Effect.succeed("oversized" as const)));
+    }).pipe(
+      Effect.catchIf(
+        (cause) => engineCode(cause) === "FileTooLarge",
+        () => Effect.succeed("oversized" as const),
+      ),
+      Effect.catchIf(
+        (cause) => engineCode(cause) === "WouldBlock",
+        () => Effect.succeed("in-use" as const),
+      ),
+    );
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
       const { downloaded, length } = entry.detail;
       entry.detail.progress = downloaded === null || length === 0 ? null : downloaded / length;
       if (outcome === "oversized") {
         return oversizedProblem(entry);
+      }
+      if (outcome === "in-use") {
+        return filesInUseProblem(entry);
       }
       if (outcome === "closed") {
         return interruptedProblem();
@@ -273,6 +337,22 @@ export function storageInspection(
     }
     entry.detail.verificationError = null;
   });
+
+  async function claimVerified(entry: Entry) {
+    const matching = new Set<string>();
+    const unknown = entry.detail.files.filter(
+      (file) => file.priority === "skip" && foreignFile(entry, file),
+    );
+    for (const file of unknown) {
+      // biome-ignore lint/performance/noAwaitInLoops: One file is read at a time.
+      if (await matchesPiece(entry, file)) {
+        matching.add(file.path);
+      }
+    }
+    claimFiles(entry, (file) =>
+      file.priority === "skip" ? matching.has(file.path) : Boolean(file.downloaded),
+    );
+  }
 
   async function verifyData(entry: Entry) {
     // Unavailable or unreadable storage becomes a storage issue instead of a failed request.
@@ -311,7 +391,7 @@ export function storageInspection(
       return problem(409, { detail: missingPieceLayersMessage });
     }
     // A native verification failure stops the torrent and records its error before propagating.
-    return await Effect.runPromise(
+    const verified = await Effect.runPromise(
       awaitVerification(entry, torrent).pipe(
         Effect.tapError((cause) =>
           Effect.promise(async () => {
@@ -323,6 +403,10 @@ export function storageInspection(
         ),
       ),
     );
+    if (!(verified instanceof ElysiaStatus)) {
+      await claimVerified(entry);
+    }
+    return verified;
   }
 
   /** The identities of retained files on a remounted volume, or false when any differs. */
@@ -452,6 +536,7 @@ export function storageInspection(
     const detail = summarizeTorrent(entry);
     if (entry.torrent?.ready) {
       refreshFiles(entry, entry.torrent);
+      recordOpened(entry);
     }
     // Filesystem failures while inspecting this torrent's storage become its storage issue.
     const { storageFiles, storageRoot: recordedRoot } = entry;

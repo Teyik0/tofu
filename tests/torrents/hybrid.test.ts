@@ -69,11 +69,24 @@ test.each([
     { single: true },
     ({ file }: Source) => file,
   ],
+  [
+    "a .torrent file with a byte order mark in a name after the padding",
+    { "a.bin": 40_000, "\uFEFFb.bin": 70_000 },
+    {},
+    ({ file }: Source) => file,
+  ],
+  [
+    "a .torrent file with a single file whose name starts with a byte order mark",
+    { "\uFEFFFilm.mkv": 100_000 },
+    { single: true },
+    ({ file }: Source) => file,
+  ],
 ] as const)(
   "a hybrid torrent added from %s downloads, seeds, restarts, verifies, moves and is removed",
   async (_, sizes, options, input) => {
     await using source = await versionedPeer("hybrid", sizes, options);
-    const { address, files, id, torrentFile } = source;
+    const { address, id, torrentFile } = source;
+    const files = source.files.map((file) => ({ ...file, path: file.path.replace("\uFEFF", "") }));
     await using app = await application();
     let server = await app.start();
     expect(success(await add(server, input(source)))).toEqual({ id });

@@ -14,6 +14,8 @@ import { Database } from "../../../lib/db";
 import { instance } from "../../../lib/instance";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { Destination } from "../../destinations/model";
+import type { ExactStats } from "../helpers/file-identity";
+import { exactStat } from "../helpers/file-identity";
 import { parseMetainfo } from "../helpers/metainfo";
 import { TorrentClient } from "../service";
 
@@ -192,8 +194,7 @@ const make = Effect.gen(function* () {
     if (!destination?.autoAddTorrentFilesSince) {
       return;
     }
-    const file = Bun.file(path);
-    const info = yield* Effect.result(Effect.tryPromise(() => file.stat()));
+    const info = yield* Effect.result(Effect.tryPromise(() => exactStat(path)));
     if (Result.isFailure(info)) {
       return;
     }
@@ -218,7 +219,7 @@ const make = Effect.gen(function* () {
       }
       return;
     }
-    const infoHash = yield* importTorrentFile(path, destination, info.success.size, age);
+    const infoHash = yield* importTorrentFile(path, destination, info.success, age);
     if (infoHash instanceof ElysiaStatus) {
       return infoHash;
     }
@@ -239,9 +240,10 @@ const make = Effect.gen(function* () {
   const importTorrentFile = Effect.fn("TorrentFolders.importTorrentFile")(function* (
     path: string,
     destination: Destination,
-    size: number,
+    read: ExactStats,
     age: number,
   ) {
+    const { size } = read;
     if (size > 8 * 1024 * 1024) {
       const log = createLogger({
         component: "torrent-folders",
@@ -296,7 +298,7 @@ const make = Effect.gen(function* () {
     if (!(destination.deleteTorrentFileAfterAdd ?? engine.settings().deleteTorrentFileAfterAdd)) {
       return infoHash;
     }
-    const deleted = yield* Effect.result(Effect.tryPromise(() => Bun.file(path).delete()));
+    const deleted = yield* Effect.result(Effect.tryPromise(() => engine.deleteSource(path, read)));
     if (Result.isFailure(deleted)) {
       const log = createLogger({
         component: "torrent-folders",
@@ -307,6 +309,15 @@ const make = Effect.gen(function* () {
       });
       log.setLevel("warn");
       log.emit();
+      return infoHash;
+    }
+    if (!deleted.success) {
+      logOperation("info", {
+        component: "torrent-folders",
+        context,
+        dataDir,
+        operation: "keep-source",
+      });
       return infoHash;
     }
     db.delete(watchedTorrentFiles).where(eq(watchedTorrentFiles.path, path)).run();

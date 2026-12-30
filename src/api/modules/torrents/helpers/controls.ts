@@ -21,8 +21,12 @@ import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
 import {
+  claimFiles,
   deletionEvidence,
   enginePartsFiles,
+  foreignFile,
+  foreignFileMessage,
+  foreignSelection,
   parentDirectories,
   recordedFiles,
   sameFileKeys,
@@ -71,7 +75,8 @@ export function torrentControls(
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
-  const { applyRuntimeOptions, heldProblem, selectFiles, serial, stop } = parts.transfers;
+  const { applyRuntimeOptions, heldProblem, recordOpened, selectFiles, serial, stop } =
+    parts.transfers;
 
   async function pause(id: string) {
     const entry = get(id);
@@ -110,6 +115,10 @@ export function torrentControls(
         return problem(409, {
           detail: "Resolve the storage problem or repair the download before resuming",
         });
+      }
+      const [foreign] = foreignSelection(entry);
+      if (foreign) {
+        return problem(409, { detail: foreignFileMessage(foreign.path) });
       }
       entry.paused = false;
       entry.detail.error = null;
@@ -200,6 +209,13 @@ export function torrentControls(
       const file = buildDetail(entry).files[index];
       if (!file) {
         return problem(404, { detail: "File not found" });
+      }
+      recordOpened(entry);
+      if (file.priority === "skip" && priority !== "skip") {
+        if (foreignFile(entry, file)) {
+          return problem(409, { detail: foreignFileMessage(file.path) });
+        }
+        claimFiles(entry, ({ index: ticked }) => ticked === index);
       }
       file.priority = priority;
       selectFiles(entry);

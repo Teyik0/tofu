@@ -103,6 +103,16 @@ function isPadding(file: { attr?: Uint8Array } | undefined) {
   return file?.attr !== undefined && Buffer.from(file.attr).includes("p");
 }
 
+export function originalPaths({ hybrid, info }: Metainfo): string[] {
+  const text = (part: Uint8Array) => Buffer.from(part).toString();
+  const files: { attr?: Uint8Array; path: Uint8Array[] }[] = info?.files ?? [
+    { path: [info?.name] },
+  ];
+  return files
+    .filter((file) => !(hybrid && isPadding(file)))
+    .map(({ path }) => path.map(text).join("/"));
+}
+
 export async function parseMetainfo(source: string | Uint8Array): Promise<Metainfo> {
   if (typeof source === "string") {
     if (v2Topic.test(source) && !v1Topic.test(source)) {

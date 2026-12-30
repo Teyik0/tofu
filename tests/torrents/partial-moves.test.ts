@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, rm, symlink, truncate } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
@@ -184,3 +184,46 @@ test("a file ticked while the move starts keeps the download in the incomplete f
     await expectContent(join(real, "Season", name), bytes);
   }
 }, 90_000);
+
+test("a move waits while its parts file has no free name in the final folder", async () => {
+  await using seed = await application();
+  const { connect, file, id } = await seededSeason(seed, {
+    "Episode 3.mkv": Buffer.alloc(4 * pieceSize, 3),
+    "Episode 4.mkv": Buffer.alloc(4 * pieceSize, 4),
+  });
+  await using app = await application({ entry: moveServer });
+  let server = await app.start();
+  const season = join(app.downloadPath, "Season");
+  const occupied = join(season, `.zigtorrent-${id}.parts`);
+  const other = Buffer.alloc(64, 7);
+  await Bun.write(occupied, other);
+  success(
+    await server.client.settings.patch({ incompletePath: join(app.directory, "incomplete") }),
+  );
+  success(await server.client.torrents.file.post({ file, paused: "true" }));
+  await prioritize(server, id, "skip");
+  success(await server.client.torrents({ id }).resume.post());
+  await connect(server.client);
+  await postponed(server, id);
+  await server.stop();
+  server = await app.start();
+  await postponed(server, id);
+  expect(await settled(server, id)).toMatchObject({ error: null, status: "seeding" });
+  expect(await readdir(season)).toEqual([basename(occupied)]);
+  await expectContent(occupied, other);
+
+  await rm(occupied);
+  await advanceClock(app, 5);
+  await moved(server, id);
+  await waitFor(
+    async () =>
+      await server.client.torrents({ id }).files({ index: "1" }).put({ priority: "normal" }),
+    ({ status }) => status !== 409,
+  );
+  await connect(server.client);
+  await waitFor(
+    async () => await detailOf(server, id),
+    ({ files }) => files[1]?.progress === 1,
+  );
+  await expectContent(join(season, "Episode 4.mkv"), Buffer.alloc(4 * pieceSize, 4));
+}, 120_000);

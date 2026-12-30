@@ -11,6 +11,7 @@ import type { TorrentPersistence } from "./persistence";
 import { alternateSpeedActive, queuedTransfers, seedingStopReason } from "./policy";
 import type { TorrentStart } from "./start";
 import type { StorageInspection } from "./storage-inspection";
+import { foreignFileMessage, foreignSelection } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -30,7 +31,7 @@ export function torrentQueue(
   const { attachTorrent, startableClient } = parts.start;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
-  const { selectFiles, serial, stop } = parts.transfers;
+  const { markStorageIssue, selectFiles, serial, stop } = parts.transfers;
 
   /** Inspects the entry's storage, then attaches it to the native client. */
   async function startTorrent(entry: Entry) {
@@ -40,6 +41,16 @@ export function torrentQueue(
     }
     await inspectStorage(entry);
     if (entry.detail.storageIssue || entry.torrent) {
+      return;
+    }
+    const foreign = foreignSelection(entry);
+    if (foreign[0]) {
+      markStorageIssue(entry, {
+        detectedAt: Date.now(),
+        kind: "modified-files",
+        message: foreignFileMessage(foreign[0].path),
+        paths: foreign.map((file) => file.path),
+      });
       return;
     }
     await attachTorrent(entry, client, false);

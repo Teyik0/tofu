@@ -44,10 +44,12 @@ import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
+  claimFiles,
   enginePartsFiles,
   enginePartsPath,
-  holdsPieces,
+  foreignFile,
   missingPath,
+  movesPartsFile,
   ownPartsPath,
   parentDirectories,
   realFolder,
@@ -791,11 +793,12 @@ export function torrentMoves(
   }
 
   async function plannedPartsFiles(
-    { detail }: Entry,
+    entry: Entry,
     downloadPath: string,
     staging: string,
     renaming: MoveOptions["rename"],
   ) {
+    const { detail } = entry;
     const found = await enginePartsFiles(
       detail.savePath,
       detail.id,
@@ -813,7 +816,7 @@ export function torrentMoves(
       renaming?.localPaths.get(first.path) ?? first.path,
     );
     if (target !== source && existsSync(target)) {
-      if (!found.some(holdsPieces)) {
+      if (!movesPartsFile(entry, found)) {
         return { files: [], found: true, leftovers: found };
       }
       return problem(409, {
@@ -1323,6 +1326,7 @@ export function torrentMoves(
         {
           files: entry.detail.files,
           filePaths: entry.filePaths,
+          openedFiles: entry.openedFiles,
           finalPath: entry.detail.finalPath,
           finalRoot: entry.finalRoot,
           moveError: entry.detail.moveError,
@@ -1347,6 +1351,7 @@ export function torrentMoves(
         entry.detail.savePath = original.savePath;
         entry.filePaths = original.filePaths;
         entry.detail.files = original.files;
+        entry.openedFiles = original.openedFiles;
         entry.detail.finalPath = original.finalPath;
         entry.detail.moveError = original.moveError;
         entry.finalRoot = original.finalRoot;
@@ -1446,6 +1451,7 @@ export function torrentMoves(
     options: MoveOptions | undefined,
     organizationUpdate: object | undefined,
   ) {
+    const owned = entry.detail.files.map((file) => !foreignFile(entry, file));
     entry.detail.savePath = downloadPath;
     const renamed = options?.rename;
     if (renamed) {
@@ -1464,6 +1470,7 @@ export function torrentMoves(
       entry.finalRoot = null;
     }
     entry.storageFiles = [];
+    claimFiles(entry, (file) => owned[file.index] === true);
     entry.validateRetained = false;
   }
 
