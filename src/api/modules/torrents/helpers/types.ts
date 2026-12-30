@@ -96,6 +96,7 @@ export interface TorrentSummary {
   received: number;
   seedLimitReached: "ratio" | "time" | "inactive" | null;
   seeds: number;
+  selected: { downloaded: number; length: number };
   sharedData?: boolean;
   status: TorrentStatus;
   storageIssue: TorrentStorageIssue | null;
@@ -108,6 +109,7 @@ export interface TorrentSummary {
   uploadLimit: number;
   uploadSpeed: number;
   verificationError?: string | null;
+  waitingToSeed?: boolean;
 }
 
 /** The file list replaces the summary's derived `fileCount`. */

@@ -54,8 +54,10 @@ export interface Entry {
   otherClaim?: StorageClaim;
   paused: boolean;
   placed?: boolean[];
+  provenBytes?: (number | null)[];
   queued?: boolean;
   readOnly?: boolean;
+  requested?: boolean;
   reuseOperationId?: string;
   source: string;
   storageClaimed: boolean;
@@ -76,6 +78,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   hold?: OperationHold;
   openedFiles?: (string | null)[];
   placed?: boolean[];
+  provenBytes?: (number | null)[];
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
@@ -222,7 +225,7 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   if (entry.detail.error) {
     return "error";
   }
-  if (entry.queued) {
+  if (entry.queued || entry.torrent?.waiting) {
     return "queued";
   }
   if (!entry.torrent?.ready) {
@@ -235,13 +238,50 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   return entry.torrent.downloadSpeed > 0 ? "downloading" : "idle";
 }
 
+function selectedBytes<File extends { downloaded: number | null; length: number }>(
+  { downloaded, length }: TorrentDetail,
+  files: File[],
+  skipped: (file: File) => boolean,
+) {
+  if (files.length === 0) {
+    return { downloaded: downloaded ?? 0, length };
+  }
+  const selected = { downloaded: 0, length: 0 };
+  for (const file of files) {
+    if (!skipped(file)) {
+      selected.downloaded += file.downloaded ?? 0;
+      selected.length += file.length;
+    }
+  }
+  return selected;
+}
+
+const savedSelection = (detail: TorrentDetail) =>
+  selectedBytes(detail, detail.files, (file) => file.priority === "skip");
+
+const liveSelection = (detail: TorrentDetail, torrent: Torrent) =>
+  selectedBytes(detail, torrent.files, (file) => file.priority === 0);
+
+function progressOf(detail: TorrentDetail, selected: TorrentDetail["selected"]) {
+  if (selected.length > 0) {
+    return selected.downloaded / selected.length;
+  }
+  return detail.length > 0 ? (detail.downloaded ?? 0) / detail.length : 0;
+}
+
+export function savedProgress(detail: TorrentDetail) {
+  return progressOf(detail, savedSelection(detail));
+}
+
 function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
   detail.name = torrent.name;
   detail.length = torrent.length;
   detail.downloaded = torrent.downloaded;
-  detail.progress = detail.length > 0 ? detail.downloaded / detail.length : 0;
+  detail.selected = liveSelection(detail, torrent);
+  detail.progress = progressOf(detail, detail.selected);
+  const { downloaded, length } = detail.selected;
   detail.eta =
-    detail.downloadSpeed > 0 ? (detail.length - detail.downloaded) / detail.downloadSpeed : null;
+    detail.downloadSpeed > 0 && length > 0 ? (length - downloaded) / detail.downloadSpeed : null;
   detail.seeds = torrent.peers.filter((peer) => peer.progress === 1).length;
 }
 
@@ -251,14 +291,21 @@ export function summarizeTorrent(entry: Entry): TorrentDetail {
   detail.missingPieceLayers = torrent?.missingPieceLayers === true;
   detail.sharedData = entry.readOnly === true;
   detail.status = entryStatus(entry);
+  detail.waitingToSeed =
+    detail.status === "queued" && torrent?.waiting === true && torrent.ready && torrent.done;
   detail.downloadSpeed = torrent?.downloadSpeed ?? 0;
   detail.uploadSpeed = torrent?.uploadSpeed ?? 0;
   detail.peers = torrent?.numPeers ?? 0;
   if (torrent?.ready) {
     summarizeTransfer(detail, torrent);
-  } else if (torrent && !detail.missingPieceLayers && detail.status === "checking") {
-    // While the engine hashes existing data, its progress counts the bytes verified so far.
-    detail.progress = torrent.progress;
+  } else {
+    detail.selected = savedSelection(detail);
+    if (torrent && !detail.missingPieceLayers && detail.status === "checking") {
+      const verifiedSoFar = liveSelection(detail, torrent);
+      detail.progress = progressOf(detail, verifiedSoFar);
+    } else if (!torrent && detail.progress !== null) {
+      detail.progress = progressOf(detail, detail.selected);
+    }
   }
   const seeds = detail.trackers.flatMap((row) => (row.seeds === null ? [] : [row.seeds]));
   const leeches = detail.trackers.flatMap((row) => (row.leeches === null ? [] : [row.leeches]));

@@ -13,6 +13,7 @@ import {
   repairLabel,
   speed,
   torrentStatusLabel,
+  waitingReason,
 } from "../format";
 import { Icon } from "../icon";
 import { TorrentMenuItems } from "../torrent-menu";
@@ -56,6 +57,7 @@ export const Detail = memo(function DetailView({
     (sum, file) => (file.priority === "skip" ? sum : sum + file.length - (file.downloaded ?? 0)),
     0,
   );
+  const waiting = waitingReason(torrent);
   const outlook = seeding
     ? ratioLimit >= 0 && !torrent.forceStart
       ? `stops at ${ratio(ratioLimit)}`
@@ -104,7 +106,10 @@ export const Detail = memo(function DetailView({
               </span>
             </h2>
             <p className="text-muted-foreground mt-0.5 text-[12px]">
-              {bytes(torrent.length)} · {torrent.files.length} file
+              {torrent.selected.length === torrent.length
+                ? bytes(torrent.length)
+                : `${bytes(torrent.selected.length)} of ${bytes(torrent.length)} selected`}{" "}
+              · {torrent.files.length} file
               {torrent.files.length === 1 ? "" : "s"} · {destination?.name ?? "Downloads"}
             </p>
           </div>
@@ -179,6 +184,7 @@ export const Detail = memo(function DetailView({
                 </span>
               </div>
               <PieceStrip torrent={torrent} />
+              {waiting ? <p className="text-muted-foreground text-[12px]">{waiting}</p> : null}
             </div>
           )}
           {stopped ? null : (

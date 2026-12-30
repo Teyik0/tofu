@@ -132,7 +132,7 @@ export function torrentStart(
 ) {
   const { options: engineOptions, state } = ctx;
   const { checkpoint, save } = parts.persistence;
-  const { adoptPartsFile, storageKey, storageReservations } = parts.paths;
+  const { adoptPartsFile, storageReservations } = parts.paths;
   const { queueTelemetry } = parts.telemetry;
   const { applyRuntimeOptions, blockStorage, markStorageIssue, recordOpened, selectFiles, serial } =
     parts.transfers;
@@ -166,7 +166,7 @@ export function torrentStart(
     }
     const recorded = recordedFiles(entry);
     for (const file of torrent.files) {
-      const key = storageKey(entry.detail.savePath, file.path);
+      const key = reserved.key(entry.detail.savePath, file.path);
       if (key instanceof ElysiaStatus) {
         return key;
       }
@@ -510,7 +510,11 @@ export function torrentStart(
   }
 
   /** Adds the entry to the native client; storage inspection happens before this call. */
-  async function attachTorrent(entry: Entry, client: NativeClient, checking: boolean) {
+  async function attachTorrent(
+    entry: Entry,
+    client: NativeClient,
+    { checking, inTurn }: { checking: boolean; inTurn: boolean },
+  ) {
     // Hard links mark shared data, which the native store must never write.
     const sharing = Effect.runSync(
       Effect.result(
@@ -558,6 +562,7 @@ export function torrentStart(
             client.add(parsed, {
               complete,
               filePaths: entry.filePaths,
+              inTurn,
               oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
               paused: checking || entry.paused,

@@ -92,6 +92,7 @@ function newDetail(
     seedLimitReached: null,
     seedSeconds: 0,
     seeds: 0,
+    selected: { downloaded: 0, length: parsed.length ?? 0 },
     status: "metadata",
     storageIssue: null,
     strategy: "sequential",
@@ -121,7 +122,7 @@ export function torrentAdd(
   const { db, settings: engineSettings, state } = ctx;
   const { prepareDestination } = parts.moves;
   const { fetchTorrentFile } = parts.network;
-  const { storageKey, storageReservations } = parts.paths;
+  const { storageReservations } = parts.paths;
   const { destinationForPath, plannedDestination, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
 
@@ -250,7 +251,7 @@ export function torrentAdd(
     if (path instanceof ElysiaStatus || !reserved) {
       return path;
     }
-    const key = storageKey(savePath, filePath);
+    const key = reserved.key(savePath, filePath);
     if (key instanceof ElysiaStatus) {
       return key;
     }
@@ -442,6 +443,7 @@ export function torrentAdd(
       operation: Promise.resolve(),
       paused: options.paused,
       readOnly: options.reuseRoot !== undefined,
+      requested: true,
       reuseOperationId: options.reuseOperationId,
       source: detail.magnet,
       storageClaimed: claimExisting || retained !== null,

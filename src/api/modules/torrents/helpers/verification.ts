@@ -42,6 +42,8 @@ import {
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
+const missingDataMessage =
+  "Downloaded files are missing or modified. Restore them or repair the download.";
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
@@ -59,7 +61,7 @@ export function torrentVerification(
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { get, save } = parts.persistence;
-  const { claimed, releaseJournal, reserveJournal, storageKey, storageReservations } = parts.paths;
+  const { claimed, releaseJournal, reserveJournal, storageReservations } = parts.paths;
   const { reconcileQueue } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed, subscribeChanges } = parts.telemetry;
@@ -101,6 +103,7 @@ export function torrentVerification(
   async function runChecked<Result>(entry: Entry, action: () => Promise<Result>) {
     const operation = serial(entry, action);
     entry.verifying = new AbortController();
+    entry.requested = true;
     stopAwaiting(entry);
     cancelRanges(entry.detail.id);
     changed("state");
@@ -136,6 +139,21 @@ export function torrentVerification(
       .every((file) => file.progress === 1);
   }
 
+  function provenBytes(entry: Entry) {
+    const { files, storageIssue } = buildDetail(entry);
+    return (storageIssue && entry.provenBytes) || files.map((file) => file.downloaded);
+  }
+
+  function keptSelection(entry: Entry, proven: (number | null)[]) {
+    return entry.detail.files
+      .filter((file) => file.priority !== "skip" && file.progress !== 1)
+      .every((file) => {
+        const before = proven[file.index] ?? null;
+        const verified = file.downloaded ?? 0;
+        return before ? verified >= before : before === 0 && verified === 0;
+      });
+  }
+
   function reportVerification(entry: Entry, failure: unknown) {
     if (state.entries.get(entry.detail.id) !== entry || checksBlocked(entry)) {
       return;
@@ -158,9 +176,7 @@ export function torrentVerification(
   async function verifyFiles(entry: Entry) {
     const { verificationError } = entry.detail;
     entry.detail.verificationError = null;
-    const expected = new Map(
-      buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
-    );
+    const proven = provenBytes(entry);
     await inspectStorage(entry);
     const recorded = entry.storageFiles;
     const verified = await verifyData(entry);
@@ -175,18 +191,22 @@ export function torrentVerification(
     const observed = recordedFiles(entry);
     entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
     const invalid = entry.detail.files.filter(
-      (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
+      (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),
     );
+    if (invalid.length) {
+      entry.provenBytes = proven;
+    }
     if (invalid.length && !entry.detail.storageIssue) {
+      const missing = invalid.some(({ path }) => !existsSync(join(entry.detail.savePath, path)));
       entry.detail.storageIssue = {
         detectedAt: Date.now(),
-        kind: "modified-files",
-        message: modifiedDataMessage,
+        kind: missing ? "missing-files" : "modified-files",
+        message: missing ? missingDataMessage : modifiedDataMessage,
         paths: invalid.map((file) => file.path),
       };
       entry.detail.error = entry.detail.storageIssue.message;
     }
-    if (verifiedSelection(entry)) {
+    if (keptSelection(entry, proven)) {
       entry.detail.storageIssue = null;
       entry.detail.error = null;
     }
@@ -648,7 +668,7 @@ export function torrentVerification(
       if (target instanceof ElysiaStatus) {
         return target;
       }
-      const key = storageKey(path, file.path);
+      const key = reserved.key(path, file.path);
       if (key instanceof ElysiaStatus) {
         return key;
       }
@@ -781,15 +801,17 @@ export function torrentVerification(
       if (root instanceof ElysiaStatus) {
         return root;
       }
+      const proven = provenBytes(entry);
       await stop(entry);
       const verified = await verifyLocation(entry, path, root);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
-      if (verifiedSelection(entry)) {
+      if (keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {
+        entry.provenBytes = proven;
         entry.detail.storageIssue = {
           detectedAt: Date.now(),
           kind: "modified-files",
