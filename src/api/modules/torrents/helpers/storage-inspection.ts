@@ -97,6 +97,20 @@ function grownFile(
   );
 }
 
+async function recordBeforeLateShareDate(
+  entry: Entry,
+  file: StoredFileIdentity | undefined,
+  { path, stored }: { path: string; stored: ExactStats },
+) {
+  const recorded = file && withCurrentNumber(file, stored, path);
+  const dated =
+    recorded?.complete &&
+    recorded.mtimeMs !== stored.mtimeMs &&
+    (!entry.torrent || entry.attachedAt !== undefined) &&
+    (await onNetworkShare(path));
+  return dated ? { ...recorded, complete: false } : recorded;
+}
+
 async function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
@@ -150,7 +164,7 @@ export function storageInspection(
         }
         continue;
       }
-      const before = recorded && withCurrentNumber(recorded, stored, path);
+      const before = await recordBeforeLateShareDate(entry, recorded, { path, stored });
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
@@ -167,6 +181,9 @@ export function storageInspection(
     files: { missing: string[]; modified: string[]; observed: StoredFileIdentity[] },
   ) {
     const { missing, modified, observed } = files;
+    if (Date.now() - (entry.attachedAt ?? 0) > 3000) {
+      entry.attachedAt = undefined;
+    }
     if (missing.length) {
       await blockStorage(entry, {
         detectedAt: Date.now(),

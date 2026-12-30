@@ -28,6 +28,7 @@ interface OperationHold {
 }
 
 export interface Entry {
+  attachedAt?: number;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   flushing?: Promise<unknown>;

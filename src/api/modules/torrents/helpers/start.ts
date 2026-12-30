@@ -607,6 +607,7 @@ export function torrentStart(
     }
     const torrent = added.success;
     entry.torrent = torrent;
+    entry.attachedAt = Date.now();
     applyRuntimeOptions(entry);
     watchTorrent(entry, torrent, checking, { expected, files });
   }

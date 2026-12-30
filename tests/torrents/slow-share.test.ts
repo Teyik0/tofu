@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { damageFile } from "../helpers/storage";
+import { damageFile, damageSilently, verifiedRecords } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 type Source = Awaited<ReturnType<typeof peer>>;
@@ -24,6 +25,19 @@ async function seeds(client: Client, { id }: Source) {
 async function finishes(client: Client, source: Source) {
   success(await client.torrents.post({ paused: false, source: source.magnet }));
   await seeds(client, source);
+}
+
+async function recorded(directory: string, id: string) {
+  await waitFor(
+    () => Promise.resolve(verifiedRecords(directory, id)),
+    (files) => files.length > 0 && files.every(Boolean),
+    30_000,
+  );
+}
+
+async function redate(path: string) {
+  const later = new Date(Date.now() + 5000);
+  await utimes(path, later, later);
 }
 
 async function answersIn(limit: number, answers: () => Promise<unknown>) {
@@ -105,3 +119,61 @@ test("a flush that never ends blocks neither Pause, Remove with data nor quittin
   await stop();
   await moving;
 }, 60_000);
+
+test("a date that the server sets after a Pause costs one full read, and never hides a change", async () => {
+  await using changed = await peer(length, "Changed.mkv");
+  await using kept = await peer(length, "Kept.mkv");
+  await using app = await application({ entry });
+  let server = await app.start();
+  await finishes(server.client, changed);
+  await finishes(server.client, kept);
+  for (const { filename, id } of [changed, kept]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each torrent is paused once it is recorded.
+    await recorded(app.directory, id);
+    success(await server.client.torrents({ id }).pause.post());
+    await redate(join(app.downloadPath, filename));
+  }
+  await damageFile(join(app.downloadPath, changed.filename), 1);
+  success(await server.client.torrents({ id: kept.id }).resume.post());
+  success(await server.client.torrents({ id: changed.id }).resume.post());
+  await seeds(server.client, kept);
+  const stopped = await waitFor(
+    async () => success(await server.client.torrents({ id: changed.id }).get()),
+    ({ error }) => error !== null,
+  );
+  expect(stopped.status).not.toBe("seeding");
+  await recorded(app.directory, kept.id);
+  success(await server.client.torrents({ id: kept.id }).pause.post());
+  success(await server.client.torrents({ id: kept.id }).resume.post());
+  await seeds(server.client, kept);
+  expect(verifiedRecords(app.directory, kept.id)).toEqual([true]);
+  await server.stop();
+  await damageSilently(app.directory, kept.id, {
+    path: join(app.downloadPath, kept.filename),
+    position: 1,
+  });
+  server = await app.start();
+  await seeds(server.client, kept);
+}, 90_000);
+
+test("a date that the server sets just after a Resume does not stop the torrent, a later one does", async () => {
+  await using source = await peer(length, "Film.mkv");
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  const torrent = client.torrents({ id: source.id });
+  await finishes(client, source);
+  await recorded(app.directory, source.id);
+  success(await torrent.pause.post());
+  success(await torrent.resume.post());
+  await Bun.sleep(1000);
+  await redate(join(app.downloadPath, source.filename));
+  await Bun.sleep(22_000);
+  expect(success(await torrent.get())).toMatchObject({ status: "seeding", storageIssue: null });
+  await redate(join(app.downloadPath, source.filename));
+  const stopped = await waitFor(
+    async () => success(await torrent.get()),
+    ({ storageIssue }) => storageIssue !== null,
+    30_000,
+  );
+  expect(stopped.storageIssue?.kind).toBe("modified-files");
+}, 90_000);
