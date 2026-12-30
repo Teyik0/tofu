@@ -68,7 +68,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Update the zigtorrent SDK to `0.1.5`: a peer is no longer dropped when verifying and writing a piece to a slow disk takes longer than its timeout, and picking a system-reserved port on Windows no longer writes a stack trace to stderr. On Windows, a paused, removed or finished torrent also gives its memory back.
 - Publish the result of background update checks to open windows, so the update button no longer spins indefinitely when the interface loads during the startup check.
 - Show the state of an in-app update after each step: the update button now follows the download and offers the restart, and a failed download is logged and shown in its tooltip.
-- Administrators can only choose folders inside the storage locations when they track an AniList list. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
+- Administrators can only choose folders inside the storage locations. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
 
 ## [0.2.7] - 2026-10-19
 
