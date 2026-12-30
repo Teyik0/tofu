@@ -9,6 +9,7 @@ import { httpPolicyPlugin } from "../../lib/http-policy";
 import { accessPlugin } from "../access/plugin";
 import { draft } from "../automation/model";
 import { automationServicePlugin, releaseAutomationPlugin } from "../automation/plugin";
+import { storageRootsServicePlugin } from "../destinations/plugin";
 import type { FeedRelease } from "../discovery/model";
 import type { AniListCatalogFilters } from "./helpers/catalog";
 import { catalogSchema } from "./helpers/catalog";
@@ -38,6 +39,7 @@ export const anilistPlugin = new Elysia({
   .use(anilistServicePlugin)
   .use(automationServicePlugin)
   .use(releaseAutomationPlugin)
+  .use(storageRootsServicePlugin)
   .use(furinSync(sync))
   .use(furinInvalidate())
   .use(accessPlugin)
@@ -312,7 +314,18 @@ export const anilistPlugin = new Elysia({
     {
       body: subscriptionSchema,
     },
-    async ({ anilist, body, mutation, invalidate }) => {
+    async ({ anilist, body, caller, mutation, invalidate, storageRoots }) => {
+      if (caller.kind !== "owner" && body.organization?.mode === "per-anime") {
+        const { basePath, overrides } = body.organization;
+        const allowed = await Effect.runPromise(
+          Effect.forEach([basePath, ...overrides.map((item) => item.downloadPath)], (path) =>
+            storageRoots.contains(path).pipe(Effect.orElseSucceed(() => false)),
+          ),
+        );
+        if (!allowed.every(Boolean)) {
+          return problem(403, { detail: "Choose folders inside the server's storage locations" });
+        }
+      }
       invalidate({ path: "/", type: "layout" });
       const result = await mutation((tx) => anilist.writeSubscription(tx, body));
       anilist.refreshState();
