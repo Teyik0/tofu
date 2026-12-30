@@ -1,0 +1,39 @@
+tests/helpers/servers/deferred-flush-server.ts
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 10
+src/api/modules/torrents/helpers/native.ts
+  s_a0bba9a6ed8763::t_4bdf99d37fbf42 1131,1136-1145,1147,1149,1267,1269,1278-1279
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 672,1282-1293
+tests/helpers/logs.ts
+  s_a0bba9a6ed8763::t_757cbbba42b3ba 1-22
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 38-39
+src/api/modules/torrents/index.ts
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 369,390
+tests/helpers/servers/deferred-flush.ts
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 25-32
+tests/torrents/streaming.test.ts
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 11,14,119-184
+  s_a0bba9a6ed8763::t_4bdf99d37fbf42 22,26,34-46,83-118,185-232
+src/api/modules/player/index.ts
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 227,257
+src/api/modules/torrents/helpers/media.ts
+  s_a0bba9a6ed8763::t_0e1edfc3725f33 17-18,188,191-196,271,310
+src/api/modules/torrents/helpers/file-reads.ts
+  s_a0bba9a6ed8763::t_4bdf99d37fbf42 4,125,169,174-175,182-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "02d4e175e33a4d04ac1b768c7af7176269cb0b11",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
