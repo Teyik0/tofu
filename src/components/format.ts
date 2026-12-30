@@ -109,7 +109,7 @@ export function repairLabel({ kind }: Pick<TorrentStorageIssue, "kind">) {
 }
 
 export const waitingToSeedReason =
-  "Waiting to seed: this torrent is complete and starts when another one stops, because Tofu seeds a limited number at once.";
+  "Waiting to seed: Tofu shares a limited number of torrents at once. This one starts when another one stops.";
 
 export function torrentStatusLabel(
   torrent: Pick<LibraryTorrent, "status" | "storageIssue"> &
