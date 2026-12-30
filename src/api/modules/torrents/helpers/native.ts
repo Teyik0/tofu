@@ -1204,6 +1204,10 @@ export class NativeTorrent extends EventEmitter {
       !checkInterruptedByQueue &&
       ["downloading", "finished", "seeding"].includes(current.state)
     ) {
+      if (this.files.some((file) => file.downloaded < file.length)) {
+        const self = this as unknown as Record<string, unknown>;
+        require("node:fs").appendFileSync(process.env.DIAG ?? "/dev/null", `${JSON.stringify({ at: Date.now(), name: this.name, handle, seeding: self.seeding, verifying: this.verifying, trusted: this.options.trusted, files: this.files.length, paused: this.paused, enginePaused: current.paused, state: current.state, verified: current.pieces_verified, total: current.num_pieces, seen: self.verifiedPieces, fileSeen: self.fileProgressPieces, progressAsked: progress !== null, progressError: progress?.error ?? null, progressData: progress?.data?.map(String) ?? null, availabilityError: availability?.error ?? null, currentError: current.error ?? null }, (_, value) => (typeof value === "bigint" ? String(value) : value))}\n`);
+      }
       this.ready = true;
       this.verifying = false;
       this.client.endCheck(this);
