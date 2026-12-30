@@ -9,7 +9,7 @@ import type { ImportPlan } from "./helpers/plan";
 import { planImport } from "./helpers/plan";
 import { resumedTorrent } from "./helpers/resume";
 import { qbittorrentRuns } from "./helpers/running";
-import { readStorage } from "./helpers/storages";
+import { readStorage, removePrivateCopies } from "./helpers/storages";
 import type {
   ImportPreview,
   ImportPreviewCategory,
@@ -68,6 +68,7 @@ function categoriesOf(previews: ImportPreviewTorrent[], destinations: Destinatio
 
 const make = Effect.gen(function* () {
   const torrents = yield* TorrentClient;
+  yield* removePrivateCopies;
 
   const preview = Effect.fn("QbittorrentImport.preview")(function* ({
     folder,

@@ -1,16 +1,27 @@
 import { Database } from "bun:sqlite";
-import { copyFile, mkdtemp, readdir, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { chmod, copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import { Effect, Result, Schema } from "effect";
 
+import { instance } from "../../../lib/instance";
 import type { ClientRecord, ResumeSource } from "./resume";
 import { folderClient } from "./resume";
 
 const resumeFile = /^(?<id>[\da-f]{40})\.fastresume$/iu;
 const torrentId = /^[\da-f]{40}$/iu;
 const filesReadAtOnce = 32;
+const privateCopies = join(instance.dataDir, "qbittorrent-import");
+
+export const removePrivateCopies = Effect.promise(() =>
+  rm(privateCopies, { force: true, recursive: true }),
+);
+
+async function privateCopy(source: string, target: string) {
+  await copyFile(source, target);
+  await chmod(target, 0o600);
+}
 
 const decodeRow = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -59,13 +70,16 @@ const readDatabase = Effect.fn("QbittorrentImport.readDatabase")(function* (path
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const directory = yield* Effect.acquireRelease(
-        Effect.tryPromise(() => mkdtemp(join(tmpdir(), "tofu-import-"))),
+        Effect.tryPromise(async () => {
+          await mkdir(privateCopies, { mode: 0o700, recursive: true });
+          return await mkdtemp(join(privateCopies, "read-"));
+        }),
         (created) => Effect.promise(() => rm(created, { force: true, recursive: true })),
       );
       const copy = join(directory, "torrents.db");
-      yield* Effect.tryPromise(() => copyFile(path, copy));
+      yield* Effect.tryPromise(() => privateCopy(path, copy));
       if (yield* Effect.promise(() => Bun.file(`${path}-wal`).exists())) {
-        yield* Effect.tryPromise(() => copyFile(`${path}-wal`, `${copy}-wal`));
+        yield* Effect.tryPromise(() => privateCopy(`${path}-wal`, `${copy}-wal`));
       }
       const db = yield* Effect.acquireRelease(
         Effect.try(() => new Database(copy)),
