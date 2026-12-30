@@ -4,47 +4,48 @@ import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
-import { completedLibrary, largeEmptyFile, smallFile } from "../helpers/completed-library";
+import { completedLibrary, smallFile } from "../helpers/completed-library";
 import { waitFor } from "../helpers/poll";
 import { damageSilently } from "../helpers/storage";
 
-const seedingMax = process.platform === "win32" ? 28 : 224;
+test.each([false, true])(
+  "checking shared files while every place of the engine is taken waits for a place, damaged: %p",
+  async (damaged) => {
+    await using app = await application({ entry: "tests/helpers/servers/few-places-server.ts" });
+    const [shared, ...others] = await completedLibrary(app, Array.from({ length: 5 }, smallFile), {
+      verified: true,
+    });
+    if (!shared) {
+      throw new Error("The library is empty");
+    }
+    const path = join(app.downloadPath, shared.name);
+    if (damaged) {
+      await damageSilently(app.directory, shared.id, { path, position: 1 });
+    }
+    const { client } = await app.start();
+    const library = await waitFor(
+      async () => success(await client.state.get()).torrents,
+      (torrents) =>
+        torrents.length === others.length + 2 &&
+        torrents.every(({ status }) => status === "seeding" || status === "queued"),
+    );
+    await link(path, join(app.directory, shared.name));
+    const read = async (id: string) => success(await client.torrents({ id }).get());
 
-test("checking many torrents with hard-linked files at once marks only the damaged one", async () => {
-  await using app = await application();
-  const files = [
-    ...Array.from({ length: 48 }, () => largeEmptyFile(4)),
-    ...Array.from({ length: seedingMax }, smallFile),
-  ];
-  const torrents = await completedLibrary(app, files, { verified: true });
-  const linked = torrents.slice(0, 48);
-  await Promise.all(
-    linked.map(({ name }) => link(join(app.downloadPath, name), join(app.directory, name))),
-  );
-  const [damaged, ...healthy] = linked;
-  if (!damaged) {
-    throw new Error("The library has no linked torrent");
-  }
-  await damageSilently(app.directory, damaged.id, {
-    path: join(app.downloadPath, damaged.name),
-    position: 1,
-  });
-  const { client } = await app.start();
-  const rows = async () => success(await client.state.get({ query: { detail: "false" } })).torrents;
-  await waitFor(
-    rows,
-    (all) => all.filter(({ status }) => status === "seeding").length === seedingMax,
-    60_000,
-  );
-  const answers = await Promise.all(
-    linked.map(async ({ id }) => await client.torrents({ id }).verify.post()),
-  );
-  expect(answers.map(({ error }) => error?.value)).toEqual(linked.map(() => undefined));
-  const checked = new Map((await rows()).map((row) => [row.id, row]));
-  expect(
-    healthy.map(({ id }) => checked.get(id)).filter((row) => row?.error || row?.progress !== 1),
-  ).toEqual([]);
-  expect(success(await client.torrents({ id: damaged.id }).host.get())).toMatchObject({
-    storageIssue: { paths: [damaged.name] },
-  });
-}, 240_000);
+    success(await client.torrents({ id: shared.id }).pause.post({}));
+    await Bun.sleep(3000);
+    const checking = client.torrents({ id: shared.id }).verify.post();
+    await Bun.sleep(3000);
+    expect(await read(shared.id)).toMatchObject({ error: null, status: "checking" });
+    await Promise.all(
+      library
+        .filter(({ id }) => id !== shared.id)
+        .map(async ({ id }) => success(await client.torrents({ id }).pause.post({}))),
+    );
+    success(await checking);
+    expect(success(await client.torrents({ id: shared.id }).host.get()).storageIssue).toEqual(
+      damaged ? expect.objectContaining({ paths: [shared.name] }) : null,
+    );
+  },
+  90_000,
+);
