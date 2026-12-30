@@ -23,7 +23,7 @@ test.each([false, true])(
       async () => success(await client.state.get()).torrents,
       (torrents) =>
         torrents.length === others.length + 2 &&
-        torrents.every(({ status, waitingToSeed }) => status === "seeding" || waitingToSeed),
+        torrents.every(({ status }) => status === "seeding" || status === "queued"),
     );
     const path = join(app.downloadPath, shared.name);
     await link(path, join(app.directory, shared.name));
