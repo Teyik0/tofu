@@ -425,7 +425,13 @@ export function torrentStart(
     const { recording } = entry;
     // Record completed file identities independently of periodic storage validation.
     const recordIdentity = async () => {
-      await recording;
+      using finished = new DisposableStack();
+      finished.defer(() => {
+        if (entry.recording === current) {
+          entry.recording = undefined;
+        }
+      });
+      await Promise.allSettled([recording, entry.flushing]);
       // Observe filesystem and persistence failures at the native event boundary.
       const recorded = await Effect.runPromise(
         Effect.result(
@@ -450,7 +456,8 @@ export function torrentStart(
         log.emit();
       }
     };
-    entry.recording = recordIdentity();
+    const current = recordIdentity();
+    entry.recording = current;
   }
 
   function watchTorrent(

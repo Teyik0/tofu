@@ -528,7 +528,12 @@ export function storageInspection(
       if (state.closed) {
         return;
       }
-      if (!(entry.metadata && entry.storageClaimed) || entry.moving || entry.verifying) {
+      if (
+        !(entry.metadata && entry.storageClaimed) ||
+        entry.moving ||
+        entry.recording ||
+        entry.verifying
+      ) {
         continue;
       }
       // Serialize filesystem checks with pause, removal, and other lifecycle operations.
@@ -540,7 +545,9 @@ export function storageInspection(
             catch: (error) => error,
             try: async () => {
               const { savePath } = entry.detail;
-              const dated = await Promise.race([flushFinishedFiles(entry), state.closing.promise]);
+              const flushing = flushFinishedFiles(entry);
+              entry.flushing = flushing;
+              const dated = await Promise.race([flushing, state.closing.promise]);
               if (!dated) {
                 return;
               }

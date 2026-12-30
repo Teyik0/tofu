@@ -30,6 +30,7 @@ interface OperationHold {
 export interface Entry {
   detail: TorrentDetail;
   filePaths: Record<string, string>;
+  flushing?: Promise<unknown>;
   hold?: OperationHold;
   metadata: string | null;
   moving?: boolean;
