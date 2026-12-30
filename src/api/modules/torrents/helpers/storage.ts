@@ -1,19 +1,18 @@
-import type { Stats } from "node:fs";
 import { constants } from "node:fs";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, realpath } from "node:fs/promises";
 
 import { HTTPError } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
+import { exactStat, fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import type { ExactStats, FileIdentity } from "./file-identity";
 import type { NativeTorrent as Torrent } from "./native";
 import type { FileStats, TorrentStorageIssue } from "./types";
 
-export interface StorageIdentity {
+export interface StorageIdentity extends FileIdentity {
   /** Creation time of the root folder; distinguishes another volume that reuses its inode. */
   birthtimeMs?: number;
   canonicalPath?: string;
-  dev: number;
-  ino: number;
 }
 
 export interface StoredFileIdentity extends StorageIdentity {
@@ -25,7 +24,7 @@ export interface StoredFileIdentity extends StorageIdentity {
 
 export function storageFileChanged(
   file: FileStats,
-  stored: Stats,
+  stored: ExactStats,
   before: StoredFileIdentity | undefined,
 ) {
   return (
@@ -33,8 +32,7 @@ export function storageFileChanged(
     stored.size < (file.downloaded ?? 0) ||
     (file.progress === 1 && stored.size !== file.length) ||
     (before !== undefined &&
-      (before.dev !== stored.dev ||
-        before.ino !== stored.ino ||
+      (!sameIdentity(before, stored) ||
         stored.size < before.size ||
         (before.complete && file.progress === 1 && before.mtimeMs !== stored.mtimeMs)))
   );
@@ -104,25 +102,22 @@ export function storageFailure(
 }
 
 export async function storageRoot(path: string, expected: StorageIdentity | null) {
-  const root = await stat(path);
+  const root = await exactStat(path);
   // An OS update can renumber the volume while the folder is untouched: the same inode created at
   // the same time at the same real path is the same storage, so a device change alone is not a
   // replacement. Volume roots share inode numbers, so another volume mounted there differs only
   // by its creation time (identities recorded before it was stored accept the inode match).
   const renumbered =
     expected !== null &&
-    root.ino === expected.ino &&
+    sameNumber(root, expected) &&
     (expected.birthtimeMs === undefined || expected.birthtimeMs === root.birthtimeMs) &&
     expected.canonicalPath !== undefined &&
     expected.canonicalPath === (await realpath(path));
-  if (
-    !root.isDirectory() ||
-    (expected !== null && !((root.dev === expected.dev && root.ino === expected.ino) || renumbered))
-  ) {
+  if (!root.isDirectory() || (expected !== null && !(sameIdentity(root, expected) || renumbered))) {
     throw Object.assign(new Error("The original torrent destination is unavailable"), {
       code: "ENODEV",
       expected,
-      observed: { dev: root.dev, directory: root.isDirectory(), ino: root.ino },
+      observed: { ...fileIdentity(root), directory: root.isDirectory() },
       path,
     });
   }
@@ -131,7 +126,6 @@ export async function storageRoot(path: string, expected: StorageIdentity | null
   return {
     birthtimeMs: root.birthtimeMs,
     canonicalPath: await realpath(path),
-    dev: root.dev,
-    ino: root.ino,
+    ...fileIdentity(root),
   } satisfies StorageIdentity;
 }

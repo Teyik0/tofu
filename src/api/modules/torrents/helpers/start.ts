@@ -8,6 +8,7 @@ import parseTorrent from "parse-torrent";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
+import { fileIdentity } from "./file-identity";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
@@ -332,8 +333,7 @@ export function torrentStart(
       if (stored) {
         identities.set(file.path, {
           complete: true,
-          dev: stored.dev,
-          ino: stored.ino,
+          ...fileIdentity(stored),
           mtimeMs: stored.mtimeMs,
           path: file.path,
           size: stored.size,

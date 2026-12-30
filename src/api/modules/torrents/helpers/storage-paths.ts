@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { access, lstat, readdir } from "node:fs/promises";
+import { access, readdir } from "node:fs/promises";
 import {
   basename,
   dirname,
@@ -15,6 +15,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
+import { exactLstat, exactLstatSync, exactStats, sameIdentity, sameNumber } from "./file-identity";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import type { FileStats } from "./types";
 
@@ -30,7 +31,7 @@ export function missingPath(cause: unknown) {
 /** The file's identity, or null when it does not exist; other filesystem failures propagate. */
 export async function storedFile(path: string) {
   const stored = await Effect.runPromise(
-    Effect.tryPromise({ catch: (cause) => cause, try: () => lstat(path) }).pipe(
+    Effect.tryPromise({ catch: (cause) => cause, try: () => exactLstat(path) }).pipe(
       Effect.catchIf(missingPath, () => Effect.succeed(null)),
     ),
   );
@@ -45,17 +46,18 @@ export function recordedFiles({ storageFiles }: Entry) {
 }
 
 export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
-  const stored = recorded && lstatSync(path, { throwIfNoEntry: false });
+  const stored = recorded && exactLstatSync(path);
   return (
     stored !== undefined &&
-    stored.ino === recorded?.ino &&
+    recorded !== undefined &&
+    sameNumber(stored, recorded) &&
     stored.size === recorded.size &&
     stored.mtimeMs === recorded.mtimeMs
   );
 }
 
 function replacedFile(recorded: StoredFileIdentity | undefined, path: string, length: number) {
-  const stored = lstatSync(path, { throwIfNoEntry: false });
+  const stored = exactLstatSync(path);
   if (!stored) {
     return false;
   }
@@ -64,7 +66,7 @@ function replacedFile(recorded: StoredFileIdentity | undefined, path: string, le
   }
   return recorded.complete
     ? !recordedFile(recorded, path)
-    : stored.ino !== recorded.ino || stored.size < recorded.size;
+    : !sameNumber(stored, recorded) || stored.size < recorded.size;
 }
 
 export function realFolder({ detail, storageRoot }: Entry) {
@@ -191,8 +193,8 @@ function foldedPath(path: string) {
 }
 
 function sameFile(first: string, second: string) {
-  const [one, other] = [first, second].map((path) => lstatSync(path, { throwIfNoEntry: false }));
-  return one !== undefined && one.dev === other?.dev && one.ino === other.ino;
+  const [one, other] = [first, second].map(exactLstatSync);
+  return one !== undefined && other !== undefined && sameIdentity(one, other);
 }
 
 function canonicalFolder(folder: string) {
@@ -352,8 +354,8 @@ export function storagePaths(ctx: EngineContext) {
     return (
       [...state.entries.values()].find(
         (entry) =>
-          entry.storageRoot?.dev === root.dev &&
-          entry.storageRoot.ino === root.ino &&
+          entry.storageRoot &&
+          sameIdentity(entry.storageRoot, root) &&
           entry.storageRoot.canonicalPath,
       )?.storageRoot?.canonicalPath ?? root.canonicalPath
     );
@@ -381,7 +383,10 @@ export function storagePaths(ctx: EngineContext) {
     return Effect.runSync(
       Effect.try({
         catch: (cause) => cause,
-        try: () => canonicalStorageRoot(statSync(savePath)) ?? realpathSync.native(savePath),
+        try: () =>
+          canonicalStorageRoot(
+            exactStats(statSync(savePath), () => statSync(savePath, { bigint: true })),
+          ) ?? realpathSync.native(savePath),
       }).pipe(
         Effect.catchIf(
           (cause) => unavailableStorageCodes.has(errorCode(cause) ?? ""),
