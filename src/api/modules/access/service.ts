@@ -801,6 +801,14 @@ const make = Effect.gen(function* () {
     serviceSessionReaders.delete(caller.session.id);
     return { signedOut: true as const };
   }
+  function serviceCurrent(caller: Extract<Caller, { device: Device }>) {
+    const device = db
+      .select()
+      .from(authorizedDevices)
+      .where(and(eq(authorizedDevices.id, caller.device.id), isNull(authorizedDevices.revokedAt)))
+      .get();
+    return device ? { ...caller, device } : null;
+  }
   function serviceCurrentGrants(caller: Exclude<Caller, { kind: "anonymous" }>): Grants | null {
     if (!("device" in caller)) {
       return grantsOf(caller);
@@ -808,12 +816,8 @@ const make = Effect.gen(function* () {
     if (!servicePolicy().enabled && caller.session.kind !== "mcp") {
       return null;
     }
-    const device = db
-      .select()
-      .from(authorizedDevices)
-      .where(and(eq(authorizedDevices.id, caller.device.id), isNull(authorizedDevices.revokedAt)))
-      .get();
-    return device ? deviceGrants(device) : null;
+    const current = serviceCurrent(caller);
+    return current ? deviceGrants(current.device) : null;
   }
   function serviceRevoke(id: string) {
     const now = Date.now();
@@ -919,6 +923,7 @@ const make = Effect.gen(function* () {
     connected: serviceConnected,
     createSessionTransfer: serviceCreateSessionTransfer,
     createWindowSession: serviceCreateWindowSession,
+    current: serviceCurrent,
     currentGrants: serviceCurrentGrants,
     descriptor: serviceDescriptor,
     deviceSignal: serviceDeviceSignal,
