@@ -1,0 +1,54 @@
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_f37e331b4d60b9::t_be5630e31bd2cc 21-22,597-598,600,602,605-609,611-622,624,626
+  s_f37e331b4d60b9::t_e5ee4f965a1028 23,148,151-152,154-156,160,596,599,601,603-604,623,625,628-632,643-644
+  s_54826580f867cf::t_cc59ebd4b4e552 158
+  s_f37e331b4d60b9::t_c9e30665b38b7c 177,508-509,536,551,562,649
+  s_f37e331b4d60b9::t_3040d52426bdea 203-205
+  s_f37e331b4d60b9::t_7a65d215c4937b 610
+  s_f37e331b4d60b9::t_29ca4ff6b6bb6d 627
+tests/helpers/servers/share-dates.ts
+  s_f37e331b4d60b9::t_f533247b6c569f 4,6,8-15,18-29,37
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 1-3,5,7,16-17,30-34,36,38-41
+  s_f37e331b4d60b9::t_7a65d215c4937b 35
+src/api/modules/torrents/helpers/storage.ts
+  s_f37e331b4d60b9::t_f533247b6c569f 69,71-72,74-76
+  s_f37e331b4d60b9::t_e5ee4f965a1028 2
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 47-49,58-68
+  s_f37e331b4d60b9::t_d5aa08e9cf0658 70
+  s_f37e331b4d60b9::t_be5630e31bd2cc 73,77-79
+tests/lifecycle/restart-seeding.test.ts
+  s_f37e331b4d60b9::t_7a65d215c4937b 181-190
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 3,161-170,197-211
+  s_f37e331b4d60b9::t_f533247b6c569f 2,171-180,191-196
+CHANGELOG.md
+  s_f37e331b4d60b9::t_e5ee4f965a1028 60
+src/api/modules/torrents/helpers/start.ts
+  s_f37e331b4d60b9::t_be5630e31bd2cc 70,79-81,83-84,401,411
+  s_f37e331b4d60b9::t_e5ee4f965a1028 19-25
+tests/helpers/servers/share-dates-server.ts
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f6a58c115a9f17a11a707e036c9e563a22ac9c9",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
