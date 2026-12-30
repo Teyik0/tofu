@@ -189,6 +189,7 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
       reason: null,
       savePath,
       sourceId: torrent.id,
+      stopped: torrent.stopped,
       verdict: "accepted",
     },
     torrent,

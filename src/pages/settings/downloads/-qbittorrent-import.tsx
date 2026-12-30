@@ -207,6 +207,14 @@ function MissingFolder({
   );
 }
 
+function startsAs({ stopped }: ImportPreviewTorrent) {
+  return stopped ? "Stays paused, as in qBittorrent" : "Seeds at once";
+}
+
+function otherPaths({ name, paths }: Pick<ImportPreviewTorrent, "name" | "paths">) {
+  return paths.length === 1 && paths[0] === name ? "" : paths.join(", ");
+}
+
 function readyOf(torrents: ImportPreviewTorrent[]) {
   return torrents.filter(({ verdict }) => verdict !== "refused");
 }
@@ -249,7 +257,7 @@ function ImportChoice({
           {torrentCount(preview.torrents.length + preview.unreadable)} found in {preview.folder}
         </p>
         <p className="text-muted-foreground text-[13px]">
-          {ready.length - checkedFirst} ready to seed · {checkedFirst} checked first ·{" "}
+          {ready.length - checkedFirst} ready · {checkedFirst} checked first ·{" "}
           {refused.length + preview.unreadable} cannot be imported
         </p>
       </div>
@@ -312,9 +320,9 @@ function ImportChoice({
             </Field>
           )}
           <p className="text-muted-foreground text-[13px]">
-            Finished torrents seed at once and are checked in the background. The others are checked
-            first and stay paused until you resume them. Do not reopen qBittorrent with the same
-            torrents running.
+            Finished torrents that were running seed at once and are checked in the background. The
+            others are checked first and stay paused until you resume them. Do not reopen
+            qBittorrent with the same torrents running.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -460,7 +468,7 @@ function TorrentChoice({
               checked={selected.has(torrent.sourceId)}
               description={[
                 bytes(torrent.length),
-                torrent.reason ?? "Seeds at once",
+                torrent.reason ?? startsAs(torrent),
                 ...torrent.notes,
               ].join(" · ")}
               disabled={disabled}
@@ -507,10 +515,9 @@ function NotImported({
               {reason} <span className="text-muted-foreground">({members.length})</span>
             </summary>
             <ul className="text-muted-foreground m-0 mt-1.5 list-none p-0 text-[12px]">
-              {members.slice(0, shownTorrents).map(({ name, paths, sourceId }) => (
-                <li className="py-0.5 wrap-anywhere" key={sourceId}>
-                  {name}
-                  {paths.length > 0 && ` — ${paths.join(", ")}`}
+              {members.slice(0, shownTorrents).map((item) => (
+                <li className="py-0.5 wrap-anywhere" key={item.sourceId}>
+                  {[item.name, otherPaths(item)].filter(Boolean).join(" — ")}
                 </li>
               ))}
               {members.length > shownTorrents && (

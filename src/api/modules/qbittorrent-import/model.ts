@@ -32,6 +32,7 @@ export interface ImportPreviewTorrent {
   reason: string | null;
   savePath: string;
   sourceId: string;
+  stopped: boolean;
   verdict: "accepted" | "checked" | "refused";
 }
 
