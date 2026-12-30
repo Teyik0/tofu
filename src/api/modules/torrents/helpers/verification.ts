@@ -42,6 +42,8 @@ import {
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
+const missingDataMessage =
+  "Downloaded files are missing or modified. Restore them or repair the download.";
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
@@ -178,10 +180,11 @@ export function torrentVerification(
       (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
     );
     if (invalid.length && !entry.detail.storageIssue) {
+      const missing = invalid.some(({ path }) => !existsSync(join(entry.detail.savePath, path)));
       entry.detail.storageIssue = {
         detectedAt: Date.now(),
-        kind: "modified-files",
-        message: modifiedDataMessage,
+        kind: missing ? "missing-files" : "modified-files",
+        message: missing ? missingDataMessage : modifiedDataMessage,
         paths: invalid.map((file) => file.path),
       };
       entry.detail.error = entry.detail.storageIssue.message;
