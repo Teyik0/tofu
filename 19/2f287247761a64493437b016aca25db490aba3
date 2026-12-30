@@ -1,0 +1,19 @@
+tests/lifecycle/large-library.test.ts
+  s_54826580f867cf::t_3979887a74ab3b 20,26-41,48,142,146,148-154,182-184,186-187,208-209,212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "192f287247761a64493437b016aca25db490aba3",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
