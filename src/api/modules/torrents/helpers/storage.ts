@@ -77,11 +77,6 @@ export async function onNetworkShare(path: string) {
   return Result.isSuccess(volume) && smbVolumes.has(volume.success.type);
 }
 
-export async function shareDate(path: string) {
-  const dated = (await onNetworkShare(path)) && (await flushedFile(path));
-  return dated ? await reopenedDate(path) : null;
-}
-
 export function verifiedFileBytes(torrent: Torrent, file: Torrent["files"][number]) {
   let verified = 0;
   const end = file.offset + file.length;

@@ -156,6 +156,16 @@ test("a pack that arrives slowly on a network share downloads to the end", async
   const { client } = await app.start();
   success(await client.settings.patch({ downloadLimit: 100 * 1024 }));
   success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const torrent = client.torrents({ id: source.id });
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ files }) => files.some(({ progress }) => progress === 1),
+    20_000,
+  );
+  const interruptedAt = Date.now();
+  success(await torrent.pause.post());
+  success(await torrent.resume.post());
+  expect(Date.now() - interruptedAt).toBeLessThan(4000);
   const ended = await waitFor(
     async () => success(await client.torrents({ id: source.id }).get()),
     ({ status, storageIssue }) => status === "seeding" || storageIssue !== null,

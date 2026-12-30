@@ -18,7 +18,7 @@ import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import {
   flushedFile,
   onNetworkShare,
-  shareDate,
+  reopenedDate,
   storageFailure,
   storageFileChanged,
   storageRoot,
@@ -78,15 +78,16 @@ async function onlyInPartsFile(
 async function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
-  { before, path, readOnly }: { before?: StoredFileIdentity; path: string; readOnly?: boolean },
+  { before, flushed, path }: { before?: StoredFileIdentity; flushed?: boolean; path: string },
 ): Promise<StoredFileIdentity> {
   const verified = before?.verified === true && recordedFile(before, path);
-  const finished = file.progress === 1 && !before?.complete;
-  const flushedAt = finished && !readOnly ? await shareDate(path) : null;
+  const finished = file.progress === 1;
+  const undated = finished && !before?.complete && (await onNetworkShare(path));
+  const sharedAt = undated && flushed ? await reopenedDate(path) : null;
   return {
-    complete: file.progress === 1,
+    complete: finished && (flushed === true || !undated),
     ...fileIdentity(stored),
-    mtimeMs: flushedAt ?? stored.mtimeMs,
+    mtimeMs: sharedAt ?? stored.mtimeMs,
     path: file.path,
     size: stored.size,
     ...(verified ? { verified } : {}),
@@ -103,7 +104,7 @@ export function storageInspection(
   const { attachTorrent, startableClient } = parts.start;
   const { blockStorage, serial, stop } = parts.transfers;
 
-  async function inspectFiles(entry: Entry) {
+  async function inspectFiles(entry: Entry, dated?: ReadonlySet<string>) {
     const { detail } = entry;
     const missing: string[] = [];
     const modified: string[] = [];
@@ -130,7 +131,7 @@ export function storageInspection(
         modified.push(file.path);
       }
       observed.push(
-        await observedIdentity(file, stored, { before, path, readOnly: entry.readOnly }),
+        await observedIdentity(file, stored, { before, flushed: dated?.has(file.path), path }),
       );
     }
     await recordFileIssues(entry, { missing, modified, observed });
@@ -369,7 +370,8 @@ export function storageInspection(
   }
 
   /** The storage root, remount recovery and file identity checks of one torrent. */
-  const inspectRoot = Effect.fnUntraced(function* (entry: Entry, detail: TorrentDetail) {
+  const inspectRoot = Effect.fnUntraced(function* (entry: Entry, dated?: ReadonlySet<string>) {
+    const { detail } = entry;
     const root = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => storageRoot(detail.savePath, null),
@@ -396,7 +398,7 @@ export function storageInspection(
     }
     const inspected = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => inspectFiles(entry),
+      try: () => inspectFiles(entry, dated),
     });
     if (inspected instanceof ElysiaStatus) {
       yield* Effect.promise(() =>
@@ -411,7 +413,7 @@ export function storageInspection(
     }
   });
 
-  async function inspectStorage(entry: Entry) {
+  async function inspectStorage(entry: Entry, dated?: ReadonlySet<string>) {
     if (entry.detail.storageIssue && entry.detail.storageIssue.kind !== "storage-unavailable") {
       return;
     }
@@ -421,7 +423,7 @@ export function storageInspection(
     }
     // Filesystem failures while inspecting this torrent's storage become its storage issue.
     const { storageFiles, storageRoot: recordedRoot } = entry;
-    const inspected = await Effect.runPromise(Effect.result(inspectRoot(entry, detail)));
+    const inspected = await Effect.runPromise(Effect.result(inspectRoot(entry, dated)));
     if (Result.isSuccess(inspected)) {
       if (
         entry.storageRoot?.exactIno !== recordedRoot?.exactIno ||
@@ -462,7 +464,7 @@ export function storageInspection(
       ({ path, priority }) => priority === "skip" || dated.has(path),
     );
     if (settled || readOnly || detail.storageIssue || !(await onNetworkShare(detail.savePath))) {
-      return;
+      return dated;
     }
     const nextFinished = () => {
       if (entry.torrent?.ready) {
@@ -480,6 +482,7 @@ export function storageInspection(
         await flushedFile(path);
       }
     }
+    return dated;
   }
 
   async function checkStorage() {
@@ -493,12 +496,12 @@ export function storageInspection(
       // Serialize filesystem checks with pause, removal, and other lifecycle operations.
       // Each torrent's failure is reported here so the sweep continues with the next torrent.
       // biome-ignore lint/performance/noAwaitInLoops: A slow flush must not hold the torrent operation queue.
-      await flushFinishedFiles(entry);
+      const dated = await flushFinishedFiles(entry);
       const inspected = await Effect.runPromise(
         Effect.result(
           Effect.tryPromise({
             catch: (error) => error,
-            try: () => serial(entry, () => inspectStorage(entry), { checkpoint: true }),
+            try: () => serial(entry, () => inspectStorage(entry, dated), { checkpoint: true }),
           }),
         ),
       );

@@ -32,6 +32,7 @@ mock.module("node:fs/promises", () => ({
     const path = String(args[0]);
     const { sync } = file;
     file.sync = async () => {
+      await Bun.sleep(5000);
       await sync.call(file);
       await dateByShare(path);
     };
