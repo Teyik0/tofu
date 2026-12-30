@@ -230,9 +230,14 @@ export function storageInspection(
     });
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
-      return outcome === "timeout"
-        ? problem(408, { detail: "Verification exceeded the 60-second timeout" })
-        : problem(409, { detail: "Verification stopped before completion" });
+      if (outcome !== "timeout") {
+        return problem(409, { detail: "Verification stopped before completion" });
+      }
+      return problem(408, {
+        detail: torrent.checkWaiting
+          ? "The check could not run. No file was changed. Try again later."
+          : "Verification exceeded the 60-second timeout",
+      });
     }
     buildDetail(entry);
     entry.storageFiles = [];
