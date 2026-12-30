@@ -115,7 +115,10 @@ export function torrentControls(
         });
       }
       entry.paused = false;
-      entry.requested = true;
+      entry.requested = !entry.torrent;
+      if (entry.torrent) {
+        state.client?.checkFirst(entry.torrent);
+      }
       entry.detail.error = null;
       entry.detail.seedLimitReached = null;
     });

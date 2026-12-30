@@ -63,13 +63,13 @@ export function torrentVerification(
     }
     const operation = serial(entry, action);
     entry.verifying = true;
-    entry.requested = true;
     cancelRanges(entry.detail.id);
     using verification = new DisposableStack();
     verification.defer(() => {
       entry.verifying = false;
     });
     const result = await operation;
+    entry.requested = !entry.torrent;
     verification.dispose();
     const reconciled = await reconcileQueue();
     if (result instanceof ElysiaStatus) {
