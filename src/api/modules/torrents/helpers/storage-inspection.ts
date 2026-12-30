@@ -133,6 +133,15 @@ async function onlyInPartsFile(
   return (await enginePartsFiles(savePath, id, paths)).length > 0;
 }
 
+function holdsData(
+  { torrent }: Entry,
+  file: TorrentDetail["files"][number],
+  before: StoredFileIdentity | undefined,
+) {
+  const beingWritten = !before && torrent?.selecting === true;
+  return file.priority !== "skip" && !beingWritten && Boolean(file.downloaded || before);
+}
+
 function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
@@ -167,7 +176,7 @@ export function storageInspection(
     const observed: StoredFileIdentity[] = [];
     for (const file of detail.files) {
       const before = previous.get(file.path);
-      if (file.priority === "skip" || !(file.downloaded || before)) {
+      if (!holdsData(entry, file, before)) {
         continue;
       }
       const path = storagePath(detail.savePath, file.path);
@@ -654,7 +663,7 @@ export function storageInspection(
     }
     const file = entry.detail.files[index];
     const before = entry.storageFiles.find((item) => item.path === file?.path);
-    if (!file || file.priority === "skip" || !(file.downloaded || before)) {
+    if (!(file && holdsData(entry, file, before))) {
       return false;
     }
     // A failed observation is recorded with its cause by the full inspection.
