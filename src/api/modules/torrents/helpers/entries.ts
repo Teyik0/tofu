@@ -9,6 +9,7 @@ import type {
   OpenOptions as TorrentNetworkOptions,
 } from "./native";
 import type { TorrentTransport } from "./network";
+import type { TorrentNetworkConfig } from "./network-model";
 import type { Settings } from "./settings-model";
 import { peers } from "./stats";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
@@ -79,6 +80,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
 
 export interface EngineOpenOptions {
   dataDir: string;
+  defaultNetwork: Partial<TorrentNetworkConfig>;
   downloadPath: string;
   mode: "desktop" | "server";
   network: TorrentNetworkOptions;
