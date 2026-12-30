@@ -27,7 +27,9 @@ import {
   MCP_PATHS,
   NATIVE_PATHS,
   readCookie,
+  RPC_PATH,
 } from "./helpers/admission";
+import { attemptLimiter, clientAddress } from "./helpers/attempts";
 import type { Grants } from "./helpers/grants";
 import { grantsOf, rank } from "./helpers/grants";
 import type { SharingConfig } from "./helpers/persistence";
@@ -41,6 +43,7 @@ export class AccessControl extends Context.Service<AccessControl, Effect.Success
 
 const LOCAL_HOST_SUFFIX = /\.local$/iu;
 
+const FORWARDED_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"];
 const DAY = 86_400_000;
 const SESSION_IDLE = 30 * DAY;
 const SESSION_ABSOLUTE = 365 * DAY;
@@ -109,6 +112,13 @@ function upgrade(value: ReturnType<typeof decodeSharingConfig>, defaultLanPort: 
   } satisfies SharingConfig;
 }
 
+function basicCredentials(request: Request) {
+  const [scheme, credentials] = (request.headers.get("authorization") ?? "").split(" ");
+  return scheme?.toLowerCase() === "basic" && credentials
+    ? Buffer.from(credentials, "base64").toString("utf8")
+    : null;
+}
+
 const make = Effect.gen(function* () {
   const db = yield* Database;
   const defaultLanPort = instance.profile === "dev" ? 3442 : 3443;
@@ -120,6 +130,7 @@ const make = Effect.gen(function* () {
   const serviceServing = new Set<Exposure>();
   const serviceFailures = new Map<Exposure, string>();
   const serviceAborts = new Map<string, AbortController>();
+  const serviceRpcFailures = attemptLimiter();
   const serviceSessionReaders = new Map<string, Set<AbortController>>();
   function serviceRead<Value>(
     key: "active" | "pending" | "last-good",
@@ -261,12 +272,51 @@ const make = Effect.gen(function* () {
     return url.origin;
   }
 
+  function serviceAdmitRpc(request: Request, peerAddress: string | undefined) {
+    const url = new URL(request.url);
+    const policy = servicePolicy();
+    const direct =
+      peerAddress !== undefined &&
+      LOOPBACK_PEER.test(peerAddress) &&
+      LOOPBACK_HOSTS.has(url.hostname) &&
+      !FORWARDED_HEADERS.some((name) => request.headers.has(name));
+    const origin = direct ? url.origin : serviceEffectiveOrigin(request, peerAddress);
+    if (!(direct || policy.proxiedOrigins.includes(origin))) {
+      return new Response("Connect through an enabled address of this server.", { status: 403 });
+    }
+    if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) {
+      return new Response("Browsers cannot use this endpoint.", { status: 403 });
+    }
+    const now = Date.now();
+    const client = clientAddress(request, peerAddress, policy.trustedProxies);
+    const credentials = basicCredentials(request);
+    const authenticated = credentials ? serviceAuthenticate(credentials, ["rpc"]) : null;
+    if (!authenticated) {
+      if (serviceRpcFailures.limited(client, now)) {
+        return new Response("Too many attempts. Wait a minute and try again.", { status: 429 });
+      }
+      if (credentials) {
+        serviceRpcFailures.record(client, now);
+      }
+      return new Response("Wrong user name or password.", { status: 401 });
+    }
+    callers.set(request, {
+      ...authenticated,
+      kind: "device",
+      origin,
+      principal: `device:${authenticated.device.id}`,
+    });
+  }
+
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep the existing admission decisions ordered before authentication and authorization.
   function serviceAdmit(
     request: Request,
     context: { desktopSession: boolean; desktopHost?: boolean; peerAddress: string | undefined },
   ): Response | undefined {
     const url = new URL(request.url);
+    if (url.pathname === RPC_PATH) {
+      return serviceAdmitRpc(request, context.peerAddress);
+    }
     const policy = servicePolicy();
     if (context.desktopSession) {
       callers.set(request, { kind: "owner", origin: url.origin, principal: "local-window" });
@@ -279,11 +329,7 @@ const make = Effect.gen(function* () {
     const authorization = request.headers.get("authorization");
     const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
     if (!policy.enabled) {
-      const direct =
-        loopback &&
-        !["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"].some((name) =>
-          request.headers.has(name),
-        );
+      const direct = loopback && !FORWARDED_HEADERS.some((name) => request.headers.has(name));
       const mcp = MCP_PATHS.has(url.pathname);
       const assistant = direct && mcp && bearer ? serviceAuthenticate(bearer, ["mcp"]) : null;
       if (assistant) {
@@ -451,7 +497,10 @@ const make = Effect.gen(function* () {
       db.transaction((tx) => {
         tx.update(deviceSessions)
           .set({
-            idleExpiresAt: Math.min(now + SESSION_IDLE, row.session.expiresAt),
+            idleExpiresAt:
+              row.session.kind === "rpc"
+                ? row.session.expiresAt
+                : Math.min(now + SESSION_IDLE, row.session.expiresAt),
             lastSeenAt: now,
           })
           .where(eq(deviceSessions.id, row.session.id))
@@ -557,6 +606,23 @@ const make = Effect.gen(function* () {
       })
       .run();
     return { expiresAt, token };
+  }
+  function serviceIssueRpcSession(deviceId: string, userName: string) {
+    const now = Date.now();
+    const password = randomToken(32);
+    db.insert(deviceSessions)
+      .values({
+        createdAt: now,
+        deviceId,
+        expiresAt: Number.MAX_SAFE_INTEGER,
+        id: crypto.randomUUID(),
+        idleExpiresAt: Number.MAX_SAFE_INTEGER,
+        kind: "rpc",
+        lastSeenAt: now,
+        tokenHash: hash(`${userName}:${password}`),
+      })
+      .run();
+    return password;
   }
   function serviceCreateSessionTransfer(caller: Exclude<Caller, { kind: "anonymous" }>) {
     if (caller.kind !== "device" || caller.session.kind !== "browser") {
@@ -815,6 +881,7 @@ const make = Effect.gen(function* () {
     exposures: serviceExposures,
     identity: serviceIdentity,
     interrupt: serviceInterrupt,
+    issueRpcSession: serviceIssueRpcSession,
     issueSession: serviceIssueSession,
     lanOrigins: serviceLanOrigins,
     opened: serviceOpened,

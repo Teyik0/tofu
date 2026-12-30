@@ -206,3 +206,25 @@ test("a server without remote access refuses a revoked, missing or forwarded ass
   const revoked = await fetch(`${url}/mcp`, { headers: { authorization }, method: "POST" });
   expect(revoked.status).toBe(403);
 });
+
+test("only an assistant's token opens the MCP endpoint, whatever its path looks like", async () => {
+  await using app = await application();
+  const { client, url } = await app.start();
+  const open = (path: string, headers: Record<string, string> = {}) =>
+    fetch(`${url}${path}`, {
+      body: "{}",
+      headers: { "content-type": "application/json", ...headers },
+      method: "POST",
+    });
+  expect((await open("/mcp")).status).toBe(403);
+  expect((await open("/mcp/")).status).toBe(401);
+  const sharing = await client.connections.put({
+    enabled: true,
+    proxyOrigin: "https://tofu.example.test",
+    transport: "proxy",
+  });
+  success(sharing);
+  const browser = { cookie: sessionCookie(sharing.response), origin: url };
+  expect((await open("/mcp", browser)).status).toBe(401);
+  expect((await open("/mcp/", browser)).status).toBe(401);
+});

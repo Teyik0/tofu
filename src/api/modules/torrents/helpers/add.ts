@@ -122,7 +122,7 @@ export function torrentAdd(
   const { prepareDestination } = parts.moves;
   const { fetchTorrentFile } = parts.network;
   const { storageKey, storageReservations } = parts.paths;
-  const { destinationForPath, save } = parts.persistence;
+  const { destinationForPath, plannedDestination, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
 
   function resolveDestination(options: { destinationId?: string; downloadPath?: string }) {
@@ -135,7 +135,7 @@ export function torrentAdd(
     if (!isAbsolute(downloadPath)) {
       return problem(400, { detail: "The download folder must be an absolute path" });
     }
-    const destination = chosen ?? destinationForPath(downloadPath);
+    const destination = chosen ?? plannedDestination(downloadPath);
     if (state.movingDestinations.size > 0) {
       return problem(409, { detail: "Wait for the move to finish before adding a torrent" });
     }
@@ -408,7 +408,8 @@ export function torrentAdd(
     if (state.entries.has(id)) {
       return problem(409, { detail: "This torrent is already in your library" });
     }
-    if (!state.destinations.has(destination.id) || state.movingDestinations.size > 0) {
+    const deleted = options.destinationId && !state.destinations.has(destination.id);
+    if (deleted || state.movingDestinations.size > 0) {
       return problem(409, {
         detail: "The destination changed while adding the torrent. Try again.",
       });
@@ -451,7 +452,12 @@ export function torrentAdd(
   }
 
   /** Registers the entry and admits it through the queue, completing a keyed operation. */
-  async function register(entry: Entry, options: TorrentAddOptions, fingerprint: string) {
+  async function register(
+    entry: Entry,
+    destination: Destination,
+    options: TorrentAddOptions,
+    fingerprint: string,
+  ) {
     if (state.reuseTransition && options.reuseOperationId !== state.reuseTransition.id) {
       return problem(409, { detail: "Wait for shared data verification to finish" });
     }
@@ -469,6 +475,9 @@ export function torrentAdd(
         .onConflictDoUpdate({ set: { status: "pending" }, target: operationReceipts.id })
         .run();
     }
+    entry.detail.destinationId = (
+      state.destinations.get(destination.id) ?? destinationForPath(destination.downloadPath)
+    ).id;
     state.entries.set(id, entry);
     // Persist identity and metadata before the native engine starts any file or network effect.
     save(entry);
@@ -537,7 +546,7 @@ export function torrentAdd(
     if (admitted instanceof ElysiaStatus) {
       return admitted;
     }
-    return await register(entry, options, fingerprint);
+    return await register(entry, target.destination, options, fingerprint);
   }
 
   return { add };

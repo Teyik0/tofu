@@ -42,7 +42,7 @@ export const mcpPlugin = new Elysia({
   allowUnsafeValidationDetails: true,
 })
   .use(accessPlugin)
-  .post("/mcp", { parse: "none", personal: true }, ({ caller, request }) =>
+  .post("/mcp", { parse: "none", session: "mcp" }, ({ caller, request }) =>
     handler.fetch(request, {
       authInfo: { clientId: caller.principal, extra: { caller }, scopes: [], token: "" },
     }),

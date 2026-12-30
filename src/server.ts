@@ -21,6 +21,7 @@ import { Telemetry } from "./api/modules/telemetry/service";
 import { TorrentClient } from "./api/modules/torrents/service";
 import { TorrentCompletions } from "./api/modules/torrents/services/completions";
 import { TorrentFolders } from "./api/modules/torrents/services/folders";
+import { transmissionRpcPlugin } from "./api/modules/transmission-rpc";
 import { Updates } from "./api/modules/updates/service";
 import { sync } from "./sync";
 
@@ -110,6 +111,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
     })),
   )
   .use(mcpPlugin)
+  .use(transmissionRpcPlugin)
   // Background services start once the application listens and stop with it.
   .onStart(() => Effect.runPromise(Context.get(services, StateJournals).startWorkspace(sync)))
   .onStart(() => Effect.runPromise(Context.get(services, StateJournals).startRemote(sync)))

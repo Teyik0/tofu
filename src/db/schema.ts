@@ -209,6 +209,11 @@ export const transmissionServers = sqliteTable("transmission_servers", {
   username: text(),
 });
 
+export const transmissionRpcTorrents = sqliteTable("transmission_rpc_torrents", {
+  addedAt: integer().notNull(),
+  torrentId: text().primaryKey(),
+});
+
 /** Durable receipts for torrent worker side effects, reconciled at startup. */
 export const operationReceipts = sqliteTable("operation_receipts", {
   completedAt: integer(),
@@ -242,5 +247,6 @@ export const schema = {
   torrentConfig,
   torrentDestinations,
   torrentRecords,
+  transmissionRpcTorrents,
   transmissionServers,
 };

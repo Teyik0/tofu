@@ -23,6 +23,17 @@ export const invitationSchema = v.strictObject({
 
 export const assistantSchema = v.strictObject({ canDeleteFiles: v.boolean(), label, role });
 
+export const downloaderSchema = v.strictObject({
+  canDeleteFiles: v.boolean(),
+  userName: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1, "Enter a user name"),
+    v.maxLength(64),
+    v.regex(/^[!-9;-~]+$/u, "Use letters, digits and symbols, without spaces or colons"),
+  ),
+});
+
 export const deviceChangeSchema = v.strictObject({
   canDeleteFiles: v.optional(v.boolean()),
   label: v.optional(label),
@@ -33,13 +44,13 @@ export const deviceChangeSchema = v.strictObject({
 export type DeviceRole = v.InferOutput<typeof role>;
 
 /** server: another Tofu server using this one as a playback source for its own AniList. */
-export type DeviceKind = v.InferOutput<typeof pairSchema>["kind"] | "assistant";
+export type DeviceKind = v.InferOutput<typeof pairSchema>["kind"] | "assistant" | "downloader";
 
 /**
  * browser: cookie of a browser device; native: desktop bearer credential; window: desktop WebView
  * cookie; link: bearer credential of a linked server.
  */
-export type SessionKind = "browser" | "native" | "window" | "link" | "mcp";
+export type SessionKind = "browser" | "native" | "window" | "link" | "mcp" | "rpc";
 
 export const sessionTransferSchema = v.strictObject({
   secret: v.pipe(v.string(), v.minLength(43), v.maxLength(43)),

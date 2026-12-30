@@ -10,7 +10,7 @@ import { authorizedDevices, deviceSessions } from "../../../../db/schema";
 import { Database } from "../../../lib/db";
 import { grantsOf, holds } from "../helpers/grants";
 import { hash, randomToken } from "../helpers/tokens";
-import type { assistantSchema, DeviceRole } from "../model";
+import type { assistantSchema, DeviceKind, DeviceRole, downloaderSchema } from "../model";
 import type { Caller, Device } from "../service";
 
 export class AuthorizedDevices extends Context.Service<
@@ -152,17 +152,46 @@ const make = Effect.gen(function* () {
     if (!label) {
       return problem(400, { detail: "Enter an assistant name of 64 characters or fewer" });
     }
+    const device = serviceNewDevice(editor, "assistant", { ...input, label });
+    const { token } = db.transaction((tx) => {
+      tx.insert(authorizedDevices).values(device).run();
+      return access.issueSession(device.id, "mcp");
+    });
+    return { device: serviceSummary(device), token };
+  }
+  function serviceCreateDownloader(editor: Caller, input: InferOutput<typeof downloaderSchema>) {
+    const requested = {
+      canDeleteFiles: input.canDeleteFiles,
+      label: input.userName,
+      role: "management" as const,
+    };
+    const grants = grantsOf(editor);
+    if (!(grants && holds(grants, requested))) {
+      return problem(403, { detail: "You can grant only permissions you hold" });
+    }
+    const device = serviceNewDevice(editor, "downloader", requested);
+    const password = db.transaction((tx) => {
+      tx.insert(authorizedDevices).values(device).run();
+      return access.issueRpcSession(device.id, input.userName);
+    });
+    return { device: serviceSummary(device), password };
+  }
+  function serviceNewDevice(
+    editor: Caller,
+    kind: DeviceKind,
+    input: InferOutput<typeof assistantSchema>,
+  ): Device {
     const now = Date.now();
     const id = crypto.randomUUID();
-    const device: Device = {
+    return {
       canDeleteFiles: input.canDeleteFiles,
       createdAt: now,
       grantVersion: 1,
       id,
       invitationId: null,
       issuer: editor.kind === "device" ? editor.device.id : "owner",
-      kind: "assistant",
-      label,
+      kind,
+      label: input.label,
       lastSeenAt: now,
       pairedAt: now,
       profileId: id,
@@ -170,11 +199,6 @@ const make = Effect.gen(function* () {
       revokedAt: null,
       role: input.role,
     };
-    const { token } = db.transaction((tx) => {
-      tx.insert(authorizedDevices).values(device).run();
-      return access.issueSession(id, "mcp");
-    });
-    return { device: serviceSummary(device), token };
   }
   function serviceRevoke(editor: Caller, id: string) {
     const grants = grantsOf(editor);
@@ -389,6 +413,7 @@ const make = Effect.gen(function* () {
     claimReconnection: serviceClaimReconnection,
     completeReconnection: serviceCompleteReconnection,
     createAssistant: serviceCreateAssistant,
+    createDownloader: serviceCreateDownloader,
     createReconnection: serviceCreateReconnection,
     decideReconnection: serviceDecideReconnection,
     list: serviceList,
