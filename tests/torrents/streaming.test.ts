@@ -10,6 +10,7 @@ import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { seededSeason } from "../helpers/season";
 
 test("streaming waits for its own disk flush after an earlier reader disconnects", async () => {
   await using source = await peer(4 * 1024 * 1024);
@@ -74,3 +75,38 @@ test("streaming waits for its own disk flush after an earlier reader disconnects
     Array.from(source.bytes.subarray(0, 1024)),
   );
 });
+
+test("a skipped file is refused with its reason, and plays once it is selected", async () => {
+  const size = 1024 * 1024;
+  await using seed = await application();
+  const season = await seededSeason(seed, {
+    "Episode 1.mkv": Buffer.alloc(size, 117),
+    "Episode 2.mkv": Buffer.alloc(size, 118),
+  });
+  await using app = await application();
+  const { client } = await app.start();
+  const torrent = client.torrents({ id: season.id });
+  success(await client.torrents.file.post({ file: season.file, paused: "true" }));
+  success(await torrent.files({ index: "1" }).put({ priority: "skip" }));
+  success(await torrent.resume.post());
+  await season.connect(client);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ status }) => status === "seeding",
+  );
+  const play = async () =>
+    await torrent
+      .files({ index: "1" })
+      .stream({ name: "Episode 2.mkv" })
+      .get({ headers: { range: "bytes=524288-525311" } });
+  const refused = await play();
+  expect(refused.status).toBe(409);
+  expect(refused.error?.value).toMatchObject({
+    detail: "This file is skipped. Set its priority to Normal to play it.",
+  });
+  expect(success(await torrent.get()).files[1]?.downloaded).toBe(0);
+
+  success(await torrent.files({ index: "1" }).put({ priority: "normal" }));
+  const played = await waitFor(play, ({ status }) => status === 206);
+  expect(played.error).toBeNull();
+}, 60_000);

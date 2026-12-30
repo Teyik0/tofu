@@ -66,8 +66,8 @@ export function DetailFiles({
       ) : (
         <ol className="m-0 list-none p-0">
           {files.map((file) => {
-            const play =
-              (file.progress === 1 || torrent.status !== "paused") && playable.test(file.name);
+            const arriving = file.priority !== "skip" && torrent.status !== "paused";
+            const play = (file.progress === 1 || arriving) && playable.test(file.name);
             const path = host?.files[file.index]?.path;
             const folder = path?.split("/").slice(1, -1).join("/");
             const manage = capabilities?.manage === true;

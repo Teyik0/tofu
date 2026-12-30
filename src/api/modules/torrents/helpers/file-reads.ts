@@ -27,6 +27,11 @@ function rangeFile(entry: Entry, index: number, start: number, end: number) {
   if (!stats) {
     return problem(404, { detail: "File not found" });
   }
+  if (stats.priority === "skip") {
+    return problem(409, {
+      detail: "This file is skipped. Set its priority to Normal to play it.",
+    });
+  }
   if (entry.paused || !torrent?.ready) {
     return problem(409, { detail: "Resume this torrent to play it" });
   }
