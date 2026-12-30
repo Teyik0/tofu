@@ -78,6 +78,7 @@ export function torrentVerification(
 
   const awaitingVerification = new Set<Entry>();
   let verifyingAwaited = false;
+  let lastCheckOrder = 0;
 
   function checksBlocked(entry: Entry) {
     return (
@@ -89,15 +90,41 @@ export function torrentVerification(
     );
   }
 
-  function startAwaiting(entry: Entry) {
+  function addAwaiting(entry: Entry) {
     awaitingVerification.add(entry);
     entry.awaitingVerification = true;
+    lastCheckOrder += 1;
+    entry.checkOrder = lastCheckOrder;
+    state.dirtyEntries.add(entry);
+  }
+
+  function startAwaiting(entry: Entry) {
+    addAwaiting(entry);
     changed("state");
   }
 
   function stopAwaiting(entry: Entry) {
     awaitingVerification.delete(entry);
     entry.awaitingVerification = false;
+  }
+
+  function endCheck(entry: Entry) {
+    if (entry.checkOrder !== undefined && state.entries.get(entry.detail.id) === entry) {
+      state.dirtyEntries.add(entry);
+    }
+    entry.checkOrder = undefined;
+  }
+
+  function resumeUnfinishedChecks() {
+    const unfinished = [...state.entries.values()]
+      .filter(({ checkOrder }) => checkOrder !== undefined)
+      .sort((one, other) => (one.checkOrder ?? 0) - (other.checkOrder ?? 0));
+    for (const entry of unfinished) {
+      addAwaiting(entry);
+    }
+    if (unfinished.length > 0) {
+      changed("state");
+    }
   }
 
   async function runChecked<Result>(entry: Entry, action: () => Promise<Result>) {
@@ -109,6 +136,9 @@ export function torrentVerification(
     changed("state");
     using verification = new DisposableStack();
     verification.defer(() => {
+      if (!state.closed) {
+        endCheck(entry);
+      }
       entry.verifying = undefined;
       entry.moveRetry = undefined;
       changed("state");
@@ -223,6 +253,7 @@ export function torrentVerification(
   async function verifyAwaitingEntry(entry: Entry) {
     if (state.entries.get(entry.detail.id) !== entry || assertVerification(entry)) {
       stopAwaiting(entry);
+      endCheck(entry);
       changed("state");
       return;
     }
@@ -251,7 +282,9 @@ export function torrentVerification(
     }
     verifyingAwaited = true;
     while (!state.closed) {
-      const entry = awaitingVerification.values().find((item) => !checksBlocked(item));
+      const entry = awaitingVerification
+        .values()
+        .find((item) => !checksBlocked(item) && entryStatus(item) !== "checking");
       if (!entry) {
         break;
       }
@@ -280,10 +313,8 @@ export function torrentVerification(
     return { ok: true };
   }
 
-  subscribeChanges(({ kind }) => {
-    if (kind === "state") {
-      void verifyAwaiting();
-    }
+  subscribeChanges(() => {
+    void verifyAwaiting();
   });
 
   async function detachedCopy(
@@ -826,5 +857,13 @@ export function torrentVerification(
     });
   }
 
-  return { finishDetachJournal, locate, queueVerification, repair, reserveDetachedFiles, verify };
+  return {
+    finishDetachJournal,
+    locate,
+    queueVerification,
+    repair,
+    reserveDetachedFiles,
+    resumeUnfinishedChecks,
+    verify,
+  };
 }

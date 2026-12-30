@@ -38,6 +38,7 @@ export interface StorageClaim {
 
 export interface Entry {
   awaitingVerification?: boolean;
+  checkOrder?: number;
   completion: CompletionState;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
@@ -70,6 +71,7 @@ export interface Entry {
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
+  checkOrder?: number;
   completion?: CompletionState;
   finalRoot?: StorageIdentity | null;
   readOnly?: boolean;

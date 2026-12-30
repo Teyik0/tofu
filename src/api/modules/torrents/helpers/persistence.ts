@@ -88,6 +88,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     const database = connection ?? db;
     const { detail, metadata } = entry;
     const value = JSON.stringify({
+      checkOrder: entry.checkOrder,
       completion: entry.completion,
       detail,
       filePaths: entry.filePaths,
