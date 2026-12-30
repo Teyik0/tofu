@@ -1,0 +1,20 @@
+tests/torrents/ownership.test.ts
+  s_54826580f867cf::t_1edd1313b486b5 191-240
+  s_54826580f867cf::t_fb359b9bf944c6 241-242
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5b6c99ce977b6dc9a11429cd5187c497dd2487ac",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
