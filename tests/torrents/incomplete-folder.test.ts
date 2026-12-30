@@ -376,7 +376,7 @@ test.skipIf(!smallVolumeSupported)(
     expect(success(await server.client.torrents({ id: source.id }).get()).status).toBe("seeding");
 
     await server.stop();
-    drive.disconnect();
+    await drive.disconnect();
     server = await app.start();
     await postponed(server.client, source.id, "unavailable");
     expect(await Bun.file(kept).exists()).toBe(true);
