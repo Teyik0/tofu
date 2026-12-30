@@ -320,7 +320,9 @@ export function storageInspection(
         return interruptedProblem();
       }
       return problem(408, {
-        detail: "Verification stopped after 60 seconds without progress",
+        detail: torrent.checkWaiting
+          ? "The check could not run. No file was changed. Try again later."
+          : "Verification stopped after 60 seconds without progress",
       });
     }
     buildDetail(entry);

@@ -5,7 +5,14 @@ import { isIP } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 
-import type { Alert, Engine, FilePolicySnapshot, IpFilterRule, SdkError } from "@zigtorrent/sdk";
+import type {
+  Alert,
+  Engine,
+  FilePolicySnapshot,
+  IpFilterRule,
+  SdkError,
+  TorrentStatus,
+} from "@zigtorrent/sdk";
 import { alert_mask } from "@zigtorrent/sdk";
 import { Cause, Effect, Exit } from "effect";
 import { toMagnetURI } from "parse-torrent";
@@ -117,6 +124,7 @@ export interface SessionSnapshot {
 const signaling = /^wss?:\/\//iu;
 const engineTrackersMax = 16;
 const seedModePiecesMax = 65_536;
+const checkRestartsMax = 5;
 export const activeTransfersMax = process.platform === "win32" ? 32 : 256;
 const reservedTransfers = activeTransfersMax / 8;
 const managedTransfersMax = activeTransfersMax - reservedTransfers;
@@ -709,6 +717,7 @@ export class NativeTorrent extends EventEmitter {
   paused: boolean;
   /** One check of the existing data is published through `ready` before the torrent goes on. */
   verifying = false;
+  checkWaiting = false;
   /** The next client tick refreshes this torrent even when the engine posts no update. */
   due = true;
   metadata = false;
@@ -747,6 +756,8 @@ export class NativeTorrent extends EventEmitter {
   private readonly recorded: boolean;
   private seeding = false;
   private parked = false;
+  private checkPaused = false;
+  private checkRestarts = 0;
   private forced = false;
   private lastError: string | null = null;
   private counted = { handle: -1, received: 0, uploaded: 0 };
@@ -936,7 +947,13 @@ export class NativeTorrent extends EventEmitter {
     if (this.limits) {
       this.client.command("torrent rate limits", engine.set_rate_limits(this.limits, handle));
     }
-    if (this.paused) {
+    if (this.paused && this.seeding && this.verifying) {
+      this.due = true;
+      const status = await engine.torrent_status(handle);
+      if (status.data && !this.destroyed) {
+        await this.holdCheck(handle, status.data);
+      }
+    } else if (this.paused) {
       this.pause();
     } else {
       if (!this.seeding) {
@@ -950,6 +967,26 @@ export class NativeTorrent extends EventEmitter {
     // Seeds own verified storage already; they still publish metadata to Tofu's admission checks.
     this.admitted = this.seeding;
     return null;
+  }
+
+  private async holdCheck(handle: number, current: TorrentStatus) {
+    this.checkWaiting = this.checkPending(current);
+    if (!this.checkWaiting) {
+      if (!this.checkPaused) {
+        this.checkPaused = true;
+        this.pause();
+      }
+      return;
+    }
+    this.due = true;
+    if (this.checkPaused && this.checkRestarts < checkRestartsMax) {
+      const restarted = await this.client.engine.force_recheck(handle, 0);
+      this.checkRestarts += restarted.error ? 0 : 1;
+    }
+  }
+
+  private checkPending({ num_pieces, pieces_verified, state }: TorrentStatus) {
+    return this.seeding && this.verifying && state === "seeding" && pieces_verified < num_pieces;
   }
 
   private async loadMetadata(handle: number) {
@@ -1080,6 +1117,9 @@ export class NativeTorrent extends EventEmitter {
     }
     const current = status.data;
     this.parked = current.paused && !this.paused;
+    if (this.paused && this.seeding && this.verifying) {
+      await this.holdCheck(handle, current);
+    }
     const piecesChanged = current.pieces_verified !== this.verifiedPieces;
     const filesChanged = current.pieces_verified !== this.fileProgressPieces;
     const [availability, progress, peers, trackers] = await Promise.all([
@@ -1202,6 +1242,7 @@ export class NativeTorrent extends EventEmitter {
       this.admitted &&
       !this.ready &&
       !checkInterruptedByQueue &&
+      !this.checkPending(current) &&
       ["downloading", "finished", "seeding"].includes(current.state)
     ) {
       this.ready = true;
