@@ -47,6 +47,7 @@ function currentFiles(entry: Entry) {
             {
               complete: file.progress === 1,
               ...fileIdentity(stored),
+              birthtimeMs: stored.birthtimeMs,
               mtimeMs: stored.mtimeMs,
               path: file.path,
               size: stored.size,
@@ -387,6 +388,7 @@ export function torrentStart(
         identities.set(file.path, {
           complete: true,
           ...fileIdentity(stored),
+          birthtimeMs: stored.birthtimeMs,
           mtimeMs: flushedAt ?? stored.mtimeMs,
           path: file.path,
           size: stored.size,

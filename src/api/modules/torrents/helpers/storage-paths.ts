@@ -70,6 +70,31 @@ export function storagePath(savePath: string, filePath: string) {
   return path;
 }
 
+export function closingFiles(entry: Entry) {
+  const closing = entry.storageFiles.flatMap((file) => {
+    if (!file.complete || file.mtimeMs % 10 !== 0) {
+      return [];
+    }
+    const path = resolvePath(entry.detail.savePath, file.path);
+    const recorded = Effect.runSync(Effect.result(Effect.try(() => recordedFile(file, path))));
+    return Result.isSuccess(recorded) && recorded.success ? [{ file, path }] : [];
+  });
+  return () => {
+    const dates = new Map<StoredFileIdentity, number>();
+    for (const { file, path } of closing) {
+      const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
+      const stored = Result.isSuccess(closed) ? closed.success : undefined;
+      if (stored?.size === file.size && stored.birthtimeMs % 10 === 0 && sameNumber(stored, file)) {
+        dates.set(file, stored.mtimeMs);
+      }
+    }
+    entry.storageFiles = entry.storageFiles.map((file) => ({
+      ...file,
+      mtimeMs: dates.get(file) ?? file.mtimeMs,
+    }));
+  };
+}
+
 /** The parent directories of each path below the root, deepest first. */
 export function parentDirectories(root: string, paths: string[], includeRoot: boolean) {
   const directories = new Set<string>(includeRoot ? [root] : []);

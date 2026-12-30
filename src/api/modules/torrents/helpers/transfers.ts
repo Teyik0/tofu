@@ -10,6 +10,7 @@ import { buildDetail } from "./entries";
 import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
+import { closingFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
 
 /** Per-torrent operation queue and the native transfer primitives every operation shares. */
@@ -48,11 +49,13 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     entry.torrent = null;
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
+      const redate = closingFiles(entry);
       await new Promise<void>((resolve, reject) =>
         client.remove(torrent.infoHash, { destroyStore: false }, (error) =>
           error ? reject(error) : resolve(),
         ),
       );
+      redate();
     }
   }
 

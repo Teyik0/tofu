@@ -9,7 +9,7 @@ import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
-import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import { fileIdentity, sameIdentity, sameNumber, withCurrentNumber } from "./file-identity";
 import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
@@ -87,6 +87,7 @@ async function observedIdentity(
   return {
     complete: finished && (flushed === true || !undated),
     ...fileIdentity(stored),
+    birthtimeMs: stored.birthtimeMs,
     mtimeMs: sharedAt ?? stored.mtimeMs,
     path: file.path,
     size: stored.size,
@@ -110,9 +111,9 @@ export function storageInspection(
     const modified: string[] = [];
     const previous = new Map(entry.storageFiles.map((file) => [file.path, file]));
     const observed: StoredFileIdentity[] = [];
-    for (const file of detail.files) {
-      const before = previous.get(file.path);
-      if (file.priority === "skip" || !(file.downloaded || before)) {
+    for (const file of detail.files.filter(({ priority }) => priority !== "skip")) {
+      const recorded = previous.get(file.path);
+      if (!(file.downloaded || recorded)) {
         continue;
       }
       const path = storagePath(detail.savePath, file.path);
@@ -122,11 +123,12 @@ export function storageInspection(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (!stored) {
-        if (!(await onlyInPartsFile(detail, before))) {
+        if (!(await onlyInPartsFile(detail, recorded))) {
           missing.push(file.path);
         }
         continue;
       }
+      const before = recorded && withCurrentNumber(recorded, stored, path);
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
@@ -291,13 +293,14 @@ export function storageInspection(
     }
     const expected = new Map<string, number>();
     for (const file of files) {
-      const before = identities.get(file.path);
+      const recorded = identities.get(file.path);
       const path = storagePath(entry.detail.savePath, file.path);
       if (path instanceof ElysiaStatus) {
         return path;
       }
       // biome-ignore lint/performance/noAwaitInLoops: Validate each file before rebinding storage.
       const stored = await storedFile(path);
+      const before = recorded && stored && withCurrentNumber(recorded, stored, path);
       if (
         !(before && stored?.isFile()) ||
         stored.dev !== root.dev ||
@@ -318,8 +321,8 @@ export function storageInspection(
     const previous = entry.storageRoot;
     if (
       !previous ||
-      previous.dev === root.dev ||
-      !sameNumber(previous, root) ||
+      sameIdentity(previous, root) ||
+      !sameNumber(withCurrentNumber(previous, root, entry.detail.savePath), root) ||
       !previous.canonicalPath ||
       previous.canonicalPath !== root.canonicalPath ||
       !entry.metadata ||
@@ -383,7 +386,7 @@ export function storageInspection(
     if (recovered instanceof ElysiaStatus) {
       return recovered;
     }
-    if (recovered || detail.storageIssue) {
+    if (detail.storageIssue) {
       return;
     }
     if (entry.storageRoot && !sameIdentity(entry.storageRoot, root)) {
