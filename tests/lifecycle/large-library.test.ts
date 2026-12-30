@@ -188,9 +188,12 @@ test("Resume moves a torrent that waits for its check ahead of the others", asyn
   const started = async () => (await Bun.file(output).text()).trim().split("\n");
   success(await client.torrents({ id: chosen.id }).resume.post({}));
   const before = (await started()).length;
-  await waitForAll(client, seeds);
-  const position = (await started()).findIndex((path) => path.endsWith(chosen.name));
-  expect(position).toBeGreaterThanOrEqual(0);
+  const checks = await waitFor(
+    started,
+    (paths) => paths.some((path) => path.endsWith(chosen.name)),
+    60_000,
+  );
+  const position = checks.findIndex((path) => path.endsWith(chosen.name));
   expect(position).toBeLessThanOrEqual(before + 1);
 }, 120_000);
 
