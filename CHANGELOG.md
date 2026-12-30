@@ -44,6 +44,9 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Download and seed hybrid torrents (BitTorrent v1 and v2 in one file). They stopped with `MissingPieceLayers`, from a `.torrent` file and from a magnet link. Tofu now keeps their original metadata, and no longer lists the padding files that these torrents contain. A torrent that only uses BitTorrent v2 is refused with that reason.
+- Refuse a malformed `.torrent` file at once. A damaged or crafted file, for example one with a negative length, could keep the whole app busy without end.
+- Contact a peer added by hand to a magnet link that is still waiting for its metadata. Tofu accepted the address but only used it after a restart.
 - Start seeding again right after a restart instead of reading every completed torrent in full. The first start after this update still reads them once, to record what was checked. Data is also read again when that record is missing, for example after a crash that follows a download. A file whose size or date changed is reported as before.
 - Recognize folders and files by their exact number. On a Windows drive that has been in use for some time, two neighboring folders could look identical, so a torrent whose folder had been replaced could download into the other folder or delete files of the same name there. Existing torrents keep their folder and record the exact number at the next start.
 - Accept torrents added and located at the same time in one folder. Some were refused because the folder looked unavailable while another torrent was being located in it. Two torrents located at once, or one located while another moves there, can no longer own the same file. The previous files of a torrent stay reserved until its new folder is verified.

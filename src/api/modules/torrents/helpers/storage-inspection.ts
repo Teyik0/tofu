@@ -10,6 +10,7 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
 import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
@@ -304,6 +305,10 @@ export function storageInspection(
     const { torrent } = entry;
     if (!torrent) {
       return problem(409, { detail: entry.detail.error ?? "Unable to verify" });
+    }
+    if (torrent.missingPieceLayers) {
+      await stop(entry);
+      return problem(409, { detail: missingPieceLayersMessage });
     }
     // A native verification failure stops the torrent and records its error before propagating.
     return await Effect.runPromise(
