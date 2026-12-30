@@ -136,6 +136,20 @@ export function torrentVerification(
       .every((file) => file.progress === 1);
   }
 
+  function knownData(entry: Entry) {
+    return new Map(buildDetail(entry).files.map((file) => [file.path, file.downloaded]));
+  }
+
+  function keptSelection(entry: Entry, known: Map<string, number | null>) {
+    return entry.detail.files
+      .filter((file) => file.priority !== "skip" && file.progress !== 1)
+      .every((file) => {
+        const before = known.get(file.path);
+        const verified = file.downloaded ?? 0;
+        return before ? verified >= before : before === 0 && verified === 0;
+      });
+  }
+
   function reportVerification(entry: Entry, failure: unknown) {
     if (state.entries.get(entry.detail.id) !== entry || checksBlocked(entry)) {
       return;
@@ -158,9 +172,7 @@ export function torrentVerification(
   async function verifyFiles(entry: Entry) {
     const { verificationError } = entry.detail;
     entry.detail.verificationError = null;
-    const expected = new Map(
-      buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
-    );
+    const expected = knownData(entry);
     await inspectStorage(entry);
     const recorded = entry.storageFiles;
     const verified = await verifyData(entry);
@@ -186,7 +198,7 @@ export function torrentVerification(
       };
       entry.detail.error = entry.detail.storageIssue.message;
     }
-    if (verifiedSelection(entry)) {
+    if (keptSelection(entry, expected)) {
       entry.detail.storageIssue = null;
       entry.detail.error = null;
     }
@@ -776,12 +788,13 @@ export function torrentVerification(
       if (root instanceof ElysiaStatus) {
         return root;
       }
+      const known = knownData(entry);
       await stop(entry);
       const verified = await verifyLocation(entry, path, root);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
-      if (verifiedSelection(entry)) {
+      if (keptSelection(entry, known)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {

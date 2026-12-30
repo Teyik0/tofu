@@ -62,6 +62,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Start torrents at once when their drive returns under another identity, for example after a restart, if every file is unchanged (same file, size and modification time). Tofu used to read their data again first, for up to 60 seconds, and started them anyway when that was not enough.
 - Protect a file that an earlier version let two torrents claim. Neither torrent can write to it or delete it, and each one names the other. Remove one of them and keep its files, then resume the other. Resuming a torrent in error now tries again.
 - Refuse to add a removed torrent again when another torrent has claimed its kept files since. Both used to claim them, so the other torrent could fail at the next start and lose its files when the first one was removed with its data.
+- Continue an unfinished torrent after Verify or Locate when all its downloaded data is intact. Tofu said that data was missing and asked for Repair.
 - Say that a skipped file must be selected before it can play. Playing it failed with an internal error, because its data does not go to the final file. The play button is hidden for these files, and a linked server shows their episodes as unavailable.
 - Move torrents that have unselected files. Tofu refused when a downloaded piece also covered part of an unselected file.
 - Stop reporting a file as missing just after it is selected, when its first bytes are still only in the engine's `.parts` file.
