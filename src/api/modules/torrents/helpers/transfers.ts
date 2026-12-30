@@ -231,6 +231,9 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       dataDir: engineOptions.dataDir,
       operation: "blocked",
     });
+    if (!entry.detail.storageIssue) {
+      entry.provenBytes = entry.detail.files.map((file) => file.downloaded);
+    }
     entry.detail.storageIssue = issue;
     entry.detail.error = issue.message;
     entry.detail.downloaded = null;

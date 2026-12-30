@@ -81,11 +81,19 @@ export function torrentVerification(
     return { ok: true };
   }
 
-  /** Whether every selected file verified completely. */
-  function verifiedSelection(entry: Entry) {
+  function provenBytes(entry: Entry) {
+    const { files, storageIssue } = buildDetail(entry);
+    return (storageIssue && entry.provenBytes) || files.map((file) => file.downloaded);
+  }
+
+  function keptSelection(entry: Entry, proven: (number | null)[]) {
     return entry.detail.files
-      .filter((file) => file.priority !== "skip")
-      .every((file) => file.progress === 1);
+      .filter((file) => file.priority !== "skip" && file.progress !== 1)
+      .every((file) => {
+        const before = proven[file.index] ?? null;
+        const verified = file.downloaded ?? 0;
+        return before ? verified >= before : before === 0 && verified === 0;
+      });
   }
 
   function verify(id: string) {
@@ -94,18 +102,18 @@ export function torrentVerification(
       return entry;
     }
     return checkedOperation(entry, async () => {
-      const expected = new Map(
-        buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
-      );
+      const proven = provenBytes(entry);
       await inspectStorage(entry);
       const verified = await verifyData(entry);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
       const invalid = entry.detail.files.filter(
-        (file) =>
-          file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
+        (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),
       );
+      if (invalid.length) {
+        entry.provenBytes = proven;
+      }
       if (invalid.length && !entry.detail.storageIssue) {
         entry.detail.storageIssue = {
           detectedAt: Date.now(),
@@ -115,7 +123,7 @@ export function torrentVerification(
         };
         entry.detail.error = entry.detail.storageIssue.message;
       }
-      if (verifiedSelection(entry)) {
+      if (keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       }
@@ -488,6 +496,7 @@ export function torrentVerification(
       if (root instanceof ElysiaStatus) {
         return root;
       }
+      const proven = provenBytes(entry);
       await stop(entry);
       const checked = await recheckLocation(entry, path);
       if (checked instanceof ElysiaStatus) {
@@ -501,10 +510,11 @@ export function torrentVerification(
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
-      if (verifiedSelection(entry)) {
+      if (keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {
+        entry.provenBytes = proven;
         entry.detail.storageIssue = {
           detectedAt: Date.now(),
           kind: "modified-files",
