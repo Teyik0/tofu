@@ -21,8 +21,7 @@ export function smallFile(): CompletedFile {
   return { bytes, pieceLength: blockLength, size: blockLength };
 }
 
-export function largeEmptyFile(pieces: number): CompletedFile {
-  const pieceLength = 16 * 1024 * 1024;
+export function largeEmptyFile(pieces: number, pieceLength = 16 * 1024 * 1024): CompletedFile {
   return { bytes: new Uint8Array(pieceLength), pieceLength, size: pieces * pieceLength };
 }
 
