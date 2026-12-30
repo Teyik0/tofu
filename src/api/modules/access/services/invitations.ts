@@ -25,6 +25,7 @@ export class PairingInvitations extends Context.Service<
 const PAIRING_RETRY_WINDOW = 120_000;
 const MAX_CODE_ATTEMPTS = 5;
 const OWNER_CODE_MINUTES = 60;
+const OWNER_CODE_KEY = crypto.getRandomValues(new Uint8Array(32));
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const sessionKinds: { [Kind in DeviceKind]: SessionKind } = {
@@ -54,6 +55,14 @@ interface PairingInput {
 function randomCode(length: number) {
   const values = crypto.getRandomValues(new Uint8Array(length));
   return Array.from(values, (value) => CODE_ALPHABET[value % CODE_ALPHABET.length]).join("");
+}
+
+function codeDigest(code: string, issuer: string) {
+  const digest =
+    issuer === CONTAINER_ISSUER
+      ? new Bun.CryptoHasher("sha256", OWNER_CODE_KEY).update(code).digest("hex")
+      : hash(code);
+  return `${code.slice(0, 3)}:${digest}`;
 }
 
 /** Crockford base32 normalization: ignores separators and accepts common look-alikes. */
@@ -113,7 +122,7 @@ const make = Effect.gen(function* () {
     }
     const invitation = {
       canDeleteFiles: input.canDeleteFiles,
-      codeHash: `${code.slice(0, 3)}:${hash(code)}`,
+      codeHash: codeDigest(code, input.issuer),
       createdAt: now,
       expiresAt: now + input.expiresInMinutes * 60_000,
       failedAttempts: 0,
@@ -244,7 +253,7 @@ const make = Effect.gen(function* () {
       revokedAt: invitation.revokedAt ?? Date.now(),
     });
   }
-  function serviceFind(input: PairingInput) {
+  function serviceFind(input: PairingInput, counted: boolean) {
     if (input.secret) {
       return db
         .select()
@@ -267,11 +276,13 @@ const make = Effect.gen(function* () {
         ),
       )
       .all();
-    const presented = Buffer.from(`${code.slice(0, 3)}:${hash(code)}`);
     const match = candidates.find((invitation) =>
-      timingSafeEqual(Buffer.from(invitation.codeHash), presented),
+      timingSafeEqual(
+        Buffer.from(invitation.codeHash),
+        Buffer.from(codeDigest(code, invitation.issuer)),
+      ),
     );
-    if (match) {
+    if (match || !counted) {
       return match;
     }
     // A wrong secret for a live selector counts against that invitation and burns it.
@@ -311,11 +322,11 @@ const make = Effect.gen(function* () {
   function servicePreview(input: PairingInput, request: Request, peerAddress: string | undefined) {
     const now = Date.now();
     const client = serviceClient(request, peerAddress);
-    if (serviceFailures.limited(client, now)) {
-      return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
-    }
-    const invitation = input.secret ? serviceFind(input) : undefined;
+    const invitation = input.secret ? serviceFind(input, false) : undefined;
     if (!invitation) {
+      if (serviceFailures.limited(client, now)) {
+        return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
+      }
       serviceFailures.record(client, now);
       return problem(401, { detail: "This invitation is not valid. Check the link or code" });
     }
@@ -341,9 +352,6 @@ const make = Effect.gen(function* () {
   function serviceRedeem(input: PairingInput, request: Request, peerAddress: string | undefined) {
     const now = Date.now();
     const client = serviceClient(request, peerAddress);
-    if (serviceFailures.limited(client, now)) {
-      return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
-    }
     if (!(input.secret || input.code) || input.nonce.length < 22) {
       return problem(400, { detail: "Enter an invitation link or code" });
     }
@@ -351,7 +359,11 @@ const make = Effect.gen(function* () {
     if (!label || label.length > 64) {
       return problem(400, { detail: "Enter a device name of 64 characters or fewer" });
     }
-    const invitation = serviceFind(input);
+    const limited = serviceFailures.limited(client, now);
+    const invitation = serviceFind(input, !limited);
+    if (limited && !(invitation && (input.secret || invitation.issuer === CONTAINER_ISSUER))) {
+      return problem(429, { detail: "Too many attempts. Wait a minute and try again" });
+    }
     if (!invitation) {
       serviceFailures.record(client, now);
       return problem(401, { detail: "This invitation is not valid. Check the link or code" });

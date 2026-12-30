@@ -275,6 +275,9 @@ async function check() {
   const invalid = await docker(["run", "--rm", "--env", "PUID=media", image]);
   strictEqual(invalid.code, 1);
   ok(invalid.stderr.includes("PUID and PGID must be numbers"), invalid.stderr);
+  const large = await docker(["run", "--rm", "--env", "PUID=4294967296", image]);
+  strictEqual(large.code, 1);
+  ok(large.stderr.includes("PUID and PGID must have 9 digits or fewer"), large.stderr);
 
   const separate = { config: join(directory, "own-config"), data: join(directory, "own-data") };
   for (const folder of Object.values(separate)) {

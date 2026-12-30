@@ -220,6 +220,9 @@ export function AuthorizedDevices({
                     : `${roles.find((item) => item.value === device.role)?.label}${device.role === "playback" ? "" : device.canDeleteFiles ? " · Can delete files" : " · Cannot delete files"}`}{" "}
                   · {lastActive(device.lastSeenAt)}
                   {device.kind === "downloader" ? " · Does not expire" : ""}
+                  {device.addedBy
+                    ? ` · Added by ${device.addedBy.label}${device.addedBy.removed ? " (removed)" : ""}`
+                    : ""}
                 </p>
               </div>
               {holds(

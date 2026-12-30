@@ -63,7 +63,13 @@ const make = Effect.gen(function* () {
       .from(deviceSessions)
       .where(eq(deviceSessions.deviceId, device.id))
       .all();
+    const issuer = db
+      .select({ label: authorizedDevices.label, revokedAt: authorizedDevices.revokedAt })
+      .from(authorizedDevices)
+      .where(eq(authorizedDevices.id, device.issuer))
+      .get();
     return {
+      addedBy: issuer ? { label: issuer.label, removed: issuer.revokedAt !== null } : null,
       canDeleteFiles: device.canDeleteFiles,
       expiresAt: sessions.reduce((latest, session) => Math.max(latest, session.expiresAt), 0),
       id: device.id,

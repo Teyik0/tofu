@@ -101,6 +101,11 @@ export const accessRoutesPlugin = new Elysia({
     ({ access, body, caller, cookie, log, request, set }) => {
       set.headers["cache-control"] = "no-store";
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
+      if (access.connected(request, origin)) {
+        return problem(409, {
+          detail: "This browser is already connected. Sign out before using a transfer link",
+        });
+      }
       const transferred = access.redeemSessionTransfer(body.secret, origin);
       if (transferred instanceof ElysiaStatus) {
         return transferred;
@@ -125,9 +130,14 @@ export const accessRoutesPlugin = new Elysia({
   .post(
     "/auth/reconnections/claim",
     { body: reconnectionClaimSchema, idempotent: false, public: true },
-    ({ body, caller, devices, request, set }) => {
+    ({ access, body, caller, devices, request, set }) => {
       set.headers["cache-control"] = "no-store";
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
+      if (access.connected(request, origin)) {
+        return problem(409, {
+          detail: "This browser is already connected. Sign out before scanning a code",
+        });
+      }
       return devices.claimReconnection(body.secret, body.browserSecret, body.label, origin);
     },
   )

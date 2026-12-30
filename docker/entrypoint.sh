@@ -31,6 +31,10 @@ case "$PUID$PGID" in
     exit 1
     ;;
 esac
+if [ "${#PUID}" -gt 9 ] || [ "${#PGID}" -gt 9 ]; then
+  echo "PUID and PGID must have 9 digits or fewer" >&2
+  exit 1
+fi
 
 # Folders mounted below /config belong to someone else, even on the same disk: skip every mount point.
 own_config() (

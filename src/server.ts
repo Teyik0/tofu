@@ -198,7 +198,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
     Context.get(services, TorrentCompletions).events.removeAllListeners("completed");
   })
   .onStop(() => servicesRuntime.dispose())
-  .guard({ noStore: true })
+  .guard({ noFrame: true, noStore: true })
   .use(
     await furin({
       logger: {

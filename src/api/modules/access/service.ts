@@ -687,6 +687,13 @@ const make = Effect.gen(function* () {
     });
     return { expiresAt, secret };
   }
+  function serviceConnected(request: Request, origin: string) {
+    const cookie = readCookie(
+      request.headers.get("cookie"),
+      cookieName(serviceIdentity().serverId, origin.startsWith("https:")),
+    );
+    return cookie !== undefined && serviceAuthenticate(cookie, ["browser", "window"]) !== null;
+  }
   function serviceRedeemSessionTransfer(secret: string, origin: string) {
     const now = Date.now();
     return db.transaction((tx) => {
@@ -909,6 +916,7 @@ const make = Effect.gen(function* () {
     adoptOwnerBrowser: serviceAdoptOwnerBrowser,
     callerReader: serviceCallerReader,
     closed: serviceClosed,
+    connected: serviceConnected,
     createSessionTransfer: serviceCreateSessionTransfer,
     createWindowSession: serviceCreateWindowSession,
     currentGrants: serviceCurrentGrants,

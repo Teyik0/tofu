@@ -8,7 +8,7 @@ export function clientAddress(
   peerAddress: string | undefined,
   { forwarding, trustedProxies }: { forwarding: boolean; trustedProxies: string[] },
 ) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
   if (
     forwarding &&
     forwarded &&
