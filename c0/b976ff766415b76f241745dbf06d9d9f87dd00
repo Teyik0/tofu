@@ -1,0 +1,16 @@
+.github/workflows/ci.yml
+  h_a2cbd1b0e3ae6e 14,24,49,54-69
+proof/playback.ts
+  h_a2cbd1b0e3ae6e 1-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0b976ff766415b76f241745dbf06d9d9f87dd00",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
