@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
-import { versionedPeer } from "../helpers/hybrid-peer";
+import { paddedV1, versionedPeer } from "../helpers/hybrid-peer";
 import type { SavedTorrent } from "../helpers/qbittorrent";
 import {
   completedSeconds,
@@ -230,6 +230,48 @@ test("a preview reads an open qBittorrent database, hybrids and files that two t
     "Its files already belong to another torrent of this import",
   );
   expect(preview.torrents[2]?.reason).toContain("BitTorrent v2");
+});
+
+test("a preview does not ask for the padding files that qBittorrent never writes", async () => {
+  await using hybrid = await versionedPeer("hybrid", {
+    "a.bin": 40_000,
+    "b.bin": 40_000,
+    "c.bin": 5,
+  });
+  const padded = paddedV1(hybrid.torrentFile);
+  await using app = await application();
+  const media = join(app.directory, "media");
+  const [first, second, third] = hybrid.files;
+  await Promise.all([
+    finished(join(media, "Shared/a.bin"), first?.bytes ?? new Uint8Array()),
+    finished(join(media, "Shared/New name.bin"), second?.bytes ?? new Uint8Array()),
+    finished(join(media, "Shared/c.bin"), third?.bytes ?? new Uint8Array()),
+  ]);
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [
+    {
+      ...padded,
+      fields: {
+        file_priority: [1, 0, 1, 0, 1],
+        mapped_files: [
+          "Shared/a.bin",
+          "Shared/.pad/9152",
+          "Shared/New name.bin",
+          "Shared/.pad/9152",
+          "Shared/c.bin",
+        ],
+      },
+      pieces: 7,
+      savePath: media,
+    },
+  ]);
+  const { client } = await app.start();
+  const preview = success(
+    await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }),
+  );
+  expect(preview.torrents).toMatchObject([
+    { id: padded.id, length: 80_005, paths: [], reason: null, verdict: "accepted" },
+  ]);
 });
 
 test("a preview reads the piece list of libtorrent 2.1, one bit per piece", async () => {

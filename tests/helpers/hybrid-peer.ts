@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -101,5 +101,18 @@ export async function versionedPeer(
     magnet: `magnet:?xt=urn:btih:${id}&xt=urn:btmh:1220${idV2}&x.pe=${address}`,
     torrentFile,
     [Symbol.asyncDispose]: resources.disposeAsync.bind(resources),
+  };
+}
+
+export function paddedV1(hybridFile: Buffer) {
+  const {
+    "file tree": _tree,
+    "meta version": _version,
+    ...info
+  } = bencode.decode(infoOf(hybridFile));
+  const encoded = Buffer.from(bencode.encode(info));
+  return {
+    id: createHash("sha1").update(encoded).digest("hex"),
+    torrentFile: Buffer.concat([Buffer.from("d4:info"), encoded, Buffer.from("e")]),
   };
 }
