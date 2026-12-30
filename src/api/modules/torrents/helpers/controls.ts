@@ -44,11 +44,6 @@ function deletionDoubt(path: string, evidence: FileEvidence, other: Entry | unde
     : null;
 }
 
-/**
- * Deletes the engine's parts file for a removed torrent and the folders its data leaves empty. The engine keeps
- * boundary pieces beside the data (".zigtorrent.parts" in a multi-file root, ".zigtorrent-<hash>.parts" in the
- * save folder); its header holds the info hash, so another torrent's parts file is never touched.
- */
 async function removeEngineLeftovers({ files: listed, id, savePath }: Entry["detail"]) {
   const files = listed.map(({ path }) => path);
   const leftovers = await enginePartsFiles(savePath, id, files);

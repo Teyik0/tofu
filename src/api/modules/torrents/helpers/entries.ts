@@ -47,6 +47,7 @@ export interface Entry {
   metadata: string | null;
   moveRetry?: { at: number; failures: number; finalPath: string };
   moving?: boolean;
+  oldPartsFile?: boolean;
   operation: Promise<void>;
   otherClaim?: StorageClaim;
   paused: boolean;
