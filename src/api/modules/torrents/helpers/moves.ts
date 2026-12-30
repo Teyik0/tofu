@@ -911,7 +911,7 @@ export function torrentMoves(
 
   async function moveDestination(destination: Destination, options?: MoveOptions) {
     const { id, downloadPath } = destination;
-    const entries = (options?.entries ?? [...state.entries.values()]).filter(
+    const candidates = (options?.entries ?? [...state.entries.values()]).filter(
       (entry) =>
         (options !== undefined || entry.detail.destinationId === id) &&
         (options?.rename !== undefined || resolvePath(entry.detail.savePath) !== downloadPath),
@@ -921,7 +921,11 @@ export function torrentMoves(
     cleanup.defer(() => {
       state.movingDestinations.delete(id);
     });
-    const invalid = (await recordingProblem(entries)) ?? validateMove(entries);
+    const unrecorded = await recordingProblem(candidates);
+    const entries = candidates.filter(
+      (entry) => options !== undefined || state.entries.get(entry.detail.id) === entry,
+    );
+    const invalid = unrecorded ?? validateMove(entries);
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }

@@ -59,25 +59,29 @@ test("Pause and Resume do not wait for the last flush, which never vouches for l
   expect(checked.status).not.toBe("seeding");
 }, 90_000);
 
-test("a move waits for the last flush of a download", async () => {
+test("a move waits for the last flush and leaves out a torrent removed meanwhile", async () => {
   await using source = await peer(length, "Film.mkv");
+  await using removed = await peer(length, "Removed.mkv");
   await using app = await application({ entry });
   const { client } = await app.start();
+  await finishes(client, removed);
   await finishes(client, source);
   const startedAt = Date.now();
   const downloadPath = join(app.directory, "moved");
-  success(
-    await client.destinations({ id: "default" }).put({
-      downloadPath,
-      moveFiles: true,
-      name: "Moved",
-    }),
-  );
+  const moving = Promise.all([
+    client.destinations({ id: "default" }).put({ downloadPath, moveFiles: true, name: "Moved" }),
+  ]);
+  await Bun.sleep(500);
+  success(await client.torrents({ id: removed.id }).delete({ deleteFiles: false }));
+  const [moved] = await moving;
+  success(moved);
   expect(Date.now() - startedAt).toBeGreaterThan(3000);
   await seeds(client, source);
-  const moved = await Bun.file(join(downloadPath, source.filename)).bytes();
-  expect(source.bytes.equals(moved)).toBe(true);
+  const bytes = await Bun.file(join(downloadPath, source.filename)).bytes();
+  expect(source.bytes.equals(bytes)).toBe(true);
   expect(existsSync(join(app.downloadPath, source.filename))).toBe(false);
+  expect(existsSync(join(downloadPath, removed.filename))).toBe(false);
+  expect(existsSync(join(app.downloadPath, removed.filename))).toBe(true);
 }, 60_000);
 
 test("a flush that never ends blocks neither Pause, Remove with data nor quitting", async () => {
