@@ -1,12 +1,14 @@
-import { Field as FormField, Form, getDeepError, reset, useForm } from "@formisch/react";
+import { Field as FormField, Form, getDeepError, reset, useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 import { useCallback, useMemo } from "react";
 import * as v from "valibot";
 
-import { torrentOptionsSchema, torrentSeedingSchema } from "../../api/modules/torrents/model";
+import type { TorrentHostDetail } from "../../api/modules/torrents/helpers/projection";
+import { seedingRuleFormSchema, torrentOptionsSchema } from "../../api/modules/torrents/model";
 import type { DetailActionsProps } from "../../hooks/use-detail-actions";
 import { api } from "../../lib/client";
 import { OptionSelect } from "../option-select";
+import { SeedingRuleFields, seedingRuleInput } from "../seeding-rule-fields";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -29,16 +31,14 @@ const limitInput = v.pipe(
   ),
   v.transform((value) => (value.trim() === "" ? -1 : Math.round(Number(value) * 1024))),
 );
-const seedInput = v.pipe(
-  v.string(),
-  v.transform((value) => (value === "" ? null : Number(value))),
-);
-
 export function DetailTransferControls({
   torrent,
   busy,
   act,
-}: Pick<DetailActionsProps, "torrent" | "busy" | "act">) {
+  goal,
+}: Pick<DetailActionsProps, "torrent" | "busy" | "act"> & {
+  goal: TorrentHostDetail["seedingGoal"] | null;
+}) {
   const bandwidth = useMemo(
     () => ({
       downloadLimit: torrent.downloadLimit === -1 ? "" : String(torrent.downloadLimit / 1024),
@@ -65,18 +65,10 @@ export function DetailTransferControls({
     [bandwidthForm, bandwidth],
   );
   const seedingForm = useForm({
-    initialInput: {
-      inactiveMinutes:
-        torrent.seeding.inactiveMinutes === null ? "" : String(torrent.seeding.inactiveMinutes),
-      minutes: torrent.seeding.minutes === null ? "" : String(torrent.seeding.minutes),
-      ratio: torrent.seeding.ratio === null ? "" : String(torrent.seeding.ratio),
-    },
-    schema: v.object({
-      inactiveMinutes: v.pipe(seedInput, torrentSeedingSchema.entries.inactiveMinutes),
-      minutes: v.pipe(seedInput, torrentSeedingSchema.entries.minutes),
-      ratio: v.pipe(seedInput, torrentSeedingSchema.entries.ratio),
-    }),
+    initialInput: { seeding: seedingRuleInput(torrent.seeding) },
+    schema: v.object({ seeding: seedingRuleFormSchema }),
   });
+  const seedingField = useField(seedingForm, { path: ["seeding"] });
   const endpoint = api.torrents({ id: torrent.id });
   const options = useMutation(endpoint.options.patch);
   const queue = useMutation(endpoint.queue.post);
@@ -245,15 +237,21 @@ export function DetailTransferControls({
         className="mt-4"
         of={seedingForm}
         onSubmit={async (input) => {
-          await act(torrent.id, () => options.mutateAsync({ seeding: input }));
+          await act(torrent.id, () => options.mutateAsync(input));
         }}
       >
         <FieldSet disabled={busy}>
           <FieldLegend>Seeding limits</FieldLegend>
           <FieldDescription>
-            Empty inherits the server's limit. -1 means unlimited. Any reached limit pauses this
-            torrent and keeps its files.
+            Empty inherits the limit of the tracker, the tab or the server. -1 means unlimited.
+            Files are always kept.
           </FieldDescription>
+          {torrent.seeding.action ? (
+            <FieldDescription>
+              {torrent.seeding.action === "pause" ? "Pause" : "Remove"} at the limit is set on this
+              torrent, so a tracker or tab rule cannot change it.
+            </FieldDescription>
+          ) : null}
           {torrent.seedLimitReached ? (
             <FieldDescription>
               Stopped by the{" "}
@@ -266,32 +264,13 @@ export function DetailTransferControls({
             </FieldDescription>
           ) : null}
           <FieldGroup>
-            {(
-              [
-                ["ratio", "Share ratio", 0.01],
-                ["minutes", "Seeding time (minutes)", 0.1],
-                ["inactiveMinutes", "Inactive seeding time (minutes)", 0.1],
-              ] as const
-            ).map(([name, label, step]) => (
-              <Field key={name} orientation="horizontal">
-                <FieldLabel htmlFor={`torrent-${name}-${torrent.id}`}>{label}</FieldLabel>
-                <FormField of={seedingForm} path={[name]}>
-                  {(field) => (
-                    <Input
-                      {...field.props}
-                      aria-invalid={Boolean(field.errors)}
-                      id={`torrent-${name}-${torrent.id}`}
-                      min={-1}
-                      name={name}
-                      placeholder="Inherit"
-                      step={step}
-                      type="number"
-                      value={field.input ?? ""}
-                    />
-                  )}
-                </FormField>
-              </Field>
-            ))}
+            <SeedingRuleFields
+              disabled={busy}
+              id={torrent.id}
+              inherited={goal}
+              onChange={seedingField.onChange}
+              value={seedingField.input}
+            />
             <Button
               className="self-start"
               disabled={busy}

@@ -447,3 +447,45 @@ test("a crash loses no check of an imported torrent, and its files stay until th
   expect(await Bun.file(join(media, "Complete.mkv")).exists()).toBe(false);
   expect(await Bun.file(join(media, "Partial.mkv")).exists()).toBe(true);
 }, 60_000);
+
+test("a rule that removes torrents at their limit waits for the check of an imported one", async () => {
+  const source = await sources(["Default.mkv", "Stop.mkv"]);
+  const inherits = source("Default.mkv");
+  const stops = source("Stop.mkv");
+  await using app = await application({ entry: "tests/helpers/servers/held-check-server.ts" });
+  const media = join(app.directory, "media");
+  await Promise.all([
+    finished(join(media, "Default.mkv"), inherits.bytes),
+    finished(join(media, "Stop.mkv"), stops.bytes),
+  ]);
+  const profile = join(app.directory, "qBittorrent");
+  await resumeFolder(profile, [saved(inherits), saved(stops, { "qBt-shareLimitAction": "Stop" })]);
+  const held = join(app.directory, "state", "held-check");
+  const { client } = await app.start();
+  await Promise.all([
+    Bun.write(held, ""),
+    Bun.write(join(app.directory, "state", "moving-check"), ""),
+  ]);
+  const seeding = { action: "remove" as const, inactiveMinutes: -1, minutes: 30, ratio: -1 };
+  success(await client.settings.patch({ seeding }));
+  const input = { folder: profile, replacements: [{ from: "/downloads", to: media }] };
+  const preview = success(await client.imports.qbittorrent.preview.post(input));
+  const torrents = preview.torrents.map(({ sourceId }) => sourceId);
+  success(await client.imports.qbittorrent.post({ ...input, closed: false, torrents }));
+  expect((await imported(client)).report?.imported).toBe(2);
+  await waitFor(
+    () => torrent(client, inherits),
+    ({ seedLimitReached }) => seedLimitReached === "time",
+  );
+  await Bun.sleep(7000);
+  const listed = async () => success(await client.state.get()).torrents.map(({ id }) => id);
+  expect(new Set(await listed())).toEqual(new Set([inherits.id, stops.id]));
+
+  await rm(held);
+  await waitFor(listed, (ids) => !ids.includes(inherits.id), 20_000);
+  expect(await torrent(client, stops)).toMatchObject({
+    seedLimitReached: "time",
+    seeding: { action: "pause", inactiveMinutes: null, minutes: null, ratio: null },
+  });
+  expect(await Bun.file(join(media, "Default.mkv")).exists()).toBe(true);
+}, 60_000);

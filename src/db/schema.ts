@@ -2,6 +2,7 @@ import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite
 
 import type { DeviceKind, DeviceRole, SessionKind } from "../api/modules/access/model";
 import type { Destination } from "../api/modules/destinations/model";
+import type { SeedingRule } from "../api/modules/torrents/helpers/settings-model";
 
 export const torrentConfig = sqliteTable("config", {
   key: text().primaryKey(),
@@ -24,6 +25,7 @@ export const torrentDestinations = sqliteTable("destinations", {
   incompletePath: text(),
   name: text().notNull(),
   pinned: integer({ mode: "boolean" }).notNull().default(false),
+  seeding: text({ mode: "json" }).$type<SeedingRule>(),
 });
 
 export const watchedTorrentFiles = sqliteTable("watched_files", {

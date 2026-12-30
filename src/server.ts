@@ -165,6 +165,24 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
     });
   })
   .onStart(() => {
+    const runtime = getApplicationRuntime(app);
+    Context.get(services, TorrentClient).startRemovalNotices((removals) => {
+      Effect.runFork(
+        Effect.ignore(Effect.tryPromise(() => invalidateSync(sync, "/api/seeding/removals"))),
+      );
+      const [first] = removals;
+      if (first && runtime.kind === "desktop") {
+        notify(runtime.desktop, "seeding-limits", {
+          body:
+            removals.length === 1
+              ? `${first.name} · files kept in ${first.folder}`
+              : `${removals.length} torrents · files kept. See Settings → Downloads.`,
+          title: "Removed from the list by a seeding limit",
+        });
+      }
+    });
+  })
+  .onStart(() => {
     Context.get(services, TorrentCompletions).events.on("webhook", () => {
       Effect.runFork(
         Effect.ignore(Effect.tryPromise(() => invalidateSync(sync, "/api/completion-webhook"))),

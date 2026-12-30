@@ -3,17 +3,28 @@ import { useMutation } from "@teyik0/furin/client";
 import { useAtomValue } from "jotai";
 import { Trash2Icon } from "lucide-react";
 import { useState } from "react";
+import * as v from "valibot";
 
 import type { DestinationInput } from "../../api/modules/destinations/model";
-import { destinationFormSchema } from "../../api/modules/torrents/model";
+import { destinationFormSchema, seedingRuleFormSchema } from "../../api/modules/torrents/model";
 import { api } from "../../lib/client";
 import { sessionAtom } from "../../state/workspace";
 import { BoundedDestination } from "../connections/storage-locations";
 import { DestinationIconPicker } from "../destinations/destination-icon";
+import { useSeedingConfirmation } from "../seeding-confirmation";
+import { SeedingRuleFields, seedingRuleInput } from "../seeding-rule-fields";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
-import { Field, FieldContent, FieldDescription, FieldLabel } from "../ui/field";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "../ui/field";
 import { Input } from "../ui/input";
 import {
   Select,
@@ -77,6 +88,7 @@ function OwnerDestinationModal({
       name: destination?.name ?? "",
       path: destination?.downloadPath ?? data.host?.settings.downloadPath ?? "",
       pinned: destination?.pinned ?? false,
+      seeding: seedingRuleInput(destination?.seeding ?? null),
     },
     schema: destinationFormSchema,
   });
@@ -89,6 +101,9 @@ function OwnerDestinationModal({
   const deleteFile = useField(form, { path: ["deleteTorrentFile"] });
   const incompleteChoice = useField(form, { path: ["incompleteMode"] });
   const incompletePath = useField(form, { path: ["incompletePath"] });
+  const seeding = useField(form, { path: ["seeding"] });
+  const { confirmation, confirmSeeding } = useSeedingConfirmation();
+  const settings = data.host?.settings;
   const [deleting, setDeleting] = useState(false);
   const existing = destination
     ? data.torrents.filter((torrent) => torrent.destinationId === destination.id)
@@ -115,7 +130,18 @@ function OwnerDestinationModal({
       moveFiles: offerMove && move.input === true,
       name: name.input ?? "",
       pinned: pinned.input === true,
+      seeding: v.parse(seedingRuleFormSchema, seeding.input),
     };
+    if (
+      destination &&
+      body.seeding &&
+      !(await confirmSeeding(
+        { change: "category", id: destination.id, seeding: body.seeding },
+        destination.name,
+      ))
+    ) {
+      return null;
+    }
     const result = destination
       ? await update.mutateAsync(destination.id, body)
       : await create.mutateAsync(body);
@@ -294,6 +320,34 @@ function OwnerDestinationModal({
           Finished downloads move to this tab&apos;s folder and keep seeding.
         </FieldDescription>
       </Field>
+      {confirmation}
+      <FieldSet>
+        <FieldLegend>Seeding limits</FieldLegend>
+        <FieldDescription>
+          For the torrents of this tab. A torrent&apos;s own limits and its tracker&apos;s rule come
+          first. Empty inherits; -1 is unlimited. Files are always kept.
+        </FieldDescription>
+        <FieldGroup>
+          <SeedingRuleFields
+            disabled={busy}
+            id="thread"
+            inherited={
+              settings && {
+                action: { from: "server", name: null, value: settings.seeding.action },
+                inactiveMinutes: {
+                  from: "server",
+                  name: null,
+                  value: settings.seeding.inactiveMinutes,
+                },
+                minutes: { from: "server", name: null, value: settings.seeding.minutes },
+                ratio: { from: "server", name: null, value: settings.seeding.ratio },
+              }
+            }
+            onChange={seeding.onChange}
+            value={seeding.input}
+          />
+        </FieldGroup>
+      </FieldSet>
       {offerMove ? (
         <>
           {checkbox(
