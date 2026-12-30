@@ -10,7 +10,7 @@ import { waitFor } from "../tests/helpers/poll";
 
 const label = process.argv[2];
 const link = process.argv[3];
-const pieceBytes = MiB;
+const pieceBytes = 1024 * 1024;
 const MiB = 1024 * 1024;
 const size = 480 * 1024 * 1024;
 const directory = await mkdtemp(join(tmpdir(), "speed-"));
