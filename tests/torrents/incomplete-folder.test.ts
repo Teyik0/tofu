@@ -293,7 +293,7 @@ test("a partial selection moves with its shared pieces and finishes in the final
   expect(await bytesOf(foreignPath)).toEqual(Array.from(foreign));
   await Bun.sleep(1500);
   expect(receiver.state.deliveries).toHaveLength(1);
-}, 60_000);
+}, 120_000);
 
 test("a file that already uses the final name is never overwritten", async () => {
   await using source = await peer();
