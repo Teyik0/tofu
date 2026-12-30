@@ -40,10 +40,10 @@ const seconds = (from: number) => ((performance.now() - from) / 1000).toFixed(1)
     const started = performance.now();
     const seen: string[] = [];
     while (performance.now() - started < 150_000) {
-      const response = await fetch(`${url}${stream}`, { headers: { range: "bytes=0-1023" } });
-      await response.arrayBuffer();
-      if (seen.at(-1) !== String(response.status)) { seen.push(String(response.status)); console.log(`PLACES ${label} | 4 paused players, ${name} | a fifth request gets ${response.status} after ${seconds(started)} s`); }
-      if (response.status === 206) break;
+      const asked = performance.now();
+      const answer = await fetch(`${url}${stream}`, { headers: { range: "bytes=0-1023" } }).then(async (response) => { await response.arrayBuffer(); return String(response.status); }, () => "a closed connection");
+      if (seen.at(-1) !== answer) { seen.push(answer); console.log(`PLACES ${label} | 4 paused players, ${name} | a fifth request gets ${answer} ${seconds(started)} s after the first try, ${seconds(asked)} s after asking`); }
+      if (answer === "206" || seen.length > 5) break;
       await Bun.sleep(500);
     }
     for (const socket of sockets) socket.end();

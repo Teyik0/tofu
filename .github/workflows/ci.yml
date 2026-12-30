@@ -33,58 +33,13 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile && bun run setup && bun run codegen
         working-directory: fix
-      - name: Green with the fix
-        working-directory: fix
-        run: for turn in 1 2 3; do bun test --timeout 30000 tests/torrents/streaming.test.ts; done
-      - name: Red without the longer limit
-        if: always()
-        working-directory: fix
+      - name: Paused players on next
         run: |
-          sed -i 's/WAIT_SECONDS = 120/WAIT_SECONDS = 10/' src/api/modules/torrents/helpers/media.ts
-          if bun test --timeout 60000 tests/torrents/streaming.test.ts -t "own limit"; then echo "LIMIT green"; else echo "LIMIT red"; fi
-          git checkout -q -- src
-      - name: Paused players and a part nobody sends
-        if: always()
+          git -C fix worktree add -q --detach ../next-tree 047c22c4
+          cd next-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null
+          mkdir -p proof && cp ../tools/proof/limits.ts proof/ && bun proof/limits.ts next || echo "FAILED next"
+      - name: How long a finished part waits
+        if: runner.os == 'Linux'
         run: |
-          for name in next:047c22c4 fix:HEAD; do
-            tree=${name%%:*}
-            git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
-            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/limits.ts proof/)
-            (cd $tree-tree && bun proof/limits.ts "$tree") || echo "FAILED $tree"
-          done
-  where:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          path: tools
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: fb1bca47f225669c38cdcd901620145a09753d90
-          path: fix
-          fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        with:
-          go-version-file: fix/native/tailscale/go.mod
-          cache-dependency-path: fix/native/tailscale/go.sum
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        with:
-          bun-version: 1.5.0
-      - run: bun install --frozen-lockfile && bun run setup && bun run codegen
-        working-directory: fix
-      - name: Where the pieces land while a film plays
-        run: |
-          mkdir -p fix/proof && cp tools/proof/where.ts fix/proof/
-          cd fix
-          for turn in 1 2; do
-            for piece in 1024 256; do timeout 300 bun proof/where.ts "fix $turn" $piece || echo "FAILED fix $turn $piece"; done
-          done
-          sed -i 's/        ttl_ms: 90_000,/        lookahead_bytes: 0,\n        ttl_ms: 90_000,/' src/api/modules/torrents/helpers/native.ts
-          grep -c "lookahead_bytes: 0" src/api/modules/torrents/helpers/native.ts
-          for turn in 1 2; do
-            for piece in 1024 256; do timeout 300 bun proof/where.ts "blind $turn" $piece || echo "FAILED blind $turn $piece"; done
-          done
+          mkdir -p fix/proof && cp tools/proof/fence.ts fix/proof/
+          cd fix && for piece in 1024 256; do timeout 400 bun proof/fence.ts fix $piece || echo "FAILED fence $piece"; done
