@@ -284,6 +284,14 @@ export function storageInspection(
     return problem(409, { detail: "Verification stopped before completion" });
   }
 
+  function stalledProblem({ checkWaiting }: Torrent) {
+    return problem(408, {
+      detail: checkWaiting
+        ? "The check could not run. No file was changed. Try again later."
+        : "Verification stopped after 60 seconds without progress",
+    });
+  }
+
   function progressOfEveryCheck() {
     return [...state.entries.values()].flatMap(({ torrent }) =>
       torrent && !torrent.ready ? [torrent.progress, torrent.pieces] : [],
@@ -319,9 +327,7 @@ export function storageInspection(
       if (outcome === "closed") {
         return interruptedProblem();
       }
-      return problem(408, {
-        detail: "Verification stopped after 60 seconds without progress",
-      });
+      return stalledProblem(torrent);
     }
     buildDetail(entry);
     entry.storageFiles = [];
