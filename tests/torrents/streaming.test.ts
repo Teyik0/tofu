@@ -8,6 +8,7 @@ import { treaty } from "@elysia/eden";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { flushedLogs } from "../helpers/logs";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
@@ -140,6 +141,45 @@ test("a player gets verified bytes when the engine refuses to reserve them", asy
   const files = await readdir(directory);
   expect(files.some((file) => file.endsWith(".refused"))).toBe(true);
   expect(files.some((file) => file.endsWith(".pending"))).toBe(false);
+  expect(await flushedLogs(app.directory, url)).toContain("refused to prioritize playback");
+}, 60_000);
+
+test("a player gets its first bytes from a source slower than the server's own limit", async () => {
+  await using source = await peer(1024 * 1024);
+  await using app = await application({ entry: "tests/helpers/servers/deferred-flush-server.ts" });
+  const directory = join(app.directory, "state", "flushes");
+  await mkdir(directory, { recursive: true });
+  const { client, url } = await app.start();
+  success(await client.settings.patch({ downloadLimit: 64 * 1024 }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    (torrent) => (torrent.progress ?? 0) > 0,
+  );
+  const link = success(await client["media-links"].post({ fileIndex: 0, torrentId: source.id }));
+  const started = performance.now();
+  const players = [
+    `${url}/api/torrents/${source.id}/files/0/stream/${encodeURIComponent(source.filename)}`,
+    link.url,
+  ].map(async (address) => {
+    const response = await fetch(address, { headers: { range: "bytes=0-1023" } });
+    return { bytes: Buffer.from(await response.arrayBuffer()), status: response.status };
+  });
+  const played = Promise.allSettled(players);
+  const files = await waitFor(
+    () => readdir(directory),
+    (names) => names.filter((name) => name.endsWith(".pending")).length === 2,
+  );
+  await Bun.sleep(16_000);
+  await Promise.all(
+    files.map((file) => Bun.write(join(directory, file.replace(".pending", ".release")), "")),
+  );
+  const value = { bytes: Buffer.from(source.bytes.subarray(0, 1024)), status: 206 };
+  expect(await played).toEqual([
+    { status: "fulfilled", value },
+    { status: "fulfilled", value },
+  ]);
+  expect(performance.now() - started).toBeGreaterThan(16_000);
 }, 60_000);
 
 test("a player waits only for the bytes it asks for", async () => {
