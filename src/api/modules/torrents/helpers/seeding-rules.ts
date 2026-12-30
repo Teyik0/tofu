@@ -128,7 +128,8 @@ export function seedingRules(
 
   function dueRemoval(entry: Entry): Pick<LimitRemoval, "reason" | "rule"> | null {
     const { completion, detail, hold, locating, moving, paused, verifying } = entry;
-    const busy = hold || locating || moving || verifying || detail.finalPath !== null;
+    const unchecked = entry.awaitingVerification || entry.imported?.checked === false;
+    const busy = hold || locating || moving || verifying || unchecked || detail.finalPath !== null;
     if (
       busy ||
       !paused ||

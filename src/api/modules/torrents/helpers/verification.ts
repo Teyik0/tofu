@@ -117,8 +117,16 @@ export function torrentVerification(
 
   function resumeUnfinishedChecks() {
     const unfinished = [...state.entries.values()]
-      .filter(({ checkOrder }) => checkOrder !== undefined)
-      .sort((one, other) => (one.checkOrder ?? 0) - (other.checkOrder ?? 0));
+      .filter(
+        ({ checkOrder, detail, imported }) =>
+          checkOrder !== undefined ||
+          (imported?.checked === false && !detail.storageIssue && !detail.verificationError),
+      )
+      .sort(
+        (one, other) =>
+          (one.checkOrder ?? Number.MAX_SAFE_INTEGER) -
+          (other.checkOrder ?? Number.MAX_SAFE_INTEGER),
+      );
     for (const entry of unfinished) {
       addAwaiting(entry);
     }
@@ -240,6 +248,12 @@ export function torrentVerification(
       entry.detail.storageIssue = null;
       entry.detail.error = null;
     }
+    if (entry.imported && !entry.detail.storageIssue) {
+      if (!verifiedSelection(entry)) {
+        entry.completion = "pending";
+      }
+      entry.imported = entry.imported.running ? { checked: true, running: true } : undefined;
+    }
   }
 
   function verify(id: string) {
@@ -311,6 +325,13 @@ export function torrentVerification(
     }
     startAwaiting(entry);
     return { ok: true };
+  }
+
+  function verifyAdopted(id: string) {
+    const entry = get(id);
+    if (!(entry instanceof ElysiaStatus)) {
+      startAwaiting(entry);
+    }
   }
 
   subscribeChanges(() => {
@@ -865,5 +886,6 @@ export function torrentVerification(
     reserveDetachedFiles,
     resumeUnfinishedChecks,
     verify,
+    verifyAdopted,
   };
 }
