@@ -19,11 +19,14 @@ export function infoOf(torrent: Buffer) {
 }
 
 function singleFile(torrent: Buffer) {
-  const { files, ...info } = bencode.decode(infoOf(torrent));
+  const raw = infoOf(torrent);
+  const { "file tree": _, files, ...info } = bencode.decode(raw);
   const [file] = files;
+  const rest = bencode.encode({ ...info, length: file.length, name: file.path[0] });
   return Buffer.concat([
-    Buffer.from("d4:info"),
-    bencode.encode({ ...info, length: file.length, name: file.path[0] }),
+    Buffer.from("d4:infod"),
+    raw.subarray(raw.indexOf("9:file tree"), raw.indexOf("5:files")),
+    rest.subarray(1),
     layersOf(torrent),
   ]);
 }
