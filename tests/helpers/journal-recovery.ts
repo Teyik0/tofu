@@ -83,6 +83,13 @@ export function forgetMoveFolders(directory: string) {
   );
 }
 
+export function forgetFolder(directory: string, id: string) {
+  using database = openDatabase(directory);
+  database.run("UPDATE torrents SET value = json_set(value, '$.storageRoot', null) WHERE id = ?", [
+    id,
+  ]);
+}
+
 export function markShared(directory: string) {
   using database = openDatabase(directory);
   database.run("UPDATE torrents SET value = json_set(value, '$.readOnly', json('true'))");
