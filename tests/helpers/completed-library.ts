@@ -101,6 +101,7 @@ export async function completedLibrary(
       Object.assign(value.detail.files[0], { downloaded: file.size, length: file.size });
       Object.assign(value.storageFiles[0], {
         dev,
+        exactIno: undefined,
         ino,
         mtimeMs,
         size: file.size,
