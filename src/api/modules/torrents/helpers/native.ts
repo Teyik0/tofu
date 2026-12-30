@@ -664,12 +664,10 @@ export class NativeTorrent extends EventEmitter {
   private readonly signaling: string[];
   private readonly sourcePeers: string[];
   private readonly manualPeers = new Set<string>();
-  private readonly reservations = new Map<string, Promise<bigint | null>>();
-  /** Identifies a reservation by the release function handed to its reader. */
-  private readonly releases = new WeakMap<() => void, string>();
   private readonly trackerStates = new Map<string, string>();
   private priorities: number[] | undefined;
   private admitted = false;
+  private refusedReservation = false;
   private limits: { download_limit_bytes_s: number; upload_limit_bytes_s: number } | null = null;
   private masked = false;
   private firstLast = false;
@@ -1140,73 +1138,6 @@ export class NativeTorrent extends EventEmitter {
     }
   }
 
-  /** Waits until verified bytes in the reader's reserved range, or in every reserved range, are physically flushed. */
-  async flush(signal?: AbortSignal, reservation?: () => void) {
-    if (this.destroyed || this.client.destroyed || this.handle === null) {
-      throw new Error("The torrent storage is closed");
-    }
-    const { handle } = this;
-    const { engine } = this.client;
-    const deadline = AbortSignal.any([
-      AbortSignal.timeout(signal ? 90_000 : 300_000),
-      ...(signal ? [signal] : []),
-    ]);
-    const owned = reservation ? this.releases.get(reservation) : undefined;
-    const pending =
-      owned === undefined ? [...this.reservations.values()] : [this.reservations.get(owned)];
-    const tokens = (await Promise.all(pending)).filter(
-      (token): token is bigint => token !== null && token !== undefined,
-    );
-    for (const token of tokens) {
-      // biome-ignore lint/performance/noAwaitInLoops: Fences are requested and awaited one reservation at a time.
-      const fence = await engine.request_read_fence(handle, token);
-      if (fence.error) {
-        // A complete seed has no pending writes; its released reservation needs no fence.
-        if (fence.error.code === "InvalidRange" || this.done) {
-          continue;
-        }
-        throw engineError(fence.error);
-      }
-      await this.awaitFence(handle, token, fence.data.ticket, deadline);
-    }
-  }
-
-  /** Polls one read fence until the engine flushes it or its reservation is released. */
-  private async awaitFence(
-    handle: number,
-    token: bigint,
-    ticket: Parameters<NativeClient["engine"]["read_fence"]>[1],
-    deadline: AbortSignal,
-  ) {
-    const { engine } = this.client;
-    while (true) {
-      if (deadline.aborted) {
-        throw deadline.reason instanceof Error
-          ? deadline.reason
-          : new Error("The torrent read was cancelled");
-      }
-      if (this.destroyed) {
-        throw new Error("The torrent storage is closed");
-      }
-      // biome-ignore lint/performance/noAwaitInLoops: Each fence is polled until the engine flushes it.
-      const state = await engine.read_fence(handle, ticket);
-      // Releasing a reservation cancels its fence; the released range no longer needs one.
-      if (
-        state.data?.status === "cancelled" &&
-        !(await Promise.all(this.reservations.values())).includes(token)
-      ) {
-        return;
-      }
-      if (state.error || state.data.status === "failed" || state.data.status === "cancelled") {
-        throw engineError(state.error ?? state.data.error ?? "StreamNotReady");
-      }
-      if (state.data.status === "ready") {
-        return;
-      }
-      await Bun.sleep(25);
-    }
-  }
-
   private fail(error: Error) {
     if (this.destroyed || this.client.destroyed) {
       return;
@@ -1358,33 +1289,47 @@ export class NativeTorrent extends EventEmitter {
     }
   }
 
-  reserveRange(from: number, to: number, _priority: number) {
-    const request = crypto.randomUUID();
-    const start = from * this.pieceLength;
-    const file = this.files.find(
-      (item) => item.offset <= start && start < item.offset + item.length,
-    );
-    if (!file || this.handle === null || this.seeding) {
+  async holdsFile(index: number) {
+    if (this.handle === null || this.seeding) {
+      return true;
+    }
+    const policy = await this.client.engine.file_policy(this.handle);
+    return policy.data?.applied_priorities[index] !== 0;
+  }
+
+  reserveRange(file: FileSnapshot, start: number, end: number) {
+    if (this.handle === null || this.seeding) {
       return () => undefined;
     }
-    const end = Math.min((to + 1) * this.pieceLength, file.offset + file.length);
     const { handle } = this;
     const { engine } = this.client;
     // A reservation raises its pieces to streaming priority until it is released or expires.
     const reserved = (async () => {
       const result = await engine.reserve_range(handle, {
         file_index: file.index,
-        length_bytes: BigInt(end - start),
-        offset_bytes: BigInt(start - file.offset),
+        length_bytes: BigInt(end - start + 1),
+        offset_bytes: BigInt(start),
         ttl_ms: 90_000,
       });
-      return result.error ? null : result.data.token;
+      if (result.error) {
+        if (!(this.done || this.refusedReservation)) {
+          this.refusedReservation = true;
+          const { code } = result.error;
+          this.client.emit(
+            "warning",
+            new Error(`The torrent engine refused to prioritize playback: ${code}`),
+          );
+        }
+        return null;
+      }
+      return result.data.token;
     })();
-    this.reservations.set(request, reserved);
-    const release = () => {
-      if (!this.reservations.delete(request) || this.destroyed) {
+    let released = false;
+    return () => {
+      if (released || this.destroyed) {
         return;
       }
+      released = true;
       this.client.command(
         "release range",
         (async () => {
@@ -1393,8 +1338,6 @@ export class NativeTorrent extends EventEmitter {
         })(),
       );
     };
-    this.releases.set(release, request);
-    return release;
   }
 
   addPeer(address: string, _source?: string) {
