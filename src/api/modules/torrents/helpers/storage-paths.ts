@@ -1,11 +1,12 @@
 import { constants, lstatSync, realpathSync, statSync } from "node:fs";
-import { access, lstat } from "node:fs/promises";
+import { access } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
+import { exactLstat, exactLstatSync, exactStats, sameIdentity, sameNumber } from "./file-identity";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import type { FileStats } from "./types";
 
@@ -21,7 +22,7 @@ export function missingPath(cause: unknown) {
 /** The file's identity, or null when it does not exist; other filesystem failures propagate. */
 export async function storedFile(path: string) {
   const stored = await Effect.runPromise(
-    Effect.tryPromise({ catch: (cause) => cause, try: () => lstat(path) }).pipe(
+    Effect.tryPromise({ catch: (cause) => cause, try: () => exactLstat(path) }).pipe(
       Effect.catchIf(missingPath, () => Effect.succeed(null)),
     ),
   );
@@ -36,10 +37,11 @@ export function recordedFiles({ storageFiles }: Entry) {
 }
 
 export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
-  const stored = recorded && lstatSync(path, { throwIfNoEntry: false });
+  const stored = recorded && exactLstatSync(path);
   return (
     stored !== undefined &&
-    stored.ino === recorded?.ino &&
+    recorded !== undefined &&
+    sameNumber(stored, recorded) &&
     stored.size === recorded.size &&
     stored.mtimeMs === recorded.mtimeMs
   );
@@ -105,8 +107,8 @@ export function storagePaths(ctx: EngineContext) {
     return (
       [...state.entries.values()].find(
         (entry) =>
-          entry.storageRoot?.dev === root.dev &&
-          entry.storageRoot.ino === root.ino &&
+          entry.storageRoot &&
+          sameIdentity(entry.storageRoot, root) &&
           entry.storageRoot.canonicalPath,
       )?.storageRoot?.canonicalPath ?? root.canonicalPath
     );
@@ -134,7 +136,10 @@ export function storagePaths(ctx: EngineContext) {
     return Effect.runSync(
       Effect.try({
         catch: (cause) => cause,
-        try: () => canonicalStorageRoot(statSync(savePath)) ?? realpathSync(savePath),
+        try: () =>
+          canonicalStorageRoot(
+            exactStats(statSync(savePath), () => statSync(savePath, { bigint: true })),
+          ) ?? realpathSync(savePath),
       }).pipe(
         Effect.catchIf(
           (cause) => unavailableStorageCodes.has(errorCode(cause) ?? ""),

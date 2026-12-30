@@ -5,6 +5,7 @@ import { createLogger } from "evlog";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
@@ -85,8 +86,7 @@ export function storageInspection(
       const verified = before?.verified === true && recordedFile(before, path);
       observed.push({
         complete: file.progress === 1,
-        dev: stored.dev,
-        ino: stored.ino,
+        ...fileIdentity(stored),
         mtimeMs: stored.mtimeMs,
         path: file.path,
         size: stored.size,
@@ -130,10 +130,7 @@ export function storageInspection(
       catch: (cause) => cause,
       try: () => storageRoot(entry.detail.savePath, entry.storageRoot),
     });
-    if (
-      previousRoot &&
-      (previousRoot.dev !== entry.storageRoot.dev || previousRoot.ino !== entry.storageRoot.ino)
-    ) {
+    if (previousRoot && !sameIdentity(previousRoot, entry.storageRoot)) {
       logOperation("info", {
         component: "storage",
         context: {
@@ -263,7 +260,7 @@ export function storageInspection(
       if (
         !(before && stored?.isFile()) ||
         stored.dev !== root.dev ||
-        stored.ino !== before.ino ||
+        !sameNumber(stored, before) ||
         stored.size !== before.size ||
         stored.mtimeMs !== before.mtimeMs ||
         (file.downloaded === null && !before.complete)
@@ -281,7 +278,7 @@ export function storageInspection(
     if (
       !previous ||
       previous.dev === root.dev ||
-      previous.ino !== root.ino ||
+      !sameNumber(previous, root) ||
       !previous.canonicalPath ||
       previous.canonicalPath !== root.canonicalPath ||
       !entry.metadata ||
@@ -347,10 +344,7 @@ export function storageInspection(
     if (recovered || detail.storageIssue) {
       return;
     }
-    if (
-      entry.storageRoot &&
-      (entry.storageRoot.dev !== root.dev || entry.storageRoot.ino !== root.ino)
-    ) {
+    if (entry.storageRoot && !sameIdentity(entry.storageRoot, root)) {
       yield* Effect.tryPromise({
         catch: (cause) => cause,
         try: () => storageRoot(detail.savePath, entry.storageRoot),
@@ -386,8 +380,15 @@ export function storageInspection(
       refreshFiles(entry, entry.torrent);
     }
     // Filesystem failures while inspecting this torrent's storage become its storage issue.
+    const { storageFiles, storageRoot: recordedRoot } = entry;
     const inspected = await Effect.runPromise(Effect.result(inspectRoot(entry, detail)));
     if (Result.isSuccess(inspected)) {
+      if (
+        entry.storageRoot?.exactIno !== recordedRoot?.exactIno ||
+        entry.storageFiles.some(({ exactIno }, index) => exactIno !== storageFiles[index]?.exactIno)
+      ) {
+        state.dirtyEntries.add(entry);
+      }
       return inspected.success;
     }
     const { failure } = inspected;
