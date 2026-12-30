@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { openDatabase } from "../helpers/database";
 import { interruptedDefaultMove, moveServer } from "../helpers/interrupted-move";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
@@ -240,6 +241,24 @@ test("an old parts file keeps its name while an interrupted move waits for its d
   expect((await readdir(season)).sort()).toEqual([oldName, "Episode 1.mkv"]);
   await expectKeptPieces(client, torrent, received);
   expect(await contentOf(join(season, "Episode 2.mkv"))).toEqual(Buffer.alloc(size, 122));
+}, 60_000);
+
+test("a torrent that an earlier version stopped with WouldBlock starts again after the update", async () => {
+  await using seed = await application();
+  const torrent = await seededSeason(seed, episodes(1, 161));
+  await using app = await application();
+  let server = await app.start();
+  success(await server.client.torrents.file.post({ file: torrent.file, paused: "false" }));
+  await server.stop();
+  {
+    using database = openDatabase(app.directory);
+    database.run(
+      "UPDATE torrents SET value = json_set(value, '$.detail.error', 'Error: WouldBlock', '$.detail.status', 'error')",
+    );
+  }
+  server = await app.start();
+  await torrent.connect(server.client);
+  expect(await settled(server.client, torrent)).toMatchObject(seeding);
 }, 60_000);
 
 test("a torrent with long and unusual names starts, verifies and restarts", async () => {
