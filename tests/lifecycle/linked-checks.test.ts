@@ -32,6 +32,8 @@ test.each([false, true])(
     await link(path, join(app.directory, shared.name));
     const read = async (id: string) => success(await client.torrents({ id }).get());
 
+    success(await client.torrents({ id: shared.id }).pause.post({}));
+    await Bun.sleep(3000);
     const checking = client.torrents({ id: shared.id }).verify.post();
     await Bun.sleep(3000);
     expect(await read(shared.id)).toMatchObject({ error: null, status: "checking" });
