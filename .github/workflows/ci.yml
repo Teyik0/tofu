@@ -21,7 +21,7 @@ jobs:
           path: tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 0f99326b4697410ec652a70715f3d6463bc0ea59
+          ref: ff662be105f95aa1c5089eef3ff466619051c0c6
           path: fix
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -35,7 +35,7 @@ jobs:
         working-directory: fix
       - name: Two versions
         run: |
-          for name in next:0f99326b old064:3b74d8ad; do
+          for name in next:ff662be1 old064:c6faa6b4; do
             tree=${name%%:*}
             git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
             (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/*.ts proof/)
