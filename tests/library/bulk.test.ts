@@ -331,7 +331,11 @@ test("a waiting verification follows single checks and keeps only its own failur
   await waitForTorrent(client, second.id, (torrent) => torrent.status === "seeding");
   await Bun.write(failing, second.id);
   success(await client.bulk.post({ action: "verify", ids }));
-  await waitForTorrent(client, second.id, (torrent) => torrent.verificationError !== null);
+  await waitForTorrent(
+    client,
+    second.id,
+    ({ status, verificationError }) => verificationError !== null && status !== "checking",
+  );
   expect(success(await client.torrents({ id: first.id }).get()).verificationError).toBeNull();
   await Bun.write(failing, "");
   success(await one.repair.post());
