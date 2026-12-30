@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { utimes } from "node:fs/promises";
+import { rename, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -177,3 +177,51 @@ test("a date that the server sets just after a Resume does not stop the torrent,
   );
   expect(stopped.storageIssue?.kind).toBe("modified-files");
 }, 90_000);
+
+test("a file changed while the end of the download waits for a flush is never recorded as verified", async () => {
+  await using source = await peer(undefined, "Season", {
+    files: { "1.mkv": Buffer.alloc(length, 1), "2.mkv": Buffer.alloc(48 * length, 2) },
+  });
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  success(await client.settings.patch({ downloadLimit: 2 * length }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const first = join(app.downloadPath, "Season", "1.mkv");
+  const flushes = Bun.file(join(app.directory, "state", "started-flushes"));
+  await waitFor(
+    async () => ((await flushes.exists()) ? await flushes.text() : ""),
+    (paths) => paths.includes("1.mkv"),
+    30_000,
+  );
+  success(await client.settings.patch({ downloadLimit: -1 }));
+  await seeds(client, source);
+  success(await client.torrents({ id: source.id }).pause.post());
+  await damageFile(first, 1);
+  await redate(first);
+  await Bun.sleep(20_000);
+  expect(verifiedRecords(app.directory, source.id)[0]).toBe(false);
+  success(await client.torrents({ id: source.id }).resume.post());
+  const checked = await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    ({ error, status }) => error !== null || status === "seeding",
+  );
+  expect(checked.status).not.toBe("seeding");
+}, 90_000);
+
+test("a file replaced during the last flush is not renamed", async () => {
+  await using source = await peer(length, "Film.mkv");
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  await finishes(client, source);
+  success(await client.torrents({ id: source.id }).pause.post());
+  const other = join(app.directory, "other.mkv");
+  await Bun.write(other, Buffer.alloc(length, 0x43));
+  await rename(other, join(app.downloadPath, source.filename));
+  const renamed = await client
+    .torrents({ id: source.id })
+    .rename.post({ name: "Renamed.mkv", path: source.filename });
+  expect(renamed.status).toBe(409);
+  expect(existsSync(join(app.downloadPath, "Renamed.mkv"))).toBe(false);
+  const { storageIssue } = success(await client.torrents({ id: source.id }).get());
+  expect(storageIssue?.kind).toBe("modified-files");
+}, 60_000);

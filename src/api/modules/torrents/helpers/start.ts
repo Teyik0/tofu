@@ -8,7 +8,8 @@ import { createLogger } from "evlog";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
-import { exactLstatSync, fileIdentity } from "./file-identity";
+import { exactLstatSync, fileIdentity, sameNumber } from "./file-identity";
+import type { ExactStats } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { parseMetainfo } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
@@ -28,6 +29,7 @@ import {
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
+import type { FileStats } from "./types";
 
 const exactSourceLimit = 8 * 1024 * 1024;
 
@@ -59,6 +61,15 @@ function currentFiles(entry: Entry) {
     ),
   );
   return new Map((Result.isSuccess(files) ? files.success : []).map((file) => [file.path, file]));
+}
+
+function replacedOrMissing(recorded: StoredFileIdentity, path: string) {
+  const stored = exactLstatSync(path);
+  return (
+    !(stored && sameNumber(stored, recorded)) ||
+    stored.size !== recorded.size ||
+    stored.birthtimeMs > (recorded.birthtimeMs ?? 0)
+  );
 }
 
 async function verifiedFile(
@@ -361,40 +372,48 @@ export function torrentStart(
     save(entry);
   }
 
+  async function finishedFiles({ detail }: Entry) {
+    const finished: { file: FileStats; path: string; stored: ExactStats }[] = [];
+    for (const file of detail.files.filter(({ progress }) => progress === 1)) {
+      const path = storagePath(detail.savePath, file.path);
+      // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+      const stored = path instanceof ElysiaStatus ? null : await storedFile(path);
+      if (stored) {
+        finished.push({ file, path: String(path), stored });
+      }
+    }
+    return finished;
+  }
+
   async function settledFiles(
     entry: Entry,
     torrent: Torrent,
-    initial: Map<string, StoredFileIdentity>,
+    {
+      finished,
+      initial,
+    }: {
+      finished: Awaited<ReturnType<typeof finishedFiles>>;
+      initial: Map<string, StoredFileIdentity>;
+    },
   ) {
-    const { detail } = entry;
     const recorded = recordedFiles(entry);
     const settled = new Map<string, StoredFileIdentity>();
-    for (const file of detail.files.filter(({ progress }) => progress === 1)) {
-      const path = storagePath(detail.savePath, file.path);
-      if (path instanceof ElysiaStatus) {
-        continue;
-      }
+    for (const { file, path, stored } of finished) {
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
-      const stored = await storedFile(path);
-      if (!stored) {
-        continue;
-      }
       const verified = await verifiedFile(torrent, path, {
         initial: initial.get(file.path),
         recorded: recorded.get(file.path),
       });
       const mtimeMs = (verified ? await reopenedDate(path) : null) ?? stored.mtimeMs;
-      if (mtimeMs === stored.mtimeMs || entry.torrent === torrent) {
-        settled.set(path, {
-          complete: true,
-          ...fileIdentity(stored),
-          birthtimeMs: stored.birthtimeMs,
-          mtimeMs,
-          path: file.path,
-          size: stored.size,
-          ...(verified ? { verified } : {}),
-        });
-      }
+      settled.set(path, {
+        complete: true,
+        ...fileIdentity(stored),
+        birthtimeMs: stored.birthtimeMs,
+        mtimeMs: entry.torrent === torrent ? mtimeMs : stored.mtimeMs,
+        path: file.path,
+        size: stored.size,
+        ...(verified ? { verified } : {}),
+      });
     }
     return settled;
   }
@@ -405,7 +424,10 @@ export function torrentStart(
     for (const file of detail.files.filter(({ progress }) => progress === 1)) {
       const path = storagePath(detail.savePath, file.path);
       const identity = path instanceof ElysiaStatus ? undefined : settled.get(path);
-      if (identity && recordedFile(identity, String(path))) {
+      if (
+        identity &&
+        (replacedOrMissing(identity, String(path)) || recordedFile(identity, String(path)))
+      ) {
         identities.set(file.path, identity);
       }
     }
@@ -431,14 +453,18 @@ export function torrentStart(
           entry.recording = undefined;
         }
       });
-      await Promise.allSettled([recording, entry.flushing]);
+      const observed = finishedFiles(entry);
+      await Promise.allSettled([observed, recording, entry.flushing]);
       // Observe filesystem and persistence failures at the native event boundary.
       const recorded = await Effect.runPromise(
         Effect.result(
           Effect.tryPromise({
             catch: (error) => error,
             try: async () => {
-              const settled = await settledFiles(entry, torrent, initial);
+              const settled = await settledFiles(entry, torrent, {
+                finished: await observed,
+                initial,
+              });
               return await serial(entry, () => recordSettled(entry, settled));
             },
           }),

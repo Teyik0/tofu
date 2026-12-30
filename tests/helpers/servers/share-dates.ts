@@ -1,5 +1,9 @@
 import { mock } from "bun:test";
+import { appendFileSync } from "node:fs";
 import * as files from "node:fs/promises";
+import { join } from "node:path";
+
+import { instance } from "../../../src/api/lib/instance";
 
 const { lstat, open, statfs, utimes } = files;
 const datedByShare = new Set<string>();
@@ -33,6 +37,7 @@ mock.module("node:fs/promises", () => ({
     const path = String(args[0]);
     const { sync } = file;
     file.sync = async () => {
+      appendFileSync(join(instance.dataDir, "started-flushes"), `${path}\n`);
       if (path.includes("Stuck")) {
         stuck.add(file);
         await new Promise(() => undefined);
