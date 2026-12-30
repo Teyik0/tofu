@@ -55,10 +55,12 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       downloadLimit: detail.downloadLimit,
       error: detail.error,
       files: detail.files.map((file) => [file.path, file.priority]),
+      finalPath: detail.finalPath,
       firstLastPriority: detail.firstLastPriority,
       forceStart: detail.forceStart,
       id: detail.id,
       magnet: detail.magnet,
+      moveError: detail.moveError,
       moving: entry.moving ?? false,
       name: detail.name,
       paused: entry.paused,
@@ -85,8 +87,10 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     const database = connection ?? db;
     const { detail, metadata } = entry;
     const value = JSON.stringify({
+      completion: entry.completion,
       detail,
       filePaths: entry.filePaths,
+      finalRoot: entry.finalRoot,
       hold: entry.hold,
       paused: entry.paused,
       readOnly: entry.readOnly,
@@ -154,6 +158,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
         downloadPath,
         icon: "folder",
         id: crypto.randomUUID(),
+        incompletePath: null,
         name: basename(downloadPath) || "Downloads",
         pinned: false,
       })

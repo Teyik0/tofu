@@ -8,13 +8,13 @@ import { eq } from "drizzle-orm";
 import { Cause, Context, Effect, Layer, Result, Scope } from "effect";
 import { ElysiaStatus } from "elysia";
 import { createLogger } from "evlog";
-import parseTorrent from "parse-torrent";
 
 import { watchedTorrentFiles } from "../../../../db/schema";
 import { Database } from "../../../lib/db";
 import { instance } from "../../../lib/instance";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { Destination } from "../../destinations/model";
+import { parseMetainfo } from "../helpers/metainfo";
 import { TorrentClient } from "../service";
 
 export class TorrentFolders extends Context.Service<TorrentFolders, Effect.Success<typeof make>>()(
@@ -254,7 +254,7 @@ const make = Effect.gen(function* () {
       return null;
     }
     const bytes = yield* Effect.tryPromise(() => Bun.file(path).bytes());
-    const parsed = yield* Effect.result(Effect.tryPromise(() => parseTorrent(bytes)));
+    const parsed = yield* Effect.result(Effect.tryPromise(() => parseMetainfo(bytes)));
     if (Result.isFailure(parsed)) {
       if (age < 60_000) {
         schedule(path, 2000);

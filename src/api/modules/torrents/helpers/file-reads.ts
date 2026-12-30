@@ -164,6 +164,7 @@ export function fileReads(
     if (range instanceof ElysiaStatus) {
       return range;
     }
+    entry.lastReadAt = Date.now();
     const { file, path, torrent } = range;
     const first = Math.floor((file.offset + start) / torrent.pieceLength);
     const last = Math.floor((file.offset + end) / torrent.pieceLength);
@@ -228,6 +229,7 @@ export function fileReads(
     if (readable instanceof ElysiaStatus) {
       return readable;
     }
+    entry.lastReadAt = Date.now();
     const { file, path } = readable;
     const { torrent } = entry;
     if (torrent?.ready) {
