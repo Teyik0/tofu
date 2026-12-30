@@ -285,14 +285,20 @@ function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
   detail.seeds = torrent.peers.filter((peer) => peer.progress === 1).length;
 }
 
+function waitsToSeed({ detail, queued, torrent }: Entry) {
+  if (queued) {
+    return detail.completedAt !== null;
+  }
+  return torrent?.waiting === true && torrent.ready && torrent.done;
+}
+
 export function summarizeTorrent(entry: Entry): TorrentDetail {
   const { torrent, detail } = entry;
   detail.awaitingVerification = entry.awaitingVerification === true;
   detail.missingPieceLayers = torrent?.missingPieceLayers === true;
   detail.sharedData = entry.readOnly === true;
   detail.status = entryStatus(entry);
-  detail.waitingToSeed =
-    detail.status === "queued" && torrent?.waiting === true && torrent.ready && torrent.done;
+  detail.waitingToSeed = detail.status === "queued" && waitsToSeed(entry);
   detail.downloadSpeed = torrent?.downloadSpeed ?? 0;
   detail.uploadSpeed = torrent?.uploadSpeed ?? 0;
   detail.peers = torrent?.numPeers ?? 0;
