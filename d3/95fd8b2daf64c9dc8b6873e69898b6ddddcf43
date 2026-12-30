@@ -1,0 +1,19 @@
+.gitattributes
+  s_1c16936042807f::t_b8c1ca9802a002 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d395fd8b2daf64c9dc8b6873e69898b6ddddcf43",
+  "prompts": {},
+  "sessions": {
+    "s_1c16936042807f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9ca38a5-f524-48eb-9fde-c8f012237424",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
