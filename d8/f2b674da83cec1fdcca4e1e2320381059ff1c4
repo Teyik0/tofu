@@ -1,0 +1,21 @@
+.github/workflows/verify.yml
+  s_f37e331b4d60b9::t_156149741e80e2 32,34,38,42-48
+tests/torrents/repair-probe.test.ts
+  s_f37e331b4d60b9::t_de13394d43bccc 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d8f2b674da83cec1fdcca4e1e2320381059ff1c4",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
