@@ -1,0 +1,23 @@
+tests/torrents/ownership-index.test.ts
+  s_54826580f867cf::t_d788b75e97ac51 8,32-34,52,56
+  s_54826580f867cf::t_dfd7208522d1fb 1-7,9-31,35-51,53-55,57-96
+  s_54826580f867cf::t_f134bac23357f2 97
+tests/helpers/servers/checked-ownership.ts
+  s_54826580f867cf::t_dfd7208522d1fb 2,12-13,24-29,62,108-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3fd2c2b759f264fd89c0dd290fbea5ac3ffd81a9",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
