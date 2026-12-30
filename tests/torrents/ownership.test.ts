@@ -211,6 +211,58 @@ test("a refused add creates no destination, and one folder is one destination", 
   );
 });
 
+test("a file is free as soon as its torrent moves, takes another name or leaves, and never before", async () => {
+  const first = await torrentFile("Film.mkv");
+  const second = await torrentFile("Film.mkv");
+  await using app = await application();
+  let server = await app.start();
+  const library = join(app.directory, "library");
+  const elsewhere = join(app.directory, "elsewhere");
+  await Bun.write(join(library, first.name), first.bytes);
+  await addPaused(server.client, first);
+  await addPaused(server.client, second);
+
+  const torrentOf = ({ id }: { id: string }) => server.client.torrents({ id });
+  async function locate(torrent: typeof first, folder: string) {
+    await Bun.write(join(folder, torrent.name), torrent.bytes);
+    success(await torrentOf(torrent).locate.post({ downloadPath: folder }));
+  }
+  async function expectRefused(torrent: typeof first, folder: string) {
+    expect((await torrentOf(torrent).locate.post({ downloadPath: folder })).error).toMatchObject(
+      claimedByAnotherTorrent,
+    );
+  }
+
+  await locate(first, library);
+  await expectRefused(second, library);
+  await locate(first, elsewhere);
+  await expectRefused(second, elsewhere);
+  await locate(second, library);
+  await expectRefused(first, library);
+
+  success(await torrentOf(second).rename.post({ name: "Renamed.mkv", path: second.name }));
+  await locate(first, library);
+  await rm(join(library, first.name));
+  expect(
+    (await torrentOf(second).rename.post({ name: first.name, path: "Renamed.mkv" })).error,
+  ).toMatchObject(claimedByAnotherTorrent);
+  await locate(first, library);
+
+  success(await torrentOf(first).delete({ deleteFiles: true }));
+  expect(await Bun.file(join(library, first.name)).exists()).toBe(false);
+  expect(await Bun.file(join(library, "Renamed.mkv")).bytes()).toEqual(
+    new Uint8Array(second.bytes),
+  );
+  success(await torrentOf(second).rename.post({ name: second.name, path: "Renamed.mkv" }));
+  await server.stop();
+  server = await app.start();
+  await addPaused(server.client, first);
+  await expectRefused(first, library);
+  success(await torrentOf(second).delete({ deleteFiles: true }));
+  expect(await Bun.file(join(library, second.name)).exists()).toBe(false);
+  await locate(first, library);
+}, 60_000);
+
 test("a torrent added again cannot take back a file that another torrent has claimed since", async () => {
   const first = await torrentFile("Kept.mkv");
   const second = await torrentFile("Kept.mkv");

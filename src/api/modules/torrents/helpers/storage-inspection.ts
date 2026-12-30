@@ -134,11 +134,11 @@ async function onlyInPartsFile(
 }
 
 function holdsData(
-  { torrent }: Entry,
+  { placed, torrent }: Entry,
   file: TorrentDetail["files"][number],
   before: StoredFileIdentity | undefined,
 ) {
-  const beingWritten = !before && torrent?.selecting === true;
+  const beingWritten = placed?.[file.index] === false || (!before && torrent?.selecting === true);
   return file.priority !== "skip" && !beingWritten && Boolean(file.downloaded || before);
 }
 
