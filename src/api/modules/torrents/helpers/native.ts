@@ -680,6 +680,7 @@ export class NativeTorrent extends EventEmitter {
   private verifiedPieces = -1;
   private wantedDone = -1n;
   private trackersDue = true;
+  private pendingSelections = 0;
 
   constructor(client: NativeClient, parsed: Metainfo, options: TorrentOptions) {
     super();
@@ -1253,12 +1254,51 @@ export class NativeTorrent extends EventEmitter {
     if (this.handle === null || this.destroyed || this.seeding || !this.admitted) {
       return;
     }
-    this.client.command("file priorities", this.applyPriorities(this.handle));
+    this.client.command("file priorities", this.selectFiles(this.handle));
+  }
+
+  get selecting() {
+    return this.pendingSelections > 0;
+  }
+
+  private async selectFiles(handle: number) {
+    const settled = await this.settlePriorities(handle);
+    if (settled.error === null && !this.selecting && this.current(handle)) {
+      this.emit("selected");
+    }
+    return settled;
+  }
+
+  private current(handle: number) {
+    return this.handle === handle && !this.destroyed && !this.client.destroyed;
+  }
+
+  private async settlePriorities(handle: number): Promise<{ error: SdkError | null }> {
+    using selection = new DisposableStack();
+    this.pendingSelections += 1;
+    selection.defer(() => {
+      this.pendingSelections -= 1;
+    });
+    const applied = await this.applyPriorities(handle);
+    if (applied.error) {
+      return applied;
+    }
+    while (this.current(handle)) {
+      // biome-ignore lint/performance/noAwaitInLoops: Each attempt asks whether the engine still moves data between its files.
+      const policy = await this.client.engine.file_policy(handle);
+      if (policy.error) {
+        return policy;
+      }
+      if (!(policy.data.pending || policy.data.applying)) {
+        return { error: policy.data.error };
+      }
+      await Bun.sleep(100);
+    }
+    return applied;
   }
 
   /** The engine applies one priority change at a time and refuses the next until it settles. */
   private async applyPriorities(handle: number) {
-    const deadline = Date.now() + 10_000;
     while (true) {
       // Read the current priorities on every attempt so a delayed change never overwrites a newer one.
       // biome-ignore lint/performance/noAwaitInLoops: Each attempt waits for the previous change to settle.
@@ -1267,12 +1307,7 @@ export class NativeTorrent extends EventEmitter {
         this.files.map((file) => this.priorities?.[file.index] ?? file.priority),
         { first_last: this.firstLast },
       );
-      if (
-        applied.error?.code !== "FilePolicyBusy" ||
-        this.handle !== handle ||
-        this.destroyed ||
-        Date.now() > deadline
-      ) {
+      if (applied.error?.code !== "FilePolicyBusy" || !this.current(handle)) {
         return applied;
       }
       await Bun.sleep(25);
