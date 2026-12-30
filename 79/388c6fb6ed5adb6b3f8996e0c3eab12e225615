@@ -1,0 +1,56 @@
+tests/torrents/hybrid.test.ts
+  s_54826580f867cf::t_c1034e0bc163d0 65,93
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_c1034e0bc163d0 1405
+CHANGELOG.md
+  s_54826580f867cf::t_df3558cca74d73 57
+src/api/modules/qbittorrent-import/helpers/storages.ts
+  s_54826580f867cf::t_5186856ddc4979 11,99
+  s_54826580f867cf::t_293c31ac31e01b 1-10,12-98,100-162
+tests/helpers/qbittorrent.ts
+  s_54826580f867cf::t_cf0c9475bb9cae 1-87
+src/api/modules/torrents/helpers/metainfo.ts
+  s_54826580f867cf::t_293c31ac31e01b 6-7,11,57-59
+src/api/modules/qbittorrent-import/plugin.ts
+  s_54826580f867cf::t_2a02be254ba5b7 1-13
+src/api/lib/services-layer.ts
+  s_54826580f867cf::t_495a5dc040160b 22,69
+src/api/modules/qbittorrent-import/index.ts
+  s_54826580f867cf::t_cf0c9475bb9cae 17
+  s_54826580f867cf::t_6c269b3097e085 1-16,18-19
+tests/library/qbittorrent-import.test.ts
+  s_54826580f867cf::t_612a763024c028 191-217
+  s_54826580f867cf::t_cf0c9475bb9cae 1-9,11-40,54-190
+  s_54826580f867cf::t_3b9d6ea2db1053 10,41-53
+src/api/modules/qbittorrent-import/service.ts
+  s_54826580f867cf::t_495a5dc040160b 60
+  s_54826580f867cf::t_660152ac1b1336 1-59,61-99
+src/api/lib/bencode.ts
+  s_54826580f867cf::t_293c31ac31e01b 1-125
+src/api/modules/qbittorrent-import/helpers/resume.ts
+  s_54826580f867cf::t_293c31ac31e01b 1-144
+src/api/modules/qbittorrent-import/model.ts
+  s_54826580f867cf::t_293c31ac31e01b 1-30
+src/api/index.ts
+  s_54826580f867cf::t_495a5dc040160b 29,66
+src/api/modules/qbittorrent-import/helpers/plan.ts
+  s_54826580f867cf::t_495a5dc040160b 56,114,116,124-126,130,135
+  s_54826580f867cf::t_cf0c9475bb9cae 94-95,166,176,179-186
+  s_54826580f867cf::t_512d021a1ec907 1-55,57-93,96-113,115,117-123,127-129,131-134,136-165,167-175,177-178,187-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "79388c6fb6ed5adb6b3f8996e0c3eab12e225615",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
