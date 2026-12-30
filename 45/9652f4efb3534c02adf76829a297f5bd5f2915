@@ -1,0 +1,61 @@
+src/components/torrent-library-views.tsx
+  s_54826580f867cf::t_bf5863967fe415 34,61,363,377,447,466-474,477-479
+  s_54826580f867cf::t_524a37ba1dbfa4 475-476,480-481
+  s_54826580f867cf::t_c63686629039e3 482-484
+src/api/modules/torrents/helpers/transfers.ts
+  s_54826580f867cf::t_e846db1ccd9be6 197
+src/components/format.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 111-119
+  s_54826580f867cf::t_f79005f1a8b5e3 120
+src/api/modules/torrents/services/zigtorrent.ts
+  s_54826580f867cf::t_c17649e8be29f1 21
+  s_54826580f867cf::t_524a37ba1dbfa4 7
+CHANGELOG.md
+  s_54826580f867cf::t_755d6805f6ce21 38
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_e846db1ccd9be6 118
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_e846db1ccd9be6 222
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_e846db1ccd9be6 40,196,224-225
+src/api/modules/torrents/helpers/projection.ts
+  s_54826580f867cf::t_e846db1ccd9be6 58
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 533-536,764,1182
+  s_54826580f867cf::t_c17649e8be29f1 119,241-242,509,513-514,518,524-527,557,576,734,763,767-775,914-916,1053,1180,1184,1489
+  s_54826580f867cf::t_e846db1ccd9be6 120-123,126,243,508,510-512,528-532,537-556,558-559,577,735,765,1183,1454-1482,1490,1498,1522-1525
+  s_54826580f867cf::t_8dc326bcd81e24 52,560,766,1483
+src/api/modules/torrents/helpers/queue.ts
+  s_54826580f867cf::t_e846db1ccd9be6 34,43,50
+  s_54826580f867cf::t_524a37ba1dbfa4 44
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_e846db1ccd9be6 514-518,557
+src/api/modules/torrents/helpers/types.ts
+  s_54826580f867cf::t_e846db1ccd9be6 108
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_e846db1ccd9be6 332
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 351
+src/api/modules/torrents/helpers/verification.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 66
+tests/lifecycle/large-library.test.ts
+  s_54826580f867cf::t_a3a692296ded52 1-141
+tests/helpers/completed-library.ts
+  s_54826580f867cf::t_a3a692296ded52 1-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "459652f4efb3534c02adf76829a297f5bd5f2915",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
