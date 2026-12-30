@@ -88,12 +88,14 @@ export const accessPlugin = new Elysia({
       },
     },
     playback: {
-      derive({ request }) {
-        const caller = callers.get(request);
-        if (caller?.kind === "anonymous") {
-          return problem(401, { detail: "Sign in to this server" });
+      derive({ access, request }) {
+        const caller = callers.has(request)
+          ? member(request, access)
+          : ({ kind: "in-process" } as const);
+        if (caller instanceof ElysiaStatus) {
+          return caller;
         }
-        return { caller: caller ?? ({ kind: "in-process" } as const) };
+        return { caller };
       },
     },
     session: (kind: SessionKind) => ({

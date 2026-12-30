@@ -103,7 +103,8 @@ export const accessRoutesPlugin = new Elysia({
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
       if (access.connected(request, origin)) {
         return problem(409, {
-          detail: "This browser is already connected. Sign out before using a transfer link",
+          detail:
+            "This browser is already connected. Open Tofu here, or use the link in another browser",
         });
       }
       const transferred = access.redeemSessionTransfer(body.secret, origin);
@@ -135,7 +136,8 @@ export const accessRoutesPlugin = new Elysia({
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
       if (access.connected(request, origin)) {
         return problem(409, {
-          detail: "This browser is already connected. Sign out before scanning a code",
+          detail:
+            "This browser is already connected. Open Tofu here, or scan the code with another browser",
         });
       }
       return devices.claimReconnection(body.secret, body.browserSecret, body.label, origin);
