@@ -663,9 +663,6 @@ export class NativeTorrent extends EventEmitter {
   private readonly signaling: string[];
   private readonly sourcePeers: string[];
   private readonly manualPeers = new Set<string>();
-  private readonly reservations = new Map<string, Promise<bigint | null>>();
-  /** Identifies a reservation by the release function handed to its reader. */
-  private readonly releases = new WeakMap<() => void, string>();
   private readonly trackerStates = new Map<string, string>();
   private priorities: number[] | undefined;
   private admitted = false;
@@ -1128,54 +1125,6 @@ export class NativeTorrent extends EventEmitter {
     }
   }
 
-  async flush(signal: AbortSignal, reservation: () => void) {
-    if (this.destroyed || this.client.destroyed || this.handle === null) {
-      throw new Error("The torrent storage is closed");
-    }
-    const { handle } = this;
-    const request = this.releases.get(reservation);
-    const token = request === undefined ? null : await this.reservations.get(request);
-    if (token === null || token === undefined) {
-      return;
-    }
-    const fence = await this.client.engine.request_read_fence(handle, token);
-    if (fence.error) {
-      // A complete seed has no pending writes; its released reservation needs no fence.
-      if (fence.error.code === "InvalidRange" || this.done) {
-        return;
-      }
-      throw engineError(fence.error);
-    }
-    await this.awaitFence(handle, fence.data.ticket, signal);
-  }
-
-  private async awaitFence(
-    handle: number,
-    ticket: Parameters<NativeClient["engine"]["read_fence"]>[1],
-    deadline: AbortSignal,
-  ) {
-    const { engine } = this.client;
-    while (true) {
-      if (deadline.aborted) {
-        throw deadline.reason instanceof Error
-          ? deadline.reason
-          : new Error("The torrent read was cancelled");
-      }
-      if (this.destroyed) {
-        throw new Error("The torrent storage is closed");
-      }
-      // biome-ignore lint/performance/noAwaitInLoops: Each fence is polled until the engine flushes it.
-      const state = await engine.read_fence(handle, ticket);
-      if (state.error || state.data.status === "failed" || state.data.status === "cancelled") {
-        throw engineError(state.error ?? state.data.error ?? "StreamNotReady");
-      }
-      if (state.data.status === "ready") {
-        return;
-      }
-      await Bun.sleep(25);
-    }
-  }
-
   private fail(error: Error) {
     if (this.destroyed || this.client.destroyed) {
       return;
@@ -1265,7 +1214,6 @@ export class NativeTorrent extends EventEmitter {
   }
 
   reserveRange(file: FileSnapshot, start: number, end: number) {
-    const request = crypto.randomUUID();
     if (this.handle === null || this.seeding) {
       return () => undefined;
     }
@@ -1292,11 +1240,12 @@ export class NativeTorrent extends EventEmitter {
       }
       return result.data.token;
     })();
-    this.reservations.set(request, reserved);
-    const release = () => {
-      if (!this.reservations.delete(request) || this.destroyed) {
+    let released = false;
+    return () => {
+      if (released || this.destroyed) {
         return;
       }
+      released = true;
       this.client.command(
         "release range",
         (async () => {
@@ -1305,8 +1254,6 @@ export class NativeTorrent extends EventEmitter {
         })(),
       );
     };
-    this.releases.set(release, request);
-    return release;
   }
 
   addPeer(address: string, _source?: string) {
