@@ -9,6 +9,7 @@ import type { seedingPreviewSchema } from "../model";
 import type { TorrentControls } from "./controls";
 import type { EngineContext, Entry } from "./entries";
 import { downloadComplete, summarizeTorrent } from "./entries";
+import { identityKey } from "./file-identity";
 import type { TorrentMoves } from "./moves";
 import type { SeedingGoal, SeedingSettings } from "./policy";
 import { seedingGoal, seedingStopReason } from "./policy";
@@ -69,8 +70,19 @@ export function seedingRules(
     return { destinations, detailOf, settings };
   }
 
-  function removable({ detail, paused, readOnly }: Entry) {
-    const blocked = readOnly || detail.error || detail.storageIssue;
+  function sharedFiles() {
+    const known = new Set<string>();
+    const shared = new Set<string>();
+    for (const { storageFiles } of state.entries.values()) {
+      for (const key of new Set(storageFiles.map(identityKey))) {
+        (known.has(key) ? shared : known).add(key);
+      }
+    }
+    return ({ storageFiles }: Entry) => storageFiles.some((file) => shared.has(identityKey(file)));
+  }
+
+  function removable({ detail, paused }: Entry) {
+    const blocked = detail.error || detail.storageIssue;
     return !blocked && (!paused || detail.seedLimitReached !== null);
   }
 
@@ -91,6 +103,7 @@ export function seedingRules(
     }
     const category = change.change === "category" ? change.id : null;
     const count = { listedElsewhere: 0, pause: 0, remove: 0 };
+    const shares = sharedFiles();
     for (const entry of state.entries.values()) {
       summarizeTorrent(entry);
       const detail = planned.detailOf(entry);
@@ -102,7 +115,7 @@ export function seedingRules(
         detail,
         seedingGoal(detail, planned.destinations, planned.settings),
       );
-      if (stop === null) {
+      if (stop === null || (stop === "remove" && shares(entry))) {
         continue;
       }
       count[stop] += 1;
@@ -199,7 +212,7 @@ export function seedingRules(
       .map(({ result }) => JSON.parse(result ?? "{}"));
   }
 
-  async function removeDue(entry: Entry) {
+  async function removeDue(entry: Entry, shares: ReturnType<typeof sharedFiles>) {
     const due = dueRemoval(entry);
     if (!due) {
       return null;
@@ -207,7 +220,7 @@ export function seedingRules(
     if (replacesAnother(entry.detail.id)) {
       return null;
     }
-    if (entry.readOnly || parts.controls.sharesFiles(entry)) {
+    if (shares(entry)) {
       entry.removalRetryAt = Date.now() + retryAfter;
       return null;
     }
@@ -235,12 +248,13 @@ export function seedingRules(
 
   async function sweep(entries: Entry[]) {
     const removals: LimitRemoval[] = [];
+    const shares = sharedFiles();
     for (const entry of entries) {
       if (state.closed || state.reuseTransition || state.destinationOperation) {
         break;
       }
-      // biome-ignore lint/performance/noAwaitInLoops: Each removal frees its files before the next one checks who holds them.
-      const removal = await removeDue(entry);
+      // biome-ignore lint/performance/noAwaitInLoops: The library can change during each removal, so the next one checks it again.
+      const removal = await removeDue(entry, shares);
       if (removal) {
         removals.push(removal);
       }

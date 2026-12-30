@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { link, realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import parseTorrent from "parse-torrent";
@@ -277,3 +277,34 @@ test("a torrent whose files another one uses, or that Sonarr added, stays in the
   expect(goal.action).toEqual({ from: "torrent", name: null, value: "pause" });
   expect(await rpc.torrents()).toHaveLength(1);
 });
+
+for (const restarted of [false, true]) {
+  test(`a torrent whose files a media library links leaves the list at its limit${restarted ? " after a restart" : ""}`, async () => {
+    await using app = await application();
+    let server = await app.start();
+    const { id, path } = await seed(server.client, app.downloadPath, "Episode.mkv");
+    const bytes = Buffer.from(await Bun.file(path).bytes());
+    const imported = join(app.directory, "Imported.mkv");
+    await link(path, imported);
+    if (restarted) {
+      await server.stop();
+      server = await app.start();
+      const { sharedData } = await waitFor(
+        async () => success(await server.client.torrents({ id }).get()),
+        (torrent) => torrent.status === "seeding",
+      );
+      expect(sharedData).toBe(true);
+    }
+    const seeding = { ...never, action: "remove" as const, minutes: 0 };
+    expect(
+      success(await server.client.seeding.preview.post({ change: "settings", seeding })),
+    ).toEqual({ listedElsewhere: 0, pause: 0, remove: 1 });
+    success(await server.client.settings.patch({ seeding }));
+    await removed(server.client, id);
+    expect(success(await server.client.seeding.removals.get()).map((item) => item.id)).toEqual([
+      id,
+    ]);
+    expect(bytes.equals(await Bun.file(path).bytes())).toBe(true);
+    expect(bytes.equals(await Bun.file(imported).bytes())).toBe(true);
+  });
+}

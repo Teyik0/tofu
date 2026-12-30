@@ -418,18 +418,6 @@ export function torrentControls(
     await removeEngineLeftovers(entry.detail);
   }
 
-  function sharesFiles(entry: Entry) {
-    const shared = storageReservations(new Set([entry]));
-    if (shared instanceof ElysiaStatus) {
-      return true;
-    }
-    const keysOf = sameFileKeys(shared);
-    return entry.detail.files.some(({ path }) => {
-      const key = storageKey(entry.detail.savePath, path);
-      return key instanceof ElysiaStatus || keysOf(key).some((held) => shared.has(held));
-    });
-  }
-
   /** Removes the entry and its record, retaining its file identities when data is kept. */
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
@@ -550,7 +538,6 @@ export function torrentControls(
     pause,
     reannounce,
     remove,
-    sharesFiles,
     replaceTrackers,
     resume,
     setFilePriority,
