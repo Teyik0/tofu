@@ -9,7 +9,13 @@ import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
-import { fileIdentity, sameIdentity, sameNumber, withCurrentNumber } from "./file-identity";
+import {
+  fileIdentity,
+  keepsNumber,
+  sameIdentity,
+  sameNumber,
+  withCurrentNumber,
+} from "./file-identity";
 import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
@@ -322,7 +328,7 @@ export function storageInspection(
     if (
       !previous ||
       sameIdentity(previous, root) ||
-      !sameNumber(withCurrentNumber(previous, root, entry.detail.savePath), root) ||
+      (keepsNumber(entry.detail.savePath, previous) && !sameNumber(previous, root)) ||
       !previous.canonicalPath ||
       previous.canonicalPath !== root.canonicalPath ||
       !entry.metadata ||

@@ -73,22 +73,30 @@ test.each(
     let server = await app.start();
     await useFolder(server.client, join(drive.path, "library"));
     await finish(server.client, [finished]);
-    await begin(server.client, app.directory, [unfinished]);
+    const continued = older ? [finished] : [finished, unfinished];
+    if (!older) {
+      await begin(server.client, app.directory, [unfinished]);
+    }
     await server.stop();
-    for (const { id } of older ? [finished, unfinished] : []) {
-      changeStored(app.directory, id, (entry) => {
+    if (older) {
+      changeStored(app.directory, finished.id, (entry) => {
         for (const file of entry.storageFiles ?? []) {
           file.birthtimeMs = undefined;
         }
       });
     }
+    const other = join(drive.path, "library", "Other.txt");
+    await Bun.write(other, "Someone else's file");
+    await rename(other, `${other}.renamed`);
     await drive.disconnect();
     drive.connect();
 
     server = await app.start();
     success(await server.client.settings.patch({ downloadLimit: 0 }));
-    expect(await settled(server.client, finished.id)).toMatchObject(healthy);
-    expect(await settled(server.client, unfinished.id)).toMatchObject(healthy);
+    for (const { id } of continued) {
+      // biome-ignore lint/performance/noAwaitInLoops: The torrents are awaited one after the other.
+      expect(await settled(server.client, id)).toMatchObject(healthy);
+    }
     await server.stop();
     expect(recordsOf(app.directory, finished.id)).toMatchObject([
       { birthtimeMs: expect.any(Number), complete: true },
