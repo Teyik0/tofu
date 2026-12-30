@@ -348,6 +348,7 @@ export function torrentAdd(
       operation: Promise.resolve(),
       paused: options.paused,
       readOnly: options.reuseRoot !== undefined,
+      requested: true,
       reuseOperationId: options.reuseOperationId,
       source: detail.magnet,
       storageClaimed: claimExisting || retained !== null,

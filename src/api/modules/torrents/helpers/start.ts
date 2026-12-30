@@ -8,6 +8,7 @@ import { createLogger } from "evlog";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
+import { exactLstatSync, fileIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { parseMetainfo } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
@@ -37,8 +38,7 @@ function currentFiles(entry: Entry) {
       Effect.try(() =>
         entry.detail.files.flatMap((file): StoredFileIdentity[] => {
           const path = storagePath(entry.detail.savePath, file.path);
-          const stored =
-            path instanceof ElysiaStatus ? undefined : lstatSync(path, { throwIfNoEntry: false });
+          const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
           if (path instanceof ElysiaStatus || !stored?.isFile()) {
             return [];
           }
@@ -46,8 +46,7 @@ function currentFiles(entry: Entry) {
           return [
             {
               complete: file.progress === 1,
-              dev: stored.dev,
-              ino: stored.ino,
+              ...fileIdentity(stored),
               mtimeMs: stored.mtimeMs,
               path: file.path,
               size: stored.size,
@@ -386,8 +385,7 @@ export function torrentStart(
         });
         identities.set(file.path, {
           complete: true,
-          dev: stored.dev,
-          ino: stored.ino,
+          ...fileIdentity(stored),
           mtimeMs: stored.mtimeMs,
           path: file.path,
           size: stored.size,
@@ -511,7 +509,11 @@ export function torrentStart(
   }
 
   /** Adds the entry to the native client; storage inspection happens before this call. */
-  async function attachTorrent(entry: Entry, client: NativeClient, checking: boolean) {
+  async function attachTorrent(
+    entry: Entry,
+    client: NativeClient,
+    { checking, inTurn }: { checking: boolean; inTurn: boolean },
+  ) {
     // Hard links mark shared data, which the native store must never write.
     const sharing = Effect.runSync(
       Effect.result(
@@ -550,6 +552,7 @@ export function torrentStart(
             client.add(parsed, {
               complete,
               filePaths: entry.filePaths,
+              inTurn,
               oldPartsFile,
               path: entry.detail.savePath,
               paused: checking || entry.paused,

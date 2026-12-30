@@ -4,13 +4,13 @@ import { Elysia, ElysiaStatus, problem } from "elysia";
 
 import { databasePlugin, services } from "../../lib/services-runtime";
 import { rank } from "./helpers/grants";
-import type { Caller } from "./service";
+import type { AccessService, Caller } from "./service";
 import { callers } from "./service";
 import { Access } from "./services/access";
 
 type Member = Exclude<Caller, { kind: "anonymous" }>;
 
-function member(request: Request) {
+function member(request: Request, access: AccessService) {
   const caller = callers.get(request);
   if (!caller) {
     return problem(403, { detail: "This endpoint is not available during server rendering" });
@@ -18,7 +18,10 @@ function member(request: Request) {
   if (caller.kind === "anonymous") {
     return problem(401, { detail: "Sign in to this server" });
   }
-  return caller;
+  if (caller.kind === "owner") {
+    return caller;
+  }
+  return access.current(caller) ?? problem(401, { detail: "Your access to this server ended" });
 }
 
 function atLeast(caller: Member, role: "management" | "administration") {
@@ -39,8 +42,8 @@ export const accessPlugin = new Elysia({
   .decorate(Context.get(services, Access))
   .macro({
     administration: {
-      derive({ request }) {
-        const caller = member(request);
+      derive({ access, request }) {
+        const caller = member(request, access);
         if (caller instanceof ElysiaStatus) {
           return caller;
         }
@@ -51,8 +54,8 @@ export const accessPlugin = new Elysia({
       },
     },
     management: {
-      derive({ request }) {
-        const caller = member(request);
+      derive({ access, request }) {
+        const caller = member(request, access);
         if (caller instanceof ElysiaStatus) {
           return caller;
         }
@@ -63,8 +66,8 @@ export const accessPlugin = new Elysia({
       },
     },
     owner: {
-      derive({ request }) {
-        const caller = member(request);
+      derive({ access, request }) {
+        const caller = member(request, access);
         if (caller instanceof ElysiaStatus) {
           return caller;
         }
@@ -75,8 +78,8 @@ export const accessPlugin = new Elysia({
       },
     },
     personal: {
-      derive({ request }) {
-        const caller = member(request);
+      derive({ access, request }) {
+        const caller = member(request, access);
         if (caller instanceof ElysiaStatus) {
           return caller;
         }

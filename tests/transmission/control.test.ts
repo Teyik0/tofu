@@ -345,3 +345,33 @@ test("plugin switches control sidebar entries and Transmission access", async ()
   const third = await app.start();
   expect(await enabledPlugins(third.client)).toEqual(["anilist"]);
 });
+
+test("a stored Transmission password is not used for another address", async () => {
+  using transmission = transmissionServer({ password: "secret", username: "tofu" });
+  using other = transmissionServer({ password: "secret", username: "tofu" });
+  await using app = await application();
+  const { client } = await app.start();
+  success(await client.plugins({ id: "transmission" }).put({ enabled: true }));
+  const settings = {
+    name: "Remote daemon",
+    origin: transmission.url,
+    rpcPath: "/transmission/rpc",
+    username: "tofu",
+  };
+  const { id } = success(
+    await client.transmission.servers.post({ ...settings, password: "secret" }),
+  );
+  const server = client.transmission.servers({ id });
+
+  success(await server.put({ ...settings, name: "Renamed", origin: `${transmission.url}/` }));
+  success(await server.state.get());
+
+  expect((await server.put({ ...settings, origin: other.url })).status).toBe(400);
+  expect((await server.put({ ...settings, rpcPath: "/other/rpc" })).status).toBe(400);
+  success(await server.state.get());
+  expect(other.calls).toHaveLength(0);
+
+  success(await server.put({ ...settings, origin: other.url, password: "secret" }));
+  success(await server.state.get());
+  expect(other.calls).not.toHaveLength(0);
+});

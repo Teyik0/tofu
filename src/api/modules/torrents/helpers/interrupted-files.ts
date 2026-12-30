@@ -1,12 +1,11 @@
-import type { Stats } from "node:fs";
-import { link, lstat, mkdir, rm } from "node:fs/promises";
+import { link, mkdir, rm } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 
 import { Effect } from "effect";
 
+import { exactLstat, sameIdentity, sameNumber } from "./file-identity";
+import type { FileIdentity } from "./file-identity";
 import { missingPath } from "./storage-paths";
-
-type FileIdentity = Pick<Stats, "dev" | "ino">;
 
 export interface JournaledFile extends FileIdentity {
   mtimeMs: number;
@@ -42,14 +41,14 @@ const keptCopy = (staged: string) => `${basename(dirname(staged))} (file ${basen
 
 async function identity(path: string) {
   return await Effect.runPromise(
-    Effect.tryPromise({ catch: (cause) => cause, try: () => lstat(path) }).pipe(
+    Effect.tryPromise({ catch: (cause) => cause, try: () => exactLstat(path) }).pipe(
       Effect.catchIf(missingPath, () => Effect.succeed(null)),
     ),
   );
 }
 
 function sameFile(first: FileIdentity | null, second: FileIdentity | null) {
-  return first !== null && second !== null && first.dev === second.dev && first.ino === second.ino;
+  return first !== null && second !== null && sameIdentity(first, second);
 }
 
 async function observe(file: JournaledFile) {
@@ -57,7 +56,10 @@ async function observe(file: JournaledFile) {
     [file.source, file.staged, file.target].map((path) => identity(path)),
   );
   const unchanged =
-    source?.ino === file.ino && source.size === file.size && source.mtimeMs === file.mtimeMs;
+    !!source &&
+    sameNumber(source, file) &&
+    source.size === file.size &&
+    source.mtimeMs === file.mtimeMs;
   return { source: source ?? null, staged: staged ?? null, target: target ?? null, unchanged };
 }
 

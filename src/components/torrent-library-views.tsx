@@ -31,6 +31,7 @@ import {
   repairLabel,
   speed,
   torrentStatusLabel,
+  waitingToSeedReason,
 } from "./format";
 import { Icon } from "./icon";
 import { OptionSelect } from "./option-select";
@@ -371,7 +372,10 @@ export function TorrentLibraryList({ model }: { model: ReturnType<typeof useTorr
                       </span>
                     </span>
                     <span className="text-muted-foreground mt-[3px] flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] whitespace-nowrap">
-                      <span className="max-w-[45%] shrink-0 truncate font-semibold text-(--status)">
+                      <span
+                        className="max-w-[45%] shrink-0 truncate font-semibold text-(--status)"
+                        title={torrent.waitingToSeed ? waitingToSeedReason : undefined}
+                      >
                         {torrentStatusLabel(torrent)}
                       </span>
                       {activeDestination === null ? (
@@ -443,7 +447,7 @@ export function TorrentLibraryList({ model }: { model: ReturnType<typeof useTorr
                   ) : torrent.status === "checking" ? (
                     <small>Verifying…</small>
                   ) : torrent.status === "queued" ? (
-                    <small>Queued</small>
+                    <small>{torrentStatusLabel(torrent)}</small>
                   ) : torrent.status === "moving" ? (
                     <small>Moving…</small>
                   ) : (
@@ -763,6 +767,7 @@ export function TorrentLibraryTree({ model }: { model: ReturnType<typeof useTorr
                               progress={torrent.progress}
                               size={20}
                               status={torrent.status}
+                              title={torrent.waitingToSeed ? waitingToSeedReason : undefined}
                             />
                             <span className="text-muted-foreground w-[76px] shrink-0 text-right font-mono text-[11.5px] whitespace-nowrap tabular-nums @max-[420px]/library:hidden">
                               {bytes(torrent.length)}

@@ -55,6 +55,7 @@ export function libraryTorrent(torrent: TorrentSummary) {
     uploaded: torrent.uploaded,
     uploadLimit: torrent.uploadLimit,
     uploadSpeed: torrent.uploadSpeed,
+    waitingToSeed: torrent.waitingToSeed === true,
   };
 }
 

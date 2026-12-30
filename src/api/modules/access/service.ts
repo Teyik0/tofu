@@ -693,6 +693,14 @@ const make = Effect.gen(function* () {
     serviceSessionReaders.delete(caller.session.id);
     return { signedOut: true as const };
   }
+  function serviceCurrent(caller: Extract<Caller, { kind: "device" }>) {
+    const device = db
+      .select()
+      .from(authorizedDevices)
+      .where(and(eq(authorizedDevices.id, caller.device.id), isNull(authorizedDevices.revokedAt)))
+      .get();
+    return device ? { ...caller, device } : null;
+  }
   function serviceRevoke(id: string) {
     const now = Date.now();
     db.transaction((tx) => {
@@ -793,6 +801,7 @@ const make = Effect.gen(function* () {
     closed: serviceClosed,
     createSessionTransfer: serviceCreateSessionTransfer,
     createWindowSession: serviceCreateWindowSession,
+    current: serviceCurrent,
     descriptor: serviceDescriptor,
     deviceSignal: serviceDeviceSignal,
     disconnectRemoteReaders: serviceDisconnectRemoteReaders,

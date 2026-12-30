@@ -1,0 +1,57 @@
+import type { BigIntStats, Stats } from "node:fs";
+import { lstatSync } from "node:fs";
+import { lstat, stat } from "node:fs/promises";
+
+export interface FileNumber {
+  exactIno?: string;
+  ino: number;
+}
+
+export interface FileIdentity extends FileNumber {
+  dev: number;
+}
+
+export type ExactStats = Stats & { exactIno?: string };
+
+const rounded = ({ ino }: FileNumber) => !Number.isSafeInteger(ino);
+
+const withNumber = (stats: Stats, { ino }: BigIntStats): ExactStats =>
+  Object.assign(stats, { exactIno: String(ino) });
+
+export function exactStats(stats: Stats, read: () => BigIntStats): ExactStats {
+  return rounded(stats) ? withNumber(stats, read()) : stats;
+}
+
+export function exactLstatSync(path: string): ExactStats | undefined {
+  const stats = lstatSync(path, { throwIfNoEntry: false });
+  return stats && exactStats(stats, () => lstatSync(path, { bigint: true }));
+}
+
+export async function exactLstat(path: string): Promise<ExactStats> {
+  const stats = await lstat(path);
+  return rounded(stats) ? withNumber(stats, await lstat(path, { bigint: true })) : stats;
+}
+
+export async function exactStat(path: string): Promise<ExactStats> {
+  const stats = await stat(path);
+  return rounded(stats) ? withNumber(stats, await stat(path, { bigint: true })) : stats;
+}
+
+export function fileIdentity({ dev, exactIno, ino }: FileIdentity): FileIdentity {
+  return exactIno === undefined ? { dev, ino } : { dev, exactIno, ino };
+}
+
+const exactNumber = (file: FileNumber) =>
+  file.exactIno ?? (rounded(file) ? undefined : String(file.ino));
+
+export function sameNumber(one: FileNumber, other: FileNumber) {
+  if (one.ino !== other.ino) {
+    return false;
+  }
+  const [first, second] = [exactNumber(one), exactNumber(other)];
+  return !(first && second) || first === second;
+}
+
+export function sameIdentity(one: FileIdentity, other: FileIdentity) {
+  return one.dev === other.dev && sameNumber(one, other);
+}

@@ -63,6 +63,7 @@ export function torrentVerification(
     }
     const operation = serial(entry, action);
     entry.verifying = true;
+    entry.requested = true;
     cancelRanges(entry.detail.id);
     using verification = new DisposableStack();
     verification.defer(() => {
