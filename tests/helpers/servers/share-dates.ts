@@ -1,7 +1,7 @@
 import { mock } from "bun:test";
 import * as files from "node:fs/promises";
 
-const { lstat, open, utimes } = files;
+const { lstat, open, statfs, utimes } = files;
 const datedByShare = new Set<string>();
 const seen = new Set<string>();
 
@@ -23,6 +23,9 @@ mock.module("node:fs/promises", () => ({
       setTimeout(() => void dateByShare(path), 3000);
     }
     return stored;
+  },
+  async statfs(...args: Parameters<typeof statfs>) {
+    return { ...(await statfs(...args)), type: 0xfe_53_4d_42n };
   },
   async open(...args: Parameters<typeof open>) {
     const file = await open(...args);

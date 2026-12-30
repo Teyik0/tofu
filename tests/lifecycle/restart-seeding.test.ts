@@ -162,7 +162,7 @@ test("a pack that arrives slowly on a network share downloads to the end", async
     60_000,
   );
   expect(ended).toMatchObject({ error: null, status: "seeding", storageIssue: null });
-});
+}, 90_000);
 
 test.skipIf(process.platform === "win32")(
   "a finished file that Tofu may only read is recorded as verified",

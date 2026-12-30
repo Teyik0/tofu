@@ -17,7 +17,8 @@ import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import {
   flushedFile,
-  reopenedDate,
+  onNetworkShare,
+  shareDate,
   storageFailure,
   storageFileChanged,
   storageRoot,
@@ -77,11 +78,11 @@ async function onlyInPartsFile(
 async function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
-  { before, path }: { before: StoredFileIdentity | undefined; path: string },
+  { before, path, readOnly }: { before?: StoredFileIdentity; path: string; readOnly?: boolean },
 ): Promise<StoredFileIdentity> {
   const verified = before?.verified === true && recordedFile(before, path);
   const finished = file.progress === 1 && !before?.complete;
-  const flushedAt = finished && (await flushedFile(path)) ? await reopenedDate(path) : null;
+  const flushedAt = finished && !readOnly ? await shareDate(path) : null;
   return {
     complete: file.progress === 1,
     ...fileIdentity(stored),
@@ -128,7 +129,9 @@ export function storageInspection(
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
-      observed.push(await observedIdentity(file, stored, { before, path }));
+      observed.push(
+        await observedIdentity(file, stored, { before, path, readOnly: entry.readOnly }),
+      );
     }
     await recordFileIssues(entry, { missing, modified, observed });
   }
@@ -452,6 +455,33 @@ export function storageInspection(
     );
   }
 
+  async function flushFinishedFiles(entry: Entry) {
+    const { detail, readOnly, storageFiles } = entry;
+    const dated = new Set(storageFiles.filter(({ complete }) => complete).map(({ path }) => path));
+    const settled = detail.files.every(
+      ({ path, priority }) => priority === "skip" || dated.has(path),
+    );
+    if (settled || readOnly || detail.storageIssue || !(await onNetworkShare(detail.savePath))) {
+      return;
+    }
+    const nextFinished = () => {
+      if (entry.torrent?.ready) {
+        refreshFiles(entry, entry.torrent);
+      }
+      return entry.detail.files.find(
+        ({ path, priority, progress }) => progress === 1 && priority !== "skip" && !dated.has(path),
+      );
+    };
+    for (let file = nextFinished(); file; file = nextFinished()) {
+      dated.add(file.path);
+      const path = storagePath(detail.savePath, file.path);
+      if (!(path instanceof ElysiaStatus)) {
+        // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+        await flushedFile(path);
+      }
+    }
+  }
+
   async function checkStorage() {
     for (const entry of state.entries.values()) {
       if (state.closed) {
@@ -462,7 +492,8 @@ export function storageInspection(
       }
       // Serialize filesystem checks with pause, removal, and other lifecycle operations.
       // Each torrent's failure is reported here so the sweep continues with the next torrent.
-      // biome-ignore lint/performance/noAwaitInLoops: Each filesystem check shares the torrent operation queue.
+      // biome-ignore lint/performance/noAwaitInLoops: A slow flush must not hold the torrent operation queue.
+      await flushFinishedFiles(entry);
       const inspected = await Effect.runPromise(
         Effect.result(
           Effect.tryPromise({

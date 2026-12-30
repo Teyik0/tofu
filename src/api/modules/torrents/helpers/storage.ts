@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, open, realpath } from "node:fs/promises";
+import { access, open, realpath, statfs } from "node:fs/promises";
 
 import { Effect, Result } from "effect";
 import { HTTPError } from "elysia";
@@ -66,6 +66,20 @@ export async function reopenedDate(path: string) {
     ),
   );
   return Result.isSuccess(stats) ? stats.success.mtimeMs : null;
+}
+
+const smbVolumes = new Set([0xff_53_4d_42n, 0xfe_53_4d_42n]);
+
+export async function onNetworkShare(path: string) {
+  const volume = await Effect.runPromise(
+    Effect.result(Effect.tryPromise(() => statfs(path, { bigint: true }))),
+  );
+  return Result.isSuccess(volume) && smbVolumes.has(volume.success.type);
+}
+
+export async function shareDate(path: string) {
+  const dated = (await onNetworkShare(path)) && (await flushedFile(path));
+  return dated ? await reopenedDate(path) : null;
 }
 
 export function verifiedFileBytes(torrent: Torrent, file: Torrent["files"][number]) {
