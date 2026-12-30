@@ -362,6 +362,10 @@ export async function openTorrentEngine(
       return;
     }
     state.closed = true;
+    await Promise.race([
+      Promise.all([...state.entries.values()].map(({ recording }) => recording)),
+      Bun.sleep(2000),
+    ]);
     state.closing.resolve();
     if (state.reuseTransition) {
       state.reuseTransition.controller.abort();

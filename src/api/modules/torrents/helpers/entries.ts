@@ -38,6 +38,7 @@ export interface Entry {
   provenBytes?: (number | null)[];
   queued?: boolean;
   readOnly?: boolean;
+  recording?: Promise<void>;
   requested?: boolean;
   reuseOperationId?: string;
   source: string;

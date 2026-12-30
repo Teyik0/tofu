@@ -98,6 +98,19 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     return result;
   }
 
+  async function recordingProblem(entries: Entry[]) {
+    const recorded = await Promise.race([
+      Promise.all(entries.map(({ recording }) => recording)),
+      state.closing.promise,
+      Bun.sleep(60_000),
+    ]);
+    if (!recorded) {
+      return problem(409, {
+        detail: "The downloaded files are still being written to their drive. Try again later.",
+      });
+    }
+  }
+
   function heldProblem({ detail }: Entry) {
     return problem(409, {
       detail: `An interrupted file operation is not finished for this torrent. ${detail.error}`,
@@ -264,6 +277,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     cancelRanges,
     heldProblem,
     markStorageIssue,
+    recordingProblem,
     selectFiles,
     serial,
     settleJournal,

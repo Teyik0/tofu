@@ -111,7 +111,7 @@ export function torrentMoves(
   const { startAdmitted } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
-  const { cancelRanges, serial, settleJournal, stop } = parts.transfers;
+  const { cancelRanges, recordingProblem, serial, settleJournal, stop } = parts.transfers;
 
   async function prepareDestination(path: string) {
     const bound = [...state.entries.values()].filter(
@@ -916,11 +916,15 @@ export function torrentMoves(
         (options !== undefined || entry.detail.destinationId === id) &&
         (options?.rename !== undefined || resolvePath(entry.detail.savePath) !== downloadPath),
     );
-    const invalid = validateMove(entries);
+    state.movingDestinations.add(id);
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() => {
+      state.movingDestinations.delete(id);
+    });
+    const invalid = (await recordingProblem(entries)) ?? validateMove(entries);
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }
-    state.movingDestinations.add(id);
     for (const entry of entries) {
       entry.moving = true;
       cancelRanges(entry.detail.id);
@@ -934,12 +938,8 @@ export function torrentMoves(
       staging: null,
     };
     const rollback = rollbackPoint(entries, id);
-    await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await diskSpace();
-    });
-    cleanup.defer(() => {
-      state.movingDestinations.delete(id);
     });
     cleanup.defer(async () => {
       for (const entry of entries) {
