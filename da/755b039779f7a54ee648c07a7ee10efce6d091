@@ -27,6 +27,7 @@ src/api/modules/torrents/helpers/types.ts
   s_f37e331b4d60b9::t_b6733c1d2b1821 99
 src/api/modules/torrents/helpers/entries.ts
   s_f37e331b4d60b9::t_b6733c1d2b1821 232-266,271-273,275,290-291,293-297
+  s_f37e331b4d60b9::t_1b6af008b5ce6b 292
 src/api/modules/torrents/helpers/storage-inspection.ts
   s_f37e331b4d60b9::t_d1fa0894751352 241-242
   s_f37e331b4d60b9::t_b6733c1d2b1821 10,367
