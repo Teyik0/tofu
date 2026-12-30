@@ -32,16 +32,17 @@ jobs:
           bun-version: 1.5.0
       - run: |
           for tree in next pr86; do
-            (cd $tree && bun install --frozen-lockfile && bun run setup && bun run codegen && mkdir -p proof && cp ../tools/proof/stream-race.ts proof/)
+            (cd $tree && bun install --frozen-lockfile && bun run setup && bun run codegen && mkdir -p proof && cp ../tools/proof/stream-race.ts proof/ && bun ../tools/proof/log-reservations.ts)
           done
       - run: |
-          for turn in 1 2 3 4; do
+          for tree in next pr86; do
+            (cd $tree && bun proof/stream-race.ts late 0.7 $tree)
+          done
+          for turn in 1 2 3; do
             for tree in next pr86; do
-              (cd $tree && BUN_TEST_WORKER_ID=1 bun proof/stream-race.ts exact 5 $tree > ../exact.log 2>&1 &
-               cd $tree && BUN_TEST_WORKER_ID=2 bun proof/stream-race.ts probe 5 $tree > ../probe.log 2>&1; wait)
-              sleep 20
-              echo "== turn $turn $tree"
-              tail -n 60 exact.log
-              tail -n 60 probe.log
+              load=()
+              for n in 1 2 3 4; do bun -e 'const end = Date.now() + 245_000; while (Date.now() < end) Math.sqrt(Math.random());' & load+=($!); done
+              (cd $tree && BUN_TEST_WORKER_ID=1 bun proof/stream-race.ts exact 4 $tree)
+              wait "${load[@]}" || true
             done
           done
