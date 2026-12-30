@@ -36,7 +36,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - runner: windows-2025
+            shard: 1/2
+          - runner: windows-2025
+            shard: 2/2
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
@@ -75,4 +80,6 @@ jobs:
 
       # Integration tests spawn real servers; limit contention on Windows runners, where process
       # startup and file I/O run about twice as slowly, so the default test budget doubles there.
-      - run: bun run test ${{ runner.os == 'Windows' && '--parallel=2 --timeout 60000' || '' }}
+      # The whole suite takes close to an hour on Windows, so two jobs each run half of its files.
+      # A failure must not hide the tests after it, so CI does not stop at the first one.
+      - run: bun run test --bail=1000 ${{ runner.os == 'Windows' && format('--parallel=2 --timeout 60000 --shard={0}', matrix.shard) || '' }}
