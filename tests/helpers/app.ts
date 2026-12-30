@@ -65,6 +65,7 @@ export async function application(options?: {
     downloadPath,
     async start(listen?: {
       desktop?: boolean;
+      env?: Record<string, string>;
       port?: number;
       onMessage?: (message: unknown) => void;
     }) {
@@ -92,6 +93,7 @@ export async function application(options?: {
             TOFU_TEST_DESKTOP: listen?.desktop ? "1" : undefined,
             TOFU_TEST_PROVIDER: options?.provider,
             TOFU_TEST_SHUTDOWN: process.platform === "win32" ? shutdownPath : undefined,
+            ...listen?.env,
           },
           ipc: listen?.onMessage,
           stderr: "pipe",

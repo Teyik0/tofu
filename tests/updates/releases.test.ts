@@ -6,6 +6,7 @@ import { version } from "../../package.json";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
+import { container, containerServer, pairWith } from "../helpers/container";
 import { waitFor } from "../helpers/poll";
 import { updatesProvider } from "../helpers/updates-provider";
 
@@ -47,11 +48,10 @@ test("update checks publish releases, download installers and reject untrusted r
 
 test("a container finds a new version by itself without offering an installer", async () => {
   await using upstream = updatesProvider();
-  await using app = await application({
-    entry: "tests/helpers/servers/container-server.ts",
-    provider: upstream.url,
-  });
-  const { client } = await app.start();
+  await using app = await application({ entry: containerServer, provider: upstream.url });
+  const tofu = container(app);
+  const { url } = await tofu.start();
+  const { client } = await pairWith(url, await tofu.nextCode(1));
 
   const found = await waitFor(
     async () => success(await client.updates.get()),
