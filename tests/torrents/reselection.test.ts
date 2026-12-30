@@ -10,6 +10,7 @@ import { seededSeason } from "../helpers/season";
 import { ownedFiles } from "../helpers/storage";
 
 const size = 1024 * 1024;
+const preparing = "This file is still being prepared. Try again in a moment.";
 const heldServer = "tests/helpers/servers/held-selection-server.ts";
 
 async function finishedDownload(seed: Awaited<ReturnType<typeof application>>, fill: number) {
@@ -28,11 +29,17 @@ async function finishedDownload(seed: Awaited<ReturnType<typeof application>>, f
   const modified = () => lstatSync(path).mtimeMs;
   const prioritize = async (priority: "normal" | "skip", index = "0") =>
     success(await torrent().files({ index }).put({ priority }));
-  const play = async () => {
-    const { status } = await torrent()
+  const stream = async () =>
+    await torrent()
       .files({ index: "0" })
       .stream({ name: "Episode 1.mkv" })
       .get({ headers: { range: "bytes=0-1023" } });
+  const play = async () => (await stream()).status;
+  const playPrepared = async () => {
+    const { status } = await waitFor(
+      stream,
+      ({ error }) => !JSON.stringify(error?.value ?? null).includes(preparing),
+    );
     return status;
   };
   const settled = async () =>
@@ -56,6 +63,7 @@ async function finishedDownload(seed: Awaited<ReturnType<typeof application>>, f
     modified,
     path,
     play,
+    playPrepared,
     prioritize,
     records,
     release: async () => await rm(held, { force: true }),
@@ -102,8 +110,8 @@ test.each([
     if (!paused) {
       await waitFor(download.modified, (time) => time !== before);
     }
-    await download.settled();
-    expect(await download.play()).toBe(206);
+    expect(await download.settled()).toMatchObject({ error: null, status: "seeding" });
+    expect(await download.playPrepared()).toBe(206);
     expect(await download.settled()).toMatchObject({ error: null, status: "seeding" });
     await waitFor(download.records, (files) => files.length === 1);
     await download.stop();
