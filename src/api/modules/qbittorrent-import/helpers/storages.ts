@@ -9,9 +9,13 @@ import { instance } from "../../../lib/instance";
 import type { ClientRecord, ResumeSource } from "./resume";
 import { folderClient } from "./resume";
 
+export interface StoredTorrent {
+  id: string;
+  read: Effect.Effect<ResumeSource, unknown>;
+}
+
 const resumeFile = /^(?<id>[\da-f]{40})\.fastresume$/iu;
 const torrentId = /^[\da-f]{40}$/iu;
-const filesReadAtOnce = 32;
 const privateCopies = join(instance.dataDir, "qbittorrent-import");
 
 export const removePrivateCopies = Effect.promise(() =>
@@ -66,31 +70,35 @@ function rowSource(value: unknown): ResumeSource {
     resume: row.libtorrent_resume_data,
   };
 }
-const readDatabase = Effect.fn("QbittorrentImport.readDatabase")(function* (path: string) {
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const directory = yield* Effect.acquireRelease(
-        Effect.tryPromise(async () => {
-          await mkdir(privateCopies, { mode: 0o700, recursive: true });
-          return await mkdtemp(join(privateCopies, "read-"));
-        }),
-        (created) => Effect.promise(() => rm(created, { force: true, recursive: true })),
-      );
-      const copy = join(directory, "torrents.db");
-      yield* Effect.tryPromise(() => privateCopy(path, copy));
-      if (yield* Effect.promise(() => Bun.file(`${path}-wal`).exists())) {
-        yield* Effect.tryPromise(() => privateCopy(`${path}-wal`, `${copy}-wal`));
-      }
-      const db = yield* Effect.acquireRelease(
-        Effect.try(() => new Database(copy)),
-        (opened) => Effect.sync(() => opened.close()),
-      );
-      const rows = yield* Effect.try(() =>
-        db.query("SELECT * FROM torrents ORDER BY queue_position").all(),
-      );
-      return rows.map((row) => Effect.runSync(Effect.result(Effect.try(() => rowSource(row)))));
+const openDatabase = Effect.fn("QbittorrentImport.openDatabase")(function* (path: string) {
+  const directory = yield* Effect.acquireRelease(
+    Effect.tryPromise(async () => {
+      await mkdir(privateCopies, { mode: 0o700, recursive: true });
+      return await mkdtemp(join(privateCopies, "read-"));
     }),
+    (created) => Effect.promise(() => rm(created, { force: true, recursive: true })),
   );
+  const copy = join(directory, "torrents.db");
+  yield* Effect.tryPromise(() => privateCopy(path, copy));
+  if (yield* Effect.promise(() => Bun.file(`${path}-wal`).exists())) {
+    yield* Effect.tryPromise(() => privateCopy(`${path}-wal`, `${copy}-wal`));
+  }
+  const db = yield* Effect.acquireRelease(
+    Effect.try(() => new Database(copy)),
+    (opened) => Effect.sync(() => opened.close()),
+  );
+  const rows = yield* Effect.try(() =>
+    db
+      .query<{ id: number; torrent_id: string }, []>(
+        "SELECT id, CAST(torrent_id AS TEXT) AS torrent_id FROM torrents ORDER BY queue_position",
+      )
+      .all(),
+  );
+  const row = db.query("SELECT * FROM torrents WHERE id = ?");
+  return rows.map(({ id, torrent_id }): StoredTorrent => ({
+    id: torrent_id.toLowerCase(),
+    read: Effect.try(() => rowSource(row.get(id))),
+  }));
 });
 
 async function optionalBytes(path: string) {
@@ -98,7 +106,7 @@ async function optionalBytes(path: string) {
   return (await file.exists()) ? await file.bytes() : null;
 }
 
-const readFolder = Effect.fn("QbittorrentImport.readFolder")(function* (
+const openFolder = Effect.fn("QbittorrentImport.openFolder")(function* (
   folder: string,
   names: string[],
 ) {
@@ -108,7 +116,7 @@ const readFolder = Effect.fn("QbittorrentImport.readFolder")(function* (
     .split("\n")
     .map((line) => line.trim().toLowerCase());
   const positions = new Map(lines.map((id, position) => [id, position]));
-  const found = names
+  return names
     .flatMap((name) => {
       const id = resumeFile.exec(name)?.groups?.id;
       return id ? [{ id: id.toLowerCase(), stem: id }] : [];
@@ -117,22 +125,19 @@ const readFolder = Effect.fn("QbittorrentImport.readFolder")(function* (
       (first, second) =>
         (positions.get(first.id) ?? lines.length) - (positions.get(second.id) ?? lines.length) ||
         first.id.localeCompare(second.id),
-    );
-  return yield* Effect.forEach(
-    found,
-    ({ id, stem }) =>
-      Effect.result(
-        Effect.tryPromise(async (): Promise<ResumeSource> => {
-          const [resume, metadata] = await Promise.all([
-            Bun.file(join(folder, `${stem}.fastresume`)).bytes(),
-            optionalBytes(join(folder, `${stem}.torrent`)),
-          ]);
-          return { client: folderClient, id, metadata, resume };
-        }),
-      ),
-    { concurrency: filesReadAtOnce },
-  );
+    )
+    .map(({ id, stem }): StoredTorrent => ({
+      id,
+      read: Effect.tryPromise(async () => {
+        const [resume, metadata] = await Promise.all([
+          Bun.file(join(folder, `${stem}.fastresume`)).bytes(),
+          optionalBytes(join(folder, `${stem}.torrent`)),
+        ]);
+        return { client: folderClient, id, metadata, resume };
+      }),
+    }));
 });
+
 function usualFolders() {
   const home = homedir();
   if (process.platform === "win32") {
@@ -154,21 +159,21 @@ async function listed(folder: string) {
   const names = await Effect.runPromise(Effect.result(Effect.tryPromise(() => readdir(folder))));
   return Result.isSuccess(names) ? names.success : [];
 }
-export const readStorage = Effect.fn("QbittorrentImport.readStorage")(function* (
+export const openStorage = Effect.fn("QbittorrentImport.openStorage")(function* (
   chosen: string | undefined,
 ) {
   const roots = chosen === undefined ? usualFolders() : [chosen];
   for (const folder of roots.flatMap((root) => nestedFolders.map((nested) => join(root, nested)))) {
     const names = yield* Effect.promise(() => listed(folder));
     if (names.includes("torrents.db")) {
-      const sources = yield* readDatabase(join(folder, "torrents.db"));
-      return { folder, sources, storage: "database" as const };
+      const torrents = yield* openDatabase(join(folder, "torrents.db"));
+      return { folder, storage: "database" as const, torrents };
     }
     for (const backup of [folder, join(folder, "BT_backup")]) {
       const files = backup === folder ? names : yield* Effect.promise(() => listed(backup));
       if (files.some((name) => resumeFile.test(name))) {
-        const sources = yield* readFolder(backup, files);
-        return { folder: backup, sources, storage: "folder" as const };
+        const torrents = yield* openFolder(backup, files);
+        return { folder: backup, storage: "folder" as const, torrents };
       }
     }
   }

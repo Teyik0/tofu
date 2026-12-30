@@ -1,5 +1,5 @@
 import type { Stats } from "node:fs";
-import { lstat } from "node:fs/promises";
+import { lstat, stat } from "node:fs/promises";
 import { isAbsolute, posix } from "node:path";
 
 import { Effect, Result } from "effect";
@@ -7,7 +7,7 @@ import { ElysiaStatus } from "elysia";
 
 import type { Metainfo } from "../../torrents/helpers/metainfo";
 import { hasPadding, invalidMetainfo, parseMetainfo } from "../../torrents/helpers/metainfo";
-import { storagePath } from "../../torrents/helpers/storage-paths";
+import { foldedPath, storagePath } from "../../torrents/helpers/storage-paths";
 import type { ImportPreviewTorrent, QbittorrentImportInput } from "../model";
 import type { ResumedTorrent } from "./resume";
 import { everyPiece } from "./resume";
@@ -18,6 +18,7 @@ const windowsPath = /^(?:[a-z]:|\/\/)/iu;
 const incompleteSuffix = ".!qB";
 const dateTolerance = 60_000;
 const listedPaths = 20;
+export const missingFolder = "The download folder was not found. Say where it is now.";
 
 export interface PlannedFile {
   local: string;
@@ -27,6 +28,7 @@ export interface PlannedFile {
 }
 
 export interface ImportPlan {
+  complete: boolean;
   files: PlannedFile[];
   parsed: Metainfo | null;
   preview: ImportPreviewTorrent;
@@ -59,10 +61,10 @@ export function replacedFolder(path: string, replacements: Replacement[]) {
 
 function plannedFiles(torrent: ResumedTorrent, parsed: Metainfo): PlannedFile[] {
   return (parsed.files ?? []).flatMap((file, index) => {
-    const position = parsed.hybrid?.positions[index] ?? index;
-    if (hasPadding(parsed, position)) {
+    if (hasPadding(parsed, index)) {
       return [];
     }
+    const position = parsed.hybrid?.positions[index] ?? index;
     const original = forward(file.path);
     return [
       {
@@ -169,10 +171,11 @@ function matches({ id }: ResumedTorrent, { infoHash, infoHashV2 }: Metainfo) {
 
 export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
   torrent: ResumedTorrent,
-  context: { known: ReadonlySet<string>; replacements: Replacement[] },
+  context: { known: (id: string) => boolean; replacements: Replacement[] },
 ) {
   const savePath = replacedFolder(torrent.savePath, context.replacements);
   const plan: ImportPlan = {
+    complete: false,
     files: [],
     parsed: null,
     preview: {
@@ -184,6 +187,7 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
       paths: [],
       reason: null,
       savePath,
+      sourceId: torrent.id,
       verdict: "accepted",
     },
     torrent,
@@ -215,22 +219,30 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
   plan.preview.id = parsed.success.infoHash;
   plan.preview.length = files.reduce((total, { size }) => total + size, 0);
   plan.preview.name = torrent.name ?? parsed.success.name ?? torrent.id;
-  if (context.known.has(plan.preview.id)) {
+  if (context.known(plan.preview.id)) {
     return refused("This torrent is already in your library.");
   }
   if (!isAbsolute(savePath) || (process.platform === "win32" && savePath.startsWith("/"))) {
-    return refused("This folder is not on this computer. Say where it is now.");
+    return refused(missingFolder);
+  }
+  const found = yield* Effect.result(Effect.tryPromise(() => stat(savePath)));
+  if (Result.isFailure(found) || !found.success.isDirectory()) {
+    return refused(missingFolder);
   }
   plan.files = files;
   if (!sharesOneFolder(parsed.success, plan.files)) {
     return refused("The files of this torrent are not in one folder of their own.");
+  }
+  if (new Set(files.map(({ local }) => foldedPath(local))).size < files.length) {
+    return refused("Two files of this torrent have the same name.");
   }
   const states = yield* Effect.forEach(
     plan.files,
     (file) => Effect.promise(() => fileState(savePath, file)),
     { concurrency: 16 },
   );
-  const complete = everyPiece(torrent, parsed.success.pieces?.length ?? 0);
+  plan.complete = everyPiece(torrent, parsed.success.pieces?.length ?? 0);
+  const { complete } = plan;
   const padded = files.length < (parsed.success.files?.length ?? 0);
   if (padded && !complete) {
     return refused(

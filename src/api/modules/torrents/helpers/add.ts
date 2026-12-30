@@ -1,6 +1,6 @@
 import { existsSync, lstatSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
@@ -9,11 +9,11 @@ import { toMagnetURI } from "parse-torrent";
 
 import { operationReceipts } from "../../../../db/schema";
 import type { Destination } from "../../destinations/model";
-import type { EngineContext, Entry, TorrentAddOptions } from "./entries";
+import type { AdoptedTorrent, EngineContext, Entry, TorrentAddOptions } from "./entries";
 import { canonicalPath, trackerStats, trackerUrls } from "./entries";
-import { exactStats, fileIdentity, sameIdentity } from "./file-identity";
+import { exactLstatSync, exactStats, fileIdentity, sameIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
-import { invalidMetainfo, parseMetainfo } from "./metainfo";
+import { hasPadding, invalidMetainfo, parseMetainfo } from "./metainfo";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
@@ -24,7 +24,7 @@ import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageRoot } from "./storage";
 import type { StoragePaths, StorageReservations } from "./storage-paths";
 import { missingPath, storagePath } from "./storage-paths";
-import type { TorrentDetail } from "./types";
+import type { FilePriority, TorrentDetail } from "./types";
 
 interface AddTarget {
   destination: Destination;
@@ -32,6 +32,16 @@ interface AddTarget {
   finalRoot: StorageIdentity | null;
   root: StorageIdentity;
   savePath: string;
+}
+
+interface AdoptionFile {
+  complete: boolean;
+  index: number;
+  length: number;
+  original: string;
+  padding: boolean;
+  path: string;
+  priority: FilePriority;
 }
 
 const torrentUrl = /^https?:\/\//u;
@@ -552,7 +562,109 @@ export function torrentAdd(
     return await register(entry, target.destination, options, fingerprint);
   }
 
-  return { add };
+  function adoptFile(entry: Entry, file: AdoptionFile, reserved: StorageReservations) {
+    const { complete, index, length, original, path: local, priority } = file;
+    const { detail } = entry;
+    detail.files[index] = {
+      downloaded: complete ? length : 0,
+      index,
+      length,
+      name: basename(local),
+      path: local,
+      priority,
+      progress: complete ? 1 : 0,
+    };
+    if (local !== original) {
+      entry.filePaths[original] = local;
+    }
+    if (file.padding) {
+      return;
+    }
+    const path = admittedPath(detail.savePath, local, reserved);
+    if (path instanceof ElysiaStatus) {
+      return path;
+    }
+    const observed = Effect.runSync(
+      Effect.result(Effect.try({ catch: (cause) => cause, try: () => exactLstatSync(path) })),
+    );
+    if (Result.isFailure(observed) || !complete || priority === "skip") {
+      return Result.isFailure(observed)
+        ? problem(409, { detail: "The files of this torrent cannot be read" })
+        : undefined;
+    }
+    const existing = observed.success;
+    if (!existing?.isFile() || existing.size !== length) {
+      return problem(409, { detail: "The files of this torrent changed. Start the import again" });
+    }
+    entry.storageFiles.push({
+      complete: true,
+      ...fileIdentity(existing),
+      mtimeMs: existing.mtimeMs,
+      path: local,
+      size: existing.size,
+      verified: true,
+    });
+  }
+
+  function adoptFiles(entry: Entry, parsed: Metainfo, { complete, files }: AdoptedTorrent) {
+    const reserved = storageReservations(new Set());
+    if (reserved instanceof ElysiaStatus) {
+      return reserved;
+    }
+    for (const [index, file] of (parsed.files ?? []).entries()) {
+      const original = canonicalPath(file.path);
+      const padding = hasPadding(parsed, index);
+      const { local, priority } = files.get(original) ?? { local: original, priority: "skip" };
+      const refused = adoptFile(
+        entry,
+        {
+          complete: complete && (padding || priority !== "skip"),
+          index,
+          length: file.length,
+          original,
+          padding,
+          path: local,
+          priority,
+        },
+        reserved,
+      );
+      if (refused) {
+        return refused;
+      }
+    }
+  }
+
+  async function adopt(input: AdoptedTorrent) {
+    const options = { claimExisting: true, downloadPath: input.downloadPath, paused: true };
+    const decoded = await decodeTorrent(input.metadata, options);
+    if (decoded instanceof ElysiaStatus) {
+      return decoded;
+    }
+    const { parsed } = decoded;
+    parsed.announce = [
+      ...new Set(input.trackers.filter((url) => !(trackerUrls([url]) instanceof ElysiaStatus))),
+    ];
+    const target = await addTarget(parsed.infoHash, options);
+    if (target instanceof ElysiaStatus) {
+      return target;
+    }
+    const entry = newEntry(decoded, target, options, null);
+    entry.imported = { checked: false, running: input.running && input.checkedFirst };
+    entry.paused = input.checkedFirst || !input.running;
+    entry.requested = false;
+    const refused = adoptFiles(entry, parsed, input);
+    if (refused) {
+      return refused;
+    }
+    Object.assign(entry.detail, input.details);
+    entry.detail.downloaded = entry.detail.files.reduce(
+      (total, file) => total + (file.downloaded ?? 0),
+      0,
+    );
+    return await register(entry, target.destination, options, "");
+  }
+
+  return { add, adopt };
 }
 
 export type TorrentAdd = ReturnType<typeof torrentAdd>;

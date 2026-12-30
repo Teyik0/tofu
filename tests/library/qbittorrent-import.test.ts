@@ -1,67 +1,21 @@
 import { expect, test } from "bun:test";
-import { mkdir, readdir, stat, utimes } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, readdir } from "node:fs/promises";
+import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { paddedV1, versionedPeer } from "../helpers/hybrid-peer";
-import type { SavedTorrent } from "../helpers/qbittorrent";
 import {
   completedSeconds,
+  contents,
+  finished,
+  pieceLength,
   resumeDatabase,
   resumeFolder,
   runningProgram,
+  saved,
+  sources,
 } from "../helpers/qbittorrent";
-import { torrentFiles } from "../helpers/torrent-files";
-
-const pieceLength = 16_384;
-
-async function finished(path: string, bytes: Uint8Array, seconds = completedSeconds - 60) {
-  await mkdir(dirname(path), { recursive: true });
-  await Bun.write(path, bytes);
-  await utimes(path, seconds, seconds);
-}
-
-async function sources(names: string[], pieces = 3) {
-  const files = await torrentFiles(names, pieces * pieceLength);
-  const torrents = await Promise.all(
-    files.map(async ({ file, ...torrent }) => ({
-      ...torrent,
-      file,
-      torrentFile: await file.bytes(),
-    })),
-  );
-  return (name: string) => {
-    const torrent = torrents.find((candidate) => candidate.name === name);
-    if (!torrent) {
-      throw new Error(`No torrent was created for ${name}`);
-    }
-    return torrent;
-  };
-}
-
-function saved(
-  source: ReturnType<Awaited<ReturnType<typeof sources>>>,
-  fields?: SavedTorrent["fields"],
-) {
-  return {
-    fields,
-    id: source.id,
-    pieces: Math.ceil(source.bytes.length / pieceLength),
-    savePath: "/downloads",
-    torrentFile: source.torrentFile,
-  } satisfies SavedTorrent;
-}
-
-async function contents(folder: string) {
-  const names = await readdir(folder, { recursive: true });
-  return await Promise.all(
-    names.sort().map(async (name) => {
-      const { mtimeMs, size } = await stat(join(folder, name));
-      return { mtimeMs, name, size };
-    }),
-  );
-}
 
 test("a preview says what happens to each qBittorrent torrent and changes nothing", async () => {
   const source = await sources([

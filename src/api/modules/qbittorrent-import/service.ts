@@ -1,20 +1,28 @@
 import { stat } from "node:fs/promises";
 
-import { Context, Effect, Layer, Result } from "effect";
-import { problem } from "elysia";
+import { Context, Deferred, Effect, Layer, Result } from "effect";
+import { ElysiaStatus, problem } from "elysia";
 
-import type { Destination } from "../destinations/model";
+import { logOperation } from "../../lib/logger.plugin";
+import type { AdoptedTorrent } from "../torrents/helpers/entries";
+import { foldedPath } from "../torrents/helpers/storage-paths";
 import { TorrentClient } from "../torrents/service";
+import { adoptedTorrent } from "./helpers/adoption";
+import type { CategorizedFolder } from "./helpers/categories";
+import { importedCategories } from "./helpers/categories";
 import type { ImportPlan } from "./helpers/plan";
 import { planImport } from "./helpers/plan";
 import { resumedTorrent } from "./helpers/resume";
 import { qbittorrentRuns } from "./helpers/running";
-import { readStorage, removePrivateCopies } from "./helpers/storages";
+import type { StoredTorrent } from "./helpers/storages";
+import { openStorage, removePrivateCopies } from "./helpers/storages";
 import type {
   ImportPreview,
   ImportPreviewCategory,
-  ImportPreviewTorrent,
+  ImportReport,
+  ImportStatus,
   QbittorrentImportInput,
+  StartQbittorrentImport,
 } from "./model";
 
 export class QbittorrentImport extends Context.Service<
@@ -22,15 +30,19 @@ export class QbittorrentImport extends Context.Service<
   Effect.Success<typeof make>
 >()("tofu/qbittorrent-import") {}
 
+type Refusal = ElysiaStatus<404, { detail: string }> | ElysiaStatus<409, { detail: string }>;
+
 const torrentsReadAtOnce = 16;
-function claimOnce(plans: ImportPlan[]) {
+const changedMessage = "This torrent cannot be read any more. Look at the list again.";
+const unexpectedMessage = "An unexpected error stopped the import of this torrent.";
+
+function claimOnce(plans: Pick<ImportPlan, "files" | "preview">[]) {
   const claimed = new Map<string, string>();
-  return plans.map((plan) => {
-    const { preview } = plan;
+  return plans.map(({ files, preview }) => {
     if (preview.verdict === "refused") {
       return preview;
     }
-    const paths = plan.files.map(({ local }) => `${preview.savePath}/${local}`);
+    const paths = files.map(({ local }) => foldedPath(`${preview.savePath}/${local}`));
     const owner = paths.map((path) => claimed.get(path)).find((name) => name !== undefined);
     if (owner !== undefined) {
       return {
@@ -46,66 +58,63 @@ function claimOnce(plans: ImportPlan[]) {
   });
 }
 
-function categoriesOf(previews: ImportPreviewTorrent[], destinations: Destination[]) {
-  const wanted = Map.groupBy(
-    previews.filter(({ category, verdict }) => category !== null && verdict !== "refused"),
-    ({ category }) => category ?? "",
+const opened = Effect.fn("QbittorrentImport.opened")(function* (folder: string | undefined) {
+  const storage = yield* Effect.result(openStorage(folder));
+  if (Result.isFailure(storage)) {
+    return problem(409, { detail: "The qBittorrent data cannot be read" });
+  }
+  return (
+    storage.success ??
+    problem(404, {
+      detail:
+        "No qBittorrent torrents were found. Choose the folder that contains BT_backup or torrents.db.",
+    })
   );
-  return [...wanted].map(([name, torrents]): ImportPreviewCategory => {
-    const [[folder] = [""]] = [...Map.groupBy(torrents, ({ savePath }) => savePath)].sort(
-      ([, first], [, second]) => second.length - first.length,
-    );
-    const existing = destinations.find(
-      (destination) => destination.name.toLowerCase() === name.toLowerCase(),
-    );
-    return {
-      destinationId: existing?.id ?? null,
-      folder: existing?.downloadPath ?? folder,
-      name: existing?.name ?? name,
-    };
-  });
-}
+});
+
+const resumed = Effect.fn("QbittorrentImport.resumed")(function* ({ read }: StoredTorrent) {
+  const source = yield* read;
+  return yield* Effect.try(() => resumedTorrent(source));
+});
 
 const make = Effect.gen(function* () {
-  const torrents = yield* TorrentClient;
+  const engine = yield* TorrentClient;
+  const scope = yield* Effect.scope;
+  const state: { report: ImportReport | null } = { report: null };
   yield* removePrivateCopies;
+
+  function known(id: string) {
+    return !(engine.get(id) instanceof ElysiaStatus);
+  }
+
+  const planned = Effect.fn("QbittorrentImport.planned")(function* (
+    stored: StoredTorrent,
+    replacements: QbittorrentImportInput["replacements"],
+  ) {
+    return yield* planImport(yield* resumed(stored), { known, replacements });
+  });
 
   const preview = Effect.fn("QbittorrentImport.preview")(function* ({
     folder,
     replacements,
   }: QbittorrentImportInput) {
-    const read = yield* Effect.result(readStorage(folder));
-    if (Result.isFailure(read)) {
-      return problem(409, { detail: "The qBittorrent data cannot be read" });
+    const storage = yield* opened(folder);
+    if (storage instanceof ElysiaStatus) {
+      return storage;
     }
-    if (!read.success) {
-      return problem(404, {
-        detail:
-          "No qBittorrent torrents were found. Choose the folder that contains BT_backup or torrents.db.",
-      });
-    }
-    const { sources, storage } = read.success;
-    const library = torrents.snapshot(null, false);
-    const known = new Set(library.torrents.map(({ id }) => id));
     const plans = yield* Effect.forEach(
-      sources,
-      (source) =>
-        Effect.gen(function* () {
-          if (Result.isFailure(source)) {
-            return null;
-          }
-          const resumed = yield* Effect.result(Effect.try(() => resumedTorrent(source.success)));
-          return Result.isFailure(resumed)
-            ? null
-            : yield* planImport(resumed.success, { known, replacements });
-        }),
+      storage.torrents,
+      (stored) =>
+        planned(stored, replacements).pipe(
+          Effect.map(({ files, preview: item }) => ({ files, preview: item })),
+          Effect.orElseSucceed(() => null),
+        ),
       { concurrency: torrentsReadAtOnce },
     );
     const readable = plans.filter((plan) => plan !== null);
-    const previews = claimOnce(readable);
-    const folders = [...new Set(previews.map(({ savePath }) => savePath))];
+    const torrents = claimOnce(readable);
     const missing = yield* Effect.forEach(
-      folders,
+      new Set(torrents.map(({ savePath }) => savePath)),
       (path) =>
         Effect.tryPromise(() => stat(path)).pipe(
           Effect.as<string[]>([]),
@@ -113,18 +122,178 @@ const make = Effect.gen(function* () {
         ),
       { concurrency: torrentsReadAtOnce },
     );
+    const categories = importedCategories(
+      torrents.filter(({ verdict }) => verdict !== "refused"),
+      engine.snapshot(null, false).destinations,
+    );
     return {
-      categories: categoriesOf(previews, library.destinations),
-      folder: read.success.folder,
+      categories: [...new Set(categories.values())],
+      folder: storage.folder,
       missingFolders: missing.flat(),
       running: yield* qbittorrentRuns(),
-      storage,
-      torrents: previews,
+      storage: storage.storage,
+      torrents,
       unreadable: plans.length - readable.length,
     } satisfies ImportPreview;
+  }, Effect.scoped);
+
+  const categoryIds = Effect.fn("QbittorrentImport.categoryIds")(function* (
+    folders: CategorizedFolder[],
+  ) {
+    const ids = new Map<ImportPreviewCategory, string | null>();
+    return yield* Effect.forEach(
+      importedCategories(folders, engine.snapshot(null, false).destinations),
+      ([name, category]) =>
+        Effect.gen(function* () {
+          if (!ids.has(category)) {
+            const saved = category.destinationId
+              ? { id: category.destinationId }
+              : yield* Effect.tryPromise(() =>
+                  engine.saveDestination(null, {
+                    downloadPath: category.folder,
+                    name: category.name,
+                  }),
+                );
+            ids.set(category, saved instanceof ElysiaStatus ? null : saved.id);
+          }
+          return [name, ids.get(category) ?? null] as const;
+        }),
+    ).pipe(Effect.map((entries) => new Map(entries)));
   });
 
-  return { preview };
+  const adopt = Effect.fn("QbittorrentImport.adopt")(function* (input: AdoptedTorrent) {
+    const adopted = yield* Effect.result(
+      Effect.tryPromise({ catch: (cause) => cause, try: () => engine.adopt(input) }),
+    );
+    if (Result.isSuccess(adopted)) {
+      return adopted.success instanceof ElysiaStatus ? adopted.success.response.detail : null;
+    }
+    logOperation("error", {
+      component: "qbittorrent-import",
+      error: adopted.failure,
+      operation: "adopt",
+    });
+    return unexpectedMessage;
+  });
+
+  const importTorrent = Effect.fn("QbittorrentImport.importTorrent")(function* (
+    stored: StoredTorrent,
+    replacements: QbittorrentImportInput["replacements"],
+    categories: ReadonlyMap<string, string | null>,
+  ) {
+    const sourceId = stored.id;
+    const plan = yield* Effect.result(planned(stored, replacements));
+    if (Result.isFailure(plan)) {
+      return { name: sourceId, paths: [], reason: changedMessage, sourceId };
+    }
+    const { category, name, paths, reason } = plan.success.preview;
+    const adoption = adoptedTorrent(plan.success, categories.get(category ?? "") ?? null);
+    if (adoption === null) {
+      return { name, paths, reason, sourceId };
+    }
+    const refused = yield* adopt(adoption);
+    return refused === null ? null : { name, paths: [], reason: refused, sourceId };
+  });
+
+  const importTorrents = Effect.fn("QbittorrentImport.importTorrents")(function* (
+    selected: StoredTorrent[],
+    replacements: QbittorrentImportInput["replacements"],
+    report: ImportReport,
+  ) {
+    const folders = yield* Effect.forEach(
+      selected,
+      (stored) =>
+        planned(stored, replacements).pipe(
+          Effect.map(({ preview: { category, savePath, verdict } }): CategorizedFolder[] =>
+            verdict === "refused" ? [] : [{ category, savePath }],
+          ),
+          Effect.orElseSucceed((): CategorizedFolder[] => []),
+        ),
+      { concurrency: torrentsReadAtOnce },
+    );
+    const categories = yield* categoryIds(folders.flat());
+    for (const stored of selected) {
+      if (report.stopped) {
+        return;
+      }
+      const refusal = yield* importTorrent(stored, replacements, categories);
+      if (refusal === null) {
+        report.imported += 1;
+      } else {
+        report.notImported.push(refusal);
+      }
+      report.done += 1;
+    }
+  });
+
+  const start = Effect.fn("QbittorrentImport.start")(function* (input: StartQbittorrentImport) {
+    if (state.report?.finished === false) {
+      return problem(409, { detail: "An import is already running" });
+    }
+    const report: ImportReport = {
+      done: 0,
+      finished: false,
+      imported: 0,
+      notImported: [],
+      stopped: false,
+      total: input.torrents.length,
+    };
+    const previous = state.report;
+    state.report = report;
+    const accepted = yield* Deferred.make<Refusal | null>();
+    const refuse = Effect.fnUntraced(function* (refusal: Refusal) {
+      state.report = previous;
+      yield* Deferred.succeed(accepted, refusal);
+    });
+    const run = Effect.gen(function* () {
+      const running = yield* qbittorrentRuns();
+      if (running === true) {
+        return yield* refuse(
+          problem(409, { detail: "Close qBittorrent first, then start the import." }),
+        );
+      }
+      if (running === null && !input.closed) {
+        return yield* refuse(problem(409, { detail: "Confirm that qBittorrent is closed." }));
+      }
+      const storage = yield* opened(input.folder);
+      if (storage instanceof ElysiaStatus) {
+        return yield* refuse(storage);
+      }
+      const wanted = new Set(input.torrents);
+      const selected = storage.torrents.filter(({ id }) => wanted.has(id));
+      report.total = selected.length;
+      yield* Deferred.succeed(accepted, null);
+      yield* importTorrents(selected, input.replacements, report);
+    }).pipe(
+      Effect.scoped,
+      Effect.tapCause((error) =>
+        Effect.sync(() =>
+          logOperation("error", { component: "qbittorrent-import", error, operation: "import" }),
+        ),
+      ),
+      Effect.ensuring(
+        Effect.gen(function* () {
+          report.finished = true;
+          yield* Deferred.succeed(accepted, null);
+        }),
+      ),
+    );
+    yield* Effect.forkIn(run, scope);
+    return (yield* Deferred.await(accepted)) ?? { ok: true };
+  });
+
+  function status(): ImportStatus {
+    return { ...engine.importedTorrents(), report: state.report };
+  }
+
+  function stop() {
+    if (state.report?.finished === false) {
+      state.report.stopped = true;
+    }
+    return { ok: true };
+  }
+
+  return { preview, start, status, stop };
 });
 
 export const qbittorrentImportLayer = Layer.effect(QbittorrentImport, make);

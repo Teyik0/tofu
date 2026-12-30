@@ -1,0 +1,309 @@
+import { expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+
+import { application } from "../helpers/app";
+import { success } from "../helpers/assert";
+import { paddedV1, versionedPeer } from "../helpers/hybrid-peer";
+import { waitFor } from "../helpers/poll";
+import {
+  completedSeconds,
+  contents,
+  finished,
+  pieceLength,
+  resumeFolder,
+  runningProgram,
+  saved,
+  sources,
+} from "../helpers/qbittorrent";
+
+const engineProgress = /\.zigtorrent-[\da-f]+\.parts$/u;
+
+type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
+
+async function status(client: Client) {
+  return success(await client.imports.qbittorrent.get());
+}
+
+async function imported(client: Client) {
+  return await waitFor(
+    () => status(client),
+    ({ report }) => report?.finished === true,
+  );
+}
+
+async function checked(client: Client) {
+  return await waitFor(
+    () => status(client),
+    ({ report, waiting }) => report?.finished !== false && waiting === 0,
+  );
+}
+
+async function userFiles(folder: string, engineFiles: number) {
+  const all = await contents(folder);
+  const files = all.filter(({ name }) => !engineProgress.test(name));
+  expect(all.length - files.length).toBe(engineFiles);
+  return files;
+}
+
+async function torrent(client: Client, { id }: { id: string }) {
+  return success(await client.torrents({ id }).get());
+}
+
+test("an import seeds finished torrents, checks the others and changes no file", async () => {
+  const source = await sources([
+    "Original.mkv",
+    "Stopped.mkv",
+    "Partial.mkv",
+    "Damaged.mkv",
+    "Touched.mkv",
+    "Missing.mkv",
+    "Left.mkv",
+  ]);
+  const renamed = source("Original.mkv");
+  const stopped = source("Stopped.mkv");
+  const partial = source("Partial.mkv");
+  const damaged = source("Damaged.mkv");
+  const touched = source("Touched.mkv");
+  const missing = source("Missing.mkv");
+  const left = source("Left.mkv");
+  await using app = await application();
+  const media = join(app.directory, "media");
+  const start = new Uint8Array(partial.bytes.length);
+  start.set(partial.bytes.subarray(0, pieceLength));
+  await Promise.all([
+    finished(join(media, "New name.mkv"), renamed.bytes),
+    finished(join(media, "Stopped.mkv"), stopped.bytes),
+    finished(join(media, "Partial.mkv"), start),
+    finished(join(media, "Damaged.mkv"), new Uint8Array(damaged.bytes.length)),
+    finished(join(media, "Touched.mkv"), touched.bytes, completedSeconds + 3600),
+    finished(join(media, "Left.mkv"), left.bytes),
+  ]);
+  const profile = join(app.directory, "qBittorrent");
+  await resumeFolder(profile, [
+    saved(renamed, {
+      download_rate_limit: 2048,
+      mapped_files: ["New name.mkv"],
+      "qBt-category": "films",
+      "qBt-ratioLimit": 9000,
+      "qBt-tags": ["été", "4K"],
+      trackers: [["http://127.0.0.1:9/announce?passkey=secret"], ["not a tracker"]],
+    }),
+    saved(stopped, { auto_managed: 0, paused: 1 }),
+    saved(partial, { pieces: Buffer.from([1, 0, 0]) }),
+    saved(damaged),
+    saved(touched),
+    saved(missing),
+    saved(left),
+  ]);
+  const { client } = await app.start();
+  const before = [await contents(profile), await contents(media)];
+  const input = {
+    closed: false,
+    folder: profile,
+    replacements: [{ from: "/downloads", to: media }],
+  };
+  const preview = success(
+    await client.imports.qbittorrent.preview.post({
+      folder: input.folder,
+      replacements: input.replacements,
+    }),
+  );
+  const torrents = preview.torrents
+    .filter(({ id }) => id !== left.id)
+    .map(({ sourceId }) => sourceId);
+  success(await client.imports.qbittorrent.post({ ...input, torrents }));
+
+  const { report } = await imported(client);
+  expect(report).toMatchObject({
+    done: 6,
+    imported: 5,
+    notImported: [
+      { name: "Missing.mkv", paths: ["Missing.mkv"], reason: "These files are missing." },
+    ],
+    stopped: false,
+    total: 6,
+  });
+  const after = await checked(client);
+  expect(after.failed.map(({ id }) => id)).toEqual([damaged.id]);
+  expect(after.resumable.toSorted()).toEqual([partial.id, touched.id].toSorted());
+  expect([await contents(profile), await userFiles(media, 1)]).toEqual(before);
+
+  const seeding = await waitFor(
+    () => torrent(client, renamed),
+    (current) => current.status === "seeding",
+  );
+  expect(seeding).toMatchObject({
+    completedAt: completedSeconds * 1000,
+    downloadLimit: 2048,
+    files: [{ name: "New name.mkv", progress: 1 }],
+    ratio: 5000 / renamed.bytes.length,
+    seeding: { inactiveMinutes: null, minutes: null, ratio: 9 },
+    tags: ["été", "4K"],
+    uploaded: 5000,
+  });
+  const { trackers } = success(await client.torrents({ id: renamed.id }).host.get());
+  expect(trackers.map(({ url }) => url)).toEqual(["http://127.0.0.1:9/announce?passkey=secret"]);
+  const state = success(await client.state.get());
+  expect(state.destinations.find(({ id }) => id === seeding.categoryId)?.name).toBe("films");
+  expect(state.torrents.map(({ id }) => id)).not.toContain(left.id);
+  expect(await torrent(client, stopped)).toMatchObject({ progress: 1, status: "paused" });
+  expect(await torrent(client, touched)).toMatchObject({ progress: 1, status: "paused" });
+  const unfinished = await torrent(client, partial);
+  expect(unfinished.status).toBe("paused");
+  expect(unfinished.downloaded).toBe(pieceLength);
+  const refused = await client.torrents({ id: damaged.id }).delete({ deleteFiles: true });
+  expect(refused.status).toBe(409);
+  expect(await Bun.file(join(media, "Damaged.mkv")).exists()).toBe(true);
+
+  success(await client.bulk.post({ action: "resume", ids: after.resumable }));
+  await waitFor(
+    () => torrent(client, touched),
+    (current) => current.status === "seeding",
+  );
+  expect((await status(client)).resumable).toEqual([]);
+
+  success(await client.imports.qbittorrent.post({ ...input, torrents }));
+  const again = await imported(client);
+  expect(again.report?.imported).toBe(0);
+  expect(new Set(again.report?.notImported.map(({ reason }) => reason))).toEqual(
+    new Set(["This torrent is already in your library.", "These files are missing."]),
+  );
+}, 60_000);
+
+test("a finished v1 torrent whose padding files share a name is imported without padding", async () => {
+  await using hybrid = await versionedPeer("hybrid", {
+    "a.bin": 40_000,
+    "b.bin": 40_000,
+    "c.bin": 5,
+  });
+  const padded = paddedV1(hybrid.torrentFile);
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await Promise.all(hybrid.files.map(({ bytes, path }) => finished(join(media, path), bytes)));
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [{ ...padded, pieces: 7, savePath: media }]);
+  let server = await app.start();
+  const before = await contents(media);
+  success(
+    await server.client.imports.qbittorrent.post({
+      closed: false,
+      folder: profile,
+      replacements: [],
+      torrents: [padded.id],
+    }),
+  );
+  const after = await checked(server.client);
+  expect(after).toMatchObject({ failed: [], report: { imported: 1, notImported: [] } });
+  const seeds = async () =>
+    await waitFor(
+      () => torrent(server.client, padded),
+      (current) => current.status === "seeding",
+    );
+  await seeds();
+  await server.stop();
+  server = await app.start();
+  await seeds();
+  expect(await contents(media)).toEqual(before);
+}, 60_000);
+
+test("an import waits until qBittorrent is closed", async () => {
+  const source = await sources(["Complete.mkv"]);
+  const complete = source("Complete.mkv");
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await finished(join(media, "Complete.mkv"), complete.bytes);
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [saved(complete)]);
+  const { client } = await app.start();
+  await using _open = await runningProgram(app.directory, "qbittorrent");
+  const refused = await client.imports.qbittorrent.post({
+    closed: true,
+    folder: profile,
+    replacements: [{ from: "/downloads", to: media }],
+    torrents: [complete.id],
+  });
+  expect(refused.status).toBe(409);
+  expect((await status(client)).report).toBeNull();
+  expect(success(await client.state.get()).torrents).toEqual([]);
+});
+
+test("a stopped import keeps what is done and continues later", async () => {
+  const names = Array.from({ length: 30 }, (_, index) => `Episode ${index}.mkv`);
+  const source = await sources(names, 1);
+  const episodes = names.map(source);
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await Promise.all(episodes.map(({ bytes, name }) => finished(join(media, name), bytes)));
+  const profile = join(app.directory, "profile");
+  await resumeFolder(
+    profile,
+    episodes.map((episode) => saved(episode)),
+  );
+  const { client } = await app.start();
+  const input = {
+    closed: false,
+    folder: profile,
+    replacements: [{ from: "/downloads", to: media }],
+    torrents: episodes.map(({ id }) => id),
+  };
+  success(await client.imports.qbittorrent.post(input));
+  expect((await client.imports.qbittorrent.post(input)).status).toBe(409);
+  success(await client.imports.qbittorrent.stop.post());
+  const { report } = await imported(client);
+  expect(report).toMatchObject({ notImported: [], stopped: true, total: 30 });
+  expect(report?.done).toBeLessThan(30);
+  const library = async () => success(await client.state.get()).torrents.length;
+  expect(await library()).toBe(report?.imported ?? -1);
+
+  success(await client.imports.qbittorrent.post(input));
+  expect((await imported(client)).report).toMatchObject({ done: 30, stopped: false });
+  expect(await library()).toBe(30);
+}, 60_000);
+
+test("a crash loses no check of an imported torrent, and its files stay until then", async () => {
+  const source = await sources(["Complete.mkv", "Partial.mkv"]);
+  const complete = source("Complete.mkv");
+  const partial = source("Partial.mkv");
+  await using app = await application({ entry: "tests/helpers/servers/held-check-server.ts" });
+  const media = join(app.directory, "media");
+  await Promise.all([
+    finished(join(media, "Complete.mkv"), complete.bytes),
+    finished(join(media, "Partial.mkv"), partial.bytes.subarray(0, pieceLength)),
+  ]);
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [
+    saved(complete),
+    saved(partial, { pieces: Buffer.from([1, 0, 0]) }),
+  ]);
+  let server = await app.start();
+  const held = join(app.directory, "state", "held-check");
+  await Bun.write(held, "");
+  const before = await contents(media);
+  success(
+    await server.client.imports.qbittorrent.post({
+      closed: false,
+      folder: profile,
+      replacements: [{ from: "/downloads", to: media }],
+      torrents: [complete.id, partial.id],
+    }),
+  );
+  await imported(server.client);
+  for (const { id } of [complete, partial]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each removal is refused on its own.
+    const refused = await server.client.torrents({ id }).delete({ deleteFiles: true });
+    expect(refused.status).toBe(409);
+  }
+  await server.kill();
+  await rm(held);
+  server = await app.start();
+  const after = await waitFor(
+    () => status(server.client),
+    ({ resumable, waiting }) => waiting === 0 && resumable.length === 1,
+  );
+  expect(after).toMatchObject({ failed: [], report: null, resumable: [partial.id] });
+  expect(await userFiles(media, 1)).toEqual(before);
+  success(await server.client.torrents({ id: complete.id }).delete({ deleteFiles: true }));
+  expect(await Bun.file(join(media, "Complete.mkv")).exists()).toBe(false);
+  expect(await Bun.file(join(media, "Partial.mkv")).exists()).toBe(true);
+}, 60_000);

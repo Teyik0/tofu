@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { Elysia } from "elysia";
 
 import { accessPlugin } from "../access/plugin";
-import { qbittorrentImportSchema } from "./model";
+import { qbittorrentImportSchema, startQbittorrentImportSchema } from "./model";
 import { qbittorrentImportServicePlugin } from "./plugin";
 
 export const qbittorrentImportPlugin = new Elysia({
@@ -16,4 +16,15 @@ export const qbittorrentImportPlugin = new Elysia({
     "/imports/qbittorrent/preview",
     { body: qbittorrentImportSchema, owner: true },
     ({ body, qbittorrentImport }) => Effect.runPromise(qbittorrentImport.preview(body)),
+  )
+  .get("/imports/qbittorrent", { owner: true }, ({ qbittorrentImport }) =>
+    qbittorrentImport.status(),
+  )
+  .post(
+    "/imports/qbittorrent",
+    { body: startQbittorrentImportSchema, owner: true },
+    ({ body, qbittorrentImport }) => Effect.runPromise(qbittorrentImport.start(body)),
+  )
+  .post("/imports/qbittorrent/stop", { owner: true }, ({ qbittorrentImport }) =>
+    qbittorrentImport.stop(),
   );

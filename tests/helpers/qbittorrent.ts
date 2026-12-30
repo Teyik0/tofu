@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
-import { copyFile, mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { copyFile, mkdir, readdir, stat, utimes } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
+import { torrentFiles } from "./torrent-files";
 
 const { default: bencode } = await import(Bun.resolveSync("bencode", import.meta.dir));
 
@@ -99,4 +101,55 @@ export async function runningProgram(folder: string, name: string) {
       await child.exited;
     },
   });
+}
+
+export const pieceLength = 16_384;
+
+export async function finished(path: string, bytes: Uint8Array, seconds = completedSeconds - 60) {
+  await mkdir(dirname(path), { recursive: true });
+  await Bun.write(path, bytes);
+  await utimes(path, seconds, seconds);
+}
+
+export async function sources(names: string[], pieces = 3) {
+  const files = await torrentFiles(names, pieces * pieceLength);
+  const torrents = await Promise.all(
+    files.map(async ({ file, ...torrent }) => ({
+      ...torrent,
+      file,
+      torrentFile: await file.bytes(),
+    })),
+  );
+  return (name: string) => {
+    const torrent = torrents.find((candidate) => candidate.name === name);
+    if (!torrent) {
+      throw new Error(`No torrent was created for ${name}`);
+    }
+    return torrent;
+  };
+}
+
+export function saved(
+  source: ReturnType<Awaited<ReturnType<typeof sources>>>,
+  fields?: SavedTorrent["fields"],
+) {
+  return {
+    fields,
+    id: source.id,
+    pieces: Math.ceil(source.bytes.length / pieceLength),
+    savePath: "/downloads",
+    torrentFile: source.torrentFile,
+  } satisfies SavedTorrent;
+}
+
+export async function contents(folder: string) {
+  const names = await readdir(folder, { recursive: true });
+  return await Promise.all(
+    names.sort().map(async (name) => {
+      const path = join(folder, name);
+      const stored = await stat(path);
+      const hash = stored.isFile() ? Bun.hash(await Bun.file(path).bytes()) : null;
+      return { hash, mtimeMs: stored.mtimeMs, name, size: stored.size };
+    }),
+  );
 }

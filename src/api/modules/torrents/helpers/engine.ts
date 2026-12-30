@@ -18,7 +18,14 @@ import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
 import { torrentCompletion } from "./completion";
 import { torrentControls } from "./controls";
-import type { EngineContext, EngineOpenOptions, EngineState, Entry, StoredEntry } from "./entries";
+import type {
+  AdoptedTorrent,
+  EngineContext,
+  EngineOpenOptions,
+  EngineState,
+  Entry,
+  StoredEntry,
+} from "./entries";
 import { buildDetail, summarizeTorrent } from "./entries";
 import { fileReads } from "./file-reads";
 import { libraryChanges } from "./library-changes";
@@ -639,9 +646,18 @@ export async function openTorrentEngine(
   }
 
   recovery.move();
+  async function adopt(input: AdoptedTorrent) {
+    const adopted = await adding.adopt(input);
+    if (!(adopted instanceof ElysiaStatus)) {
+      verification.verifyAdopted(adopted.id);
+    }
+    return adopted;
+  }
+
   return {
     add: adding.add,
     addPeer: controls.addPeer,
+    adopt,
     assertReady,
     banPeer: network.banPeer,
     cancelRange: transfers.cancelRange,
@@ -656,6 +672,7 @@ export async function openTorrentEngine(
     fetchTorrentFile: network.fetchTorrentFile,
     file: reads.readFile,
     get: persistence.get,
+    importedTorrents: controls.importedTorrents,
     locate: verification.locate,
     moveQueue: queue.moveQueue,
     libraryChanges: libraryChanges(),

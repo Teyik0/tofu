@@ -7,6 +7,18 @@ export const qbittorrentImportSchema = v.strictObject({
   replacements: v.pipe(v.array(v.strictObject({ from: path, to: path })), v.maxLength(50)),
 });
 
+export const startQbittorrentImportSchema = v.strictObject({
+  ...qbittorrentImportSchema.entries,
+  closed: v.boolean(),
+  torrents: v.pipe(
+    v.array(v.pipe(v.string(), v.maxLength(40))),
+    v.minLength(1),
+    v.maxLength(100_000),
+  ),
+});
+
+export type StartQbittorrentImport = v.InferOutput<typeof startQbittorrentImportSchema>;
+
 export type QbittorrentImportInput = v.InferOutput<typeof qbittorrentImportSchema>;
 
 export interface ImportPreviewTorrent {
@@ -18,6 +30,7 @@ export interface ImportPreviewTorrent {
   paths: string[];
   reason: string | null;
   savePath: string;
+  sourceId: string;
   verdict: "accepted" | "checked" | "refused";
 }
 
@@ -35,4 +48,20 @@ export interface ImportPreview {
   storage: "database" | "folder";
   torrents: ImportPreviewTorrent[];
   unreadable: number;
+}
+
+export interface ImportReport {
+  done: number;
+  finished: boolean;
+  imported: number;
+  notImported: Pick<ImportPreviewTorrent, "name" | "paths" | "reason" | "sourceId">[];
+  stopped: boolean;
+  total: number;
+}
+
+export interface ImportStatus {
+  failed: { id: string; name: string; reason: string }[];
+  report: ImportReport | null;
+  resumable: string[];
+  waiting: number;
 }
