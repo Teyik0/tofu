@@ -458,28 +458,37 @@ export function storageInspection(
   }
 
   async function flushFinishedFiles(entry: Entry) {
-    const { detail, readOnly, storageFiles } = entry;
+    const { detail, storageFiles } = entry;
     const dated = new Set(storageFiles.filter(({ complete }) => complete).map(({ path }) => path));
     const settled = detail.files.every(
       ({ path, priority }) => priority === "skip" || dated.has(path),
     );
-    if (settled || readOnly || detail.storageIssue || !(await onNetworkShare(detail.savePath))) {
+    if (settled || detail.storageIssue || !(await onNetworkShare(detail.savePath))) {
       return dated;
     }
-    const nextFinished = () => {
+    const finishedFiles = () => {
       if (entry.torrent?.ready) {
         refreshFiles(entry, entry.torrent);
       }
-      return entry.detail.files.find(
+      return entry.detail.files.filter(
         ({ path, priority, progress }) => progress === 1 && priority !== "skip" && !dated.has(path),
       );
     };
-    for (let file = nextFinished(); file; file = nextFinished()) {
-      dated.add(file.path);
-      const path = storagePath(detail.savePath, file.path);
-      if (!(path instanceof ElysiaStatus)) {
-        // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
-        await flushedFile(path);
+    if (entry.readOnly && entry.reuseOperationId) {
+      return new Set([...dated, ...finishedFiles().map(({ path }) => path)]);
+    }
+    const deadline = Date.now() + 5000;
+    for (let files = finishedFiles(); files.length; files = finishedFiles()) {
+      for (const file of files) {
+        if (state.closed || Date.now() >= deadline) {
+          return dated;
+        }
+        dated.add(file.path);
+        const path = storagePath(detail.savePath, file.path);
+        if (!(path instanceof ElysiaStatus)) {
+          // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+          await flushedFile(path);
+        }
       }
     }
     return dated;
