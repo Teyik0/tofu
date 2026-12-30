@@ -81,4 +81,5 @@ jobs:
       # Integration tests spawn real servers; limit contention on Windows runners, where process
       # startup and file I/O run about twice as slowly, so the default test budget doubles there.
       # The whole suite takes close to an hour on Windows, so two jobs each run half of its files.
-      - run: bun run test ${{ runner.os == 'Windows' && format('--parallel=2 --timeout 60000 --shard={0}', matrix.shard) || '' }}
+      # A failure must not hide the tests after it, so CI does not stop at the first one.
+      - run: bun run test --bail=1000 ${{ runner.os == 'Windows' && format('--parallel=2 --timeout 60000 --shard={0}', matrix.shard) || '' }}
