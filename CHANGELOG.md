@@ -35,6 +35,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Start playing a file that is still downloading as soon as the requested part arrives. Each start and each seek waited until the next 16 MiB were downloaded too: on a source of 2 MiB/s, a seek now gives its first bytes after 0.75 seconds instead of 11. An episode that begins in the middle of a piece now also gets its first bytes ahead of the rest, two players of one file no longer take the priority from each other, and a finished file no longer waits for what another player is missing.
 - Keep waiting for a slow source when a player asks for a part that is not there yet. The server closed the connection after about 10 seconds without data, so a seek could fail without a message. It now waits up to 90 seconds, then says that no peer sent this part.
 - Slow the download down much less while a file is played. Each request of the player disconnected the peers for a moment: with a peer 50 ms away that sends 4 MiB/s, a torrent now keeps 4 MiB/s while a film plays instead of 2.4. Several players that start the same file together no longer receive errors, and a file played right after it is ticked waits until its data is in place.
@@ -64,7 +65,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Keep the torrent worker available when an HTTPS source closes TCP without completing TLS shutdown in the embedded desktop runtime.
 - Keep a download running when one peer sends corrupt data, or answers too slowly while a magnet link resolves, and stop losing UDP packets on Windows.
 - Refuse local and private addresses for the `xs` metadata sources of magnet links, including after a redirect or a DNS answer. Behind a proxy, which resolves names itself, only literal addresses are checked.
-- Update the zigtorrent SDK to `0.1.3`: a peer is no longer dropped when verifying and writing a piece to a slow disk takes longer than its timeout, and picking a system-reserved port on Windows no longer writes a stack trace to stderr.
+- Update the zigtorrent SDK to `0.1.5`: a peer is no longer dropped when verifying and writing a piece to a slow disk takes longer than its timeout, and picking a system-reserved port on Windows no longer writes a stack trace to stderr. On Windows, a paused, removed or finished torrent also gives its memory back.
 - Publish the result of background update checks to open windows, so the update button no longer spins indefinitely when the interface loads during the startup check.
 - Show the state of an in-app update after each step: the update button now follows the download and offers the restart, and a failed download is logged and shown in its tooltip.
 - Administrators can only choose folders inside the storage locations when they track an AniList list. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
