@@ -11,6 +11,7 @@ import { operationReceipts } from "../../../../db/schema";
 import type { Destination } from "../../destinations/model";
 import type { EngineContext, Entry, TorrentAddOptions } from "./entries";
 import { canonicalPath, trackerStats, trackerUrls } from "./entries";
+import { exactStats, fileIdentity, sameIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { invalidMetainfo, parseMetainfo } from "./metainfo";
 import type { TorrentMoves } from "./moves";
@@ -192,7 +193,12 @@ export function torrentAdd(
   ) {
     // A missing file is admitted; other inspection failures make the path unusable.
     const observed = Effect.runSync(
-      Effect.result(Effect.try({ catch: (cause) => cause, try: () => lstatSync(path) })),
+      Effect.result(
+        Effect.try({
+          catch: (cause) => cause,
+          try: () => exactStats(lstatSync(path), () => lstatSync(path, { bigint: true })),
+        }),
+      ),
     );
     if (Result.isFailure(observed)) {
       if (!missingPath(observed.failure)) {
@@ -209,8 +215,7 @@ export function torrentAdd(
     if (options.claimExisting && existing.isFile() && existing.size === file.length) {
       entry.storageFiles.push({
         complete: false,
-        dev: existing.dev,
-        ino: existing.ino,
+        ...fileIdentity(existing),
         mtimeMs: existing.mtimeMs,
         path: canonicalPath(file.path),
         size: existing.size,
@@ -220,8 +225,7 @@ export function torrentAdd(
     const owned = retained?.files.find((item) => item.path === canonicalPath(file.path));
     if (
       owned &&
-      existing.dev === owned.dev &&
-      existing.ino === owned.ino &&
+      sameIdentity(existing, owned) &&
       existing.size === owned.size &&
       existing.mtimeMs === owned.mtimeMs
     ) {
