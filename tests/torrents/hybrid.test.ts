@@ -294,6 +294,34 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
   await expectFiles(app.downloadPath, source.files);
 }, 60_000);
 
+test("a hybrid torrent whose files all fit in one piece needs no piece layers", async () => {
+  await using source = await versionedPeer("hybrid", { "a.txt": 100, "b.bin": pieceLength });
+  const start = source.torrentFile.indexOf("12:piece layersde");
+  expect(source.torrentFile.subarray(start).toString()).toBe("12:piece layersdee");
+  const bare = Buffer.concat([source.torrentFile.subarray(0, start), Buffer.from("e")]);
+  await using app = await application();
+  let server = await app.start();
+  success(await add(server, new File([new Uint8Array(bare)], "bare.torrent")));
+  let torrent = server.client.torrents({ id: source.id });
+  const waiting = await waitFor(
+    async () => success(await torrent.get()),
+    ({ error, status }) => error !== null || status === "idle",
+  );
+  expect(waiting).toMatchObject({ error: null, status: "idle" });
+  success(await torrent.peers.post({ peer: source.address }));
+  await seeds(server, source.id);
+  await server.stop();
+  storeMetadata(app.directory, source.id, bare);
+  forgetPeers(app.directory, source.id);
+
+  server = await app.start();
+  torrent = server.client.torrents({ id: source.id });
+  await seeds(server, source.id);
+  success(await torrent.verify.post());
+  await seeds(server, source.id);
+  await expectFiles(app.downloadPath, source.files);
+});
+
 test("malformed .torrent files are refused at once and the server keeps answering", async () => {
   await using source = await versionedPeer("hybrid", folder);
   await using app = await application();
