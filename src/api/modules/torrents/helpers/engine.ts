@@ -621,6 +621,7 @@ export async function openTorrentEngine(
   state.telemetryValues = telemetry.measureTelemetry();
   state.ready = true;
   recoverInterrupted();
+  verification.resumeUnfinishedChecks();
 
   function assertReady() {
     if (!state.networkError && (!state.client || state.client.destroyed)) {

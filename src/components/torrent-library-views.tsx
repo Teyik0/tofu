@@ -321,7 +321,7 @@ function VerificationState({ torrent }: { torrent: LibraryTorrent }) {
     return (
       <span
         className="text-muted-foreground shrink-0 text-[11.5px] font-semibold"
-        title="Files are checked one torrent at a time. Quitting Tofu stops the running check and cancels those still waiting."
+        title="Files are checked one torrent at a time. The checks continue after Tofu restarts."
       >
         Waiting to verify
       </span>
