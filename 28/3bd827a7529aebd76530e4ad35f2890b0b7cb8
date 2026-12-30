@@ -1,0 +1,30 @@
+tests/torrents/ownership-index.test.ts
+  s_54826580f867cf::t_dfd7208522d1fb 1-7,9-31,35-51,53-55,57-96
+  s_54826580f867cf::t_f134bac23357f2 97
+  s_54826580f867cf::t_d788b75e97ac51 8,32-34,52,56
+tests/helpers/servers/checked-ownership.ts
+  s_54826580f867cf::t_4a9b964ee41567 70-71,82,186,189,197-202,205
+  s_54826580f867cf::t_8491245b1bc253 164-166
+  s_54826580f867cf::t_e5ba47193308f6 188,223-225
+  s_54826580f867cf::t_5efea4d0e4fcc9 1,10-18,21-22,25-32,66-69,72,74-81,83-85,88-93,96,98-103,105-109,116-118,125-127,129-138,187,203-204,206-222
+  s_54826580f867cf::t_dfd7208522d1fb 2-9,19-20,33-38,97,193-196
+  s_54826580f867cf::t_0d6a6b9894853b 23-24,39-65,73,86-87,94-95,104,110-115,119-124,128,139-163,167-185,190-192
+tests/helpers/servers/checked-ownership-server.ts
+  s_54826580f867cf::t_4a9b964ee41567 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "283bd827a7529aebd76530e4ad35f2890b0b7cb8",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}
