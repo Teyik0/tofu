@@ -246,6 +246,44 @@ test("a container cannot see qBittorrent, so the user confirms that it is closed
   expect((await imported(client)).report?.imported).toBe(1);
 });
 
+test("a tracker address that the engine refuses is reported with its torrent", async () => {
+  const source = await sources(["Complete.mkv", "Partial.mkv"]);
+  const complete = source("Complete.mkv");
+  const partial = source("Partial.mkv");
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await Promise.all([
+    finished(join(media, "Complete.mkv"), complete.bytes),
+    finished(join(media, "Partial.mkv"), partial.bytes.subarray(0, pieceLength)),
+  ]);
+  const profile = join(app.directory, "profile");
+  const trackers = [["http://127.0.0.1:9/announce?key=1"]];
+  await resumeFolder(profile, [
+    saved(complete, { trackers }),
+    saved(partial, { pieces: Buffer.from([1, 0, 0]), trackers }),
+  ]);
+  const { client } = await app.start();
+  success(
+    await client.imports.qbittorrent.post({
+      closed: false,
+      folder: profile,
+      replacements: [{ from: "/downloads", to: media }],
+      torrents: [complete.id, partial.id],
+    }),
+  );
+  await imported(client);
+  const { failed, resumable } = await checked(client);
+  expect(resumable).toBe(0);
+  expect(failed).toEqual([
+    {
+      id: partial.id,
+      name: "Partial.mkv",
+      reason: "The torrent engine could not start this torrent: InvalidTrackerUrl",
+    },
+  ]);
+  expect(await torrent(client, complete)).toMatchObject({ error: null, status: "seeding" });
+});
+
 test("a stopped import keeps what is done and continues later", async () => {
   const names = Array.from({ length: 30 }, (_, index) => `Episode ${index}.mkv`);
   const source = await sources(names, 1);
