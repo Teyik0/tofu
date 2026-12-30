@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { rename, utimes } from "node:fs/promises";
+import { rename, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { seededSeason } from "../helpers/season";
 import { damageFile, damageSilently, verifiedRecords } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
@@ -15,7 +16,7 @@ type Source = Awaited<ReturnType<typeof peer>>;
 const length = 65_536;
 const entry = "tests/helpers/servers/share-dates-server.ts";
 
-async function seeds(client: Client, { id }: Source) {
+async function seeds(client: Client, { id }: { id: string }) {
   await waitFor(
     async () => success(await client.torrents({ id }).get()),
     ({ status }) => status === "seeding",
@@ -216,6 +217,7 @@ test("a file replaced during the last flush is not renamed", async () => {
   success(await client.torrents({ id: source.id }).pause.post());
   const other = join(app.directory, "other.mkv");
   await Bun.write(other, Buffer.alloc(length, 0x43));
+  await rm(join(app.downloadPath, source.filename));
   await rename(other, join(app.downloadPath, source.filename));
   const renamed = await client
     .torrents({ id: source.id })
@@ -225,3 +227,33 @@ test("a file replaced during the last flush is not renamed", async () => {
   const { storageIssue } = success(await client.torrents({ id: source.id }).get());
   expect(storageIssue?.kind).toBe("modified-files");
 }, 60_000);
+
+test("a file deleted during the last flush is reported as missing", async () => {
+  await using seed = await application();
+  const season = await seededSeason(seed, {
+    "1.mkv": Buffer.alloc(length + 1000, 1),
+    "2.nfo": Buffer.alloc(2000, 2),
+  });
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  const torrent = client.torrents({ id: season.id });
+  success(await client.torrents.file.post({ file: season.file, paused: "true" }));
+  success(
+    await waitFor(
+      async () => await torrent.files({ index: "1" }).put({ priority: "skip" }),
+      ({ status }) => status !== 409,
+    ),
+  );
+  success(await torrent.resume.post());
+  await season.connect(client);
+  await seeds(client, season);
+  const folder = join(app.downloadPath, "Season");
+  expect(existsSync(join(folder, `.zigtorrent-${season.id}.parts`))).toBe(true);
+  await rm(join(folder, "1.mkv"));
+  const missing = await waitFor(
+    async () => success(await torrent.get()),
+    ({ storageIssue }) => storageIssue !== null,
+    40_000,
+  );
+  expect(missing.storageIssue?.kind).toBe("missing-files");
+}, 90_000);
