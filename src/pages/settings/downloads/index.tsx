@@ -35,6 +35,7 @@ import { useSettingsAction } from "../../../hooks/use-settings-action";
 import { dashboardAtom, sessionAtom } from "../../../state/workspace";
 import { CompletionSettings } from "./-completion-settings";
 import { IncompleteFolder } from "./-incomplete-folder";
+import { QbittorrentImport } from "./-qbittorrent-import";
 
 export const route = defineRoute("/settings/downloads/")
   .config({ mode: "ssr" })
@@ -273,6 +274,7 @@ function DownloadSettings({
         ])}
         settings={host.settings}
       />
+      {owner ? <QbittorrentImport /> : null}
       {error !== null && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

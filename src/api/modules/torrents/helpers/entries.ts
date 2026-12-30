@@ -16,6 +16,7 @@ import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
+  FilePriority,
   SpeedSample,
   TorrentCompletion,
   TorrentDetail,
@@ -36,6 +37,11 @@ export interface StorageClaim {
   savePath: string;
 }
 
+export interface ImportState {
+  checked: boolean;
+  running: boolean;
+}
+
 export interface Entry {
   awaitingVerification?: boolean;
   checkOrder?: number;
@@ -44,6 +50,7 @@ export interface Entry {
   filePaths: Record<string, string>;
   finalRoot: StorageIdentity | null;
   hold?: OperationHold;
+  imported?: ImportState;
   lastReadAt?: number;
   locating?: boolean;
   metadata: string | null;
@@ -78,6 +85,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
   hold?: OperationHold;
+  imported?: ImportState;
   openedFiles?: (string | null)[];
   placed?: boolean[];
   provenBytes?: (number | null)[];
@@ -98,6 +106,7 @@ export interface EngineOpenOptions {
 export interface TorrentAddOptions {
   /** Internal creation import: register existing data paused; verify it before allowing transfer. */
   claimExisting?: boolean;
+  currentPath?: string;
   destinationId?: string;
   downloadPath?: string;
   operationKey?: string;
@@ -107,6 +116,23 @@ export interface TorrentAddOptions {
   reuseOperationId?: string;
   reuseRoot?: string;
   trackers?: string[];
+}
+
+export interface AdoptedFile {
+  local: string;
+  priority: FilePriority;
+}
+
+export interface AdoptedTorrent {
+  checkedFirst: boolean;
+  complete: boolean;
+  details: Partial<TorrentDetail>;
+  downloadPath: string;
+  files: Map<string, AdoptedFile>;
+  finalPath: string | null;
+  metadata: Uint8Array;
+  running: boolean;
+  trackers: string[];
 }
 
 /** Mutable engine state, owned by the engine and shared with each of its parts. */

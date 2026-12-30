@@ -48,6 +48,7 @@ import {
   enginePartsFiles,
   enginePartsPath,
   foreignFile,
+  hasOwnFolder,
   missingPath,
   movesPartsFile,
   ownPartsPath,
@@ -1556,7 +1557,7 @@ export function torrentMoves(
             parentDirectories(
               entry.detail.savePath,
               entry.detail.files.map((file) => file.path),
-              true,
+              hasOwnFolder(entry.detail),
             ),
           )
         : (options?.rename?.directories ?? []),

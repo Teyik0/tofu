@@ -9,7 +9,7 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
 import { exactLstatSync, fileIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
-import { parseMetainfo, repeatedPaddingMessage } from "./metainfo";
+import { hasPadding, parseMetainfo, repeatedPaddingMessage } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
@@ -504,6 +504,7 @@ export function torrentStart(
     torrent.on("selected", () => {
       entry.placed = torrent.placed;
       buildDetail(entry);
+      recordOpened(entry);
       void recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
     });
     entry.unwatch = watchTrackers(torrent, detail.trackers);
@@ -553,7 +554,11 @@ export function torrentStart(
     const trusted =
       complete &&
       !checking &&
-      entry.detail.files.every((file) => files.get(file.path)?.verified === true);
+      entry.detail.files.every(
+        ({ index, path }) => files.get(path)?.verified === true || hasPadding(parsed, index),
+      );
+    const padded = entry.detail.files.some(({ index }) => hasPadding(parsed, index));
+    const asSeed = checking && complete && (padded || entry.imported?.checked === false);
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
@@ -568,7 +573,7 @@ export function torrentStart(
               paused: checking || entry.paused,
               placed: entry.placed,
               priorities: entry.detail.files.map((file) => file.priority),
-              readOnly: entry.readOnly === true,
+              readOnly: entry.readOnly === true || asSeed,
               strategy: entry.detail.strategy,
               trusted,
               verify: checking,
