@@ -29,7 +29,7 @@ const stream = `/api/torrents/${parsed.infoHash}/files/0/stream/Film.mkv`;
   success(await client.settings.patch({ downloadLimit: 8 * MiB }));
   success(await client.torrents.post({ paused: false, source: magnet }));
   const torrent = client.torrents({ id: parsed.infoHash as string });
-  await waitFor(async () => success(await torrent.get()), (t) => t.pieceMap.slice(0, 16).every((piece) => piece === 1), 90_000);
+  await waitFor(async () => success(await torrent.get()), (t) => t.pieceMap.length > 0 && t.pieceMap.slice(0, 16).every((piece) => piece === 1), 90_000);
   for (const rate of [2048, 256, 64]) {
     success(await client.settings.patch({ downloadLimit: rate * 1024 }));
     await Bun.sleep(4000);

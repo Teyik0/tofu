@@ -29,7 +29,9 @@ const seconds = (from: number) => ((performance.now() - from) / 1000).toFixed(1)
   success(await client.settings.patch({ downloadLimit: 8 * MiB }));
   success(await client.torrents.post({ paused: false, source: magnet }));
   const torrent = client.torrents({ id: parsed.infoHash as string });
-  await waitFor(async () => success(await torrent.get()), (t) => t.pieceMap.slice(0, 16).every((piece) => piece === 1), 90_000);
+  await waitFor(async () => success(await torrent.get()), (t) => t.pieceMap.length > 0 && t.pieceMap.slice(0, 16).every((piece) => piece === 1), 90_000);
+  const ready = success(await torrent.get()).pieceMap;
+  console.log(`READY ${label} | ${ready.filter((piece) => piece === 1).length} of ${ready.length} MiB on disk before the limit drops`);
   success(await client.settings.patch({ downloadLimit: 64 * 1024 }));
   for (const [name, range] of [["range", "Range: bytes=0-\r\n"], ["whole file", ""]] as const) {
     const sockets = await Promise.all(Array.from({ length: 4 }, () => Bun.connect({ hostname: "127.0.0.1", port: Number(new URL(url).port), socket: {

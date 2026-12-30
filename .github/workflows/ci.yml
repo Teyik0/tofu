@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     defaults:
       run:
         shell: bash
@@ -33,14 +33,11 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile && bun run setup && bun run codegen
         working-directory: fix
-      - name: Which stage waits
+      - name: Paused players with 16 MiB on disk
         run: |
-          mkdir -p fix/proof && cp tools/proof/stages.ts fix/proof/
-          python3 tools/proof/stages.py fix
-          cd fix && for turn in 1 2; do
-            for variant in "limit lowered just before the first read" "limit lowered, first read at 1 MiB" "read once at full speed, then limit lowered" "limit lowered 25 s before the first read"; do
-              : > /tmp/stages.log
-              timeout 200 bun proof/stages.ts "fix $turn" 1024 "$variant" 64 || echo "FAILED $variant"
-              cat /tmp/stages.log
-            done
+          for name in next:762ada9c fix:3f321bba old-0.6.4:f5a08ee6 new-0.6.4:e303f4d3; do
+            tree=${name%%:*}
+            git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
+            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/limits.ts proof/)
+            (cd $tree-tree && timeout 600 bun proof/limits.ts "$tree") || echo "FAILED limits $tree"
           done
