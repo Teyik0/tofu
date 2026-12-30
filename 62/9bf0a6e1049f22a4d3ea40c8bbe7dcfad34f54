@@ -2,6 +2,14 @@ src/components/detail/detail.tsx
   s_54826580f867cf::t_f2e7317643e55f 16,161-163
 src/components/format.ts
   s_54826580f867cf::t_f2e7317643e55f 112
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_e381dbdc60ca7f 5,123-124,510,529-538,542-546,703,748,771-772,867
+tests/helpers/completed-library.ts
+  s_54826580f867cf::t_e381dbdc60ca7f 24
+tests/lifecycle/large-library.test.ts
+  s_54826580f867cf::t_e381dbdc60ca7f 3,17,144-147,153-154,156-157,160-168
+CHANGELOG.md
+  s_54826580f867cf::t_e381dbdc60ca7f 39
 ---
 {
   "schema_version": "authorship/3.0.0",
