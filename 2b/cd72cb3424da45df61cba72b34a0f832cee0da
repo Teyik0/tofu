@@ -1,0 +1,122 @@
+src/api/modules/torrents/helpers/persistence.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 170
+src/components/modals/delete-destination-modal.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 8,17-21,26,28,46,53-57,70
+src/api/modules/transmission-rpc/service.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 101,167-183,201-203
+CHANGELOG.md
+  s_54826580f867cf::t_7ec81dd54ccdc3 10,53
+src/components/modals/destination-modal.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 6,9,14-15,19-27,91,104-106,133,135-144,323-350
+src/api/modules/dashboard/index.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 60
+src/api/modules/destinations/model.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 3-5,30,67
+src/components/seeding-confirmation.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 1-123
+src/components/torrent-menu.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 18,65,129-134,138-139
+src/db/schema.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 5,28
+tests/library/qbittorrent-import-start.test.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 456-497
+src/pages/settings/downloads/index.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 15,119,278
+src/server.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 169-185
+  s_54826580f867cf::t_fb06798e2eec5c 168
+tests/plugins/automation.test.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 72-83,142-209
+  s_54826580f867cf::t_29d3e836e4db35 210
+src/api/modules/qbittorrent-import/helpers/resume.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 133
+src/components/transfer-settings.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 13,15-16,93,106-109,131,190-191,196-225,227-230,233,264-265,280-293
+src/components/seeding-rule-fields.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 1-112
+src/api/modules/torrents/helpers/queue.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 9,12,93-96,123
+src/api/modules/torrents/helpers/seeding-rules.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 1-301
+src/api/modules/torrents/helpers/settings-model.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 21-22,24,30-56,86,126,130-137
+  s_54826580f867cf::t_b10ec384c3e4f0 138
+src/api/modules/torrents/helpers/projection.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 4,101,110
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 38,41,43-44,76,79,117-118,173,212,281,412,711-716
+  s_54826580f867cf::t_d136ba9cc4223b 717
+src/api/modules/torrents/helpers/settings.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 77
+src/db/drizzle/20261230120216_tab_seeding_limits/snapshot.json
+  s_54826580f867cf::t_7ec81dd54ccdc3 1-1699
+tests/helpers/provider.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 3-5,10,28,136-140
+tests/torrents/seeding-rules.test.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 1-361
+src/api/modules/torrents/helpers/types.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 3,133,172-178
+  s_54826580f867cf::t_3b5a441cca6b6f 179-180
+tests/transmission-rpc/downloads.test.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 5,416,426-427,429-434,477
+src/components/destinations/destination-sidebar.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 114,122-125,165
+src/components/modals/category-modal.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 6,19-23,34-39,51
+src/components/detail/detail.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 19,56-57,65,353
+tests/torrents/reselection.test.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 2,84,207
+src/components/modals/modal.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 55
+src/api/modules/transmission-rpc/helpers/torrent.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 1,97,99-100,124,147
+src/api/modules/torrents/index.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 32,203,354-359
+tests/helpers/servers/held-selection.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 42-43,45,47
+src/components/detail/detail-transfer-controls.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 1,6-7,11,38-41,68-69,71,240,246-247,249-254,267-273
+src/components/tracker-seeding.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 1-187
+src/components/detail/detail-organization.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 9,44,53-57,60
+src/api/modules/torrents/helpers/moves.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 482,596-605,618-620,622,1929
+src/api/modules/torrents/helpers/policy.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 1-3,5-76
+src/api/modules/torrents/model.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 5-10,66,105-126,197-213,225
+tests/helpers/servers/providers-server.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 3,7,25,54-56
+src/components/modals/use-bulk-submission.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 23-26,34-38
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 483-488,520-522,586-587
+src/db/drizzle/20261230120216_tab_seeding_limits/migration.sql
+  s_54826580f867cf::t_7ec81dd54ccdc3 1
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 20,69,181,246-252,326-330
+src/components/modals/modal-form.tsx
+  s_54826580f867cf::t_7ec81dd54ccdc3 90-99
+tests/torrents/controls.test.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 154-159
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_7ec81dd54ccdc3 29,108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2bcd72cb3424da45df61cba72b34a0f832cee0da",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
