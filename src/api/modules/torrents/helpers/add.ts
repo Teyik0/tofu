@@ -20,6 +20,7 @@ import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
+import { unsetSeedingRule } from "./settings-model";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageRoot } from "./storage";
 import type { StoragePaths, StorageReservations } from "./storage-paths";
@@ -88,7 +89,7 @@ function newDetail(
     received: 0,
     savePath,
     seedIdleSeconds: 0,
-    seeding: { inactiveMinutes: null, minutes: null, ratio: null },
+    seeding: { ...unsetSeedingRule },
     seedLimitReached: null,
     seedSeconds: 0,
     seeds: 0,

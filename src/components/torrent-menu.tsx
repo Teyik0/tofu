@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
 import { useBulkAction } from "../hooks/use-bulk-action";
 import type { DetailActionsProps } from "../hooks/use-detail-actions";
+import { useSeedingConfirmation } from "../hooks/use-seeding-confirmation";
 import type { useTorrentLibrary } from "../hooks/use-torrent-library";
 import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
@@ -60,6 +61,7 @@ export function TorrentMenuItems({
   const queue = useMutation(endpoint.queue.post);
   const options = useMutation(endpoint.options.patch);
   const organize = useMutation(endpoint.organization.put);
+  const { seedingImpact } = useSeedingConfirmation();
   const verify = async () => {
     const refused = await runBulkAction({ action: "verify", ids: [torrent.id] }, [torrent]);
     if (refused) {
@@ -118,13 +120,17 @@ export function TorrentMenuItems({
         <CategorySubmenu
           busy={busy}
           choose={(categoryId) =>
-            void act(torrent.id, () =>
-              organize.mutateAsync({
+            void act(torrent.id, async () => {
+              if (await seedingImpact({ categoryId, change: "move", ids: [torrent.id] })) {
+                open({ categoryId, torrents: [torrent], type: "category" });
+                return;
+              }
+              await organize.mutateAsync({
                 autoManaged: torrent.autoManaged,
                 categoryId,
                 tags: torrent.tags,
-              }),
-            )
+              });
+            })
           }
           destinations={destinations}
           selected={torrent.categoryId}

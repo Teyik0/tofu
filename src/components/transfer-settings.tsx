@@ -10,7 +10,10 @@ import {
   queueSchema,
   seedingLimitsSchema,
 } from "../api/modules/torrents/helpers/settings-model";
+import { useAsyncAction } from "../hooks/use-async-action";
+import { useSeedingConfirmation } from "../hooks/use-seeding-confirmation";
 import { useSettingsAction } from "../hooks/use-settings-action";
+import { OptionSelect } from "./option-select";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import {
@@ -87,6 +90,7 @@ const schema = v.object({
     seedingLimitsSchema.entries.ratio,
   ),
   scheduleEnabled: v.boolean(),
+  seedingAction: seedingLimitsSchema.entries.action.wrapped,
   start: alternateSpeedSchema.entries.start,
 });
 type Values = v.InferInput<typeof schema>;
@@ -99,7 +103,10 @@ export function TransferSettings({
   settings: Settings;
   alternateActive: boolean;
 }) {
-  const { busy, dispatchAction, error: serverError } = useSettingsAction();
+  const { busy: saving, dispatchAction, error: serverError } = useSettingsAction();
+  const confirmation = useAsyncAction("Unable to update settings");
+  const { confirmSeeding } = useSeedingConfirmation();
+  const busy = saving || confirmation.busy;
   const form = useForm({
     initialInput: {
       alternateDownload: String(
@@ -121,6 +128,7 @@ export function TransferSettings({
       queueEnabled: settings.queue.enabled,
       ratio: String(settings.seeding.ratio),
       scheduleEnabled: settings.alternateSpeed.scheduleEnabled,
+      seedingAction: settings.seeding.action,
       start: settings.alternateSpeed.start,
     },
     schema,
@@ -179,39 +187,45 @@ export function TransferSettings({
       </Field>
     ));
   const daysField = useField(form, { path: ["days"] });
-  const error = serverError ?? getDeepError(form);
+  const actionField = useField(form, { path: ["seedingAction"] });
+  const error = confirmation.error ?? serverError ?? getDeepError(form);
   return (
     <Form
       className="flex flex-col gap-6"
       of={form}
-      onSubmit={(input) => {
-        startTransition(() =>
-          dispatchAction({
-            settings: {
-              alternateSpeed: {
-                days: input.days,
-                downloadLimit: input.alternateDownload,
-                enabled: input.alternateEnabled,
-                end: input.end,
-                scheduleEnabled: input.scheduleEnabled,
-                start: input.start,
-                uploadLimit: input.alternateUpload,
+      onSubmit={async (input) => {
+        const seeding = {
+          action: input.seedingAction,
+          inactiveMinutes: input.inactiveMinutes,
+          minutes: input.minutes,
+          ratio: input.ratio,
+        };
+        await confirmation.run(async () => {
+          await confirmSeeding({ change: "settings", seeding });
+          startTransition(() =>
+            dispatchAction({
+              settings: {
+                alternateSpeed: {
+                  days: input.days,
+                  downloadLimit: input.alternateDownload,
+                  enabled: input.alternateEnabled,
+                  end: input.end,
+                  scheduleEnabled: input.scheduleEnabled,
+                  start: input.start,
+                  uploadLimit: input.alternateUpload,
+                },
+                queue: {
+                  enabled: input.queueEnabled,
+                  maxActive: input.maxActive,
+                  maxDownloads: input.maxDownloads,
+                  maxSeeds: input.maxSeeds,
+                },
+                seeding,
               },
-              queue: {
-                enabled: input.queueEnabled,
-                maxActive: input.maxActive,
-                maxDownloads: input.maxDownloads,
-                maxSeeds: input.maxSeeds,
-              },
-              seeding: {
-                inactiveMinutes: input.inactiveMinutes,
-                minutes: input.minutes,
-                ratio: input.ratio,
-              },
-            },
-            type: "update",
-          }),
-        );
+              type: "update",
+            }),
+          );
+        });
       }}
     >
       <FieldSet disabled={busy}>
@@ -244,8 +258,8 @@ export function TransferSettings({
       <FieldSet disabled={busy}>
         <FieldLegend>Seeding limits</FieldLegend>
         <FieldDescription>
-          Pause completed torrents when any limit is reached. Files are kept. -1 disables a limit;
-          each torrent can override these defaults.
+          Act on completed torrents when any limit is reached. Files are always kept. -1 disables a
+          limit. A torrent, then its tracker, then its tab can override these defaults.
         </FieldDescription>
         <FieldGroup className="border-border gap-0 overflow-hidden rounded-[14px] border">
           {inputRows(
@@ -260,6 +274,20 @@ export function TransferSettings({
                 [name, label, `seed-${name}`, { min: -1, step, type: "number" }] as const,
             ),
           )}
+          <Field className={rowClassName} orientation="horizontal">
+            <FieldLabel htmlFor="seed-action">At the limit</FieldLabel>
+            <OptionSelect
+              className="w-[290px] max-w-full"
+              disabled={busy}
+              id="seed-action"
+              onValueChange={actionField.onChange}
+              options={[
+                { label: "Pause", value: "pause" },
+                { label: "Remove from the list, keep the files", value: "remove" },
+              ]}
+              value={actionField.input ?? "pause"}
+            />
+          </Field>
         </FieldGroup>
       </FieldSet>
       <FieldSet disabled={busy}>

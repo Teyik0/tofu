@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { tagListInputSchema, torrentOrganizationSchema } from "../../api/modules/torrents/model";
 import type { DetailActionsProps } from "../../hooks/use-detail-actions";
+import { useSeedingConfirmation } from "../../hooks/use-seeding-confirmation";
 import { api } from "../../lib/client";
 import { OptionSelect } from "../option-select";
 import { Alert, AlertDescription } from "../ui/alert";
@@ -40,6 +41,7 @@ export function DetailOrganization({ torrent, data, busy, act }: Omit<DetailActi
   const categoryId = useField(form, { path: ["categoryId"] });
   const autoManaged = useField(form, { path: ["autoManaged"] });
   const tagsField = useField(form, { path: ["tags"] });
+  const { confirmSeeding } = useSeedingConfirmation();
   const save = useMutation(api.torrents({ id: torrent.id }).organization.put);
   return (
     <section className="py-1">
@@ -48,7 +50,16 @@ export function DetailOrganization({ torrent, data, busy, act }: Omit<DetailActi
         className="mt-4"
         of={form}
         onSubmit={async (input) => {
-          await act(torrent.id, () => save.mutateAsync(input));
+          await act(torrent.id, async () => {
+            if (input.categoryId !== torrent.categoryId) {
+              await confirmSeeding({
+                categoryId: input.categoryId,
+                change: "move",
+                ids: [torrent.id],
+              });
+            }
+            await save.mutateAsync(input);
+          });
         }}
       >
         <FieldSet disabled={busy}>

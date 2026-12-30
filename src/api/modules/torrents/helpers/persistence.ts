@@ -163,6 +163,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
         incompletePath: null,
         name: basename(downloadPath) || "Downloads",
         pinned: false,
+        seeding: null,
       }
     );
   }

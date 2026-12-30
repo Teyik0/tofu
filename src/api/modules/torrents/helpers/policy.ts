@@ -1,10 +1,62 @@
-import type { Settings } from "./settings-model";
-import type { TorrentDetail } from "./types";
+import type { Destination } from "../../destinations/model";
+import type { SeedingRule, Settings } from "./settings-model";
+import type { LimitRemoval, TorrentDetail } from "./types";
 
-export function seedingStopReason(detail: TorrentDetail, defaults: Settings["seeding"]) {
-  const ratio = detail.seeding.ratio ?? defaults.ratio;
-  const minutes = detail.seeding.minutes ?? defaults.minutes;
-  const inactive = detail.seeding.inactiveMinutes ?? defaults.inactiveMinutes;
+function trackerRule(detail: Pick<TorrentDetail, "trackers">, rules: Settings["trackerSeeding"]) {
+  if (rules.length === 0) {
+    return;
+  }
+  for (const { url } of detail.trackers) {
+    const host = URL.parse(url)?.hostname.toLowerCase() ?? "";
+    const [rule] = rules
+      .filter((item) => host === item.host || host.endsWith(`.${item.host}`))
+      .toSorted((one, other) => other.host.length - one.host.length);
+    if (rule) {
+      return rule;
+    }
+  }
+}
+
+export type SeedingSettings = Pick<Settings, "seeding" | "trackerSeeding">;
+
+export function seedingGoal(
+  detail: Pick<TorrentDetail, "categoryId" | "destinationId" | "seeding" | "trackers">,
+  destinations: Pick<Map<string, Destination>, "get">,
+  settings: SeedingSettings,
+) {
+  const tracker = trackerRule(detail, settings.trackerSeeding);
+  const category = destinations.get(detail.categoryId ?? detail.destinationId);
+  const rules: { limits: SeedingRule | null | undefined; rule: LimitRemoval["rule"] }[] = [
+    { limits: detail.seeding, rule: { from: "torrent", name: null } },
+    { limits: tracker?.limits, rule: { from: "tracker", name: tracker?.host ?? null } },
+    { limits: category?.seeding, rule: { from: "category", name: category?.name ?? null } },
+  ];
+  const resolve = <Field extends keyof SeedingRule>(field: Field) => {
+    for (const { limits, rule } of rules) {
+      const value = limits?.[field] ?? null;
+      if (value !== null) {
+        return { ...rule, value };
+      }
+    }
+    return { from: "server" as const, name: null, value: settings.seeding[field] };
+  };
+  return {
+    action: resolve("action"),
+    inactiveMinutes: resolve("inactiveMinutes"),
+    minutes: resolve("minutes"),
+    ratio: resolve("ratio"),
+  };
+}
+
+export type SeedingGoal = ReturnType<typeof seedingGoal>;
+
+export function seedingStopReason(
+  detail: Pick<TorrentDetail, "ratio" | "seedIdleSeconds" | "seedSeconds">,
+  goal: SeedingGoal,
+) {
+  const ratio = goal.ratio.value;
+  const minutes = goal.minutes.value;
+  const inactive = goal.inactiveMinutes.value;
   if (ratio >= 0 && detail.ratio !== null && detail.ratio >= ratio) {
     return "ratio";
   }

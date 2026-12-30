@@ -1,0 +1,243 @@
+import { and, desc, eq, notInArray } from "drizzle-orm";
+import { Effect, Result } from "effect";
+import { ElysiaStatus, problem } from "elysia";
+import type * as v from "valibot";
+
+import { operationReceipts } from "../../../../db/schema";
+import { logOperation } from "../../../lib/logger.plugin";
+import type { seedingPreviewSchema } from "../model";
+import type { TorrentControls } from "./controls";
+import type { EngineContext, Entry } from "./entries";
+import { downloadComplete, summarizeTorrent } from "./entries";
+import type { TorrentMoves } from "./moves";
+import type { SeedingSettings } from "./policy";
+import { seedingGoal, seedingStopReason } from "./policy";
+import { localName } from "./projection";
+import type { LimitRemoval } from "./types";
+
+const receiptKind = "limit-removal";
+const keptReceipts = 50;
+const sweepEvery = 5000;
+const retryAfter = 60_000;
+
+export function seedingRules(
+  ctx: EngineContext,
+  parts: { controls: TorrentControls; moves: TorrentMoves },
+) {
+  const { db, options, settings: engineSettings, state } = ctx;
+  let sweeping = false;
+  let lastSweep = 0;
+
+  function plannedRules(change: v.InferOutput<typeof seedingPreviewSchema>) {
+    const destinations = new Map(state.destinations);
+    let settings: SeedingSettings = engineSettings;
+    let detailOf = ({ detail }: Entry) => detail;
+    if (change.change === "settings") {
+      settings = {
+        seeding: change.seeding ?? engineSettings.seeding,
+        trackerSeeding: change.trackerSeeding ?? engineSettings.trackerSeeding,
+      };
+    } else if (change.change === "category") {
+      const destination = destinations.get(change.id);
+      if (!destination) {
+        return problem(404, { detail: "Tab not found" });
+      }
+      destinations.set(change.id, { ...destination, seeding: change.seeding });
+    } else if (change.change === "delete-category") {
+      const removal = parts.moves.destinationRemoval(change.id);
+      if (removal instanceof ElysiaStatus) {
+        return removal;
+      }
+      destinations.delete(removal.removed);
+      if (change.id === "default") {
+        destinations.set("default", { ...removal.successor, id: "default" });
+      }
+      const details = new Map(removal.changes.map(({ detail, entry }) => [entry, detail]));
+      detailOf = (entry) => details.get(entry) ?? entry.detail;
+    } else {
+      const { categoryId } = change;
+      const ids = new Set(change.ids);
+      detailOf = ({ detail }) =>
+        ids.has(detail.id)
+          ? {
+              ...detail,
+              categoryId,
+              destinationId: detail.autoManaged ? (categoryId ?? "default") : detail.destinationId,
+            }
+          : detail;
+    }
+    return { destinations, detailOf, settings };
+  }
+
+  function preview(change: v.InferOutput<typeof seedingPreviewSchema>) {
+    const planned = plannedRules(change);
+    if (planned instanceof ElysiaStatus) {
+      return planned;
+    }
+    const count = { pause: 0, remove: 0 };
+    for (const entry of state.entries.values()) {
+      summarizeTorrent(entry);
+      const detail = planned.detailOf(entry);
+      if (!downloadComplete(entry) || detail.forceStart) {
+        continue;
+      }
+      const goal = seedingGoal(detail, planned.destinations, planned.settings);
+      if (seedingStopReason(detail, goal) === null) {
+        continue;
+      }
+      if (goal.action.value === "pause" && !entry.paused) {
+        count.pause += 1;
+      } else if (goal.action.value === "remove" && (!entry.paused || detail.seedLimitReached)) {
+        count.remove += 1;
+      }
+    }
+    return count;
+  }
+
+  function dueRemoval(entry: Entry): Pick<LimitRemoval, "reason" | "rule"> | null {
+    const { completion, detail, hold, locating, moving, paused, verifying } = entry;
+    const busy = hold || locating || moving || verifying || detail.finalPath !== null;
+    if (
+      busy ||
+      !paused ||
+      detail.seedLimitReached === null ||
+      detail.forceStart ||
+      detail.error ||
+      detail.storageIssue ||
+      completion === "reached" ||
+      !downloadComplete(entry) ||
+      state.entries.get(detail.id) !== entry
+    ) {
+      return null;
+    }
+    const goal = seedingGoal(detail, state.destinations, engineSettings);
+    const reason = seedingStopReason(detail, goal);
+    if (goal.action.value !== "remove" || reason === null) {
+      return null;
+    }
+    const limit = { inactive: goal.inactiveMinutes, ratio: goal.ratio, time: goal.minutes }[reason];
+    return { reason, rule: { from: limit.from, name: limit.name } };
+  }
+
+  function record(removal: LimitRemoval) {
+    db.insert(operationReceipts)
+      .values({
+        completedAt: removal.removedAt,
+        createdAt: removal.removedAt,
+        id: `${receiptKind}:${crypto.randomUUID()}`,
+        kind: receiptKind,
+        result: JSON.stringify(removal),
+        status: "done",
+        target: removal.id,
+      })
+      .run();
+    const kept = db
+      .select({ id: operationReceipts.id })
+      .from(operationReceipts)
+      .where(eq(operationReceipts.kind, receiptKind))
+      .orderBy(desc(operationReceipts.createdAt))
+      .limit(keptReceipts);
+    db.delete(operationReceipts)
+      .where(and(eq(operationReceipts.kind, receiptKind), notInArray(operationReceipts.id, kept)))
+      .run();
+    logOperation("info", {
+      component: "seeding-limits",
+      context: removal,
+      dataDir: options.dataDir,
+      operation: "remove",
+    });
+  }
+
+  function recentRemovals(): LimitRemoval[] {
+    return db
+      .select({ result: operationReceipts.result })
+      .from(operationReceipts)
+      .where(eq(operationReceipts.kind, receiptKind))
+      .orderBy(desc(operationReceipts.createdAt))
+      .limit(keptReceipts)
+      .all()
+      .map(({ result }) => JSON.parse(result ?? "{}"));
+  }
+
+  async function removeDue(entry: Entry) {
+    const due = dueRemoval(entry);
+    if (!due) {
+      return null;
+    }
+    if (entry.readOnly || parts.controls.sharesFiles(entry)) {
+      entry.removalRetryAt = Date.now() + retryAfter;
+      return null;
+    }
+    const { files, id, name, savePath } = entry.detail;
+    const removed = await parts.controls.remove(
+      id,
+      false,
+      undefined,
+      () => dueRemoval(entry) !== null,
+    );
+    if (removed instanceof ElysiaStatus) {
+      entry.removalRetryAt = Date.now() + retryAfter;
+      return null;
+    }
+    const removal = {
+      ...due,
+      folder: savePath,
+      id,
+      name: localName(files, name),
+      removedAt: Date.now(),
+    };
+    record(removal);
+    return removal;
+  }
+
+  async function sweep(entries: Entry[]) {
+    const removals: LimitRemoval[] = [];
+    for (const entry of entries) {
+      if (state.closed || state.reuseTransition || state.destinationOperation) {
+        break;
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: Each removal frees its files before the next one checks who holds them.
+      const removal = await removeDue(entry);
+      if (removal) {
+        removals.push(removal);
+      }
+    }
+    if (removals.length > 0) {
+      state.removalListener?.(removals);
+    }
+  }
+
+  function manageRemovals(at: number) {
+    if (sweeping || !state.ready || at - lastSweep < sweepEvery) {
+      return;
+    }
+    lastSweep = at;
+    const entries = [...state.entries.values()].filter(
+      (entry) => (entry.removalRetryAt ?? 0) <= at && dueRemoval(entry) !== null,
+    );
+    if (entries.length === 0) {
+      return;
+    }
+    sweeping = true;
+    const run = async () => {
+      using finished = new DisposableStack();
+      finished.defer(() => {
+        sweeping = false;
+      });
+      const swept = await Effect.runPromise(
+        Effect.result(Effect.tryPromise({ catch: (cause) => cause, try: () => sweep(entries) })),
+      );
+      if (Result.isFailure(swept)) {
+        logOperation("error", {
+          component: "seeding-limits",
+          dataDir: options.dataDir,
+          error: swept.failure,
+          operation: "remove",
+        });
+      }
+    };
+    void run();
+  }
+
+  return { manageRemovals, preview, recentRemovals };
+}

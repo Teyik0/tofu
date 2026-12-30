@@ -418,6 +418,18 @@ export function torrentControls(
     await removeEngineLeftovers(entry.detail);
   }
 
+  function sharesFiles(entry: Entry) {
+    const shared = storageReservations(new Set([entry]));
+    if (shared instanceof ElysiaStatus) {
+      return true;
+    }
+    const keysOf = sameFileKeys(shared);
+    return entry.detail.files.some(({ path }) => {
+      const key = storageKey(entry.detail.savePath, path);
+      return key instanceof ElysiaStatus || keysOf(key).some((held) => shared.has(held));
+    });
+  }
+
   /** Removes the entry and its record, retaining its file identities when data is kept. */
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
@@ -476,7 +488,12 @@ export function torrentControls(
     changed("state");
   }
 
-  async function remove(id: string, deleteFiles: boolean, operationKey?: string) {
+  async function remove(
+    id: string,
+    deleteFiles: boolean,
+    operationKey?: string,
+    wanted?: () => boolean,
+  ) {
     if (state.reuseTransition) {
       return problem(409, { detail: "Wait for shared data verification to finish" });
     }
@@ -501,6 +518,9 @@ export function torrentControls(
       async () => {
         if (deleteFiles && entry.hold) {
           return heldProblem();
+        }
+        if (wanted && !wanted()) {
+          return problem(409, { detail: "This torrent changed before its removal" });
         }
         await stop(entry);
         if (deleteFiles) {
@@ -530,9 +550,12 @@ export function torrentControls(
     pause,
     reannounce,
     remove,
+    sharesFiles,
     replaceTrackers,
     resume,
     setFilePriority,
     updateOptions,
   };
 }
+
+export type TorrentControls = ReturnType<typeof torrentControls>;

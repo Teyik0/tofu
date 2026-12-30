@@ -12,6 +12,7 @@ import {
   settingsSchema,
 } from "../../../api/modules/torrents/helpers/settings-model";
 import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
+import { TrackerSeeding } from "../../../components/tracker-seeding";
 import { TransferSettings } from "../../../components/transfer-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import {
@@ -273,6 +274,7 @@ function DownloadSettings({
         ])}
         settings={host.settings}
       />
+      <TrackerSeeding save={saveSettings} settings={host.settings} />
       {error !== null && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

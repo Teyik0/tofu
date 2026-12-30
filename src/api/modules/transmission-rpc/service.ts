@@ -13,6 +13,7 @@ import type { Caller } from "../access/service";
 import { StorageRoots } from "../destinations/services/storage-roots";
 import type { Entry } from "../torrents/helpers/entries";
 import { invalidMetainfo, parseMetainfo } from "../torrents/helpers/metainfo";
+import { seedingGoal } from "../torrents/helpers/policy";
 import { foldedPath } from "../torrents/helpers/storage-paths";
 import { TorrentClient } from "../torrents/service";
 import { rpcTorrent } from "./helpers/torrent";
@@ -88,7 +89,10 @@ const make = Effect.gen(function* () {
   }
 
   function list(ids: string[] | undefined, fields: string[] | undefined) {
-    const { seeding } = torrents.settings();
+    const settings = torrents.settings();
+    const destinations = new Map(
+      torrents.snapshot(null, false).destinations.map((item) => [item.id, item]),
+    );
     const rows = db.select().from(transmissionRpcTorrents).all();
     return {
       torrents: rows.flatMap(({ addedAt, torrentId }) => {
@@ -99,7 +103,9 @@ const make = Effect.gen(function* () {
         if (detail instanceof ElysiaStatus) {
           return [];
         }
-        const torrent = Object.entries(rpcTorrent(detail, seeding));
+        const torrent = Object.entries(
+          rpcTorrent(detail, seedingGoal(detail, destinations, settings)),
+        );
         return [
           Object.fromEntries(fields ? torrent.filter(([name]) => fields.includes(name)) : torrent),
         ];
@@ -165,6 +171,23 @@ const make = Effect.gen(function* () {
     return added instanceof ElysiaStatus ? added : undefined;
   });
 
+  const prepare = Effect.fn("TransmissionRpc.prepare")(function* (id: string, labels: string[]) {
+    const entry = torrents.get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const { seeding } = entry.detail;
+    if (seeding.action === null) {
+      const kept = yield* attempt(() =>
+        torrents.updateOptions(id, { seeding: { ...seeding, action: "pause" } }),
+      );
+      if (kept instanceof ElysiaStatus) {
+        return kept;
+      }
+    }
+    return yield* attempt(() => torrents.editTags(id, { add: labels, remove: [] }));
+  });
+
   const add = Effect.fn("TransmissionRpc.add")(function* (input: TorrentAddArguments) {
     if ((input.filename === undefined) === (input.metainfo === undefined)) {
       return problem(400, { detail: "Send either a magnet link or a torrent file" });
@@ -182,9 +205,9 @@ const make = Effect.gen(function* () {
     if (refused) {
       return refused;
     }
-    const labelled = yield* attempt(() => torrents.editTags(id, { add: input.labels, remove: [] }));
-    if (labelled instanceof ElysiaStatus) {
-      return labelled;
+    const prepared = yield* prepare(id, input.labels);
+    if (prepared instanceof ElysiaStatus) {
+      return prepared;
     }
     return {
       [duplicate ? "torrent-duplicate" : "torrent-added"]: { hashString: id, name: name ?? id },

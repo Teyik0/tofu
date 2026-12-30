@@ -69,6 +69,18 @@ test("an automation downloads a new matching release into its destination exactl
   const repeated = success(await client.automations({ id: rule.id }).run.post({}));
   expect(repeated.decisions.filter((decision) => decision.status === "added")).toHaveLength(1);
   expect(success(await client.state.get()).torrents).toHaveLength(1);
+  success(
+    await client.settings.patch({
+      seeding: { action: "remove", inactiveMinutes: -1, minutes: 0, ratio: -1 },
+    }),
+  );
+  await waitFor(
+    async () => success(await client.state.get()).torrents.length,
+    (count) => count === 0,
+  );
+  const afterRemoval = success(await client.automations({ id: rule.id }).run.post({}));
+  expect(afterRemoval.decisions.filter((decision) => decision.status === "added")).toHaveLength(1);
+  expect(success(await client.state.get()).torrents).toHaveLength(0);
   await server.stop();
   {
     using db = new Database(join(app.directory, "state/tofu.sqlite"));

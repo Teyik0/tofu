@@ -4,6 +4,7 @@ import { LoaderCircleIcon, Trash2Icon } from "lucide-react";
 import type { Destination } from "../../api/modules/destinations/model";
 import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { useAsyncAction } from "../../hooks/use-async-action";
+import { useSeedingConfirmation } from "../../hooks/use-seeding-confirmation";
 import { api } from "../../lib/client";
 import { Alert, AlertDescription } from "../ui/alert";
 import { AlertDialogCancel, AlertDialogFooter } from "../ui/alert-dialog";
@@ -13,7 +14,9 @@ import { ModalFrame } from "./modal-form";
 /** Deletes a tab and returns the tab to show when the visible tab no longer exists. */
 export function useDeleteDestination(active: string | null) {
   const remove = useMutation((id: string) => api.destinations({ id }).delete());
+  const { confirmSeeding } = useSeedingConfirmation();
   return async (id: string) => {
+    await confirmSeeding({ change: "delete-category", id });
     const result = await remove.mutateAsync(id);
     if (!(result && "removed" in result)) {
       throw new Error("Unable to delete the tab");

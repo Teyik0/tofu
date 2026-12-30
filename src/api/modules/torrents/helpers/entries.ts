@@ -16,6 +16,7 @@ import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
+  LimitRemoval,
   SpeedSample,
   TorrentCompletion,
   TorrentDetail,
@@ -55,6 +56,7 @@ export interface Entry {
   paused: boolean;
   queued?: boolean;
   readOnly?: boolean;
+  removalRetryAt?: number;
   requested?: boolean;
   reuseOperationId?: string;
   source: string;
@@ -145,6 +147,7 @@ export interface EngineState {
   received: number;
   recovery: Promise<void> | null;
   /** The running shared data operation; it blocks other storage and network changes. */
+  removalListener: ((removals: LimitRemoval[]) => void) | null;
   reuseTransition: {
     id: string;
     controller: AbortController;
@@ -206,6 +209,10 @@ export function trackerStats(url: string): TrackerStats {
     status: "waiting",
     url,
   };
+}
+
+export function downloadComplete({ detail, torrent }: Entry) {
+  return torrent?.ready ? torrent.done : detail.completedAt !== null;
 }
 
 export function entryStatus(entry: Entry): TorrentDetail["status"] {

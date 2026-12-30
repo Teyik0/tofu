@@ -30,8 +30,10 @@ import type { TorrentPersistence } from "./persistence";
 import { torrentPersistence } from "./persistence";
 import { torrentQueue } from "./queue";
 import { reuseOperations } from "./reuse-operations";
+import { seedingRules } from "./seeding-rules";
 import { engineSettingsUpdate } from "./settings";
-import type { Settings } from "./settings-model";
+import type { SeedingRule, Settings } from "./settings-model";
+import { unsetSeedingRule } from "./settings-model";
 import { sourceFiles } from "./source-files";
 import { torrentStart } from "./start";
 import { storageInspection } from "./storage-inspection";
@@ -63,9 +65,10 @@ function loadSettings(
     notifyOnCompletion: true,
     queue: { enabled: false, maxActive: 5, maxDownloads: 3, maxSeeds: 3 },
     runInBackground: false,
-    seeding: { inactiveMinutes: -1, minutes: -1, ratio: -1 },
+    seeding: { action: "pause", inactiveMinutes: -1, minutes: -1, ratio: -1 },
     seedingConnectionMode: "balanced",
     theme: "system",
+    trackerSeeding: [],
     uploadLimit: -1,
   };
   const stored = db.select().from(torrentConfig).where(eq(torrentConfig.key, "settings")).get();
@@ -101,7 +104,8 @@ function restoredEntry(
   }
   detail.forceStart ??= false;
   detail.queuePosition ??= queuePosition;
-  detail.seeding ??= { inactiveMinutes: null, minutes: null, ratio: null };
+  const seeding: Partial<SeedingRule> = detail.seeding;
+  detail.seeding = { ...unsetSeedingRule, ...seeding };
   detail.seedIdleSeconds ??= 0;
   detail.payloadUploaded ??= 0;
   detail.seedLimitReached ??= null;
@@ -156,6 +160,7 @@ function restoreDestinations(ctx: EngineContext, persistence: TorrentPersistence
       incompletePath: null,
       name: "Downloads",
       pinned: false,
+      seeding: null,
     });
   }
   const totals = db.select().from(torrentConfig).where(eq(torrentConfig.key, "traffic")).get();
@@ -194,6 +199,7 @@ export async function openTorrentEngine(
     clockedEntries: new Set(),
     closed: false,
     completionListener: null,
+    removalListener: null,
     completionMove: null,
     completionOperation: null,
     destinationOperation: null,
@@ -262,6 +268,7 @@ export async function openTorrentEngine(
   const completion = torrentCompletion(ctx, { moves, persistence });
   const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
   const controls = torrentControls(ctx, { ...storageParts, moves });
+  const seeding = seedingRules(ctx, { controls, moves });
   const verification = torrentVerification(ctx, storageParts);
   const reads = fileReads(ctx, { persistence, storage, transfers });
   const adding = torrentAdd(ctx, { moves, network, paths, persistence, queue });
@@ -392,6 +399,7 @@ export async function openTorrentEngine(
     }
     storage.sweepStorage(at);
     completion.manageCompletions();
+    seeding.manageRemovals(at);
     if (at - lastRecovery >= recoveryRetryMs) {
       recoverInterrupted();
     }
@@ -678,6 +686,11 @@ export async function openTorrentEngine(
     stateRevision: telemetry.stateRevision,
     startCompletions: (listener: NonNullable<EngineState["completionListener"]>) => {
       state.completionListener = listener;
+    },
+    previewSeeding: seeding.preview,
+    recentRemovals: seeding.recentRemovals,
+    startRemovalNotices: (listener: NonNullable<EngineState["removalListener"]>) => {
+      state.removalListener = listener;
     },
     subscribeChanges: telemetry.subscribeChanges,
     telemetryRevision: telemetry.telemetryRevision,

@@ -29,6 +29,7 @@ import {
   renameTorrentSchema,
   reuseSourceSchema,
   reuseTorrentSchema,
+  seedingPreviewSchema,
   torrentCreationSchema,
   torrentOptionsSchema,
   torrentOrganizationSchema,
@@ -199,7 +200,7 @@ export const torrentPlugin = new Elysia({
     if (detail instanceof ElysiaStatus) {
       return detail;
     }
-    return hostDetail(detail);
+    return hostDetail(detail, torrents.snapshot(null, false));
   })
   .post(
     "/torrents",
@@ -350,6 +351,12 @@ export const torrentPlugin = new Elysia({
     { administration: true, body: addPeerSchema },
     ({ torrents, params, body }) => torrents.addPeer(params.id, body.peer),
   )
+  .post(
+    "/seeding/preview",
+    { body: seedingPreviewSchema, management: true },
+    ({ torrents, body }) => torrents.previewSeeding(body),
+  )
+  .get("/seeding/removals", { administration: true }, ({ torrents }) => torrents.recentRemovals())
   .post(
     "/bulk",
     { body: bulkActionSchema, management: true },
