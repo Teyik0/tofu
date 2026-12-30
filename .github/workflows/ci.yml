@@ -11,7 +11,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -21,7 +21,7 @@ jobs:
           path: tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: dfef6632b93b02600f32b86c5665deb86e847e7f
+          ref: 839d9e721ae951b349c29b658d4ea98068dd9176
           path: fix
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -46,8 +46,24 @@ jobs:
           for name in "its own disk flush after" "two players of one file" "waits only for the bytes"; do
             if bun test --timeout 120000 tests/torrents/streaming.test.ts -t "$name"; then echo "OLD green: $name"; else echo "OLD red: $name"; fi
           done
-          git checkout -q dfef6632 -- src
+          git checkout -q HEAD -- src
       - name: Red without each rule
         if: always() && runner.os == 'Linux'
         working-directory: fix
         run: bun ../tools/proof/stream-rules.ts
+      - name: Playback before and after
+        if: always() && runner.os == 'Linux'
+        run: |
+          git -C fix fetch -q origin tag v0.6.2
+          for name in 062:v0.6.2 next:047c22c4 fix:HEAD blind:HEAD; do
+            tree=${name%%:*}
+            git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
+            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/playback.ts proof/)
+          done
+          sed -i 's/        ttl_ms: 90_000,/        lookahead_bytes: 0,\n        ttl_ms: 90_000,/' blind-tree/src/api/modules/torrents/helpers/native.ts
+          grep -c "lookahead_bytes: 0" blind-tree/src/api/modules/torrents/helpers/native.ts
+          for turn in 1 2 3; do
+            for tree in 062 next fix blind; do
+              (cd $tree-tree && timeout 300 bun proof/playback.ts "$tree $turn") || echo "FAILED $tree $turn"
+            done
+          done
