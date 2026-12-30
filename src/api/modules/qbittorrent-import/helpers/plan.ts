@@ -231,6 +231,12 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
     { concurrency: 16 },
   );
   const complete = everyPiece(torrent, parsed.success.pieces?.length ?? 0);
+  const padded = files.length < (parsed.success.files?.length ?? 0);
+  if (padded && !complete) {
+    return refused(
+      "Tofu cannot finish a torrent with padding files yet. Finish it in qBittorrent first, then import it.",
+    );
+  }
   const problem = refusedFiles(states, complete);
   if (problem) {
     return refused(problem.reason, problem.paths);
