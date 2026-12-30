@@ -5,9 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  race:
-    runs-on: windows-2025
-    timeout-minutes: 75
+  stream:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -17,32 +21,33 @@ jobs:
           path: tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: f951e3634c01842060d42019e7cd4719f8c67564
-          path: next
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          ref: fe0f08f7358f05ab43bd4d2b6861fa9899fee533
-          path: pr86
+          ref: dfef6632b93b02600f32b86c5665deb86e847e7f
+          path: fix
+          fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
-          go-version-file: next/native/tailscale/go.mod
-          cache-dependency-path: next/native/tailscale/go.sum
+          go-version-file: fix/native/tailscale/go.mod
+          cache-dependency-path: fix/native/tailscale/go.sum
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.5.0
-      - run: |
-          for tree in next pr86; do
-            (cd $tree && bun install --frozen-lockfile && bun run setup && bun run codegen && mkdir -p proof && cp ../tools/proof/stream-race.ts proof/ && bun ../tools/proof/log-reservations.ts)
+      - run: bun install --frozen-lockfile && bun run setup && bun run codegen
+        working-directory: fix
+      - name: Green with the fix
+        working-directory: fix
+        run: |
+          for turn in 1 2 3 4 5; do bun test --timeout 30000 tests/torrents/streaming.test.ts; done
+          bun test --timeout 30000 tests/torrents/renames.test.ts
+      - name: Red with the code of next
+        if: always()
+        working-directory: fix
+        run: |
+          git checkout -q 047c22c4 -- src
+          for name in "its own disk flush after" "two players of one file" "waits only for the bytes"; do
+            if bun test --timeout 120000 tests/torrents/streaming.test.ts -t "$name"; then echo "OLD green: $name"; else echo "OLD red: $name"; fi
           done
-      - run: |
-          for tree in next pr86; do
-            (cd $tree && bun proof/stream-race.ts late 0.7 $tree)
-          done
-          for turn in 1 2 3; do
-            for tree in next pr86; do
-              load=()
-              for n in 1 2 3 4; do bun -e 'const end = Date.now() + 245_000; while (Date.now() < end) Math.sqrt(Math.random());' & load+=($!); done
-              (cd $tree && BUN_TEST_WORKER_ID=1 bun proof/stream-race.ts exact 4 $tree)
-              wait "${load[@]}" || true
-            done
-          done
+          git checkout -q dfef6632 -- src
+      - name: Red without each rule
+        if: always() && runner.os == 'Linux'
+        working-directory: fix
+        run: bun ../tools/proof/stream-rules.ts
