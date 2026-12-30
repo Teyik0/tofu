@@ -1,10 +1,13 @@
 import type { peer } from "./peer";
 
-export function provider(source?: Awaited<ReturnType<typeof peer>>) {
+type Source = Awaited<ReturnType<typeof peer>>;
+
+export function provider(source?: Source, better?: Source) {
   const state: {
     anilistGate: Promise<void> | null;
     anilistRequests: number;
     anilistStatus: number;
+    betterPublished: boolean;
     c411Gate: Promise<void> | null;
     c411Requests: number[];
     failSource: boolean;
@@ -22,6 +25,7 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
     anilistGate: null,
     anilistRequests: 0,
     anilistStatus: 200,
+    betterPublished: false,
     c411Gate: null,
     c411Requests: [],
     failSource: false,
@@ -129,7 +133,11 @@ export function provider(source?: Awaited<ReturnType<typeof peer>>) {
           source && state.published
             ? `<item><guid>episode-1</guid><title>Example - 01 VOSTFR 1080p x264</title><link>${source.magnet.replaceAll("&", "&amp;")}</link><nyaa:infoHash>${source.id}</nyaa:infoHash></item>`
             : "";
-        return new Response(`<rss><channel>${item}</channel></rss>`, {
+        const improved =
+          better && state.betterPublished
+            ? `<item><guid>episode-1-better</guid><title>Example - 01 VOSTFR 1080p x265</title><link>${better.magnet.replaceAll("&", "&amp;")}</link><nyaa:infoHash>${better.id}</nyaa:infoHash></item>`
+            : "";
+        return new Response(`<rss><channel>${item}${improved}</channel></rss>`, {
           headers: { "content-type": "application/rss+xml" },
         });
       }

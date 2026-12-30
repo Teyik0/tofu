@@ -130,6 +130,7 @@ export function resumedTorrent(source: ResumeSource) {
     received: integerOf(resume.get("total_downloaded")),
     savePath: text(resume.get("save_path")),
     seeding: {
+      action: defaultChoices.has(client.shareLimitAction) ? null : ("pause" as const),
       inactiveMinutes: seedingLimit(client.inactiveSeedingTimeLimit),
       minutes: seedingLimit(client.seedingTimeLimit),
       ratio: seedingLimit(client.ratioLimit),

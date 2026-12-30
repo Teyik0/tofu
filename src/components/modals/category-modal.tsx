@@ -3,6 +3,7 @@ import { useField, useForm } from "@formisch/react";
 import { categoryFormSchema } from "../../api/modules/torrents/model";
 import { torrentCount } from "../../lib/bulk-report";
 import { OptionSelect } from "../option-select";
+import { useSeedingConfirmation } from "../seeding-confirmation";
 import { Field, FieldDescription, FieldLabel } from "../ui/field";
 import type { OperationProps } from "./modal-form";
 import { ModalForm } from "./modal-form";
@@ -15,7 +16,11 @@ export function CategoryModal({ modal, close, data, done }: OperationProps<"cate
   const submission = useBulkSubmission({ close, data, done }, modal.torrents);
   const { torrents } = submission;
   const form = useForm({
-    initialInput: { categoryId: modal.torrents[0]?.categoryId ?? UNCATEGORIZED },
+    initialInput: {
+      categoryId:
+        (modal.categoryId === undefined ? modal.torrents[0]?.categoryId : modal.categoryId) ??
+        UNCATEGORIZED,
+    },
     schema: categoryFormSchema,
   });
   const field = useField(form, { path: ["categoryId"] });
@@ -26,11 +31,12 @@ export function CategoryModal({ modal, close, data, done }: OperationProps<"cate
     (torrent) => torrent.autoManaged && !torrent.folderIds.includes(folder),
   ).length;
   const staying = torrents.length - moving;
-  const submit = submission.submit(() => ({
-    action: "category",
-    categoryId,
-    ids: torrents.map((torrent) => torrent.id),
-  }));
+  const { confirmation, confirmSeeding } = useSeedingConfirmation();
+  const submit = submission.submit(async () => {
+    const ids = torrents.map((torrent) => torrent.id);
+    const confirmed = await confirmSeeding({ categoryId, change: "move", ids });
+    return confirmed ? { action: "category", categoryId, ids } : null;
+  });
   return (
     <ModalForm
       close={close}
@@ -42,6 +48,7 @@ export function CategoryModal({ modal, close, data, done }: OperationProps<"cate
       submit={submit}
       title={`Change category of ${torrentCount(torrents.length)}`}
     >
+      {confirmation}
       <TorrentNames torrents={torrents} />
       <Field>
         <FieldLabel htmlFor="bulk-category">Category</FieldLabel>

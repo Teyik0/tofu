@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { chmod, link, mkdir, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 
+import { seedingGoal } from "../../src/api/modules/torrents/helpers/policy";
 import type { RpcTorrentSource } from "../../src/api/modules/transmission-rpc/helpers/torrent";
 import { rpcTorrent } from "../../src/api/modules/transmission-rpc/helpers/torrent";
 import { application } from "../helpers/app";
@@ -412,7 +413,7 @@ test("only a complete torrent at rest in its final folder is importable", async 
     ({ status }) => status === "seeding",
   );
   const host = success(await torrent.host.get());
-  const defaults = { inactiveMinutes: -1, minutes: -1, ratio: -1 };
+  const defaults = { action: "pause" as const, inactiveMinutes: -1, minutes: -1, ratio: -1 };
   const done: RpcTorrentSource = {
     ...detail,
     files: detail.files.map((file) => ({ ...file, path: file.name })),
@@ -422,8 +423,15 @@ test("only a complete torrent at rest in its final folder is importable", async 
     savePath: host.savePath,
     storageIssue: null,
   };
+  const { categoryId, destinationId } = detail;
+  const organization = { categoryId, destinationId, trackers: host.trackers };
   const row = (change: Partial<RpcTorrentSource>, limits = defaults) => {
-    const mapped = rpcTorrent({ ...done, ...change }, limits);
+    const changed = { ...done, ...change };
+    const goal = seedingGoal({ ...changed, ...organization }, new Map(), {
+      seeding: limits,
+      trackerSeeding: [],
+    });
+    const mapped = rpcTorrent(changed, goal);
     return { importable: importable(mapped), mapped, status: mapped.status };
   };
   for (const [status, expected] of [
@@ -466,7 +474,7 @@ test("only a complete torrent at rest in its final folder is importable", async 
     expect(mapped.errorString).not.toBe("");
   }
 
-  const own = { inactiveMinutes: null, minutes: null, ratio: 2 };
+  const own = { action: null, inactiveMinutes: null, minutes: null, ratio: 2 };
   const inactive = { ...defaults, inactiveMinutes: 30 };
   const stopped = { seedLimitReached: "inactive", seedSeconds: 1800, status: "paused" } as const;
   expect(row(stopped, inactive).mapped).toMatchObject({

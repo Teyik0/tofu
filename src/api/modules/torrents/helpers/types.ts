@@ -1,9 +1,6 @@
-import type * as v from "valibot";
-
 import type { Destination } from "../../destinations/model";
-import type { torrentSeedingSchema } from "../model";
 import type { TorrentTransport } from "./network";
-import type { Settings } from "./settings-model";
+import type { SeedingRule, Settings } from "./settings-model";
 
 export type TorrentStatus =
   | "metadata"
@@ -133,7 +130,7 @@ export interface TorrentDetail extends Omit<
   private: boolean;
   savePath: string;
   seedIdleSeconds: number;
-  seeding: v.InferOutput<typeof torrentSeedingSchema>;
+  seeding: SeedingRule;
   seedSeconds: number;
   trackers: TrackerStats[];
   verifiedPieces: number | null;
@@ -170,6 +167,15 @@ export interface DashboardState {
   session: SessionStats;
   settings: Settings;
   torrents: TorrentSummary[];
+}
+
+export interface LimitRemoval {
+  folder: string;
+  id: string;
+  name: string;
+  reason: NonNullable<TorrentSummary["seedLimitReached"]>;
+  removedAt: number;
+  rule: { from: "torrent" | "tracker" | "category" | "server"; name: string | null };
 }
 
 export interface TorrentCompletion {

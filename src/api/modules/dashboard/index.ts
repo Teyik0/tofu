@@ -57,7 +57,7 @@ export const dashboardPlugin = new Elysia({
         ...libraryState(state, detail, { id: identity.serverId, name: identity.name }, (library) =>
           torrents.libraryChanges(library, request.headers.get(TORRENT_CURSOR_HEADER)),
         ),
-        detailHost: host && detail ? hostDetail(detail) : null,
+        detailHost: host && detail ? hostDetail(detail, torrents.seedingGoal(detail)) : null,
         host: host ? hostState(state, plugins.snapshot()) : null,
         viewer:
           caller.kind === "in-process"

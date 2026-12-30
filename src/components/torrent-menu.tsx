@@ -15,6 +15,7 @@ import { sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
 import { repairLabel } from "./format";
 import { Icon } from "./icon";
+import { useSeedingConfirmation } from "./seeding-confirmation";
 import { Button } from "./ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./ui/context-menu";
 import {
@@ -61,6 +62,7 @@ export function TorrentMenuItems({
   const queue = useMutation(endpoint.queue.post);
   const options = useMutation(endpoint.options.patch);
   const organize = useMutation(endpoint.organization.put);
+  const { seedingImpact } = useSeedingConfirmation();
   const verify = async () => {
     const refused = await runBulkAction({ action: "verify", ids: [torrent.id] }, [torrent]);
     if (refused) {
@@ -124,13 +126,17 @@ export function TorrentMenuItems({
         <CategorySubmenu
           busy={busy}
           choose={(categoryId) =>
-            void act(torrent.id, () =>
-              organize.mutateAsync({
+            void act(torrent.id, async () => {
+              if (await seedingImpact({ categoryId, change: "move", ids: [torrent.id] })) {
+                open({ categoryId, torrents: [torrent], type: "category" });
+                return;
+              }
+              await organize.mutateAsync({
                 autoManaged: torrent.autoManaged,
                 categoryId,
                 tags: torrent.tags,
-              }),
-            )
+              });
+            })
           }
           destinations={destinations}
           selected={torrent.categoryId}

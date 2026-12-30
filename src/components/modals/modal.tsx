@@ -52,7 +52,7 @@ export type FormModalKind =
   | { type: "open"; torrent: OpenedTorrent }
   | { type: "destination"; destination: Destination | null }
   | { type: "remove"; torrents: LibraryTorrent[] }
-  | { type: "category"; torrents: LibraryTorrent[] }
+  | { type: "category"; categoryId?: string | null; torrents: LibraryTorrent[] }
   | { type: "tags"; torrents: LibraryTorrent[] }
   | { type: "rename"; torrent: LibraryTorrent; path: string }
   | { type: "trackers"; torrent: LibraryTorrentDetail }

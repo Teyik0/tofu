@@ -74,6 +74,7 @@ export function engineSettingsUpdate(
       seeding: settings.seeding ?? engineSettings.seeding,
       seedingConnectionMode: settings.seedingConnectionMode ?? engineSettings.seedingConnectionMode,
       theme: settings.theme ?? engineSettings.theme,
+      trackerSeeding: settings.trackerSeeding ?? engineSettings.trackerSeeding,
       uploadLimit: settings.uploadLimit ?? engineSettings.uploadLimit,
     });
   }

@@ -16,6 +16,7 @@ import {
   waitingReason,
 } from "../format";
 import { Icon } from "../icon";
+import { limitOrigin } from "../seeding-rule-fields";
 import { TorrentMenuItems } from "../torrent-menu";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -52,7 +53,8 @@ export const Detail = memo(function DetailView({
   );
   const marker = RELEASE_MARKER.exec(torrent.name);
   const split = marker && marker.index > 0 ? marker.index : torrent.name.length;
-  const ratioLimit = torrent.seeding.ratio ?? data.host?.settings.seeding.ratio ?? -1;
+  const goal = host?.seedingGoal ?? null;
+  const ratioLimit = goal?.ratio.value ?? -1;
   const remaining = torrent.files.reduce(
     (sum, file) => (file.priority === "skip" ? sum : sum + file.length - (file.downloaded ?? 0)),
     0,
@@ -60,7 +62,7 @@ export const Detail = memo(function DetailView({
   const waiting = waitingReason(torrent);
   const outlook = seeding
     ? ratioLimit >= 0 && !torrent.forceStart
-      ? `stops at ${ratio(ratioLimit)}`
+      ? `${goal?.action.value === "remove" ? "leaves the list" : "stops"} at ${ratio(ratioLimit)}${goal ? ` (${limitOrigin(goal.ratio)})` : ""}`
       : null
     : complete || torrent.downloaded === null
       ? null
@@ -348,6 +350,7 @@ export const Detail = memo(function DetailView({
                 <DetailTransferControls
                   act={act}
                   busy={busy}
+                  goal={goal}
                   key={`${torrent.id}:${JSON.stringify(torrent.seeding)}`}
                   torrent={torrent}
                 />
