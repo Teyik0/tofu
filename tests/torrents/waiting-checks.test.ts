@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -154,3 +154,56 @@ test("a waiting check outlasts the check that a running torrent makes at its sta
     { progress: 1, verificationError: null },
   ]);
 }, 90_000);
+
+test("a waiting check whose folder is missing after a restart says so and lets the others run", async () => {
+  await using first = await peer(undefined, "First.mkv");
+  await using second = await peer(undefined, "Second.mkv");
+  await using app = await application({ entry });
+  let server = await app.start();
+  const drive = join(app.directory, "drive");
+  const destination = success(
+    await server.client.destinations.post({ downloadPath: drive, name: "Drive" }),
+  );
+  success(
+    await server.client.torrents.post({
+      destinationId: destination.id,
+      paused: false,
+      source: first.magnet,
+    }),
+  );
+  await waitFor(
+    () => torrent(server, first),
+    ({ status }) => status === "seeding",
+  );
+  await seed(server, [second]);
+  const ids = [first.id, second.id];
+  success(await server.client.bulk.post({ action: "pause", ids }));
+  await damage(app, second);
+  const [check, moving] = [marker(app, "held-check"), marker(app, "moving-check")];
+  await Promise.all([check.hold(), moving.hold()]);
+  success(await server.client.bulk.post({ action: "verify", ids }));
+  await waitFor(
+    () => waits(server, [first, second]),
+    ([running, waiting]) => running === false && waiting === true,
+  );
+  await server.stop();
+  await rename(drive, `${drive}-away`);
+  await check.release();
+
+  server = await app.start();
+  const [missing, checked] = await waitFor(
+    () => Promise.all([first, second].map((source) => torrent(server, source))),
+    (torrents) =>
+      torrents.every(
+        ({ awaitingVerification, status }) => !awaitingVerification && status === "paused",
+      ),
+  );
+  const usual =
+    "The torrent destination is unavailable. Reconnect the original storage or locate the files.";
+  expect(missing).toMatchObject({
+    error: usual,
+    storageIssue: { kind: "storage-unavailable" },
+    verificationError: usual,
+  });
+  expect(checked).toMatchObject({ progress: 0, storageIssue: { kind: "modified-files" } });
+}, 60_000);
