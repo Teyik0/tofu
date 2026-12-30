@@ -18,6 +18,7 @@ import { ReleaseAutomation } from "./api/modules/automation/services/release-aut
 import { StateJournals } from "./api/modules/dashboard/service";
 import { Openings } from "./api/modules/desktop/service";
 import { mcpPlugin } from "./api/modules/mcp";
+import { QbittorrentImport } from "./api/modules/qbittorrent-import/service";
 import { Telemetry } from "./api/modules/telemetry/service";
 import { TorrentClient } from "./api/modules/torrents/service";
 import { TorrentCompletions } from "./api/modules/torrents/services/completions";
@@ -168,6 +169,13 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
     Context.get(services, TorrentCompletions).events.on("webhook", () => {
       Effect.runFork(
         Effect.ignore(Effect.tryPromise(() => invalidateSync(sync, "/api/completion-webhook"))),
+      );
+    });
+  })
+  .onStart(() => {
+    Context.get(services, QbittorrentImport).events.on("changed", () => {
+      Effect.runFork(
+        Effect.ignore(Effect.tryPromise(() => invalidateSync(sync, "/api/imports/qbittorrent"))),
       );
     });
   })

@@ -16,6 +16,7 @@ Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn
 - **Search everywhere**: `Cmd+K` / `Ctrl+K` searches your torrents and every enabled source.
 - **Full control**: queue, speed limits and schedules, file priorities, trackers, categories and tags, seeding limits, renames, and repair of missing data.
 - **Reuse existing files**: seed another torrent from data you already have, through hardlinks, without downloading again.
+- **Move from qBittorrent**: import your torrents, categories, tags and limits without downloading or moving anything again.
 - **Watch anywhere**: browse your library, play media, and sync AniList progress from another device.
 - **Control it from an AI assistant**: Tofu is an MCP server. **Settings → Connections → Add an assistant** creates a token with the access you choose and the command that connects Claude Code.
 - **Network options**: interface binding, HTTP CONNECT and SOCKS5 proxies, encryption, and IP filters.

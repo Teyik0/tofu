@@ -27,6 +27,7 @@ import {
   foreignFile,
   foreignFileMessage,
   foreignSelection,
+  hasOwnFolder,
   parentDirectories,
   recordedFiles,
   sameFileKeys,
@@ -119,6 +120,9 @@ export function torrentControls(
       const [foreign] = foreignSelection(entry);
       if (foreign) {
         return problem(409, { detail: foreignFileMessage(foreign.path) });
+      }
+      if (entry.imported) {
+        entry.imported = entry.imported.checked ? undefined : { checked: false, running: false };
       }
       entry.paused = false;
       entry.requested = true;
@@ -490,6 +494,12 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    if (deleteFiles && entry.imported?.checked === false) {
+      return problem(409, {
+        detail:
+          "Tofu has not checked the files of this imported torrent yet. Verify them before deleting them, or remove the torrent and keep its files.",
+      });
+    }
     using attempt = new DisposableStack();
     if (operationKey) {
       beginRemoval(entry, deleteFiles, operationKey);
@@ -511,7 +521,11 @@ export function torrentControls(
         }
         await dropStagedCopies(entry);
         forget(entry, deleteFiles, operationKey);
-        if (entry.detail.finalPath !== null && (deleteFiles || !entry.storageClaimed)) {
+        if (
+          entry.detail.finalPath !== null &&
+          hasOwnFolder(entry.detail) &&
+          (deleteFiles || !entry.storageClaimed)
+        ) {
           await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
         }
       },
@@ -523,10 +537,35 @@ export function torrentControls(
     return { ok: true };
   }
 
+  function importedTorrents() {
+    const imported = [...state.entries.values()].filter((entry) => entry.imported);
+    const failed = imported.flatMap(({ detail }) => {
+      const reason = detail.verificationError ?? detail.error;
+      return reason ? [{ id: detail.id, name: detail.name, reason }] : [];
+    });
+    const failures = new Set(failed.map(({ id }) => id));
+    return {
+      failed,
+      resumable: imported
+        .filter(
+          (entry) =>
+            entry.imported?.checked &&
+            entry.imported.running &&
+            entry.paused &&
+            !failures.has(entry.detail.id),
+        )
+        .map(({ detail }) => detail.id),
+      waiting: imported.filter(
+        (entry) => entry.awaitingVerification === true || entry.verifying !== undefined,
+      ).length,
+    };
+  }
+
   return {
     addPeer,
     editTags,
     failPendingRemoval,
+    importedTorrents,
     pause,
     reannounce,
     remove,
