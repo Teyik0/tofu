@@ -121,6 +121,7 @@ export function torrentControls(
         return problem(409, { detail: foreignFileMessage(foreign.path) });
       }
       entry.paused = false;
+      entry.requested = true;
       entry.detail.error = null;
       entry.detail.seedLimitReached = null;
     });

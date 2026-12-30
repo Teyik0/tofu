@@ -55,6 +55,7 @@ export interface Entry {
   paused: boolean;
   queued?: boolean;
   readOnly?: boolean;
+  requested?: boolean;
   reuseOperationId?: string;
   source: string;
   storageClaimed: boolean;
@@ -220,7 +221,7 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   if (entry.detail.error) {
     return "error";
   }
-  if (entry.queued) {
+  if (entry.queued || entry.torrent?.waiting) {
     return "queued";
   }
   if (!entry.torrent?.ready) {
@@ -249,6 +250,8 @@ export function summarizeTorrent(entry: Entry): TorrentDetail {
   detail.missingPieceLayers = torrent?.missingPieceLayers === true;
   detail.sharedData = entry.readOnly === true;
   detail.status = entryStatus(entry);
+  detail.waitingToSeed =
+    detail.status === "queued" && torrent?.waiting === true && torrent.ready && torrent.done;
   detail.downloadSpeed = torrent?.downloadSpeed ?? 0;
   detail.uploadSpeed = torrent?.uploadSpeed ?? 0;
   detail.peers = torrent?.numPeers ?? 0;

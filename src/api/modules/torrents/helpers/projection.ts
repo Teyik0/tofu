@@ -62,6 +62,7 @@ export function libraryTorrent(torrent: Omit<TorrentSummary, "folderIds">) {
     uploadLimit: torrent.uploadLimit,
     uploadSpeed: torrent.uploadSpeed,
     verificationError: redactPaths(torrent.verificationError ?? null),
+    waitingToSeed: torrent.waitingToSeed === true,
   };
 }
 
