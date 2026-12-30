@@ -221,6 +221,42 @@ test
   90_000,
 );
 
+test.skipIf(process.platform !== "linux" || !fatFileSystems.includes("exFAT"))(
+  "Locate and Repair bring back a file that was replaced on an exFAT drive",
+  async () => {
+    await using source = await peer(finishedLength, "Replaced.mkv");
+    await using drive = await smallVolume({ fileSystem: "exFAT", hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    const folder = join(drive.path, "library");
+    await useFolder(server.client, folder);
+    await finish(server.client, [source]);
+    await server.stop();
+    const path = join(folder, source.filename);
+    await Bun.write(`${path}.other`, Buffer.alloc(finishedLength, 7));
+    await rename(`${path}.other`, path);
+    await drive.disconnect();
+    drive.connect();
+
+    server = await app.start();
+    const torrent = server.client.torrents({ id: source.id });
+    expect(await settled(server.client, source.id)).toMatchObject({
+      storageIssue: { kind: "storage-unavailable" },
+    });
+    expect((await torrent.verify.post()).status).toBe(409);
+    expect((await torrent.repair.post()).status).toBe(409);
+    success(await torrent.locate.post({ downloadPath: folder }));
+    expect(success(await torrent.get())).toMatchObject({
+      storageIssue: { kind: "modified-files" },
+    });
+    success(await torrent.repair.post());
+    success(await torrent.resume.post());
+    expect(await settled(server.client, source.id)).toMatchObject(healthy);
+    expect(Bun.hash(await Bun.file(path).bytes())).toBe(Bun.hash(source.bytes));
+  },
+  90_000,
+);
+
 test("another file with the same size and date on the computer's own drive stops its torrent", async () => {
   await using source = await peer(undefined, "Replaced.mkv");
   await using app = await application();
