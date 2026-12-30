@@ -52,10 +52,16 @@ export async function setDefaultTorrentApp(profile: InstanceProfile, desktop: As
     magnet: magnetDefault.status === "confirmed" ? magnetDefault.application : null,
     torrent: torrentDefault.status === "confirmed" ? torrentDefault.application : null,
   };
-  if (defaults.magnet !== "app.tofu.torrents" || defaults.torrent !== "app.tofu.torrents") {
+  if (
+    !(torrent.application && magnet.application) ||
+    defaults.magnet !== magnet.application ||
+    defaults.torrent !== torrent.application
+  ) {
     return problem(409, {
       detail:
-        "The system did not confirm both torrent associations. Move Tofu to Applications and try again.",
+        process.platform === "darwin"
+          ? "The system did not confirm both torrent associations. Move Tofu to Applications and try again."
+          : "The system did not confirm Tofu as the default for .torrent files and magnet links. Try again.",
     });
   }
   return defaults;

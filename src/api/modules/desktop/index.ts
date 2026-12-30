@@ -13,7 +13,7 @@ import { accessPlugin } from "../access/plugin";
 import { acceptOpenedTorrentSchema } from "../torrents/model";
 import { torrentServicePlugin } from "../torrents/plugin";
 import { updatesServicePlugin } from "../updates/plugin";
-import { setDefaultTorrentFileApp } from "./helpers/associations";
+import { setDefaultTorrentApp, setDefaultTorrentFileApp } from "./helpers/associations";
 import { openingsServicePlugin } from "./plugin";
 
 export const desktopPlugin = new Elysia({
@@ -71,7 +71,9 @@ export const desktopPlugin = new Elysia({
     torrentOpenings.dismiss(params.id),
   )
   .post("/desktop/associations/torrent", ({ desktop }) =>
-    setDefaultTorrentFileApp(instance.profile, desktop),
+    process.platform === "linux"
+      ? setDefaultTorrentApp(instance.profile, desktop)
+      : setDefaultTorrentFileApp(instance.profile, desktop),
   )
   .post("/directory", async ({ desktop, torrents }) => {
     const [path] = await desktop.native.openFileDialog({

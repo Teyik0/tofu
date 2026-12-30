@@ -99,7 +99,7 @@ function GeneralSettings({
             <SettingsRow
               description={
                 instance?.profile === "release"
-                  ? "Open .torrent files from your file manager with Tofu. Your system may ask you to choose Tofu in its default application settings."
+                  ? "Open .torrent files from your file manager with Tofu. On Linux this also covers magnet links. Your system may ask you to choose Tofu in its default application settings."
                   : "Use the installed release of Tofu to change default applications. Development builds keep your current associations."
               }
               descriptionId="default-torrent-app-description"
