@@ -4,6 +4,18 @@ tests/remote/administrators.test.ts
   s_54826580f867cf::t_0bb33ef19a49e1 1-9,11-54,56-66,68-74,78-80,85,88-90,95-119,122-130
 tests/transmission/control.test.ts
   s_54826580f867cf::t_0bb33ef19a49e1 348-377
+src/api/modules/anilist/index.ts
+  s_54826580f867cf::t_67c801d15b748c 13,43,307-318
+src/api/modules/transmission/service.ts
+  s_54826580f867cf::t_67c801d15b748c 169-183,243-245
+CHANGELOG.md
+  s_54826580f867cf::t_67c801d15b748c 101
+src/api/modules/access/service.ts
+  s_54826580f867cf::t_fe6748db776dbf 804-811,819-820
+  s_54826580f867cf::t_67c801d15b748c 926
+src/api/modules/access/plugin.ts
+  s_54826580f867cf::t_67c801d15b748c 8,14,23-25,46-47,58-59,70-71,82-83
+  s_54826580f867cf::t_fe6748db776dbf 22
 ---
 {
   "schema_version": "authorship/3.0.0",
