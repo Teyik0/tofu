@@ -49,6 +49,7 @@ export interface TorrentOptions {
   /** Every wanted file is verified on disk: restart it as a seed without a recheck. */
   complete?: boolean;
   filePaths?: Record<string, string>;
+  oldPartsFile?: boolean;
   path: string;
   paused?: boolean;
   priorities?: FilePriority[];
@@ -723,6 +724,15 @@ export class NativeTorrent extends EventEmitter {
             : [{ file_index: index, path: posix.relative(root ?? "", path) }],
         )
       : [];
+    const [firstPath] = (parsed?.info?.files ?? []).map((file: { path: Uint8Array[] }) =>
+      file.path.map((part) => Buffer.from(part).toString()).join("/"),
+    );
+    const ownMappings =
+      folder &&
+      mappings.length === 0 &&
+      !(this.options.oldPartsFile || firstPath?.startsWith("\uFEFF"))
+        ? [{ file_index: 0, path: firstPath }]
+        : mappings;
     // parse-torrent always writes an announce-list, which the engine rejects when it is empty.
     const text = (value: string | Buffer) =>
       Buffer.concat([Buffer.from(`${Buffer.byteLength(value)}:`), Buffer.from(value)]);
@@ -792,7 +802,7 @@ export class NativeTorrent extends EventEmitter {
           timeout_ms: 4_294_967_295,
           // Existing bytes are revalidated at admission instead of rejecting the output path.
           ...(torrent ? { resume_existing: true, torrent } : {}),
-          ...(mappings.length ? { file_paths: mappings } : {}),
+          ...(ownMappings.length ? { file_paths: ownMappings } : {}),
           ...(torrent && (this.priorities?.length === files.length || this.verifying)
             ? {
                 // Verification never creates files: missing ones are skipped until a resume.
