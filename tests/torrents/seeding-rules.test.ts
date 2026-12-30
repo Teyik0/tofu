@@ -12,6 +12,7 @@ import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { reuseTorrent } from "../helpers/reuse-torrent";
+import { seededSeason } from "../helpers/season";
 import { connect, downloader } from "../helpers/transmission-rpc";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
@@ -277,6 +278,53 @@ test("a torrent whose files another one uses, or that Sonarr added, stays in the
   expect(goal.action).toEqual({ from: "torrent", name: null, value: "pause" });
   expect(await rpc.torrents()).toHaveLength(1);
 });
+
+test("a torrent paused at its limit stays in the list while a file ticked since is not downloaded", async () => {
+  await using source = await application();
+  const second = randomBytes(65_536);
+  const season = await seededSeason(source, {
+    "Episode 1.mkv": randomBytes(65_536),
+    "Episode 2.mkv": second,
+  });
+  await using app = await application();
+  const { client } = await app.start();
+  const torrent = client.torrents({ id: season.id });
+  const reach = (wanted: string) =>
+    waitFor(
+      async () => success(await torrent.get()),
+      ({ status }) => status === wanted,
+    );
+  success(await client.torrents.file.post({ file: season.file, paused: "true" }));
+  success(await torrent.files({ index: "1" }).put({ priority: "skip" }));
+  success(await torrent.resume.post());
+  await season.connect(client);
+  await reach("seeding");
+  const seeding = { ...never, minutes: 0 };
+  success(await client.settings.patch({ seeding }));
+  expect(await reach("paused")).toMatchObject({ seedLimitReached: "time" });
+
+  success(await torrent.files({ index: "1" }).put({ priority: "normal" }));
+  const removing = { ...seeding, action: "remove" as const };
+  expect(
+    success(await client.seeding.preview.post({ change: "settings", seeding: removing })),
+  ).toEqual({ listedElsewhere: 0, pause: 0, remove: 0 });
+  success(await client.settings.patch({ seeding: removing }));
+  await Bun.sleep(7000);
+  expect(await listed(client)).toEqual([season.id]);
+
+  success(await client.settings.patch({ seeding }));
+  success(await torrent.resume.post());
+  await season.connect(client);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ files }) => files[1]?.progress === 1,
+  );
+  expect(await reach("paused")).toMatchObject({ seedLimitReached: "time" });
+  const downloaded = await Bun.file(join(app.downloadPath, "Season", "Episode 2.mkv")).bytes();
+  expect(second.equals(downloaded)).toBe(true);
+  success(await client.settings.patch({ seeding: removing }));
+  await removed(client, season.id);
+}, 90_000);
 
 for (const restarted of [false, true]) {
   test(`a torrent whose files a media library links leaves the list at its limit${restarted ? " after a restart" : ""}`, async () => {

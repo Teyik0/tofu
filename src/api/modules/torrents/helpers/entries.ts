@@ -212,7 +212,10 @@ export function trackerStats(url: string): TrackerStats {
 }
 
 export function downloadComplete({ detail, torrent }: Entry) {
-  return torrent?.ready ? torrent.done : detail.completedAt !== null;
+  return torrent?.ready
+    ? torrent.done
+    : detail.completedAt !== null &&
+        detail.files.every(({ priority, progress }) => priority === "skip" || progress === 1);
 }
 
 export function entryStatus(entry: Entry): TorrentDetail["status"] {
