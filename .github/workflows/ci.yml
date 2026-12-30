@@ -38,9 +38,9 @@ jobs:
           mkdir -p fix/proof && cp tools/proof/stages.ts fix/proof/
           python3 tools/proof/stages.py fix
           cd fix && for turn in 1 2; do
-            for shape in "1024 64" "256 64" "1024 128" "1024 256"; do
-              set -- $shape
-              echo "=== turn $turn, pieces of $1 KiB, limit lowered to $2 KiB/s"
-              timeout 200 bun proof/stages.ts "fix $turn, pieces $1 KiB, $2 KiB/s" "$1" "both at once" "$2" || echo "FAILED $shape"
+            for variant in "limit lowered just before the first read" "limit lowered, first read at 1 MiB" "read once at full speed, then limit lowered" "limit lowered 25 s before the first read"; do
+              : > /tmp/stages.log
+              timeout 200 bun proof/stages.ts "fix $turn" 1024 "$variant" 64 || echo "FAILED $variant"
+              cat /tmp/stages.log
             done
           done

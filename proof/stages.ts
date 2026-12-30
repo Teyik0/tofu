@@ -32,27 +32,14 @@ const stream = `/api/torrents/${parsed.infoHash}/files/0/stream/Film.mkv`;
   await waitFor(async () => success(await torrent.get()), (t) => t.pieceMap.slice(0, 16).every((piece) => piece === 1), 90_000);
   const ask = async () => {
     const asked = performance.now();
-    const answer = await fetch(`${url}${stream}`, { headers: { range: "bytes=0-1023" } }).then(async (response) => { await response.arrayBuffer(); return String(response.status); }, () => "closed");
+    const answer = await fetch(`${url}${stream}`, { headers: { range: process.argv[4] === "limit lowered, first read at 1 MiB" ? "bytes=1048576-1049599" : "bytes=0-1023" } }).then(async (response) => { await response.arrayBuffer(); return String(response.status); }, () => "closed");
     return `${answer} ${((performance.now() - asked) / 1000).toFixed(2)}`;
   };
   const variant = process.argv[4];
-  const pausePlayers = () => Promise.all(Array.from({ length: 4 }, () => Bun.connect({ hostname: "127.0.0.1", port: Number(new URL(url).port), socket: {
-    close() {}, data(socket) { socket.pause(); }, error() {},
-    open(socket) { socket.write(`GET ${stream} HTTP/1.1\r\nHost: ${new URL(url).host}\r\nRange: bytes=0-\r\n\r\n`); },
-  } })));
   const slow = async () => void success(await client.settings.patch({ downloadLimit: Number(process.argv[5] ?? 64) * 1024 }));
-  if (variant === "limit lowered, no other player") {
-    await slow();
-  } else if (variant === "limit lowered 25 s before four paused players") {
-    await slow();
-    await Bun.sleep(25_000);
-    await pausePlayers();
-  } else if (variant === "four paused players, limit unchanged") {
-    await pausePlayers();
-  } else {
-    await slow();
-    await pausePlayers();
-  }
+  if (variant === "read once at full speed, then limit lowered") await ask();
+  await slow();
+  if (variant === "limit lowered 25 s before the first read") await Bun.sleep(25_000);
   await Bun.sleep(1000);
   const answers: string[] = [];
   for (let turn = 0; turn < 4; turn += 1) answers.push(await ask());

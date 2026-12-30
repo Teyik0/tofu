@@ -8,12 +8,14 @@ def sub(name,pairs):
         s=s.replace(a,b)
     open(root+name,'w').write(s)
 sub('file-reads.ts',[
+('import { once } from "node:events";\n','import { once } from "node:events";\nimport { appendFileSync } from "node:fs";\n'),
 ("  while (missing()) {\n","  const t0 = performance.now();\n  while (missing()) {\n"),
 ("  // Each request waits for its own physical cache fence before reading the filesystem.\n","  const t1 = performance.now();\n"),
 ("  const identity = yield* Effect.tryPromise({\n    catch: (cause) => cause,\n    try: () => exactLstat(path),\n  });\n",
-"  const t2 = performance.now();\n  const identity = yield* Effect.tryPromise({\n    catch: (cause) => cause,\n    try: () => exactLstat(path),\n  });\n  console.log(`STAGE pieces ${(t1 - t0).toFixed(0)} flush ${(t2 - t1).toFixed(0)} lstat ${(performance.now() - t2).toFixed(0)} ms`);\n"),
+"  const t2 = performance.now();\n  const identity = yield* Effect.tryPromise({\n    catch: (cause) => cause,\n    try: () => exactLstat(path),\n  });\n  appendFileSync('/tmp/stages.log', `STAGE pieces ${(t1 - t0).toFixed(0)} flush ${(t2 - t1).toFixed(0)} lstat ${(performance.now() - t2).toFixed(0)} ms\\n`);\n"),
 ])
 sub('native.ts',[
+('import { existsSync } from "node:fs";','import { appendFileSync, existsSync } from "node:fs";'),
 ("    const token = request === undefined ? null : await this.reservations.get(request);\n",
  "    const s0 = performance.now();\n    const token = request === undefined ? null : await this.reservations.get(request);\n    const s1 = performance.now();\n"),
 ("    await this.awaitFence(handle, fence.data.ticket, signal);\n",
@@ -32,6 +34,6 @@ sub('native.ts',[
     } finally {
       clearInterval(look);
     }
-    console.log(`FLUSH reserve ${(s1 - s0).toFixed(0)} request ${(s2 - s1).toFixed(0)} ready ${(performance.now() - s2).toFixed(0)} ms, pieces ${before} -> ${have()} | ${trace.join(", ")}`);
+    appendFileSync("/tmp/stages.log", `FLUSH reserve ${(s1 - s0).toFixed(0)} request ${(s2 - s1).toFixed(0)} ready ${(performance.now() - s2).toFixed(0)} ms, pieces ${before} -> ${have()} | ${trace.join(", ")}\\n`);
 """),
 ])
