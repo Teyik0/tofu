@@ -193,3 +193,64 @@ test("a file played right after it is ticked never sends bytes it does not hold 
   );
   expect(later).toEqual(["exact", "exact", "exact"]);
 }, 90_000);
+
+test("a paused torrent plays its finished files and names the ones it has not written", async () => {
+  const sizes = [24 * 1024, 2 * 1024, 512 * 1024, 24 * 1024];
+  await using seed = await application();
+  const season = await seededSeason(
+    seed,
+    Object.fromEntries(
+      sizes.map((size, index) => [`Episode ${index + 1}.mkv`, Buffer.alloc(size, 65 + index)]),
+    ),
+  );
+  await using app = await application({
+    entry: "tests/helpers/servers/reluctant-engine-server.ts",
+  });
+  let server = await app.start();
+  const torrent = () => server.client.torrents({ id: season.id });
+  const tick = async (index: number, priority: "normal" | "skip") =>
+    success(
+      await torrent()
+        .files({ index: String(index) })
+        .put({ priority }),
+    );
+  const reach = async (wanted: string) =>
+    await waitFor(
+      async () => success(await torrent().get()),
+      ({ status }) => status === wanted,
+    );
+  const play = async (index: number) => {
+    const response = await fetch(
+      `${server.url}/api/torrents/${season.id}/files/${index}/stream/Episode%20${index + 1}.mkv`,
+      { headers: { range: "bytes=0-1023" }, signal: AbortSignal.timeout(20_000) },
+    );
+    const bytes = Buffer.from(await response.arrayBuffer());
+    return response.status === 206
+      ? bytes.equals(Buffer.alloc(1024, 65 + index))
+      : `${response.status} ${bytes.toString()}`;
+  };
+  success(await server.client.torrents.file.post({ file: season.file, paused: "true" }));
+  await tick(1, "skip");
+  await tick(2, "skip");
+  success(await torrent().resume.post());
+  await season.connect(server.client);
+  await reach("seeding");
+  success(await server.client.settings.patch({ downloadLimit: 1024 }));
+  await tick(0, "skip");
+  await Bun.sleep(1500);
+  await tick(2, "normal");
+  const waiting = play(2);
+  await Bun.sleep(200);
+  success(await torrent().pause.post());
+  expect(await waiting).toStartWith("499 ");
+  await reach("paused");
+
+  await tick(0, "normal");
+  expect(await play(0)).toBe(true);
+  await tick(1, "normal");
+  expect(await play(1)).toContain("Resume this torrent to play it");
+  await server.stop();
+  server = await app.start();
+  expect(await play(0)).toBe(true);
+  expect(await play(1)).toContain("Resume this torrent to play it");
+}, 90_000);
