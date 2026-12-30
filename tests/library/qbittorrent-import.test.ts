@@ -337,3 +337,21 @@ test("a preview says whether qBittorrent is open", async () => {
   expect(open.exitCode).toBeNull();
   expect(await running()).toBe(true);
 });
+
+test("a copy of the qBittorrent database left by a crash is deleted at the next start", async () => {
+  const source = await sources(["Complete.mkv"]);
+  await using app = await application();
+  const profile = join(app.directory, "profile");
+  using _database = await resumeDatabase(profile, [saved(source("Complete.mkv"))]);
+  const copies = join(app.directory, "state", "qbittorrent-import");
+  await mkdir(join(copies, "left"), { recursive: true });
+  await Bun.write(join(copies, "left", "torrents.db"), "tracker keys");
+
+  const { client } = await app.start();
+  expect(await readdir(join(app.directory, "state"))).not.toContain("qbittorrent-import");
+  const preview = success(
+    await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }),
+  );
+  expect(preview.torrents).toHaveLength(1);
+  expect(await readdir(copies)).toEqual([]);
+});
