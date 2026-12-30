@@ -85,6 +85,8 @@ function loadSettings(
   return settings;
 }
 
+const retriedErrors = ["MissingPieceLayers", "TransferCapacityExceeded", "WouldBlock"];
+
 /** A persisted torrent record, with fields added in later versions filled with their defaults. */
 function restoredEntry(
   stored: StoredEntry,
@@ -96,7 +98,7 @@ function restoredEntry(
   const storageClaimed = stored.storageClaimed ?? detail.error === null;
   detail.destinationId ??= destinationId();
   detail.storageIssue ??= null;
-  if (detail.error?.includes("WouldBlock") || detail.error?.includes("MissingPieceLayers")) {
+  if (retriedErrors.some((code) => detail.error?.includes(code))) {
     detail.error = null;
   }
   detail.forceStart ??= false;
@@ -621,6 +623,7 @@ export async function openTorrentEngine(
   state.telemetryValues = telemetry.measureTelemetry();
   state.ready = true;
   recoverInterrupted();
+  verification.resumeUnfinishedChecks();
 
   function assertReady() {
     if (!state.networkError && (!state.client || state.client.destroyed)) {

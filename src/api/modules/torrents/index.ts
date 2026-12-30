@@ -430,7 +430,7 @@ export const torrentPlugin = new Elysia({
   .get(
     "/torrents/:id/files/:index/stream/:name",
     { personal: true },
-    ({ access, caller, torrents, params, request, set }) => {
+    ({ access, caller, torrents, params, request, server, set }) => {
       // Reserve before the first await so concurrent requests cannot exceed the budget.
       const reserved = mediaReaders.reserve(mediaKey(caller));
       if (!reserved) {
@@ -451,6 +451,7 @@ export const torrentPlugin = new Elysia({
         release,
         set,
         signal: reading.signal,
+        timeout: (seconds) => server?.timeout(request, seconds),
       });
     },
   )

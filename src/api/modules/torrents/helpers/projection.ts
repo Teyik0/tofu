@@ -48,6 +48,7 @@ export function libraryTorrent(torrent: Omit<TorrentSummary, "folderIds">) {
     received: torrent.received,
     seedLimitReached: torrent.seedLimitReached,
     seeds: torrent.seeds,
+    selected: torrent.selected,
     sharedData: torrent.sharedData === true,
     status: torrent.status,
     storageIssue: torrent.storageIssue

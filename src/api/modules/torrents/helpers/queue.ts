@@ -7,6 +7,7 @@ import { logOperation } from "../../../lib/logger.plugin";
 import type { queueActionSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { summarizeTorrent } from "./entries";
+import { startedTransfersMax } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import { alternateSpeedActive, queuedTransfers, seedingStopReason } from "./policy";
 import type { TorrentStart } from "./start";
@@ -125,6 +126,7 @@ export function torrentQueue(
         id: entry.detail.id,
       })),
       engineSettings.queue,
+      startedTransfersMax,
     );
     const stopping: Entry[] = [];
     const starting: Entry[] = [];

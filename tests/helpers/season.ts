@@ -8,7 +8,11 @@ import { success } from "./assert";
 type Application = Awaited<ReturnType<typeof application>>;
 type Client = Awaited<ReturnType<Application["start"]>>["client"];
 
-export async function seededSeason(seed: Application, episodes: Record<string, Uint8Array>) {
+export async function seededSeason(
+  seed: Application,
+  episodes: Record<string, Uint8Array>,
+  pieceSize: "16384" | "1048576" = "16384",
+) {
   const { client } = await seed.start();
   const folder = join(seed.downloadPath, "Season");
   await Promise.all(
@@ -18,7 +22,7 @@ export async function seededSeason(seed: Application, episodes: Record<string, U
     await client["torrent-creation"].post({
       comment: "",
       path: folder,
-      pieceSize: "16384",
+      pieceSize,
       private: false,
       startSeeding: true,
       trackers: [],

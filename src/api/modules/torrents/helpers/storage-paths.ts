@@ -157,11 +157,14 @@ export function foreignFileMessage(path: string) {
 }
 
 export function foreignSelection(entry: Entry) {
-  const { openedFiles, readOnly, storageClaimed, validateRetained } = entry;
+  const { openedFiles, placed, readOnly, storageClaimed, validateRetained } = entry;
   return !openedFiles || readOnly || !storageClaimed || validateRetained
     ? []
     : entry.detail.files.filter(
-        (file) => file.priority !== "skip" && file.progress !== 1 && foreignFile(entry, file),
+        (file) =>
+          file.priority !== "skip" &&
+          (file.progress !== 1 || placed?.[file.index] === false) &&
+          foreignFile(entry, file),
       );
 }
 

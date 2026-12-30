@@ -13,7 +13,12 @@ import type { EngineContext, Entry, TorrentAddOptions } from "./entries";
 import { canonicalPath, trackerStats, trackerUrls } from "./entries";
 import { exactStats, fileIdentity, sameIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
-import { invalidMetainfo, parseMetainfo } from "./metainfo";
+import {
+  hasRepeatedPadding,
+  invalidMetainfo,
+  parseMetainfo,
+  repeatedPaddingMessage,
+} from "./metainfo";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
@@ -92,6 +97,7 @@ function newDetail(
     seedLimitReached: null,
     seedSeconds: 0,
     seeds: 0,
+    selected: { downloaded: 0, length: parsed.length ?? 0 },
     status: "metadata",
     storageIssue: null,
     strategy: "sequential",
@@ -325,6 +331,9 @@ export function torrentAdd(
     );
     if (Result.isFailure(decoded)) {
       return invalidMetainfo(decoded.failure);
+    }
+    if (hasRepeatedPadding(decoded.success)) {
+      return problem(422, { detail: repeatedPaddingMessage });
     }
     if (options.claimExisting && !decoded.success.info) {
       return problem(400, { detail: "Existing files require complete torrent metadata" });

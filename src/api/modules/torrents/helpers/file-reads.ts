@@ -1,6 +1,6 @@
 import { once } from "node:events";
 
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
@@ -91,12 +91,32 @@ function readableFile(entry: Entry, index: number) {
   return { file, path };
 }
 
-/** Waits until every piece of the range is verified and flushed, then identifies the file. */
+async function unwrittenFile(entry: Entry, index: number) {
+  const file = buildDetail(entry).files[index];
+  if (!file || file.priority === "skip") {
+    return;
+  }
+  if (entry.torrent?.ready && !(await entry.torrent.holdsFile(index))) {
+    return problem(409, { detail: "This file is still being prepared. Try again in a moment." });
+  }
+  const path = storagePath(entry.detail.savePath, file.path);
+  if (
+    entry.paused &&
+    file.progress === 1 &&
+    !entry.storageFiles.some((stored) => stored.path === file.path) &&
+    !(path instanceof ElysiaStatus || (await Bun.file(path).exists()))
+  ) {
+    return problem(409, {
+      detail: "This file is not in its folder yet. Resume this torrent to play it.",
+    });
+  }
+}
+
 const awaitRange = Effect.fnUntraced(function* (
   torrent: Torrent,
   missing: () => boolean,
   signal: AbortSignal,
-  release: () => void,
+  index: number,
   path: string,
 ) {
   while (missing()) {
@@ -105,8 +125,16 @@ const awaitRange = Effect.fnUntraced(function* (
       try: () => once(torrent, "verified", { signal }),
     });
   }
-  // Each request waits for its own physical cache fence before reading the filesystem.
-  yield* Effect.tryPromise(() => torrent.flush(signal, release));
+  const held = Effect.tryPromise({
+    catch: (cause) => cause,
+    try: async () => {
+      signal.throwIfAborted();
+      return await torrent.holdsFile(index);
+    },
+  });
+  while (!(yield* held)) {
+    yield* Effect.sleep("25 millis");
+  }
   const identity = yield* Effect.tryPromise({
     catch: (cause) => cause,
     try: () => exactLstat(path),
@@ -128,21 +156,13 @@ export function fileReads(
   const { inspectStorage, requestedFileChanged } = parts.storage;
   const { serial } = parts.transfers;
 
-  /** Reserves the pieces ahead of the range for a player, released when it stops reading. */
-  function reserveReadAhead(
-    id: string,
-    index: number,
-    torrent: Torrent,
-    first: number,
-    ahead: number,
-  ) {
+  function keepReadAhead(id: string, index: number, release: () => void) {
     const playing = `${id}:${index}`;
     const previous = state.readAhead.get(playing);
     if (previous) {
       clearTimeout(previous.timer);
       previous.release();
     }
-    const release = torrent.reserveRange(first, ahead, 20);
     state.readAhead.set(playing, {
       id,
       release,
@@ -152,7 +172,6 @@ export function fileReads(
         state.readAhead.delete(playing);
       }, 30_000),
     });
-    return release;
   }
 
   async function waitForRange(
@@ -182,27 +201,29 @@ export function fileReads(
       }
       return false;
     };
-    const fileLast = Math.floor((file.offset + file.length - 1) / torrent.pieceLength);
-    // Read ahead in bytes: VLC asks for 1 MiB at a time, and pieces can be 16 KiB to 16 MiB.
-    const ahead = Math.min(last + Math.ceil((16 * 1024 * 1024) / torrent.pieceLength), fileLast);
-    const release = reserveReadAhead(id, index, torrent, first, ahead);
+    const release = torrent.reserveRange(file, start, end);
     const controller = new AbortController();
     state.ranges.set(request, { controller, id });
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)]);
     // The first request also fetches the end of the file, where containers often keep indexes.
-    const tail = start === 0 ? Math.max(first, fileLast - 1) : null;
-    const releaseTail = tail === null ? undefined : torrent.reserveRange(tail, fileLast, 15);
+    const tail = Math.max(file.length - 2 * torrent.pieceLength, 0);
+    const releaseTail = start === 0 ? torrent.reserveRange(file, tail, file.length - 1) : undefined;
     const stopped = () => controller.abort();
     using waiting = new DisposableStack();
     waiting.defer(() => {
       torrent.off("close", stopped);
       releaseTail?.();
       state.ranges.delete(request);
+      if (signal.aborted) {
+        release();
+      } else {
+        keepReadAhead(id, index, release);
+      }
     });
     torrent.once("close", stopped);
     // A cancelled or timed out wait is the expected end of playback; other failures propagate.
     return await Effect.runPromise(
-      awaitRange(torrent, missing, signal, release, path).pipe(
+      awaitRange(torrent, missing, signal, index, path).pipe(
         Effect.catchIf(
           () => signal.aborted,
           () =>
@@ -224,6 +245,10 @@ export function fileReads(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    const unwritten = await unwrittenFile(entry, index);
+    if (unwritten) {
+      return unwritten;
+    }
     // Each Range request checks only its file; a difference runs the torrent's full inspection.
     if (!(entry.verifying || entry.moving) && (await requestedFileChanged(entry, index))) {
       const inspected = await serial(entry, () => inspectStorage(entry));
@@ -237,18 +262,6 @@ export function fileReads(
     }
     entry.lastReadAt = Date.now();
     const { file, path } = readable;
-    const { torrent } = entry;
-    if (torrent?.ready) {
-      // A failed native flush means the file cannot be read consistently yet.
-      const flushed = await Effect.runPromise(
-        Effect.result(Effect.tryPromise(() => torrent.flush())),
-      );
-      if (Result.isFailure(flushed)) {
-        return problem(409, {
-          detail: "The file could not be prepared for reading. Resume the torrent and try again.",
-        });
-      }
-    }
     if (!(await Bun.file(path).exists())) {
       return problem(404, { detail: `The downloaded file is no longer present : ${file.path}` });
     }

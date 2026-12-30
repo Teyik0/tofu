@@ -10,6 +10,7 @@ import { reusePreviewFormSchema, reuseTorrentSchema } from "../api/modules/torre
 import { useAsyncAction } from "../hooks/use-async-action";
 import { randomId } from "../lib/browser";
 import { api } from "../lib/client";
+import { holdsEveryFile } from "../lib/library-sort";
 import { sessionAtom } from "../state/workspace";
 import { bytes } from "./format";
 import { TorrentFileInput } from "./torrent-file-input";
@@ -71,7 +72,7 @@ export function TorrentReuseModal({
   const torrentFile = useField(form, { path: ["torrentFile"] });
   const preview = useMutation(api.torrents.reuse.preview.post);
   const sources = data.torrents.filter(
-    (torrent) => torrent.progress === 1 && !torrent.storageIssue,
+    (torrent) => holdsEveryFile(torrent) && !torrent.storageIssue,
   );
   const items = [
     ...sources.map((torrent) => ({ label: torrent.name, value: torrent.id })),

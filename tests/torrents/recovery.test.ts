@@ -118,44 +118,54 @@ test("a renumbered volume is the same storage: new downloads proceed and repair 
   );
 }, 60_000);
 
-test("a file deleted on disk remains missing after restart until the torrent is repaired", async () => {
-  await using source = await peer();
-  await using app = await application();
-  let server = await app.start();
-  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
-  await waitFor(
-    async () => success(await server.client.torrents({ id: source.id }).get()),
-    (torrent) => torrent.status === "seeding",
-  );
-  const path = join(app.downloadPath, source.filename);
-  await rm(path);
-  success(await server.client.torrents({ id: source.id }).verify.post({}));
-  const missing = success(await server.client.torrents({ id: source.id }).get());
-  expect(missing.status).toBe("error");
-  expect(missing.storageIssue?.kind).toBe("missing-files");
-  expect(missing.progress).toBe(0);
-  expect(success(await server.client.state.get()).torrents).toHaveLength(1);
-  expect(await Bun.file(path).exists()).toBe(false);
+test.each([false, true])(
+  "a file deleted on disk remains missing after restart until the torrent is repaired, before its record: %s",
+  async (early) => {
+    await using source = await peer();
+    await using app = await application({
+      entry: "tests/helpers/servers/held-selection-server.ts",
+    });
+    const held = join(app.directory, "state", "held-selection");
+    let server = await app.start();
+    if (early) {
+      await Bun.write(held, "");
+    }
+    success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+    await waitFor(
+      async () => success(await server.client.torrents({ id: source.id }).get()),
+      (torrent) => torrent.status === "seeding",
+    );
+    const path = join(app.downloadPath, source.filename);
+    await rm(path);
+    success(await server.client.torrents({ id: source.id }).verify.post({}));
+    const missing = success(await server.client.torrents({ id: source.id }).get());
+    expect(missing.status).toBe("error");
+    expect(missing.storageIssue?.kind).toBe("missing-files");
+    expect(missing.progress).toBe(0);
+    expect(success(await server.client.state.get()).torrents).toHaveLength(1);
+    expect(await Bun.file(path).exists()).toBe(false);
 
-  await server.stop();
-  server = await app.start();
-  const restored = success(await server.client.torrents({ id: source.id }).get());
-  expect(restored.storageIssue?.kind).toBe("missing-files");
-  expect(restored.status).toBe("error");
-  expect((await server.client.torrents({ id: source.id }).resume.post({})).status).toBe(409);
-  expect(await Bun.file(path).exists()).toBe(false);
+    await rm(held, { force: true });
+    await server.stop();
+    server = await app.start();
+    const restored = success(await server.client.torrents({ id: source.id }).get());
+    expect(restored.storageIssue?.kind).toBe("missing-files");
+    expect(restored.status).toBe("error");
+    expect((await server.client.torrents({ id: source.id }).resume.post({})).status).toBe(409);
+    expect(await Bun.file(path).exists()).toBe(false);
 
-  success(await server.client.torrents({ id: source.id }).repair.post({}));
-  success(await server.client.torrents({ id: source.id }).resume.post({}));
-  const repaired = await waitFor(
-    async () => success(await server.client.torrents({ id: source.id }).get()),
-    (torrent) => torrent.status === "seeding",
-  );
-  expect(repaired.storageIssue).toBeNull();
-  expect(repaired.progress).toBe(1);
-  expect(new Uint8Array(await Bun.file(path).bytes())).toEqual(new Uint8Array(source.bytes));
-  expectBytes(
-    await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
-    source.bytes,
-  );
-});
+    success(await server.client.torrents({ id: source.id }).repair.post({}));
+    success(await server.client.torrents({ id: source.id }).resume.post({}));
+    const repaired = await waitFor(
+      async () => success(await server.client.torrents({ id: source.id }).get()),
+      (torrent) => torrent.status === "seeding",
+    );
+    expect(repaired.storageIssue).toBeNull();
+    expect(repaired.progress).toBe(1);
+    expect(new Uint8Array(await Bun.file(path).bytes())).toEqual(new Uint8Array(source.bytes));
+    expectBytes(
+      await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
+      source.bytes,
+    );
+  },
+);

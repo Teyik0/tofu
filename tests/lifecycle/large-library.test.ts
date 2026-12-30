@@ -176,17 +176,28 @@ test("downloads added and torrents verified while checks take every free place s
   for (const source of added) {
     sources.use(source);
   }
-  await using app = await application();
+  await using app = await application({ entry: "tests/helpers/servers/held-turns-server.ts" });
   const files = [...slowFiles(), ...Array.from({ length: seedingMax }, smallFile)];
   const torrents = await completedLibrary(app, files, { verified: false });
+  const held = join(app.directory, "state", "held-turns");
+  await Bun.write(held, "");
   const { client } = await app.start();
-  const verified = torrents.slice(-2);
+  const small = new Set(torrents.slice(-seedingMax).map(({ id }) => id));
+  const waiting = await waitFor(
+    async () =>
+      (await library(client)).filter(
+        ({ id, status, waitingToSeed }) => small.has(id) && status === "queued" && !waitingToSeed,
+      ),
+    ({ length }) => length >= 2,
+  );
+  const verified = waiting.slice(-2);
   await Promise.all([
     ...added.map(async ({ magnet }) =>
       success(await client.torrents.post({ paused: false, source: magnet })),
     ),
     ...verified.map(async ({ id }) => success(await client.torrents({ id }).verify.post())),
   ]);
+  await rm(held);
   const ids = new Set([...added, ...verified].map(({ id }) => id));
   const rows = await waitForAll(
     client,

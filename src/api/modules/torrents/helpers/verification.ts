@@ -42,6 +42,8 @@ import {
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
+const missingDataMessage =
+  "Downloaded files are missing or modified. Restore them or repair the download.";
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
@@ -76,6 +78,7 @@ export function torrentVerification(
 
   const awaitingVerification = new Set<Entry>();
   let verifyingAwaited = false;
+  let lastCheckOrder = 0;
 
   function checksBlocked(entry: Entry) {
     return (
@@ -87,15 +90,41 @@ export function torrentVerification(
     );
   }
 
-  function startAwaiting(entry: Entry) {
+  function addAwaiting(entry: Entry) {
     awaitingVerification.add(entry);
     entry.awaitingVerification = true;
+    lastCheckOrder += 1;
+    entry.checkOrder = lastCheckOrder;
+    state.dirtyEntries.add(entry);
+  }
+
+  function startAwaiting(entry: Entry) {
+    addAwaiting(entry);
     changed("state");
   }
 
   function stopAwaiting(entry: Entry) {
     awaitingVerification.delete(entry);
     entry.awaitingVerification = false;
+  }
+
+  function endCheck(entry: Entry) {
+    if (entry.checkOrder !== undefined && state.entries.get(entry.detail.id) === entry) {
+      state.dirtyEntries.add(entry);
+    }
+    entry.checkOrder = undefined;
+  }
+
+  function resumeUnfinishedChecks() {
+    const unfinished = [...state.entries.values()]
+      .filter(({ checkOrder }) => checkOrder !== undefined)
+      .sort((one, other) => (one.checkOrder ?? 0) - (other.checkOrder ?? 0));
+    for (const entry of unfinished) {
+      addAwaiting(entry);
+    }
+    if (unfinished.length > 0) {
+      changed("state");
+    }
   }
 
   async function runChecked<Result>(entry: Entry, action: () => Promise<Result>) {
@@ -107,6 +136,9 @@ export function torrentVerification(
     changed("state");
     using verification = new DisposableStack();
     verification.defer(() => {
+      if (!state.closed) {
+        endCheck(entry);
+      }
       entry.verifying = undefined;
       entry.moveRetry = undefined;
       changed("state");
@@ -137,6 +169,21 @@ export function torrentVerification(
       .every((file) => file.progress === 1);
   }
 
+  function provenBytes(entry: Entry) {
+    const { files, storageIssue } = buildDetail(entry);
+    return (storageIssue && entry.provenBytes) || files.map((file) => file.downloaded);
+  }
+
+  function keptSelection(entry: Entry, proven: (number | null)[]) {
+    return entry.detail.files
+      .filter((file) => file.priority !== "skip" && file.progress !== 1)
+      .every((file) => {
+        const before = proven[file.index] ?? null;
+        const verified = file.downloaded ?? 0;
+        return before ? verified >= before : before === 0 && verified === 0;
+      });
+  }
+
   function reportVerification(entry: Entry, failure: unknown) {
     if (state.entries.get(entry.detail.id) !== entry || checksBlocked(entry)) {
       return;
@@ -159,9 +206,7 @@ export function torrentVerification(
   async function verifyFiles(entry: Entry) {
     const { verificationError } = entry.detail;
     entry.detail.verificationError = null;
-    const expected = new Map(
-      buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
-    );
+    const proven = provenBytes(entry);
     await inspectStorage(entry);
     const recorded = entry.storageFiles;
     const verified = await verifyData(entry);
@@ -176,18 +221,22 @@ export function torrentVerification(
     const observed = recordedFiles(entry);
     entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
     const invalid = entry.detail.files.filter(
-      (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
+      (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),
     );
+    if (invalid.length) {
+      entry.provenBytes = proven;
+    }
     if (invalid.length && !entry.detail.storageIssue) {
+      const missing = invalid.some(({ path }) => !existsSync(join(entry.detail.savePath, path)));
       entry.detail.storageIssue = {
         detectedAt: Date.now(),
-        kind: "modified-files",
-        message: modifiedDataMessage,
+        kind: missing ? "missing-files" : "modified-files",
+        message: missing ? missingDataMessage : modifiedDataMessage,
         paths: invalid.map((file) => file.path),
       };
       entry.detail.error = entry.detail.storageIssue.message;
     }
-    if (verifiedSelection(entry)) {
+    if (keptSelection(entry, proven)) {
       entry.detail.storageIssue = null;
       entry.detail.error = null;
     }
@@ -204,6 +253,7 @@ export function torrentVerification(
   async function verifyAwaitingEntry(entry: Entry) {
     if (state.entries.get(entry.detail.id) !== entry || assertVerification(entry)) {
       stopAwaiting(entry);
+      endCheck(entry);
       changed("state");
       return;
     }
@@ -232,7 +282,9 @@ export function torrentVerification(
     }
     verifyingAwaited = true;
     while (!state.closed) {
-      const entry = awaitingVerification.values().find((item) => !checksBlocked(item));
+      const entry = awaitingVerification
+        .values()
+        .find((item) => !checksBlocked(item) && entryStatus(item) !== "checking");
       if (!entry) {
         break;
       }
@@ -261,10 +313,8 @@ export function torrentVerification(
     return { ok: true };
   }
 
-  subscribeChanges(({ kind }) => {
-    if (kind === "state") {
-      void verifyAwaiting();
-    }
+  subscribeChanges(() => {
+    void verifyAwaiting();
   });
 
   async function detachedCopy(
@@ -551,6 +601,7 @@ export function torrentVerification(
     entry.detail.savePath = root;
     entry.storageRoot = rootIdentity;
     entry.openedFiles = undefined;
+    entry.placed = undefined;
     entry.storageFiles = [];
     entry.readOnly = false;
     durableTransaction(db, (tx) => {
@@ -572,6 +623,7 @@ export function torrentVerification(
       files: entry.storageFiles,
       identity: entry.storageRoot,
       openedFiles: entry.openedFiles,
+      placed: entry.placed,
       root: entry.detail.savePath,
     };
     await using cleanup = new AsyncDisposableStack();
@@ -583,6 +635,7 @@ export function torrentVerification(
         entry.detail.savePath = previous.root;
         entry.storageRoot = previous.identity;
         entry.openedFiles = previous.openedFiles;
+        entry.placed = previous.placed;
         entry.storageFiles = previous.files;
         entry.readOnly = true;
       }
@@ -693,6 +746,7 @@ export function torrentVerification(
     const { detail } = entry;
     const claim = {
       openedFiles: entry.openedFiles,
+      placed: entry.placed,
       completion: entry.completion,
       finalRoot: entry.finalRoot,
       readOnly: entry.readOnly,
@@ -748,6 +802,7 @@ export function torrentVerification(
     entry.detail.savePath = path;
     entry.storageRoot = root;
     entry.openedFiles = undefined;
+    entry.placed = undefined;
     entry.storageFiles = [];
     entry.storageClaimed = true;
     entry.validateRetained = false;
@@ -777,15 +832,17 @@ export function torrentVerification(
       if (root instanceof ElysiaStatus) {
         return root;
       }
+      const proven = provenBytes(entry);
       await stop(entry);
       const verified = await verifyLocation(entry, path, root);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
-      if (verifiedSelection(entry)) {
+      if (keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {
+        entry.provenBytes = proven;
         entry.detail.storageIssue = {
           detectedAt: Date.now(),
           kind: "modified-files",
@@ -800,5 +857,13 @@ export function torrentVerification(
     });
   }
 
-  return { finishDetachJournal, locate, queueVerification, repair, reserveDetachedFiles, verify };
+  return {
+    finishDetachJournal,
+    locate,
+    queueVerification,
+    repair,
+    reserveDetachedFiles,
+    resumeUnfinishedChecks,
+    verify,
+  };
 }

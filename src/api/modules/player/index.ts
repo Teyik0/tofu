@@ -224,7 +224,7 @@ export const mediaLinksPlugin = new Elysia({
   .get(
     "/media/x/:token/:name",
     { public: true },
-    ({ access, mediaLinks, params, request, set, torrents }) => {
+    ({ access, mediaLinks, params, request, server, set, torrents }) => {
       const link = mediaLinks.resolve(params.token);
       if (!link) {
         return problem(404, { detail: "This playback link expired or was revoked" });
@@ -254,6 +254,7 @@ export const mediaLinksPlugin = new Elysia({
         },
         set,
         signal,
+        timeout: (seconds) => server?.timeout(request, seconds),
       });
     },
   );
