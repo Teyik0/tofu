@@ -108,7 +108,16 @@ export function repairLabel({ kind }: Pick<TorrentStorageIssue, "kind">) {
     : "Retry storage";
 }
 
-export function torrentStatusLabel(torrent: Pick<LibraryTorrent, "status" | "storageIssue">) {
+export const waitingToSeedReason =
+  "Waiting to seed: Tofu shares a limited number of torrents at once. This one starts when another one stops.";
+
+export function torrentStatusLabel(
+  torrent: Pick<LibraryTorrent, "status" | "storageIssue"> &
+    Partial<Pick<LibraryTorrent, "waitingToSeed">>,
+) {
+  if (torrent.waitingToSeed) {
+    return "Waiting to seed";
+  }
   if (!torrent.storageIssue || torrent.status === "checking" || torrent.status === "moving") {
     return statusLabels[torrent.status];
   }

@@ -31,7 +31,7 @@ export function torrentQueue(
   const { selectFiles, serial, stop } = parts.transfers;
 
   /** Inspects the entry's storage, then attaches it to the native client. */
-  async function startTorrent(entry: Entry) {
+  async function startTorrent(entry: Entry, inTurn = false) {
     const client = startableClient();
     if (!client || entry.queued) {
       return;
@@ -40,13 +40,14 @@ export function torrentQueue(
     if (entry.detail.storageIssue || entry.torrent) {
       return;
     }
-    await attachTorrent(entry, client, false);
+    await attachTorrent(entry, client, { checking: false, inTurn });
+    entry.requested = false;
   }
 
   function startAdmitted(entry: Entry) {
     return serial(entry, async () => {
       if (!(entry.paused || entry.queued || entry.detail.error || state.closed)) {
-        await startTorrent(entry);
+        await startTorrent(entry, !(entry.requested || entry.detail.forceStart));
       }
     });
   }

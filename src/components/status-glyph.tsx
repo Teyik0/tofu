@@ -19,10 +19,12 @@ export function StatusGlyph({
   status,
   progress,
   size,
+  title,
 }: {
   status: TorrentStatus;
   progress: number | null;
   size: number;
+  title?: string;
 }) {
   const radius = size / 2 - 2;
   const circumference = 2 * Math.PI * radius;
@@ -31,6 +33,7 @@ export function StatusGlyph({
       className="relative grid shrink-0 place-items-center rounded-full bg-(--status-soft) text-(--status)"
       data-status={status}
       style={{ height: size, width: size }}
+      title={title}
     >
       <svg
         aria-hidden="true"

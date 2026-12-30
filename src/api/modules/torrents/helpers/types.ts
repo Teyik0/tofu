@@ -105,6 +105,7 @@ export interface TorrentSummary {
   uploaded: number;
   uploadLimit: number;
   uploadSpeed: number;
+  waitingToSeed?: boolean;
 }
 
 /** The file list replaces the summary's derived `fileCount`. */

@@ -14,7 +14,8 @@ import type { TorrentTransfers } from "./transfers";
 
 /** Validates a playback range request against the torrent state and the file length. */
 function rangeFile(entry: Entry, index: number, start: number, end: number) {
-  if (entry.verifying || entryStatus(entry) === "checking") {
+  const unchecked = entry.torrent?.waiting && !entry.torrent.ready;
+  if (entry.verifying || unchecked || entryStatus(entry) === "checking") {
     return problem(409, {
       detail: "Files are being verified. Try again after verification completes.",
     });

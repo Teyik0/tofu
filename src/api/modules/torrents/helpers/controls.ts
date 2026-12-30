@@ -115,6 +115,7 @@ export function torrentControls(
         });
       }
       entry.paused = false;
+      entry.requested = true;
       entry.detail.error = null;
       entry.detail.seedLimitReached = null;
     });

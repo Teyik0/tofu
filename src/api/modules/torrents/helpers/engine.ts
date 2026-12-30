@@ -329,7 +329,7 @@ export async function openTorrentEngine(
     const seconds = (at - state.lastTick) / 1000;
     state.lastTick = at;
     for (const entry of state.entries.values()) {
-      if (!entry.paused && entry.torrent) {
+      if (!entry.paused && entry.torrent && !entry.torrent.waiting) {
         state.clockedEntries.add(entry);
         entry.detail.activeSeconds += seconds;
         // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
