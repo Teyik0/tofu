@@ -1,0 +1,32 @@
+src/api/modules/torrents/helpers/seeding-rules.ts
+  s_a0bba9a6ed8763::t_f5bad688cbe252 72-76,95,205
+  s_a0bba9a6ed8763::t_a54bb0e3186ac2 1,6,127-147,193
+  s_a0bba9a6ed8763::t_132e4ae4335225 194-195
+tests/plugins/automation.test.ts
+  s_a0bba9a6ed8763::t_b61760f1a32111 180-182,184-187,199
+  s_a0bba9a6ed8763::t_a54bb0e3186ac2 142-179,183,188-198
+src/hooks/use-seeding-confirmation.ts
+  s_a0bba9a6ed8763::t_a54bb0e3186ac2 11
+tests/helpers/provider.ts
+  s_a0bba9a6ed8763::t_a54bb0e3186ac2 3-5,10,28,136-140
+tests/torrents/seeding-rules.test.ts
+  s_a0bba9a6ed8763::t_b61760f1a32111 4,14,144,235-240,242-248,253,259
+tests/helpers/servers/providers-server.ts
+  s_a0bba9a6ed8763::t_b61760f1a32111 3,7,25,54-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1a07fce9e5167968b4b63913101d5d7bcb7b9b34",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
