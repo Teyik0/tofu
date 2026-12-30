@@ -1,0 +1,21 @@
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_f37e331b4d60b9::t_0c65bcfb01576c 12-18,331
+tests/torrents/removable-drives.test.ts
+  s_f37e331b4d60b9::t_0c65bcfb01576c 76-79,81-82,88-90,96-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "231c7f8d713326cd437e16589a401599cb77e2ca",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
