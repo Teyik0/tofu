@@ -3,6 +3,7 @@ tests/torrents/streaming.test.ts
   s_a0bba9a6ed8763::t_6805563ee836a7 186-188,192-194
   s_a0bba9a6ed8763::t_c6d0abe4d56436 141-142,146-149,153-184,195
   s_a0bba9a6ed8763::t_a05b03b877de09 143-145,185,189-191
+  s_a0bba9a6ed8763::t_c6fb9270cb6221 140
 src/api/modules/torrents/helpers/file-reads.ts
   s_a0bba9a6ed8763::t_a05b03b877de09 92,101-110,198,220-222
   s_a0bba9a6ed8763::t_4d012d9453a675 223
