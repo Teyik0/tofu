@@ -86,8 +86,10 @@ export function withCurrentNumber<Recorded extends RecordedIdentity>(
     : recorded.mtimeMs !== undefined &&
       recorded.mtimeMs === stored.mtimeMs &&
       recorded.size === stored.size;
-  if (sameNumber(recorded, stored) || !unchanged || keepsNumber(path, recorded)) {
+  const numbered = sameNumber(recorded, stored) && (unchanged || !recorded.birthtimeMs);
+  if (numbered || keepsNumber(path, recorded)) {
     return recorded;
   }
-  return { ...recorded, exactIno: undefined, ...fileNumber(stored) };
+  const current = unchanged ? fileNumber(stored) : { ino: Number.NaN };
+  return { ...recorded, exactIno: undefined, ...current };
 }

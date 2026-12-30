@@ -81,6 +81,22 @@ async function onlyInPartsFile(
   );
 }
 
+const sameContent = (before: StoredFileIdentity, stored: ExactStats) =>
+  before.size === stored.size && before.mtimeMs === stored.mtimeMs;
+
+function grownFile(
+  before: StoredFileIdentity,
+  { path, stored }: { path: string; stored: ExactStats },
+) {
+  return (
+    !before.complete &&
+    before.size <= stored.size &&
+    Boolean(before.birthtimeMs) &&
+    before.birthtimeMs === stored.birthtimeMs &&
+    !keepsNumber(path, stored)
+  );
+}
+
 async function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
@@ -311,8 +327,7 @@ export function storageInspection(
         !(before && stored?.isFile()) ||
         stored.dev !== root.dev ||
         !sameNumber(stored, before) ||
-        stored.size !== before.size ||
-        stored.mtimeMs !== before.mtimeMs ||
+        !(sameContent(before, stored) || grownFile(before, { path, stored })) ||
         (file.downloaded === null && !before.complete)
       ) {
         return false;

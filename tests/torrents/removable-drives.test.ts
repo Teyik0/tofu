@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { rename, stat, truncate, utimes } from "node:fs/promises";
+import { rename, rm, stat, truncate, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
@@ -176,11 +176,49 @@ test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
         return [filename, storageIssue?.kind];
       }),
     );
-    expect(stopped).toEqual(sources.map(({ filename }) => [filename, "modified-files"]));
+    const renamedFolder = fileSystem === "exFAT" && process.platform === "linux";
+    const kind = renamedFolder ? "storage-unavailable" : "modified-files";
+    expect(stopped).toEqual(sources.map(({ filename }) => [filename, kind]));
     await server.stop();
     expect(await contents()).toEqual(before);
   },
   120_000,
+);
+
+test
+  .skipIf(process.platform !== "linux")
+  .each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
+  "a larger file that got the number of an unfinished one on a $fileSystem drive stops its torrent",
+  async ({ fileSystem }) => {
+    await using source = await peer(unfinishedLength, "Unfinished.mkv");
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    const folder = join(drive.path, "library");
+    await useFolder(server.client, folder);
+    await begin(server.client, app.directory, [source]);
+    await server.stop();
+    const path = join(folder, source.filename);
+    await rm(path);
+    const other = Buffer.alloc(unfinishedLength, 7);
+    await Bun.write(path, other);
+    await drive.disconnect();
+    drive.connect();
+    const { ino } = await stat(path);
+    changeStored(app.directory, source.id, (entry) => {
+      for (const file of entry.storageFiles ?? []) {
+        file.ino = ino;
+      }
+    });
+
+    server = await app.start();
+    expect(await settled(server.client, source.id)).toMatchObject({
+      storageIssue: { kind: "modified-files" },
+    });
+    await server.stop();
+    expect(Bun.hash(await Bun.file(path).bytes())).toBe(Bun.hash(other));
+  },
+  90_000,
 );
 
 test("another file with the same size and date on the computer's own drive stops its torrent", async () => {
