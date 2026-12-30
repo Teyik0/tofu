@@ -97,38 +97,90 @@ test("administrators track lists only into folders inside the storage locations"
   expect(success(await ownerBrowser.anilist.get()).subscriptions).toHaveLength(2);
 });
 
+async function halfSent(url: string, path: string, headers: Record<string, string>, body: string) {
+  const { host, hostname, port } = new URL(url);
+  const socket = connect(Number(port), hostname);
+  await once(socket, "connect");
+  const answer = text(socket);
+  const lines = Object.entries({
+    Host: host,
+    ...headers,
+    Connection: "close",
+    "Content-Length": `${body.length}`,
+    "Content-Type": "application/json",
+  }).map(([name, value]) => `${name}: ${value}`);
+  socket.write([`POST ${path} HTTP/1.1`, ...lines, "", body.slice(0, 1)].join("\r\n"));
+  return () => {
+    socket.write(body.slice(1));
+    return answer;
+  };
+}
+
 test("a request still open when its device is removed changes nothing", async () => {
   await using app = await application();
   const { client, url } = await app.start();
   const { cookie, device, laptop, ownerBrowser } = await administrator(client, url);
-  const { host, hostname, port } = new URL(url);
-  const body = JSON.stringify({ canDeleteFiles: false, label: "Late", role: "administration" });
-  const socket = connect(Number(port), hostname);
-  await once(socket, "connect");
-  const answer = text(socket);
-  socket.write(
-    [
-      "POST /api/access/assistants HTTP/1.1",
-      `Host: ${host}`,
-      `Origin: ${url}`,
-      `Cookie: ${cookie}`,
-      "Content-Type: application/json",
-      `Content-Length: ${body.length}`,
-      "Connection: close",
-      "",
-      body.slice(0, 1),
-    ].join("\r\n"),
+  const complete = await halfSent(
+    url,
+    "/api/access/assistants",
+    { Cookie: cookie, Origin: url },
+    JSON.stringify({ canDeleteFiles: false, label: "Late", role: "administration" }),
   );
   const answeredAfterOpenRequest = laptop.state.get();
   success(await answeredAfterOpenRequest);
   await Bun.sleep(250);
   success(await ownerBrowser.access.devices({ id: device.id }).delete());
-  socket.write(body.slice(1));
 
-  const received = await answer;
+  const received = await complete();
   expect(received).toStartWith("HTTP/1.1 401");
   expect(received).toContain("Your access to this server ended");
   expect(success(await ownerBrowser.access.devices.get()).map((item) => item.label)).not.toContain(
     "Late",
   );
+});
+
+test("a removed assistant cannot read the library with a request still open", async () => {
+  await using app = await application();
+  const { client, url } = await app.start();
+  const { device, token } = success(
+    await client.access.assistants.post({
+      canDeleteFiles: false,
+      label: "Reader",
+      role: "playback",
+    }),
+  );
+  const list = [
+    url,
+    "/mcp",
+    {
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${token}`,
+      "MCP-Protocol-Version": "2026-07-28",
+      "Mcp-Method": "tools/call",
+      "Mcp-Name": "list_torrents",
+    },
+    JSON.stringify({
+      id: 1,
+      jsonrpc: "2.0",
+      method: "tools/call",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/clientCapabilities": {},
+          "io.modelcontextprotocol/clientInfo": { name: "tofu-test", version: "1.0.0" },
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        },
+        arguments: {},
+        name: "list_torrents",
+      },
+    }),
+  ] as const;
+  const allowed = await halfSent(...list);
+  expect(await allowed()).toContain("destinations");
+
+  const complete = await halfSent(...list);
+  await Bun.sleep(250);
+  success(await client.access.devices({ id: device.id }).delete());
+  const received = await complete();
+  expect(received).toContain("Your access to this server ended");
+  expect(received).not.toContain("destinations");
 });
