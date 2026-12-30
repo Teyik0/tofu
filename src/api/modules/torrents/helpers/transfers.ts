@@ -44,18 +44,21 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
-  function claimOpened(entry: Entry) {
+  function claimOpened(entry: Entry, opened: (index: number) => boolean = () => true) {
     const { openedFiles, storageClaimed, validateRetained } = entry;
     if (storageClaimed && !validateRetained) {
-      claimFiles(entry, (file) => file.priority !== "skip" && !openedFiles?.[file.index]);
+      claimFiles(
+        entry,
+        ({ index, priority }) => priority !== "skip" && !openedFiles?.[index] && opened(index),
+      );
     }
   }
 
-  function recordOpened(entry: Entry) {
+  function recordOpened(entry: Entry, placedOnly = entry.torrent?.placing) {
     const { torrent } = entry;
     const writing = torrent !== null && !torrent.paused && !torrent.verifying;
     if (writing) {
-      claimOpened(entry);
+      claimOpened(entry, (index) => !placedOnly || torrent.placed?.[index] === true);
     }
     return writing;
   }

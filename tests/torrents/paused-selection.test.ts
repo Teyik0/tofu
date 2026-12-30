@@ -413,12 +413,58 @@ test.each(["set_file_priorities", "file_policy", "set_upload_mode"])(
     const refused = join(season.directory, "state", `refused-${call}`);
     const stopped = await stopsUntil(season, {
       begin: async () => await Bun.write(refused, ""),
-      end: async () => await rm(refused),
+      end: async () => {
+        await rm(refused);
+        if (call === "file_policy") {
+          const { error } = await season.torrent().resume.post();
+          expect(error?.value).toMatchObject({
+            detail: expect.stringContaining("Verify the torrent to use this file"),
+            status: 409,
+          });
+          expect(season.exact(1)).toBe(true);
+          success(await season.torrent().verify.post());
+        }
+      },
     });
     expect(stopped).toMatchObject({
       error: expect.stringContaining(`${call} refused`),
       storageIssue: null,
     });
+  },
+  90_000,
+);
+
+test.each(["before", "after"])(
+  "a file someone else put there %s the engine refused to place it is left alone",
+  async (moment) => {
+    await using seed = await application();
+    await using season = await pausedSeason(seed, {
+      entry: "tests/helpers/servers/held-selection-server.ts",
+    });
+    const refused = join(season.directory, "state", "refused-set_file_priorities");
+    await season.prioritize(1, "normal");
+    await Bun.write(refused, moment === "before" ? season.path(1) : "");
+    success(await season.torrent().resume.post());
+    await season.reach("error");
+    if (moment === "after") {
+      await Bun.write(season.path(1), "mine");
+    }
+    expect(await Bun.file(season.path(1)).text()).toBe("mine");
+    await rm(refused);
+    const { error } = await season.torrent().resume.post();
+    await Bun.sleep(settling);
+    expect(await Bun.file(season.path(1)).text()).toBe("mine");
+    expect(error?.value).toMatchObject({
+      detail: expect.stringContaining("Tofu did not create the file"),
+      status: 409,
+    });
+    await rm(season.path(1));
+    success(await season.torrent().resume.post());
+    await waitFor(
+      () => season.exact(1),
+      (exact) => exact,
+    );
+    expect(await season.detail()).toMatchObject({ error: null, storageIssue: null });
   },
   90_000,
 );

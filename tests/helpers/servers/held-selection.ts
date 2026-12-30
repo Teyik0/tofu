@@ -1,5 +1,5 @@
 import { mock } from "bun:test";
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import * as sdk from "@zigtorrent/sdk";
@@ -8,13 +8,20 @@ import { instance } from "../../../src/api/lib/instance";
 
 const held = join(instance.dataDir, "held-selection");
 const createEngine = sdk.create_engine;
-const refusal = (call: string) =>
-  existsSync(join(instance.dataDir, `refused-${call}`))
-    ? {
-        data: null,
-        error: { cause: null, code: "InvalidEngineOperation", message: `${call} refused` } as const,
-      }
-    : null;
+const refusal = (call: string) => {
+  const refused = join(instance.dataDir, `refused-${call}`);
+  if (!existsSync(refused)) {
+    return null;
+  }
+  const appearing = readFileSync(refused, "utf8");
+  if (appearing) {
+    writeFileSync(appearing, "mine");
+  }
+  return {
+    data: null,
+    error: { cause: null, code: "InvalidEngineOperation", message: `${call} refused` } as const,
+  };
+};
 mock.module("@zigtorrent/sdk", () => ({
   ...sdk,
   async create_engine(options?: Parameters<typeof sdk.create_engine>[0]) {
@@ -32,14 +39,15 @@ mock.module("@zigtorrent/sdk", () => ({
           (enabled ? null : refusal("set_upload_mode")) ??
           (await engine.set_upload_mode(handle, enabled)),
         async file_policy(handle: number) {
-          const refused = refusal("file_policy");
-          if (refused) {
-            return refused;
-          }
           if (existsSync(held)) {
             appendFileSync(held, ".");
           }
           const policy = await engine.file_policy(handle);
+          const refused =
+            policy.data?.pending || policy.data?.applying ? null : refusal("file_policy");
+          if (refused) {
+            return refused;
+          }
           return policy.data && existsSync(held)
             ? { data: { ...policy.data, pending: true }, error: null }
             : policy;

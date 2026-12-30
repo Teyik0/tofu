@@ -290,7 +290,7 @@ export function torrentStart(
     log.setLevel("error");
     log.emit();
     if (entry.torrent?.ready) {
-      recordOpened(entry);
+      recordOpened(entry, true);
     }
     entry.torrent = null;
     entry.unwatch?.();
@@ -361,7 +361,10 @@ export function torrentStart(
       selectFiles(entry);
     }
     if (!checking) {
-      claimFiles(entry, (file) => file.priority !== "skip");
+      claimFiles(
+        entry,
+        ({ index, priority }) => priority !== "skip" && torrent.placed?.[index] !== false,
+      );
     }
     applyRuntimeOptions(entry);
     save(entry);

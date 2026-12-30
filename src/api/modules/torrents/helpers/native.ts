@@ -680,7 +680,7 @@ export class NativeTorrent extends EventEmitter {
   private wantedDone = -1n;
   private trackersDue = true;
   private pendingSelections = 0;
-  private placing = false;
+  placing = false;
   placed: boolean[] | undefined;
   moved = false;
 
