@@ -1235,10 +1235,15 @@ export function torrentMoves(
       .where(inArray(operationReceipts.id, entry.hold.operationIds))
       .all();
     const library = libraryFiles();
-    for (const receipt of receipts.filter(({ kind }) => kind === "move")) {
-      const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
-      const current = journal.committed ? "target" : "source";
-      const files = journal.files.filter((file) => library.get(file[current]) === entry);
+    const moves = receipts
+      .filter(({ kind }) => kind === "move")
+      .map((receipt) => {
+        const journal = JSON.parse(receipt.result ?? "{}") as MoveJournal;
+        const current = journal.committed ? ("target" as const) : ("source" as const);
+        const files = journal.files.filter((file) => library.get(file[current]) === entry);
+        return { current, files, journal, receipt };
+      });
+    for (const { current, files, journal, receipt } of moves) {
       // biome-ignore lint/performance/noAwaitInLoops: Each interrupted operation is cleaned before the next one.
       const dropped = await Promise.allSettled(
         files.map((file) => dropStagedCopy(file[current], file.staged, claimed)),

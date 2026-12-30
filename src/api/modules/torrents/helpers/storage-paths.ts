@@ -389,22 +389,18 @@ type KnownClaim = ReturnType<typeof claimOf>;
 function claimOf(entry: Entry) {
   return {
     canonicalPath: entry.storageRoot?.canonicalPath,
-    filePaths: entry.filePaths,
     files: entry.detail.files,
     oldPartsFile: entry.oldPartsFile,
     otherClaim: entry.otherClaim,
     savePath: entry.detail.savePath,
-    storageClaimed: entry.storageClaimed,
   };
 }
 
 function sameClaim(before: KnownClaim, after: KnownClaim) {
   return (
     before.savePath === after.savePath &&
-    before.storageClaimed === after.storageClaimed &&
     before.canonicalPath === after.canonicalPath &&
     before.otherClaim === after.otherClaim &&
-    before.filePaths === after.filePaths &&
     before.oldPartsFile === after.oldPartsFile &&
     samePaths(before.files, after.files)
   );
