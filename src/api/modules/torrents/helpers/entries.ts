@@ -128,8 +128,8 @@ export interface AdoptedTorrent {
   complete: boolean;
   details: Partial<TorrentDetail>;
   downloadPath: string;
-  finalPath: string | null;
   files: Map<string, AdoptedFile>;
+  finalPath: string | null;
   metadata: Uint8Array;
   running: boolean;
   trackers: string[];
