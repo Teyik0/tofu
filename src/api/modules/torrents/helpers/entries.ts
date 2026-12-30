@@ -146,8 +146,8 @@ export interface EngineState {
   ready: boolean;
   received: number;
   recovery: Promise<void> | null;
-  /** The running shared data operation; it blocks other storage and network changes. */
   removalListener: ((removals: LimitRemoval[]) => void) | null;
+  /** The running shared data operation; it blocks other storage and network changes. */
   reuseTransition: {
     id: string;
     controller: AbortController;
