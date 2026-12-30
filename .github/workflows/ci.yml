@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 80
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -21,7 +21,7 @@ jobs:
           path: tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: e303f4d36d83bfea949d5639a9473d77203c69dd
+          ref: fb1bca47f225669c38cdcd901620145a09753d90
           path: fix
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -33,31 +33,11 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile && bun run setup && bun run codegen
         working-directory: fix
-      - name: Green with the fix
-        working-directory: fix
-        run: for turn in 1 2 3; do bun test --timeout 30000 tests/torrents/streaming.test.ts; done
-      - name: Red without the longer limit
-        if: always()
-        working-directory: fix
+      - name: What makes a finished part wait
         run: |
-          sed -i 's/WAIT_SECONDS = 120/WAIT_SECONDS = 10/' src/api/modules/torrents/helpers/media.ts
-          if bun test --timeout 60000 tests/torrents/streaming.test.ts -t "own limit"; then echo "LIMIT green"; else echo "LIMIT red"; fi
-          git checkout -q -- src
-      - name: Old and new side by side
-        if: always()
-        run: |
-          for name in old:f5a08ee6 new:HEAD; do
-            tree=${name%%:*}
-            git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
-            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/*.ts proof/)
-            (cd $tree-tree && timeout 500 bun proof/limits.ts "$tree") || echo "FAILED limits $tree"
-            (cd $tree-tree && timeout 300 bun proof/playback.ts "$tree") || echo "FAILED playback $tree"
+          mkdir -p fix/proof && cp tools/proof/stall.ts fix/proof/
+          cd fix && for turn in 1 2; do
+            for variant in "limit lowered, no other player" "limit lowered 25 s before four paused players" "four paused players, limit unchanged" "both at once"; do
+              timeout 200 bun proof/stall.ts "fix $turn" 1024 "$variant" || echo "FAILED $variant"
+            done
           done
-      - name: The cost of a read fence
-        if: always() && runner.os == 'Linux'
-        run: |
-          (cd new-tree && timeout 400 bun proof/fence.ts new 1024) || echo "FAILED fence"
-          (cd new-tree && timeout 300 bun proof/speed.ts new "no delay") || echo "FAILED speed"
-          sudo tc qdisc add dev lo root netem delay 25ms limit 100000
-          for turn in 1 2; do (cd new-tree && timeout 300 bun proof/speed.ts "new $turn" "50 ms round trip") || echo "FAILED speed $turn"; done
-          sudo tc qdisc del dev lo root
