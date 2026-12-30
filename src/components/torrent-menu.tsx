@@ -8,6 +8,7 @@ import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection"
 import { useBulkAction } from "../hooks/use-bulk-action";
 import type { DetailActionsProps } from "../hooks/use-detail-actions";
 import type { useTorrentLibrary } from "../hooks/use-torrent-library";
+import { copyText } from "../lib/browser";
 import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
 import { sessionAtom } from "../state/workspace";
@@ -69,13 +70,18 @@ export function TorrentMenuItems({
   const stopped = torrent.status === "paused" || torrent.status === "error";
   const transfer = torrent.storageIssue ? repair : stopped ? resume : pause;
   const copyMagnet = async () => {
-    const magnet = async () => {
+    const read = async () => {
       const { data, error } = await endpoint.host.get();
       if (error) {
         throw error;
       }
-      return new Blob([data.magnet], { type: "text/plain" });
+      return data.magnet;
     };
+    if (!window.isSecureContext) {
+      await copyText(await read());
+      return;
+    }
+    const magnet = async () => new Blob([await read()], { type: "text/plain" });
     await navigator.clipboard.write([new ClipboardItem({ "text/plain": magnet() })]);
   };
   return (

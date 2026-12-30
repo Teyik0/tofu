@@ -4,7 +4,6 @@ import { useCallback, useRef, useState } from "react";
 
 import { SettingsSkeleton } from "../../../components/access-required";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
-import { Button } from "../../../components/ui/button";
 import { useMountedLoad } from "../../../hooks/use-mounted-load";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
@@ -13,7 +12,7 @@ import { AuthorizedDevices } from "./-authorized-devices";
 import { DesktopServers } from "./-desktop-servers";
 import { LinkedLibraries } from "./-linked-libraries";
 import { NetworkAccess } from "./-network-access";
-import { OwnConnection } from "./-own-connection";
+import { LeaveConnection, OwnConnection } from "./-own-connection";
 import { muted, ServerAddresses } from "./-server-addresses";
 
 export const route = defineRoute("/settings/connections/")
@@ -70,23 +69,30 @@ export const route = defineRoute("/settings/connections/")
         ) : null}
         {state ? (
           <>
-            <NetworkAccess onChanged={reload} session={session} state={state} />
+            {state.container ? (
+              <Alert>
+                <AlertDescription>
+                  This container answers on its published port. To use a domain name or HTTPS, put a
+                  reverse proxy in front of it and set TOFU_PUBLIC_URL to that address.
+                </AlertDescription>
+              </Alert>
+            ) : (
+              <NetworkAccess onChanged={reload} session={session} state={state} />
+            )}
             <ServerAddresses state={state} />
           </>
         ) : (
           <SettingsSkeleton label="Loading network access" />
         )}
-        {session.caller.kind === "device" && session.caller.deviceKind === "browser" ? (
-          <Button nativeButton={false} render={<a href="/session-transfer" />} variant="outline">
-            Move connection to another browser
-          </Button>
-        ) : null}
+        <LeaveConnection caller={session.caller} />
         <AuthorizedDevices session={session} state={state} />
         {session.capabilities.hostNative ? <DesktopServers /> : null}
         <LinkedLibraries />
         <p className={muted}>
-          Devices need both a working connection and an invitation. Turning off remote access keeps
-          your local files and downloads.
+          Devices need both a working connection and an invitation.
+          {state?.container
+            ? " An owner can read, change and delete every file this container can, so give owner access only to people you trust with them."
+            : " Turning off remote access keeps your local files and downloads."}
         </p>
       </div>
     );

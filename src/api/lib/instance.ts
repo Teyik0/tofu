@@ -31,8 +31,24 @@ function getListenPort() {
   return port;
 }
 
+const container = process.env.TOFU_CONTAINER === "1";
+
+function getPublicOrigin() {
+  const value = container ? process.env.TOFU_PUBLIC_URL?.trim() : undefined;
+  if (!value) {
+    return null;
+  }
+  const url = URL.parse(value);
+  if (!(url && ["http:", "https:"].includes(url.protocol) && url.href === `${url.origin}/`)) {
+    throw new Error(
+      "TOFU_PUBLIC_URL must be an address without a path, such as https://tofu.example.com",
+    );
+  }
+  return url.origin;
+}
+
 export const instance = {
-  container: process.env.TOFU_CONTAINER === "1",
+  container,
   dataDir,
   defaultDownloadPath: resolve(process.env.TOFU_DOWNLOAD_DIR || join(homeDir, "Downloads", "Tofu")),
   defaultListenPort: getListenPort(),
@@ -40,8 +56,10 @@ export const instance = {
   identifier: development ? "app.tofu.torrents.dev" : "app.tofu.torrents",
   logDirectory: join(dataDir, "logs"),
   name: development ? "Tofu Dev" : "Tofu",
+  pairAgain: process.env.TOFU_PAIR === "1",
   port: development ? 3030 : 3031,
   profile: development ? "dev" : "release",
+  publicOrigin: getPublicOrigin(),
 } as const;
 
 export type InstanceProfile = typeof instance.profile;

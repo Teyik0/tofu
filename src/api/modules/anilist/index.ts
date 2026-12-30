@@ -6,6 +6,7 @@ import { createLogger } from "evlog";
 
 import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
+import { deviceOf } from "../access/helpers/grants";
 import { accessPlugin } from "../access/plugin";
 import { draft } from "../automation/model";
 import { automationServicePlugin, releaseAutomationPlugin } from "../automation/plugin";
@@ -263,27 +264,21 @@ export const anilistPlugin = new Elysia({
   )
   .post("/connect", ({ anilist, caller, invalidate }) => {
     invalidate(invalidateLibrary);
-    if (caller.kind === "device" && caller.device.kind !== "desktop") {
+    const device = deviceOf(caller);
+    if (device && device.kind !== "desktop") {
       return problem(409, {
         detail:
           "Start AniList authorization in a paired Tofu desktop app or the server's own desktop window",
       });
     }
-    return Effect.runPromise(
-      anilist.connect(caller.kind === "device" ? caller.device.id : undefined),
-    );
+    return Effect.runPromise(anilist.connect(device?.id));
   })
   .post(
     "/callback",
     { body: authorizationCallbackSchema },
     ({ anilist, body, caller, invalidate }) => {
       invalidate(invalidateLibrary);
-      return Effect.runPromise(
-        anilist.receiveAuthorizationUrl(
-          body.url,
-          caller.kind === "device" ? caller.device.id : undefined,
-        ),
-      );
+      return Effect.runPromise(anilist.receiveAuthorizationUrl(body.url, deviceOf(caller)?.id));
     },
   )
   .post(
@@ -291,12 +286,7 @@ export const anilistPlugin = new Elysia({
     { body: authorizationCallbackSchema },
     ({ anilist, body, caller, invalidate }) => {
       invalidate(invalidateLibrary);
-      return Effect.runPromise(
-        anilist.receiveAuthorizationUrl(
-          body.url,
-          caller.kind === "device" ? caller.device.id : undefined,
-        ),
-      );
+      return Effect.runPromise(anilist.receiveAuthorizationUrl(body.url, deviceOf(caller)?.id));
     },
   )
   .delete("/connect", {}, ({ anilist, invalidate }) => {

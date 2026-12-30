@@ -11,6 +11,7 @@ import { config } from "../evlog.config";
 import { apiPlugin } from "./api";
 import { instance } from "./api/lib/instance";
 import { services, servicesRuntime } from "./api/lib/services-runtime";
+import { Access } from "./api/modules/access/services/access";
 import { AniList } from "./api/modules/anilist/service";
 import { AniListNotifications } from "./api/modules/anilist/services/notifications";
 import { ReleaseAutomation } from "./api/modules/automation/services/release-automation";
@@ -188,6 +189,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
   })
   .onStart(async () => {
     if (instance.container) {
+      Context.get(services, Access).invitations.inviteOwner({ starting: true });
       await Effect.runPromise(Context.get(services, Updates).start(sync));
     }
   })

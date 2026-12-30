@@ -6,6 +6,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Added
 
+- Run Tofu in Docker from a web browser, over plain HTTP too. The container prints a one-time code that makes the first browser an owner; Settings → Connections lists the owners and lets one remove another, and a new code is printed when none is left. A container answers only at IP addresses, local names and the address in `TOFU_PUBLIC_URL`. `GET /health` answers `ok` without a session. The image is not published yet.
 - Use Tofu as the download client of Sonarr and Radarr, which reach it as a Transmission client. Settings → Connections → Connect Sonarr or Radarr creates a user name and password for each application; without one the endpoint admits nobody. These applications see and change only the torrents added through this endpoint, a download is reported complete only once its files are verified and in their final folder, and the seed limits of the indexer apply before the application removes it.
 - Offer opt-in anonymous usage data: one daily report with the version, system and error counts, previewed in Settings → General. Nothing is sent before the owner accepts.
 - Search and follow releases from the private tracker V3X with a personal API key that has the Torznab scope. Saved automation preferences and existing rules keep their sources; select V3X there to follow its releases automatically.

@@ -20,6 +20,7 @@ import {
 import { useCallback, useRef, useState } from "react";
 
 import { useMountedLoad } from "../hooks/use-mounted-load";
+import { copyText, randomId } from "../lib/browser";
 import { CanvasVideoFullscreen } from "../lib/canvas-video-fullscreen";
 import { api } from "../lib/client";
 import { errorMessage } from "../lib/errors";
@@ -165,7 +166,7 @@ export function MediaPlayer({
   // Without a user gesture, WebKit keeps audio suspended and VLC's audio clock stops playback.
   const [audioBlocked, setAudioBlocked] = useState(false);
   // Saves the latest position every five seconds and once more when the media changes.
-  const playbackSessionId = useRef(crypto.randomUUID());
+  const playbackSessionId = useRef(randomId());
   const saveSequence = useRef(0);
   const latest = useRef({ duration, mediaKey, position: time });
   latest.current = { duration, mediaKey, position: time };
@@ -790,9 +791,7 @@ export function MediaPlayer({
         grant = data;
         setTemporaryLink(data);
       }
-      await navigator.clipboard.writeText(
-        new URL(grant?.url ?? playbackSource, window.location.href).href,
-      );
+      await copyText(new URL(grant?.url ?? playbackSource, window.location.href).href);
       setLinkNotice(
         `Temporary playback link copied. Anyone with it can play this file until ${grant ? new Date(grant.expiresAt).toLocaleString() : "it expires"}.`,
       );

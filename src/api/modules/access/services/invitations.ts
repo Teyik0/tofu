@@ -2,13 +2,17 @@ import { Context, Effect, Layer } from "effect";
 
 import { AccessControl } from "../service";
 import "@teyik0/furin/server-only";
+import { timingSafeEqual } from "node:crypto";
+
 import { and, eq, gt, gte, isNull, lt } from "drizzle-orm";
-import { problem } from "elysia";
+import { ElysiaStatus, problem } from "elysia";
 
 import { authorizedDevices, deviceSessions, pairingInvitations } from "../../../../db/schema";
 import { Database } from "../../../lib/db";
+import { instance } from "../../../lib/instance";
 import { attemptLimiter, clientAddress } from "../helpers/attempts";
-import { grantsOf, holds } from "../helpers/grants";
+import { deviceOf, grantsOf, holds } from "../helpers/grants";
+import { CONTAINER_ISSUER, deviceGrants } from "../helpers/owners";
 import { hash, randomToken } from "../helpers/tokens";
 import type { DeviceKind, DeviceRole, SessionKind } from "../model";
 import type { Caller, Device, Invitation } from "../service";
@@ -20,6 +24,7 @@ export class PairingInvitations extends Context.Service<
 
 const PAIRING_RETRY_WINDOW = 120_000;
 const MAX_CODE_ATTEMPTS = 5;
+const OWNER_CODE_MINUTES = 60;
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 const sessionKinds: { [Kind in DeviceKind]: SessionKind } = {
@@ -72,7 +77,6 @@ const make = Effect.gen(function* () {
   /** Failed attempts are limited per client so one client cannot block pairing for others. */
   const serviceFailures = attemptLimiter();
 
-  // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep one-time invitation validation and redemption atomic.
   function serviceCreate(issuer: Caller, input: InvitationInput) {
     const grants = grantsOf(issuer);
     if (!grants) {
@@ -90,6 +94,9 @@ const make = Effect.gen(function* () {
     if (!label || label.length > 64) {
       return problem(400, { detail: "Enter a device name of 64 characters or fewer" });
     }
+    return serviceIssue({ ...input, issuer: deviceOf(issuer)?.id ?? "owner", label });
+  }
+  function serviceIssue(input: InvitationInput & { issuer: string }) {
     const now = Date.now();
     const secret = randomToken(16);
     // The first three characters select the invitation; the other seven are its secret.
@@ -111,8 +118,8 @@ const make = Effect.gen(function* () {
       expiresAt: now + input.expiresInMinutes * 60_000,
       failedAttempts: 0,
       id: crypto.randomUUID(),
-      issuer: issuer.kind === "device" ? issuer.device.id : "owner",
-      label,
+      issuer: input.issuer,
+      label: input.label,
       profileId: input.profileId ?? null,
       role: input.role,
       secretHash: hash(secret),
@@ -141,6 +148,59 @@ const make = Effect.gen(function* () {
         ),
       )
       .all();
+  }
+  function serviceHasOwner(now: number) {
+    return (
+      db
+        .select({ id: authorizedDevices.id })
+        .from(authorizedDevices)
+        .innerJoin(deviceSessions, eq(deviceSessions.deviceId, authorizedDevices.id))
+        .where(
+          and(
+            eq(authorizedDevices.issuer, CONTAINER_ISSUER),
+            isNull(authorizedDevices.revokedAt),
+            gt(deviceSessions.expiresAt, now),
+            gt(deviceSessions.idleExpiresAt, now),
+          ),
+        )
+        .get() !== undefined
+    );
+  }
+  function serviceInviteOwner({ starting }: { starting: boolean }) {
+    if (!instance.container) {
+      return;
+    }
+    const now = Date.now();
+    const unused = and(
+      eq(pairingInvitations.issuer, CONTAINER_ISSUER),
+      isNull(pairingInvitations.consumedAt),
+      isNull(pairingInvitations.revokedAt),
+    );
+    if (starting) {
+      db.update(pairingInvitations).set({ revokedAt: now }).where(unused).run();
+    }
+    const offered = serviceActive(now).some(({ issuer }) => issuer === CONTAINER_ISSUER);
+    if (offered || (serviceHasOwner(now) && !(starting && instance.pairAgain))) {
+      return;
+    }
+    const issued = serviceIssue({
+      canDeleteFiles: true,
+      expiresInMinutes: OWNER_CODE_MINUTES,
+      issuer: CONTAINER_ISSUER,
+      label: "Owner",
+      profileId: "owner",
+      role: "administration",
+    });
+    if (issued instanceof ElysiaStatus) {
+      process.stdout.write(`${issued.response.detail}\n`);
+      return;
+    }
+    const step = instance.publicOrigin
+      ? `Open ${instance.publicOrigin}/pair#i=${issued.secret}\nor enter the code ${issued.code} at ${instance.publicOrigin}/pair`
+      : `Open http://<address of this machine>:${instance.port}/pair and enter the code ${issued.code}\nUse the published port if it is not ${instance.port}.`;
+    process.stdout.write(
+      `\nConnect to Tofu as its owner\n${step}\nThe code works once, for ${OWNER_CODE_MINUTES} minutes. Restart the container for a new one.\n\n`,
+    );
   }
   function serviceSummary(invitation: Invitation) {
     const now = Date.now();
@@ -172,7 +232,7 @@ const make = Effect.gen(function* () {
     if (!(invitation && grants)) {
       return problem(404, { detail: "Invitation not found" });
     }
-    if (!holds(grants, { canDeleteFiles: invitation.canDeleteFiles, role: invitation.role })) {
+    if (!holds(grants, deviceGrants(invitation))) {
       return problem(403, { detail: "You can revoke only invitations within your permissions" });
     }
     db.update(pairingInvitations)
@@ -207,8 +267,9 @@ const make = Effect.gen(function* () {
         ),
       )
       .all();
-    const match = candidates.find(
-      (invitation) => invitation.codeHash === `${code.slice(0, 3)}:${hash(code)}`,
+    const presented = Buffer.from(`${code.slice(0, 3)}:${hash(code)}`);
+    const match = candidates.find((invitation) =>
+      timingSafeEqual(Buffer.from(invitation.codeHash), presented),
     );
     if (match) {
       return match;
@@ -233,16 +294,19 @@ const make = Effect.gen(function* () {
     if (invitation.issuer === "owner") {
       return true;
     }
+    if (invitation.issuer === CONTAINER_ISSUER) {
+      return instance.container;
+    }
     const issuer = db
       .select()
       .from(authorizedDevices)
       .where(eq(authorizedDevices.id, invitation.issuer))
       .get();
-    return Boolean(issuer && issuer.revokedAt === null && holds(issuer, invitation));
+    return Boolean(issuer && issuer.revokedAt === null && holds(deviceGrants(issuer), invitation));
   }
   /** The client behind the companion or a trusted proxy, which overwrite X-Forwarded-For. */
   function serviceClient(request: Request, peerAddress: string | undefined) {
-    return clientAddress(request, peerAddress, access.policy().trustedProxies);
+    return clientAddress(request, peerAddress, access.policy());
   }
   function servicePreview(input: PairingInput, request: Request, peerAddress: string | undefined) {
     const now = Date.now();
@@ -268,7 +332,7 @@ const make = Effect.gen(function* () {
     return {
       canDeleteFiles: invitation.canDeleteFiles,
       expiresAt: invitation.expiresAt,
-      role: invitation.role,
+      role: deviceGrants(invitation).role,
       server: { id: identity.serverId, name: identity.name },
     };
   }
@@ -291,6 +355,9 @@ const make = Effect.gen(function* () {
     if (!invitation) {
       serviceFailures.record(client, now);
       return problem(401, { detail: "This invitation is not valid. Check the link or code" });
+    }
+    if (invitation.issuer === CONTAINER_ISSUER && input.kind === "server") {
+      return problem(403, { detail: "Use this code in a browser or in the Tofu app" });
     }
     if (invitation.consumedAt !== null) {
       const device = invitation.consumedBy
@@ -359,6 +426,7 @@ const make = Effect.gen(function* () {
 
   return {
     create: serviceCreate,
+    inviteOwner: serviceInviteOwner,
     preview: servicePreview,
     redeem: serviceRedeem,
     revoke: serviceRevoke,

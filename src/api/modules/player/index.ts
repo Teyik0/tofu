@@ -9,6 +9,7 @@ import { version } from "libvlc-wasm/package.json";
 
 import { sync } from "../../../sync";
 import { loggerPlugin } from "../../lib/logger.plugin";
+import { deviceOf } from "../access/helpers/grants";
 import { accessPlugin } from "../access/plugin";
 import { mediaReaders, streamTorrentFile } from "../torrents/helpers/media";
 import { torrentServicePlugin } from "../torrents/plugin";
@@ -158,7 +159,7 @@ export const mediaLinksApiPlugin = new Elysia({
     { body: mediaLinkSchema, personal: true },
     ({ body, caller, mediaLinks }) => {
       const link = mediaLinks.issueForFile({
-        deviceId: caller.kind === "device" ? caller.device.id : null,
+        deviceId: deviceOf(caller)?.id ?? null,
         fileIndex: body.fileIndex,
         torrentId: body.torrentId,
       });
@@ -177,11 +178,10 @@ export const mediaLinksApiPlugin = new Elysia({
   .post(
     "/media-links/revoke",
     { body: mediaLinkRevokeSchema, personal: true },
-    ({ body, caller, mediaLinks }) =>
-      mediaLinks.revoke(caller.kind === "device" ? caller.device.id : null, body.id),
+    ({ body, caller, mediaLinks }) => mediaLinks.revoke(deviceOf(caller)?.id ?? null, body.id),
   )
   .delete("/media-links/:id", { personal: true }, ({ caller, mediaLinks, params }) =>
-    mediaLinks.revoke(caller.kind === "device" ? caller.device.id : null, params.id),
+    mediaLinks.revoke(deviceOf(caller)?.id ?? null, params.id),
   );
 
 /** Public capability URLs: the path token is the only credential. */

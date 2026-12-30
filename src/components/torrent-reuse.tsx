@@ -8,6 +8,7 @@ import type { LiveState } from "../api/modules/torrents/helpers/projection";
 import type { ReuseProgress } from "../api/modules/torrents/model";
 import { reusePreviewFormSchema, reuseTorrentSchema } from "../api/modules/torrents/model";
 import { useAsyncAction } from "../hooks/use-async-action";
+import { randomId } from "../lib/browser";
 import { api } from "../lib/client";
 import { sessionAtom } from "../state/workspace";
 import { bytes } from "./format";
@@ -57,7 +58,7 @@ export function TorrentReuseModal({
   done: (id: string | null, destinationId: string | null) => Promise<void>;
 }) {
   const session = useAtomValue(sessionAtom);
-  const owner = session?.caller.kind === "owner";
+  const owner = session?.capabilities.owner === true;
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [running, setRunning] = useState(false);
   const { error, run, setError } = useAsyncAction("Unable to inspect existing data");
@@ -220,7 +221,7 @@ function ReuseConfirmation({
         index: file.index,
         sourcePath: file.suggested,
       })),
-      operationId: crypto.randomUUID(),
+      operationId: randomId(),
       paused: false,
     },
     schema: reuseTorrentSchema,

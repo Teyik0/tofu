@@ -39,6 +39,7 @@ import {
 import { Field, FieldDescription, FieldLabel, FieldTitle } from "../../../components/ui/field";
 import { Label } from "../../../components/ui/label";
 import { RadioGroup, RadioGroupItem } from "../../../components/ui/radio-group";
+import { copyText } from "../../../lib/browser";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 import type { ServerSession } from "../../../state/workspace";
@@ -143,6 +144,7 @@ export function AuthorizedDevices({
     },
     [reload],
   );
+  const listed = (devices?.length ?? 0) + (state?.container ? 0 : 1);
   const others = (devices ?? []).filter((device) => device.id !== session.caller.id);
   return (
     <section aria-labelledby="devices-title" className="flex flex-col gap-2.5" ref={loadDevices}>
@@ -165,26 +167,28 @@ export function AuthorizedDevices({
         </div>
       </div>
       <div aria-busy={devices === null} className={list}>
-        <div className={row}>
-          <span aria-hidden="true" className={rowIcon}>
-            <ShieldIcon />
-          </span>
-          <div className={rowBody}>
-            <div className={rowTitle}>
-              <strong>
+        {state?.container ? null : (
+          <div className={row}>
+            <span aria-hidden="true" className={rowIcon}>
+              <ShieldIcon />
+            </span>
+            <div className={rowBody}>
+              <div className={rowTitle}>
+                <strong>
+                  {session.capabilities.hostNative
+                    ? "This computer"
+                    : `${session.server.name}'s owner`}
+                </strong>
+                <Badge variant="outline">Owner</Badge>
+              </div>
+              <p>
                 {session.capabilities.hostNative
-                  ? "This computer"
-                  : `${session.server.name}'s owner`}
-              </strong>
-              <Badge variant="outline">Owner</Badge>
+                  ? "Full access on the host · Cannot be revoked remotely"
+                  : "The host's own window or recovery command · Cannot be revoked remotely"}
+              </p>
             </div>
-            <p>
-              {session.capabilities.hostNative
-                ? "Full access on the host · Cannot be revoked remotely"
-                : "The host's own window or recovery command · Cannot be revoked remotely"}
-            </p>
           </div>
-        </div>
+        )}
         {devices === null && !error ? (
           <div className={row}>
             <p className={muted}>Loading devices…</p>
@@ -203,6 +207,7 @@ export function AuthorizedDevices({
                   {device.id === session.caller.id ? (
                     <Badge variant="secondary">This session</Badge>
                   ) : null}
+                  {device.owner ? <Badge variant="outline">Owner</Badge> : null}
                   {device.kind === "server" ? <Badge variant="outline">Linked server</Badge> : null}
                   {device.kind === "assistant" ? <Badge variant="outline">Assistant</Badge> : null}
                   {device.kind === "downloader" ? (
@@ -210,12 +215,17 @@ export function AuthorizedDevices({
                   ) : null}
                 </div>
                 <p>
-                  {`${roles.find((item) => item.value === device.role)?.label}${device.role === "playback" ? "" : device.canDeleteFiles ? " · Can delete files" : " · Cannot delete files"}`}{" "}
+                  {device.owner
+                    ? "Full access"
+                    : `${roles.find((item) => item.value === device.role)?.label}${device.role === "playback" ? "" : device.canDeleteFiles ? " · Can delete files" : " · Cannot delete files"}`}{" "}
                   · {lastActive(device.lastSeenAt)}
                   {device.kind === "downloader" ? " · Does not expire" : ""}
                 </p>
               </div>
-              {holds(session.caller, device) && device.id !== session.caller.id ? (
+              {holds(
+                session.caller,
+                device.owner ? { canDeleteFiles: true, role: "owner" } : device,
+              ) && device.id !== session.caller.id ? (
                 <ActionTooltip>
                   <Button
                     aria-label={`Manage ${device.label}`}
@@ -232,9 +242,7 @@ export function AuthorizedDevices({
         })}
         <div className="border-border text-muted-foreground flex items-center justify-between gap-3 border-t px-5 py-1.5 text-[10px]">
           <span>
-            {devices === null
-              ? ""
-              : `${devices.length + 1} authorized device${devices.length === 0 ? "" : "s"}`}
+            {devices === null ? "" : `${listed} authorized device${listed === 1 ? "" : "s"}`}
           </span>
           {others.length > 0 ? (
             <Button className="min-h-11" onClick={() => setManaging("others")} variant="ghost">
@@ -513,11 +521,15 @@ function DeviceDialog({
               onSubmit={async (input) => {
                 await run(
                   () =>
-                    api.access.devices({ id: device?.id ?? "" }).patch({
-                      canDeleteFiles: input.role !== "playback" && input.canDeleteFiles,
-                      label: input.label,
-                      role: input.role,
-                    }),
+                    api.access.devices({ id: device?.id ?? "" }).patch(
+                      device?.owner
+                        ? { label: input.label }
+                        : {
+                            canDeleteFiles: input.role !== "playback" && input.canDeleteFiles,
+                            label: input.label,
+                            role: input.role,
+                          },
+                    ),
                   "Unable to change access",
                 );
               }}
@@ -533,13 +545,15 @@ function DeviceDialog({
                 label="Device name"
                 maxLength={64}
               />
-              <GrantFields
-                canDeleteFiles={deleteField}
-                fixedRole={device?.kind === "downloader"}
-                invitation={false}
-                role={roleField}
-                session={session}
-              />
+              {device?.owner ? null : (
+                <GrantFields
+                  canDeleteFiles={deleteField}
+                  fixedRole={device?.kind === "downloader"}
+                  invitation={false}
+                  role={roleField}
+                  session={session}
+                />
+              )}
             </Form>
           </>
         )}
@@ -662,7 +676,7 @@ function PairDeviceDialog({
 
   const copy = async (text: string, what: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       setCopied(what);
     } catch {
       setError(`Clipboard unavailable. Select and copy the ${what} below.`);
@@ -1017,14 +1031,17 @@ function AssistantDialog({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const local = `http://${state.listening.hostname}:${state.listening.port}`;
-  const addresses = [{ label: `On ${session.server.name}`, url: local }, ...serverAddresses(state)];
-  const [address, setAddress] = useState(local);
+  const addresses = [
+    ...(state.container ? [] : [{ label: `On ${session.server.name}`, url: local }]),
+    ...serverAddresses(state),
+  ];
+  const [address, setAddress] = useState(addresses[0]?.url ?? local);
   const shellAddress = address.replaceAll(/[^\w.:/-]/gu, "\\$&");
   const command = `claude mcp add --transport http tofu ${shellAddress}/mcp --header "Authorization: Bearer ${token}"`;
 
   const copy = async (text: string, what: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       setCopied(what);
     } catch {
       setError(`Clipboard unavailable. Select and copy the ${what} below.`);

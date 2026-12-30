@@ -1,7 +1,15 @@
+import { isIP } from "node:net";
+
 /** A TCP peer on this computer; never inferred from headers. */
 export const LOOPBACK_PEER =
   /^(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|::1|::ffff:127\.\d{1,3}\.\d{1,3}\.\d{1,3})$/u;
 export const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+const LOCAL_NAME = /^(?:[a-z\d_-]+|[a-z\d_.-]+\.(?:home\.arpa|internal|lan|local))$/u;
+
+export function isLocalHost(hostname: string) {
+  return isIP(hostname.replaceAll(/[[\]]/gu, "")) !== 0 || LOCAL_NAME.test(hostname);
+}
 
 /** Exact anonymous allowlist; everything else requires an authenticated caller. */
 export function isPublicRequest(method: string, pathname: string) {
@@ -9,6 +17,7 @@ export function isPublicRequest(method: string, pathname: string) {
     return (
       [
         "/.well-known/tofu",
+        "/health",
         "/pair",
         "/signed-out",
         "/session-transfer",

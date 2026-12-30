@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
@@ -58,8 +59,12 @@ test("the printed code makes one browser the owner of a container", async () => 
   const logs = await flushedLogs(app.directory, url);
   expect(logs).not.toContain(code);
   expect(logs).not.toContain(code.replace("-", ""));
-  const database = await Bun.file(join(app.directory, "state", "tofu.sqlite")).text();
-  expect(database).not.toContain(code.replace("-", ""));
+  const state = join(app.directory, "state");
+  const databases = (await readdir(state)).filter((name) => name.startsWith("tofu.sqlite"));
+  const stored = await Promise.all(databases.map((name) => Bun.file(join(state, name)).text()));
+  expect(stored.join("\n")).toContain("Owner");
+  expect(stored.join("\n")).not.toContain(code);
+  expect(stored.join("\n")).not.toContain(code.replace("-", ""));
 }, 30_000);
 
 test("a container prints its port, never an address that may be wrong", async () => {
@@ -329,6 +334,21 @@ test("losing the container setting closes the network instead of opening it", as
   expect(answers.map(({ status }) => status)).toEqual([403, 403, 403]);
   expect((await through(lost.url, host, "/health")).status).toBe(200);
   expect(await tofu.codes()).toHaveLength(1);
+
+  success(
+    await lost.client.connections.put({
+      enabled: true,
+      proxyOrigin: publicOrigin,
+      transport: "proxy",
+    }),
+  );
+  const former = treaty<Api>(lost.url, {
+    headers: { cookie: owner.cookie, origin: lost.url },
+  }).api;
+  expect(success(await former.session.get())).toMatchObject({
+    caller: { role: "administration" },
+    capabilities: { owner: false },
+  });
 }, 60_000);
 
 test("the Transmission endpoint of a container always asks for its password", async () => {

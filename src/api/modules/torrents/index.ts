@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { Elysia, ElysiaStatus, form, problem } from "elysia";
 
 import { sync } from "../../../sync";
-import { rank } from "../access/helpers/grants";
+import { deviceOf, rank } from "../access/helpers/grants";
 import { hash } from "../access/helpers/tokens";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
@@ -42,7 +42,7 @@ import { seedGeneratedTorrent } from "./services/creation";
 type Member = Exclude<Caller, { kind: "anonymous" }>;
 
 function mediaKey(caller: Caller) {
-  return caller.kind === "device" ? caller.device.id : "owner";
+  return deviceOf(caller)?.id ?? "owner";
 }
 
 /** Host paths, native background mode and deleting source files are changed by the owner only. */
