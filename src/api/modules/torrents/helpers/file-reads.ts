@@ -89,6 +89,7 @@ const awaitRange = Effect.fnUntraced(function* (
   torrent: Torrent,
   missing: () => boolean,
   signal: AbortSignal,
+  index: number,
   path: string,
 ) {
   while (missing()) {
@@ -96,6 +97,16 @@ const awaitRange = Effect.fnUntraced(function* (
       catch: (cause) => cause,
       try: () => once(torrent, "verified", { signal }),
     });
+  }
+  const held = Effect.tryPromise({
+    catch: (cause) => cause,
+    try: async () => {
+      signal.throwIfAborted();
+      return await torrent.holdsFile(index);
+    },
+  });
+  while (!(yield* held)) {
+    yield* Effect.sleep("25 millis");
   }
   const identity = yield* Effect.tryPromise({
     catch: (cause) => cause,
@@ -184,7 +195,7 @@ export function fileReads(
     torrent.once("close", stopped);
     // A cancelled or timed out wait is the expected end of playback; other failures propagate.
     return await Effect.runPromise(
-      awaitRange(torrent, missing, signal, path).pipe(
+      awaitRange(torrent, missing, signal, index, path).pipe(
         Effect.catchIf(
           () => signal.aborted,
           () =>
@@ -205,6 +216,10 @@ export function fileReads(
     const entry = get(id);
     if (entry instanceof ElysiaStatus) {
       return entry;
+    }
+    const selected = buildDetail(entry).files[index]?.priority !== "skip";
+    if (selected && entry.torrent?.ready && !(await entry.torrent.holdsFile(index))) {
+      return problem(409, { detail: "This file is still being prepared. Try again in a moment." });
     }
     // Each Range request checks only its file; a difference runs the torrent's full inspection.
     if (!(entry.verifying || entry.moving) && (await requestedFileChanged(entry, index))) {

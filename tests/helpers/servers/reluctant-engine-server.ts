@@ -20,6 +20,10 @@ mock.module("@zigtorrent/sdk", () => ({
           _handle: number,
           reservation: Parameters<typeof engine.reserve_range>[1],
         ) => await engine.reserve_range(-1, reservation),
+        async set_file_priorities(...selection: Parameters<typeof engine.set_file_priorities>) {
+          await Bun.sleep(700);
+          return await engine.set_file_priorities(...selection);
+        },
       },
       error: null,
     };
