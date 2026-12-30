@@ -1,0 +1,122 @@
+name: Verify
+on:
+  push:
+    branches: ["verify/**"]
+permissions:
+  contents: read
+jobs:
+  new:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      PROBE_CODE: new
+      PROBE_FS: ext4,vfat,exfat,ext4-nobirth,ntfs-3g,ntfs3,nfs4,nfs3,smb,smb-noserverino
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: git checkout 9b534605 -- src
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Install Linux desktop runtime dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2
+      - name: File systems
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosfstools exfatprogs ntfs-3g nfs-kernel-server nfs-common samba cifs-utils
+          sudo apt-get install -y linux-modules-extra-$(uname -r) || true
+          for m in vfat exfat ntfs3 cifs nfs; do sudo modprobe $m && echo "module $m" || echo "no module $m"; done
+          sudo systemctl start nfs-kernel-server smbd || true
+          uname -r
+      - run: bun install --frozen-lockfile
+      - run: bun run setup
+      - run: bun run check || echo old code
+        shell: bash
+      - run: >-
+          bun test --max-concurrency 1
+          --timeout ${{ runner.os == 'Windows' && '60000' || '30000' }}
+          tests/torrents/mounts.test.ts tests/torrents/beside.test.ts
+  old:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      PROBE_CODE: f951e363
+      PROBE_FS: ext4,vfat,exfat,ext4-nobirth,ntfs-3g,ntfs3,nfs4,nfs3,smb,smb-noserverino
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - run: git checkout f951e363 -- src
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Install Linux desktop runtime dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2
+      - name: File systems
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dosfstools exfatprogs ntfs-3g nfs-kernel-server nfs-common samba cifs-utils
+          sudo apt-get install -y linux-modules-extra-$(uname -r) || true
+          for m in vfat exfat ntfs3 cifs nfs; do sudo modprobe $m && echo "module $m" || echo "no module $m"; done
+          sudo systemctl start nfs-kernel-server smbd || true
+          uname -r
+      - run: bun install --frozen-lockfile
+      - run: bun run setup
+      - run: bun run check || echo old code
+        shell: bash
+      - run: >-
+          bun test --max-concurrency 1
+          --timeout ${{ runner.os == 'Windows' && '60000' || '30000' }}
+          tests/torrents/mounts.test.ts tests/torrents/beside.test.ts
+  large:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Install Linux desktop runtime dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2
+      - run: bun install --frozen-lockfile
+      - run: bun run setup
+      - run: bun run check || echo old code
+        shell: bash
+      - run: >-
+          bun test --parallel=2 --isolate --max-concurrency 2
+          --timeout ${{ runner.os == 'Windows' && '60000' || '30000' }}
+          tests/torrents/large.test.ts
