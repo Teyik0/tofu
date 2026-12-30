@@ -130,7 +130,6 @@ export function torrentVerification(
   async function runChecked<Result>(entry: Entry, action: () => Promise<Result>) {
     const operation = serial(entry, action);
     entry.verifying = new AbortController();
-    entry.requested = true;
     stopAwaiting(entry);
     cancelRanges(entry.detail.id);
     changed("state");
@@ -140,6 +139,7 @@ export function torrentVerification(
         endCheck(entry);
       }
       entry.verifying = undefined;
+      entry.requested = !entry.torrent;
       entry.moveRetry = undefined;
       changed("state");
     });

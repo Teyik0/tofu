@@ -168,6 +168,32 @@ test("Force start, Resume and Verify check a torrent ahead of the others that wa
   await delivers(client, chosen);
 }, 120_000);
 
+test("Resume moves a torrent that waits for its check ahead of the others", async () => {
+  await using app = await application({ entry: "tests/helpers/servers/counted-checks-server.ts" });
+  const torrents = await completedLibrary(app, slowFiles(), { verified: false });
+  const output = join(app.directory, "state", "started-checks");
+  await rm(output);
+  const { client } = await app.start();
+  const waiting = await waitFor(
+    async () =>
+      (await library(client)).filter(
+        ({ status, waitingToSeed }) => status === "queued" && !waitingToSeed,
+      ),
+    ({ length }) => length > 0,
+  );
+  const chosen = torrents.findLast(({ id }) => waiting.some((row) => row.id === id));
+  if (!chosen) {
+    throw new Error("No torrent waits for its check");
+  }
+  const started = async () => (await Bun.file(output).text()).trim().split("\n");
+  success(await client.torrents({ id: chosen.id }).resume.post({}));
+  const before = (await started()).length;
+  await waitForAll(client, seeds);
+  const position = (await started()).findIndex((path) => path.endsWith(chosen.name));
+  expect(position).toBeGreaterThanOrEqual(0);
+  expect(position).toBeLessThanOrEqual(before + 1);
+}, 120_000);
+
 test("downloads added and torrents verified while checks take every free place start by themselves", async () => {
   await using sources = new AsyncDisposableStack();
   const added = await Promise.all(
