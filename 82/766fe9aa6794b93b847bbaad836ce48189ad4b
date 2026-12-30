@@ -1,0 +1,20 @@
+tests/remote/container.test.ts
+  s_54826580f867cf::t_a42153a51e0faf 1,3,116,313-480
+  s_54826580f867cf::t_66d1f6bd5cdbd5 481
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "82766fe9aa6794b93b847bbaad836ce48189ad4b",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
