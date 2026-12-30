@@ -504,6 +504,7 @@ export function torrentStart(
     torrent.on("selected", () => {
       entry.placed = torrent.placed;
       buildDetail(entry);
+      recordOpened(entry);
       void recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
     });
     entry.unwatch = watchTrackers(torrent, detail.trackers);

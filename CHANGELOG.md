@@ -45,6 +45,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Choosing a file again after you deselected it while Tofu was still creating it no longer fails with "Tofu did not create the file that is already at…".
 - Checking many torrents with shared files at once no longer marks healthy ones as "missing or invalid". A check that the engine drops before it begins is started again instead of being read as a result.
 - Libraries with more torrents than the engine can hold (4,096) no longer show an error on the ones left over. Downloads come first; finished torrents above the limit show "Waiting to seed" and start when another torrent is paused or removed.
 - Start playing a file that is still downloading as soon as the requested part arrives. Each start and each seek waited until the next 16 MiB were downloaded too: on a source of 2 MiB/s, a seek now gives its first bytes after 0.75 seconds instead of 11. An episode that begins in the middle of a piece now also gets its first bytes ahead of the rest, two players of one file no longer take the priority from each other, and a finished file no longer waits for what another player is missing.
