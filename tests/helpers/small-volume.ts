@@ -61,9 +61,29 @@ export async function smallVolume({ hardLinks } = { hardLinks: true }) {
     }
     connected = true;
   }
+  let detaches = 0;
   function disconnect() {
     if (macOS) {
-      run("hdiutil", "detach", path, "-force");
+      detaches += 1;
+      const device = Bun.spawnSync(["sh", "-c", `mount | grep -F '${path} ' | cut -d' ' -f1`]).stdout.toString().trim();
+      const open = Bun.spawnSync(["sudo", "-n", "lsof", "+f", "--", device]).stdout.toString();
+      const started = performance.now();
+      for (let attempt = 1; ; attempt += 1) {
+        const result = Bun.spawnSync(["hdiutil", "detach", attempt === 1 || !device ? path : device, "-force"], { stderr: "pipe", stdout: "pipe" });
+        if (result.exitCode === 0) {
+          if (attempt > 1) {
+            console.error(`KILL ${process.env.VARIANT} detach ${detaches} accepted at attempt ${attempt} after ${Math.round(performance.now() - started)} ms`);
+          }
+          break;
+        }
+        const mounted = Bun.spawnSync(["sh", "-c", `mount | grep -cF '${path} '`]).stdout.toString().trim();
+        const users = Bun.spawnSync(["sudo", "-n", "lsof", device, device.replace("/dev/", "/dev/r"), device.replace(/s[0-9]+$/, "")]).stdout.toString();
+        console.error(`KILL ${process.env.VARIANT} detach ${detaches} refused attempt ${attempt} device ${device} still mounted ${mounted} ${JSON.stringify(result.stderr.toString())} open before ${JSON.stringify(open)} users ${JSON.stringify(users)}`);
+        if (attempt === 40) {
+          throw new Error("The drive never detached");
+        }
+        Bun.sleepSync(250);
+      }
     } else {
       run("sudo", "-n", "umount", path);
     }

@@ -38,11 +38,32 @@ async function postponed(client: Client, id: string, reason: string) {
   );
 }
 
+function causes(cause: any, label = "body"): void {
+  if (cause instanceof SuppressedError) {
+    causes((cause as any).error, `${label}.error`);
+    causes((cause as any).suppressed, `${label}.suppressed`);
+    return;
+  }
+  console.error(`KILL ${process.env.VARIANT} ${label}: ${String(cause?.name)} ${String(cause?.code)} ${JSON.stringify(String(cause?.message ?? cause)).slice(0, 1500)} ${JSON.stringify(String(cause?.stack)).slice(0, 700)}`);
+}
+
+async function diagnosed(run: () => Promise<void>) {
+  try {
+    await run();
+  } catch (cause) {
+    causes(cause);
+    throw cause;
+  }
+}
+
 async function readable(client: Client, id: string, bytes: Uint8Array) {
   const content = await waitFor(
     async () => await client.torrents({ id }).files({ index: "0" }).content.get(),
     (result) => result.status !== 409,
   );
+  if (content.status !== 200 || content.error) {
+    console.error(`KILL ${process.env.VARIANT} content ${content.status} ${JSON.stringify(content.error)}`);
+  }
   expectBytes(content, bytes);
 }
 
@@ -346,7 +367,7 @@ test("a complete download moves beside a parts file it does not need", async () 
 
 test.skipIf(!smallVolumeSupported)(
   "a full or disconnected final drive postpones the move and keeps the download",
-  async () => {
+  () => diagnosed(async () => {
     await using source = await peer(4 * 1024 * 1024, "Movie.mkv");
     await using drive = await smallVolume();
     await using app = await application();
@@ -393,7 +414,7 @@ test.skipIf(!smallVolumeSupported)(
     expect(existsSync(kept)).toBe(false);
     expect(await names(library)).toEqual([source.filename]);
     await readable(server.client, source.id, source.bytes);
-  },
+  }),
   90_000,
 );
 

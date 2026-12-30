@@ -1,0 +1,37 @@
+name: Drive proof
+on:
+  push:
+    branches: [ci/drive]
+permissions:
+  contents: read
+jobs:
+  drive:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile
+      - run: bun run setup
+      - run: bun run codegen
+      - name: Alternate both versions under load
+        run: |
+          cp -R . ../load
+          (cd ../load && while true; do bun test --isolate --timeout 60000 tests/library/bulk.test.ts >/dev/null 2>&1; done) &
+          LOAD=$!
+          bun bench/plain.ts
+          for i in $(seq 1 45); do
+            for ref in 0a866e82 50697cf2; do
+              git checkout -q $ref -- src
+              if VARIANT=$ref bun test --isolate --timeout 90000 tests/torrents/incomplete-folder.test.ts -t "a full or disconnected final drive postpones" > out.txt 2>&1; then echo "REUSE $ref round $i pass"; grep "^KILL" out.txt || true; else echo "REUSE $ref round $i FAIL"; cat out.txt; fi
+            done
+          done
+          kill $LOAD || true
