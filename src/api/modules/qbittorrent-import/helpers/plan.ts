@@ -18,6 +18,7 @@ const windowsPath = /^(?:[a-z]:|\/\/)/iu;
 const incompleteSuffix = ".!qB";
 const dateTolerance = 60_000;
 const listedPaths = 20;
+export const knownTorrent = "This torrent is already in your library.";
 export const missingFolder = "The download folder was not found. Say where it is now.";
 
 export interface PlannedFile {
@@ -182,6 +183,7 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
       category: torrent.category,
       id: torrent.id,
       length: 0,
+      magnet: torrent.metadata ? null : torrent.magnet,
       name: torrent.name ?? torrent.id,
       notes: torrent.notes,
       originalPath: trimmed(torrent.savePath),
@@ -205,7 +207,9 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
   });
   const { metadata } = torrent;
   if (!metadata) {
-    return refused("qBittorrent has no metadata for this torrent yet. Add its magnet link again.");
+    return refused(
+      "qBittorrent has no metadata for this torrent yet. Copy its magnet link, which names no tracker, and add it in Tofu.",
+    );
   }
   const parsed = yield* Effect.result(
     Effect.tryPromise({ catch: (cause) => cause, try: () => parseMetainfo(metadata) }),
@@ -222,7 +226,7 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
   plan.preview.length = files.reduce((total, { size }) => total + size, 0);
   plan.preview.name = torrent.name ?? parsed.success.name ?? torrent.id;
   if (context.known(plan.preview.id)) {
-    return refused("This torrent is already in your library.");
+    return refused(knownTorrent);
   }
   if (!isAbsolute(savePath) || (process.platform === "win32" && savePath.startsWith("/"))) {
     return refused(missingFolder);

@@ -110,6 +110,10 @@ export function resumedTorrent(source: ResumeSource) {
     lastTransferAt: milliseconds(
       Math.max(integerOf(resume.get("last_download")), integerOf(resume.get("last_upload"))),
     ),
+    magnet:
+      resume.has("info-hash") || !resume.has("info-hash2")
+        ? `magnet:?xt=urn:btih:${source.id}`
+        : null,
     mappedFiles: listOf(resume.get("mapped_files")).map(text),
     metadata:
       source.metadata ?? (info && Buffer.concat([Buffer.from("d4:info"), info, Buffer.from("e")])),

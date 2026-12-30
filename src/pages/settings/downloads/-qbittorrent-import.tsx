@@ -1,5 +1,6 @@
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { useMutation, useQuery } from "@teyik0/furin/client";
+import { Link } from "@teyik0/furin/link";
 import { useDeferredValue, useState } from "react";
 import * as v from "valibot";
 
@@ -7,6 +8,7 @@ import { pathRowClass, SettingsGroup } from "../-settings-row";
 import type {
   ImportPreview,
   ImportPreviewTorrent,
+  ImportReport,
   ImportStatus,
 } from "../../../api/modules/qbittorrent-import/model";
 import { bytes } from "../../../components/format";
@@ -33,12 +35,21 @@ interface Search {
   replacements: Replacements;
 }
 
+interface Resumed {
+  refused: number;
+  resumed: number;
+}
+
 const shownTorrents = 100;
 const uncategorized = "Without a category";
 const panelClass =
   "border-border flex flex-col gap-4 px-5 py-[22px] not-first:border-t max-[760px]:px-4";
 const listClass =
   "border-border m-0 list-none overflow-y-auto rounded-[10px] border p-0 text-[13px]";
+
+function number(value: number) {
+  return value.toLocaleString("en-US");
+}
 
 function replaced(replacements: Replacements, from: string, to: string) {
   return [...replacements.filter((item) => item.from !== from), { from, to }];
@@ -48,9 +59,11 @@ export function QbittorrentImport() {
   const { data } = useQuery(api.imports.qbittorrent.get.live());
   const status = data && "waiting" in data ? data : null;
   const [leftReport, setLeftReport] = useState(false);
+  const [resumed, setResumed] = useState<Resumed | null>(null);
   const [preview, setPreview] = useState<{ found: ImportPreview; search: Search } | null>(null);
   const reported =
-    status !== null && (status.report !== null || status.waiting > 0 || status.resumable > 0);
+    status !== null &&
+    (status.report !== null || status.waiting > 0 || status.resumable > 0 || resumed !== null);
   if (reported && !(leftReport && status.report?.finished !== false)) {
     return (
       <SettingsGroup legend="Import from qBittorrent">
@@ -58,7 +71,10 @@ export function QbittorrentImport() {
           leave={() => {
             setPreview(null);
             setLeftReport(true);
+            setResumed(null);
           }}
+          resumed={resumed}
+          setResumed={setResumed}
           status={status}
         />
       </SettingsGroup>
@@ -207,6 +223,10 @@ function MissingFolder({
   );
 }
 
+function unreadableNote(count: number) {
+  return `${torrentCount(count)} could not be read at all.`;
+}
+
 function startsAs({ stopped }: ImportPreviewTorrent) {
   return stopped ? "Stays paused, as in qBittorrent" : "Seeds at once";
 }
@@ -257,8 +277,8 @@ function ImportChoice({
           {torrentCount(preview.torrents.length + preview.unreadable)} found in {preview.folder}
         </p>
         <p className="text-muted-foreground text-[13px]">
-          {ready.length - checkedFirst} ready · {checkedFirst} checked first ·{" "}
-          {refused.length + preview.unreadable} cannot be imported
+          {number(ready.length - checkedFirst)} ready · {number(checkedFirst)} checked first ·{" "}
+          {number(refused.length + preview.unreadable)} cannot be imported
         </p>
       </div>
       {preview.missingFolders.map(({ folder, torrents }) => (
@@ -290,11 +310,7 @@ function ImportChoice({
       <NotImported
         items={refused}
         legend="Cannot be imported"
-        note={
-          preview.unreadable > 0
-            ? `${torrentCount(preview.unreadable)} could not be read at all.`
-            : null
-        }
+        note={preview.unreadable > 0 ? unreadableNote(preview.unreadable) : null}
       />
       {ready.length > 0 && (
         <>
@@ -419,6 +435,7 @@ function TorrentChoice({
   const matching = wanted
     ? torrents.filter(({ name }) => name.toLowerCase().includes(wanted))
     : torrents;
+  const chosenMatching = matching.filter(({ sourceId }) => selected.has(sourceId)).length;
   return (
     <>
       <section aria-labelledby="import-categories-label" className="flex flex-col gap-2">
@@ -433,7 +450,7 @@ function TorrentChoice({
               <ChoiceRow
                 checked={chosen === members.length}
                 description={[
-                  `${chosen} of ${torrentCount(members.length)}`,
+                  `${number(chosen)} of ${torrentCount(members.length)}`,
                   ...(target
                     ? [`${target.destinationId ? "existing" : "new"} tab for ${target.folder}`]
                     : []),
@@ -463,6 +480,17 @@ function TorrentChoice({
           />
         )}
         <ul className={`${listClass} max-h-80`}>
+          {matching.length > 1 && (
+            <ChoiceRow
+              checked={chosenMatching === matching.length}
+              description={`${number(chosenMatching)} of ${number(matching.length)} chosen`}
+              disabled={disabled}
+              id="import-all"
+              indeterminate={chosenMatching > 0 && chosenMatching < matching.length}
+              label={wanted ? `All ${number(matching.length)} found` : "All torrents"}
+              onChange={(checked) => choose(matching, checked)}
+            />
+          )}
           {matching.slice(0, shownTorrents).map((torrent) => (
             <ChoiceRow
               checked={selected.has(torrent.sourceId)}
@@ -490,12 +518,69 @@ function TorrentChoice({
   );
 }
 
+function CopyMagnet({ magnet, name }: { magnet: string; name: string }) {
+  const [copied, setCopied] = useState(false);
+  const { action, busy, error } = useAsyncAction("Unable to copy this link");
+  return (
+    <>
+      <Button
+        aria-label={`Copy magnet link of ${name}`}
+        className="text-foreground ml-2"
+        disabled={busy}
+        onClick={() =>
+          action(async () => {
+            await navigator.clipboard.writeText(magnet);
+            setCopied(true);
+          })
+        }
+        size="xs"
+        type="button"
+        variant="outline"
+      >
+        {copied ? "Copied" : "Copy magnet link"}
+      </Button>
+      {error !== null && <span role="alert"> {error}</span>}
+    </>
+  );
+}
+
+function FailedChecks({ failed }: Pick<ImportStatus, "failed">) {
+  if (failed.length === 0) {
+    return null;
+  }
+  return (
+    <section aria-labelledby="import-failed-label" className="flex flex-col gap-2">
+      <h4 className="font-medium" id="import-failed-label">
+        Imported, but the check failed ({number(failed.length)})
+      </h4>
+      <p className="text-muted-foreground text-[13px]">
+        Open a torrent to see its files and repair it.
+      </p>
+      <ul className={`${listClass} max-h-80`}>
+        {failed.slice(0, shownTorrents).map(({ id, name, reason }) => (
+          <li className="border-border px-3 py-2 wrap-anywhere not-first:border-t" key={id}>
+            <Link className="underline underline-offset-4" search={{ torrent: id }} to="/">
+              {name}
+            </Link>
+            <span className="text-muted-foreground block text-[12px]">{reason}</span>
+          </li>
+        ))}
+        {failed.length > shownTorrents && (
+          <li className="border-border border-t px-3 py-2">
+            and {number(failed.length - shownTorrents)} more
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
 function NotImported({
   items,
   legend,
   note,
 }: {
-  items: Pick<ImportPreviewTorrent, "name" | "paths" | "reason" | "sourceId">[];
+  items: ImportReport["notImported"];
   legend: string;
   note: string | null;
 }) {
@@ -512,16 +597,17 @@ function NotImported({
         {reasons.map(([reason, members]) => (
           <details className="border-border px-3 py-2 not-first:border-t" key={reason}>
             <summary className="wrap-anywhere">
-              {reason} <span className="text-muted-foreground">({members.length})</span>
+              {reason} <span className="text-muted-foreground">({number(members.length)})</span>
             </summary>
             <ul className="text-muted-foreground m-0 mt-1.5 list-none p-0 text-[12px]">
               {members.slice(0, shownTorrents).map((item) => (
                 <li className="py-0.5 wrap-anywhere" key={item.sourceId}>
                   {[item.name, otherPaths(item)].filter(Boolean).join(" — ")}
+                  {item.magnet !== null && <CopyMagnet magnet={item.magnet} name={item.name} />}
                 </li>
               ))}
               {members.length > shownTorrents && (
-                <li className="py-0.5">and {members.length - shownTorrents} more</li>
+                <li className="py-0.5">and {number(members.length - shownTorrents)} more</li>
               )}
             </ul>
           </details>
@@ -534,6 +620,13 @@ function NotImported({
   );
 }
 
+function otherTorrents({ known, leftOut }: ImportReport) {
+  return [
+    ...(leftOut > 0 ? [`${number(leftOut)} left out`] : []),
+    ...(known > 0 ? [`${number(known)} already in your library`] : []),
+  ].join(" · ");
+}
+
 function reportTitle({ report }: ImportStatus) {
   if (report === null) {
     return "Imported torrents";
@@ -541,27 +634,41 @@ function reportTitle({ report }: ImportStatus) {
   if (!report.finished) {
     return report.stopped ? "Stopping…" : "Importing";
   }
-  const imported = `${report.imported} of ${torrentCount(report.total)} imported`;
+  const imported = `${number(report.imported)} of ${torrentCount(report.found)} imported`;
   return report.stopped ? `Stopped: ${imported}` : imported;
 }
 
-function ImportProgress({ leave, status }: { leave: () => void; status: ImportStatus }) {
+function ImportProgress({
+  leave,
+  resumed,
+  setResumed,
+  status,
+}: {
+  leave: () => void;
+  resumed: Resumed | null;
+  setResumed: (resumed: Resumed | null) => void;
+  status: ImportStatus;
+}) {
   const { failed, report, resumable, waiting } = status;
   const stop = useMutation(api.imports.qbittorrent.stop.post);
   const resume = useMutation(api.imports.qbittorrent.resume.post);
   const { action, busy, error } = useAsyncAction("Unable to change this import");
   const running = report?.finished === false;
+  const others = report === null ? "" : otherTorrents(report);
   return (
     <div aria-busy={busy} className={panelClass}>
-      <div role="status">
+      <div className="flex flex-col gap-1.5" role="status">
         {running ? (
           <Progress max={report.total} value={report.done}>
             <ProgressLabel>{reportTitle(status)}</ProgressLabel>
-            <ProgressValue>{() => `${report.done} of ${report.total}`}</ProgressValue>
+            <ProgressValue>
+              {() => `${number(report.done)} of ${number(report.total)}`}
+            </ProgressValue>
           </Progress>
         ) : (
           <p className="font-medium">{reportTitle(status)}</p>
         )}
+        {others !== "" && <p className="text-muted-foreground text-[13px]">{others}</p>}
         {!running && report?.stopped ? (
           <p className="text-muted-foreground text-[13px]">
             {torrentCount(report.total - report.done)} were not reached. Import again to continue:
@@ -583,7 +690,7 @@ function ImportProgress({ leave, status }: { leave: () => void; status: ImportSt
             Torrents whose check failed stay paused.
             <Button
               disabled={busy}
-              onClick={() => action(() => resume.mutateAsync())}
+              onClick={() => action(async () => setResumed(await resume.mutateAsync()))}
               type="button"
             >
               Resume the {torrentCount(resumable)} that were running
@@ -591,14 +698,24 @@ function ImportProgress({ leave, status }: { leave: () => void; status: ImportSt
           </AlertDescription>
         </Alert>
       )}
-      {failed.length > 0 && (
-        <NotImported
-          items={failed.map(({ id, name, reason }) => ({ name, paths: [], reason, sourceId: id }))}
-          legend="Imported, but the check failed"
-          note={null}
-        />
+      {resumed !== null && (
+        <Alert>
+          <AlertTitle>{torrentCount(resumed.resumed)} resumed</AlertTitle>
+          <AlertDescription className="flex flex-col items-start gap-1">
+            {resumed.refused > 0 &&
+              `${torrentCount(resumed.refused)} could not be resumed. The list says why.`}
+            <Link className="text-foreground underline underline-offset-4" to="/">
+              Show the list of torrents
+            </Link>
+          </AlertDescription>
+        </Alert>
       )}
-      <NotImported items={report?.notImported ?? []} legend="Not imported" note={null} />
+      <FailedChecks failed={failed} />
+      <NotImported
+        items={report?.notImported ?? []}
+        legend="Not imported"
+        note={report && report.unreadable > 0 ? unreadableNote(report.unreadable) : null}
+      />
       {!running && report && report.imported > 0 ? (
         <p className="text-muted-foreground text-[13px]">
           Before you open qBittorrent again, remember that both programs now know these torrents.

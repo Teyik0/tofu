@@ -12,7 +12,7 @@ import type { CategorizedFolder } from "./helpers/categories";
 import { importedCategories } from "./helpers/categories";
 import { missingFolders } from "./helpers/missing";
 import type { ImportPlan } from "./helpers/plan";
-import { planImport } from "./helpers/plan";
+import { knownTorrent, planImport } from "./helpers/plan";
 import { resumedTorrent } from "./helpers/resume";
 import { qbittorrentRuns } from "./helpers/running";
 import type { StoredTorrent } from "./helpers/storages";
@@ -97,6 +97,22 @@ const make = Effect.gen(function* () {
     return yield* planImport(yield* resumed(stored), { known, replacements });
   });
 
+  const plannedOnce = Effect.fn("QbittorrentImport.plannedOnce")(function* (
+    torrents: StoredTorrent[],
+    replacements: QbittorrentImportInput["replacements"],
+  ) {
+    const plans = yield* Effect.forEach(
+      torrents,
+      (stored) =>
+        planned(stored, replacements).pipe(
+          Effect.map(({ files, preview: item }) => ({ files, preview: item })),
+          Effect.orElseSucceed(() => null),
+        ),
+      { concurrency: torrentsReadAtOnce },
+    );
+    return claimOnce(plans.filter((plan) => plan !== null));
+  });
+
   const preview = Effect.fn("QbittorrentImport.preview")(function* ({
     folder,
     replacements,
@@ -105,17 +121,7 @@ const make = Effect.gen(function* () {
     if (storage instanceof ElysiaStatus) {
       return storage;
     }
-    const plans = yield* Effect.forEach(
-      storage.torrents,
-      (stored) =>
-        planned(stored, replacements).pipe(
-          Effect.map(({ files, preview: item }) => ({ files, preview: item })),
-          Effect.orElseSucceed(() => null),
-        ),
-      { concurrency: torrentsReadAtOnce },
-    );
-    const readable = plans.filter((plan) => plan !== null);
-    const torrents = claimOnce(readable);
+    const torrents = yield* plannedOnce(storage.torrents, replacements);
     const categories = importedCategories(
       torrents.filter(({ verdict }) => verdict !== "refused"),
       engine.snapshot(null, false).destinations,
@@ -127,7 +133,7 @@ const make = Effect.gen(function* () {
       running: yield* qbittorrentRuns(),
       storage: storage.storage,
       torrents,
-      unreadable: plans.length - readable.length,
+      unreadable: storage.torrents.length - torrents.length,
     } satisfies ImportPreview;
   }, Effect.scoped);
 
@@ -178,34 +184,42 @@ const make = Effect.gen(function* () {
     const sourceId = stored.id;
     const plan = yield* Effect.result(planned(stored, replacements));
     if (Result.isFailure(plan)) {
-      return { name: sourceId, paths: [], reason: changedMessage, sourceId };
+      return { magnet: null, name: sourceId, paths: [], reason: changedMessage, sourceId };
     }
-    const { category, name, paths, reason } = plan.success.preview;
+    const { category, magnet, name, paths, reason } = plan.success.preview;
     const adoption = adoptedTorrent(plan.success, categories.get(category ?? "") ?? null);
     if (adoption === null) {
-      return { name, paths, reason, sourceId };
+      return { magnet, name, paths, reason, sourceId };
     }
     const refused = yield* adopt(adoption);
-    return refused === null ? null : { name, paths: [], reason: refused, sourceId };
+    return refused === null ? null : { magnet, name, paths: [], reason: refused, sourceId };
   });
 
   const importTorrents = Effect.fn("QbittorrentImport.importTorrents")(function* (
-    selected: StoredTorrent[],
+    { selected, torrents }: { selected: StoredTorrent[]; torrents: StoredTorrent[] },
     replacements: QbittorrentImportInput["replacements"],
     report: ImportReport,
   ) {
-    const folders = yield* Effect.forEach(
-      selected,
-      (stored) =>
-        planned(stored, replacements).pipe(
-          Effect.map(({ preview: { category, savePath, verdict } }): CategorizedFolder[] =>
-            verdict === "refused" ? [] : [{ category, savePath }],
-          ),
-          Effect.orElseSucceed((): CategorizedFolder[] => []),
-        ),
-      { concurrency: torrentsReadAtOnce },
+    const previews = yield* plannedOnce(torrents, replacements);
+    const chosen = new Set(selected.map(({ id }) => id));
+    const others = previews.filter(({ sourceId }) => !chosen.has(sourceId));
+    const refused = others.filter(({ verdict }) => verdict === "refused");
+    const unknown = refused.filter(({ reason }) => reason !== knownTorrent);
+    report.known = refused.length - unknown.length;
+    report.leftOut = others.length - refused.length;
+    report.notImported.push(
+      ...unknown.map(({ magnet, name, paths, reason, sourceId }) => ({
+        magnet,
+        name,
+        paths,
+        reason,
+        sourceId,
+      })),
     );
-    const categories = yield* categoryIds(folders.flat());
+    report.unreadable = torrents.length - previews.length;
+    const categories = yield* categoryIds(
+      previews.filter(({ sourceId, verdict }) => chosen.has(sourceId) && verdict !== "refused"),
+    );
     for (const stored of selected) {
       if (report.stopped) {
         return;
@@ -227,10 +241,14 @@ const make = Effect.gen(function* () {
     const report: ImportReport = {
       done: 0,
       finished: false,
+      found: 0,
       imported: 0,
+      known: 0,
+      leftOut: 0,
       notImported: [],
       stopped: false,
       total: input.torrents.length,
+      unreadable: 0,
     };
     const previous = state.report;
     state.report = report;
@@ -255,9 +273,10 @@ const make = Effect.gen(function* () {
       }
       const wanted = new Set(input.torrents);
       const selected = storage.torrents.filter(({ id }) => wanted.has(id));
+      report.found = storage.torrents.length;
       report.total = selected.length;
       yield* Deferred.succeed(accepted, null);
-      yield* importTorrents(selected, input.replacements, report);
+      yield* importTorrents({ selected, torrents: storage.torrents }, input.replacements, report);
     }).pipe(
       Effect.scoped,
       Effect.tapCause((error) =>
@@ -287,7 +306,8 @@ const make = Effect.gen(function* () {
       (id) => Effect.tryPromise(() => engine.resume(id)),
       { concurrency: "unbounded" },
     );
-    return { refused: outcomes.filter((outcome) => outcome instanceof ElysiaStatus).length };
+    const refused = outcomes.filter((outcome) => outcome instanceof ElysiaStatus).length;
+    return { refused, resumed: outcomes.length - refused };
   });
 
   function stop() {

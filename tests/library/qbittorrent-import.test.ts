@@ -135,7 +135,10 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
     ],
     ["These files are outside the download folder or behind a symbolic link.", ["../Outside.mkv"]],
     ["This torrent is already in your library.", []],
-    ["qBittorrent has no metadata for this torrent yet. Add its magnet link again.", []],
+    [
+      "qBittorrent has no metadata for this torrent yet. Copy its magnet link, which names no tracker, and add it in Tofu.",
+      [],
+    ],
   ]);
 
   const elsewhere = success(

@@ -25,6 +25,7 @@ export interface ImportPreviewTorrent {
   category: string | null;
   id: string;
   length: number;
+  magnet: string | null;
   name: string;
   notes: string[];
   originalPath: string;
@@ -56,10 +57,14 @@ export interface ImportPreview {
 export interface ImportReport {
   done: number;
   finished: boolean;
+  found: number;
   imported: number;
-  notImported: Pick<ImportPreviewTorrent, "name" | "paths" | "reason" | "sourceId">[];
+  known: number;
+  leftOut: number;
+  notImported: Pick<ImportPreviewTorrent, "magnet" | "name" | "paths" | "reason" | "sourceId">[];
   stopped: boolean;
   total: number;
+  unreadable: number;
 }
 
 export interface ImportStatus {

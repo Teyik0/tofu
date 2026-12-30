@@ -80,6 +80,7 @@ test("an import seeds finished torrents, checks the others and changes no file",
     finished(join(media, "Left.mkv"), left.bytes),
   ]);
   const profile = join(app.directory, "qBittorrent");
+  const unknownId = "a".repeat(40);
   await resumeFolder(profile, [
     saved(renamed, {
       download_rate_limit: 2048,
@@ -95,6 +96,7 @@ test("an import seeds finished torrents, checks the others and changes no file",
     saved(touched),
     saved(missing),
     saved(left),
+    { id: unknownId, pieces: 0, savePath: "/downloads", torrentFile: null },
   ]);
   const { client } = await app.start();
   const before = [await contents(profile), await contents(media)];
@@ -110,15 +112,19 @@ test("an import seeds finished torrents, checks the others and changes no file",
     }),
   );
   const torrents = preview.torrents
-    .filter(({ id }) => id !== left.id)
+    .filter(({ id }) => id !== left.id && id !== unknownId)
     .map(({ sourceId }) => sourceId);
   success(await client.imports.qbittorrent.post({ ...input, torrents }));
 
   const { report } = await imported(client);
   expect(report).toMatchObject({
     done: 6,
+    found: 8,
     imported: 5,
+    known: 0,
+    leftOut: 1,
     notImported: [
+      { magnet: `magnet:?xt=urn:btih:${unknownId}`, name: unknownId },
       { name: "Missing.mkv", paths: ["Missing.mkv"], reason: "These files are missing." },
     ],
     stopped: false,
@@ -156,7 +162,10 @@ test("an import seeds finished torrents, checks the others and changes no file",
   expect(refused.status).toBe(409);
   expect(await Bun.file(join(media, "Damaged.mkv")).exists()).toBe(true);
 
-  expect(success(await client.imports.qbittorrent.resume.post())).toEqual({ refused: 0 });
+  expect(success(await client.imports.qbittorrent.resume.post())).toEqual({
+    refused: 0,
+    resumed: 2,
+  });
   await waitFor(
     () => torrent(client, touched),
     (current) => current.status === "seeding",
@@ -167,8 +176,14 @@ test("an import seeds finished torrents, checks the others and changes no file",
   const again = await imported(client);
   expect(again.report?.imported).toBe(0);
   expect(new Set(again.report?.notImported.map(({ reason }) => reason))).toEqual(
-    new Set(["This torrent is already in your library.", "These files are missing."]),
+    new Set([
+      "qBittorrent has no metadata for this torrent yet. Copy its magnet link, which names no tracker, and add it in Tofu.",
+      "This torrent is already in your library.",
+      "These files are missing.",
+    ]),
   );
+  success(await client.imports.qbittorrent.post({ ...input, torrents: [left.id] }));
+  expect((await imported(client)).report).toMatchObject({ found: 8, imported: 1, known: 5 });
 }, 60_000);
 
 test("a finished v1 torrent whose padding files share a name is imported without padding", async () => {
