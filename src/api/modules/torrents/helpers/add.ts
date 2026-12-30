@@ -400,7 +400,7 @@ export function torrentAdd(
     options: TorrentAddOptions,
   ) {
     const folderRoot = await storageRoot(folder, null);
-    const incomplete = await incompleteFolder(id, destination, options);
+    const incomplete = options.currentPath ?? (await incompleteFolder(id, destination, options));
     if (incomplete instanceof ElysiaStatus) {
       return incomplete;
     }
@@ -651,7 +651,12 @@ export function torrentAdd(
   }
 
   async function adopt(input: AdoptedTorrent) {
-    const options = { claimExisting: true, downloadPath: input.downloadPath, paused: true };
+    const options = {
+      claimExisting: true,
+      currentPath: input.finalPath === null ? undefined : input.downloadPath,
+      downloadPath: input.finalPath ?? input.downloadPath,
+      paused: true,
+    };
     const decoded = await decodeMetainfo(input.metadata);
     if (decoded instanceof ElysiaStatus) {
       return decoded;

@@ -249,6 +249,9 @@ export function torrentVerification(
       entry.detail.error = null;
     }
     if (entry.imported && !entry.detail.storageIssue) {
+      if (!verifiedSelection(entry)) {
+        entry.completion = "pending";
+      }
       entry.imported = entry.imported.running ? { checked: true, running: true } : undefined;
     }
   }

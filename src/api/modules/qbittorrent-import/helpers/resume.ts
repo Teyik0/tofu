@@ -3,6 +3,7 @@ import { decodeDictionary, dictionaryBytes } from "../../../lib/bencode";
 import type { FilePriority } from "../../torrents/helpers/types";
 export interface ClientRecord {
   category: string;
+  finalPath: string;
   finished: boolean;
   firstLastPriority: boolean;
   forceStart: boolean;
@@ -68,6 +69,7 @@ export function folderClient(resume: BencodeDictionary): ClientRecord {
   const automatic = integerOf(resume.get("auto_managed")) !== 0;
   return {
     category: text(resume.get("qBt-category")),
+    finalPath: text(resume.get("qBt-savePath")),
     finished: integerOf(resume.get("qBt-seedStatus")) !== 0,
     firstLastPriority: integerOf(resume.get("qBt-firstLastPiecePriority")) !== 0,
     forceStart: !(paused || automatic),
@@ -104,6 +106,7 @@ export function resumedTorrent(source: ResumeSource) {
     completedAt: milliseconds(integerOf(resume.get("completed_time"))),
     downloadLimit: rateLimit(resume.get("download_rate_limit")),
     filePriorities: listOf(resume.get("file_priority")).map(filePriority),
+    finalPath: client.finalPath,
     firstLastPriority: client.firstLastPriority,
     forceStart: client.forceStart,
     id: source.id,

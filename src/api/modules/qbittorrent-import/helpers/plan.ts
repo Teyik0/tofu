@@ -110,6 +110,29 @@ type FileState = Awaited<ReturnType<typeof fileState>>;
 function hasStats(item: FileState): item is { file: PlannedFile; state: Stats } {
   return !(typeof item.state === "string" || item.state instanceof ElysiaStatus);
 }
+
+const finalFolder = Effect.fn("QbittorrentImport.finalFolder")(function* (
+  torrent: ResumedTorrent,
+  {
+    complete,
+    replacements,
+    savePath,
+  }: { complete: boolean; replacements: Replacement[]; savePath: string },
+) {
+  const chosen = torrent.finalPath && replacedFolder(torrent.finalPath, replacements);
+  if (complete || (chosen && foldedPath(chosen) === foldedPath(savePath))) {
+    return { finalPath: savePath, notes: [] };
+  }
+  const stays = `Stays in ${savePath} after it finishes`;
+  if (!(chosen && isAbsolute(chosen))) {
+    return { finalPath: null, notes: [`${stays}.`] };
+  }
+  const found = yield* Effect.result(Effect.tryPromise(() => stat(chosen)));
+  return Result.isSuccess(found) && found.success.isDirectory()
+    ? { finalPath: chosen, notes: [`Moves to ${chosen} after it finishes.`] }
+    : { finalPath: null, notes: [`${stays}: ${chosen} was not found.`] };
+});
+
 function refusedFiles(states: FileState[], complete: boolean) {
   const named = (reason: string, items: FileState[]) =>
     items.length ? { paths: items.map(({ file }) => file.local), reason } : null;
@@ -181,6 +204,7 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
     parsed: null,
     preview: {
       category: torrent.category,
+      finalPath: null,
       id: torrent.id,
       length: 0,
       magnet: torrent.metadata ? null : torrent.magnet,
@@ -259,6 +283,13 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
   if (problem) {
     return refused(problem.reason, problem.paths);
   }
+  const final = yield* finalFolder(torrent, {
+    complete,
+    replacements: context.replacements,
+    savePath,
+  });
+  plan.preview.finalPath = final.finalPath;
+  plan.preview.notes = [...torrent.notes, ...final.notes];
   const reason = checkedFirst(torrent, plan.files, { complete, states });
   plan.preview.reason = reason;
   plan.preview.verdict = reason === null ? "accepted" : "checked";

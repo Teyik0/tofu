@@ -263,6 +263,49 @@ test.each([
   expect(preview.torrents).toMatchObject([{ id: padded.id, length: 80_005, ...expected }]);
 });
 
+test("a preview says where an unfinished torrent ends and gives its category the final folder", async () => {
+  const names = ["Complete.mkv", "Automatic.mkv", "Second.mkv", "Chosen.mkv", "Lost.mkv"];
+  const source = await sources(names);
+  await using app = await application();
+  const media = join(app.directory, "media");
+  const incomplete = join(app.directory, "incomplete");
+  await Promise.all(
+    names.map((name) =>
+      finished(
+        join(name === "Complete.mkv" ? media : incomplete, name),
+        name === "Complete.mkv" ? source(name).bytes : source(name).bytes.subarray(0, pieceLength),
+      ),
+    ),
+  );
+  const unfinished = (name: string, target: string) => ({
+    ...saved(source(name), { completed_time: 0, pieces: Buffer.from([1, 0, 0]) }),
+    columns: { category: "films", target_save_path: target },
+    savePath: incomplete,
+  });
+  const profile = join(app.directory, "profile");
+  using _db = await resumeDatabase(profile, [
+    { ...saved(source("Complete.mkv")), columns: { category: "films" }, savePath: media },
+    unfinished("Automatic.mkv", ""),
+    unfinished("Second.mkv", ""),
+    unfinished("Chosen.mkv", media),
+    unfinished("Lost.mkv", "/nowhere/films"),
+  ]);
+  const { client } = await app.start();
+  const preview = success(
+    await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }),
+  );
+  const final = media.replaceAll("\\", "/");
+  const current = incomplete.replaceAll("\\", "/");
+  expect(preview.categories).toMatchObject([{ folder: final, name: "films" }]);
+  expect(preview.torrents.map(({ finalPath, notes }) => [finalPath, ...notes])).toEqual([
+    [final],
+    [null, `Stays in ${current} after it finishes.`],
+    [null, `Stays in ${current} after it finishes.`],
+    [final, `Moves to ${final} after it finishes.`],
+    [null, `Stays in ${current} after it finishes: /nowhere/films was not found.`],
+  ]);
+});
+
 test("a preview reads the piece list of libtorrent 2.1, one bit per piece", async () => {
   const twelve = await sources(["Complete.mkv", "Cut.mkv", "Newer.mkv"], 12);
   const sixteen = await sources(["Full.mkv", "Without first.mkv"], 16);

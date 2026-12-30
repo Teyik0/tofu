@@ -27,6 +27,7 @@ import {
   foreignFile,
   foreignFileMessage,
   foreignSelection,
+  hasOwnFolder,
   parentDirectories,
   recordedFiles,
   sameFileKeys,
@@ -520,7 +521,11 @@ export function torrentControls(
         }
         await dropStagedCopies(entry);
         forget(entry, deleteFiles, operationKey);
-        if (entry.detail.finalPath !== null && (deleteFiles || !entry.storageClaimed)) {
+        if (
+          entry.detail.finalPath !== null &&
+          hasOwnFolder(entry.detail) &&
+          (deleteFiles || !entry.storageClaimed)
+        ) {
           await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
         }
       },

@@ -106,6 +106,7 @@ export interface EngineOpenOptions {
 export interface TorrentAddOptions {
   /** Internal creation import: register existing data paused; verify it before allowing transfer. */
   claimExisting?: boolean;
+  currentPath?: string;
   destinationId?: string;
   downloadPath?: string;
   operationKey?: string;
@@ -127,6 +128,7 @@ export interface AdoptedTorrent {
   complete: boolean;
   details: Partial<TorrentDetail>;
   downloadPath: string;
+  finalPath: string | null;
   files: Map<string, AdoptedFile>;
   metadata: Uint8Array;
   running: boolean;

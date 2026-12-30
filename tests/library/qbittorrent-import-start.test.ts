@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { paddedV1, versionedPeer } from "../helpers/hybrid-peer";
+import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import {
   completedSeconds,
@@ -16,6 +17,7 @@ import {
   saved,
   sources,
 } from "../helpers/qbittorrent";
+import { webhookReceiver } from "../helpers/webhook-receiver";
 
 const engineProgress = /\.zigtorrent-[\da-f]+\.parts$/u;
 
@@ -220,6 +222,73 @@ test("a finished v1 torrent whose padding files share a name is imported without
   server = await app.start();
   await seeds();
   expect(await contents(media)).toEqual(before);
+}, 60_000);
+
+test("an unfinished torrent leaves the incomplete folder of qBittorrent once it is finished", async () => {
+  await using source = await peer(undefined, "Partial.mkv");
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  const incomplete = join(app.directory, "incomplete");
+  const films = join(app.directory, "films");
+  await mkdir(films);
+  await finished(join(incomplete, "Partial.mkv"), source.bytes.subarray(0, pieceLength));
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [
+    {
+      fields: {
+        completed_time: 0,
+        pieces: Buffer.from([1, 0, 0, 0]),
+        "qBt-category": "films",
+        "qBt-downloadPath": "/incomplete",
+        "qBt-savePath": "/films",
+      },
+      id: source.id,
+      pieces: 4,
+      savePath: "/incomplete",
+      torrentFile: source.torrentFile,
+    },
+  ]);
+  const { client } = await app.start();
+  success(await client["completion-webhook"].put({ url: receiver.url }));
+  const input = {
+    folder: profile,
+    replacements: [
+      { from: "/incomplete", to: incomplete },
+      { from: "/films", to: films },
+    ],
+  };
+  const { categories, torrents } = success(await client.imports.qbittorrent.preview.post(input));
+  const folder = films.replaceAll("\\", "/");
+  expect(categories).toMatchObject([{ folder, name: "films" }]);
+  expect(torrents).toMatchObject([
+    { finalPath: folder, notes: [`Moves to ${folder} after it finishes.`], verdict: "checked" },
+  ]);
+  success(
+    await client.imports.qbittorrent.post({ ...input, closed: false, torrents: [source.id] }),
+  );
+  await imported(client);
+  expect(await checked(client)).toMatchObject({ failed: [], resumable: 1 });
+  expect(success(await client.torrents({ id: source.id }).host.get())).toMatchObject({
+    finalPath: films,
+    savePath: incomplete,
+  });
+
+  success(await client.imports.qbittorrent.resume.post());
+  success(await client.torrents({ id: source.id }).peers.post({ peer: source.address }));
+  await waitFor(
+    async () => success(await client.torrents({ id: source.id }).host.get()),
+    ({ finalPath, savePath }) => finalPath === null && savePath === films,
+  );
+  await waitFor(
+    () => torrent(client, source),
+    ({ status: current }) => current === "seeding",
+  );
+  expect(Buffer.from(await Bun.file(join(films, "Partial.mkv")).bytes())).toEqual(source.bytes);
+  expect(await contents(incomplete)).toEqual([]);
+  await waitFor(
+    () => receiver.state.deliveries.length,
+    (count) => count === 1,
+  );
 }, 60_000);
 
 test("an import waits until qBittorrent is closed", async () => {

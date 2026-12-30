@@ -23,6 +23,7 @@ export type QbittorrentImportInput = v.InferOutput<typeof qbittorrentImportSchem
 
 export interface ImportPreviewTorrent {
   category: string | null;
+  finalPath: string | null;
   id: string;
   length: number;
   magnet: string | null;

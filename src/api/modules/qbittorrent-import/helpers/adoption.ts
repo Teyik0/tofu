@@ -42,6 +42,7 @@ export function adoptedTorrent(
       uploadLimit: torrent.uploadLimit,
     },
     downloadPath: resolve(preview.savePath),
+    finalPath: complete || preview.finalPath === null ? null : resolve(preview.finalPath),
     files: new Map(files.map(({ local, original, priority }) => [original, { local, priority }])),
     metadata: torrent.metadata,
     running: !torrent.stopped,

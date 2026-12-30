@@ -43,6 +43,7 @@ const decodeRow = Schema.decodeUnknownSync(
     share_limits_mode: Schema.optional(Schema.NullOr(Schema.String)),
     stopped: Schema.optional(Schema.NullOr(Schema.Number)),
     tags: Schema.optional(Schema.NullOr(Schema.String)),
+    target_save_path: Schema.optional(Schema.NullOr(Schema.String)),
     torrent_id: Schema.String.check(Schema.isPattern(torrentId)),
   }),
 );
@@ -51,6 +52,7 @@ function rowSource(value: unknown): ResumeSource {
   const row = decodeRow(value);
   const client: ClientRecord = {
     category: row.category ?? "",
+    finalPath: row.target_save_path ?? "",
     finished: row.has_seed_status === 1,
     firstLastPriority: row.has_outer_pieces_priority === 1,
     forceStart: row.operating_mode === "Forced",

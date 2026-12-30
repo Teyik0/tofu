@@ -8,7 +8,12 @@ const longestName = 80;
 
 export interface CategorizedFolder {
   category: string | null;
+  finalPath: string | null;
   savePath: string;
+}
+
+function settled(members: CategorizedFolder[]) {
+  return members.filter(({ finalPath }) => finalPath !== null).length;
 }
 
 export function importedCategories(
@@ -27,9 +32,9 @@ export function importedCategories(
   }));
   const categories = new Map<string, ImportPreviewCategory>();
   for (const [category, members] of wanted) {
-    const [[folder] = [""]] = [...Map.groupBy(members, ({ savePath }) => savePath)].sort(
-      ([, first], [, second]) => second.length - first.length,
-    );
+    const [[folder] = [""]] = [
+      ...Map.groupBy(members, ({ finalPath, savePath }) => finalPath ?? savePath),
+    ].sort(([, first], [, second]) => settled(second) - settled(first));
     const name = category.slice(0, longestName);
     const existing =
       known.find((other) => other.name.toLowerCase() === name.toLowerCase()) ??

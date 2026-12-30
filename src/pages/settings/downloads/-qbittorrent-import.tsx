@@ -31,7 +31,7 @@ import { api } from "../../../lib/client";
 type Replacements = { from: string; to: string }[];
 
 interface Search {
-  folder: string;
+  folder: string | undefined;
   replacements: Replacements;
 }
 
@@ -96,17 +96,6 @@ export function QbittorrentImport() {
   );
 }
 
-async function readPreview({ folder, replacements }: Search) {
-  const { data, error } = await api.imports.qbittorrent.preview.post({
-    ...(folder ? { folder } : {}),
-    replacements,
-  });
-  if (error) {
-    throw error;
-  }
-  return data;
-}
-
 function ImportSearch({
   disabled,
   setPreview,
@@ -126,8 +115,12 @@ function ImportSearch({
       of={form}
       onSubmit={({ folder }) => {
         action(async () => {
-          const search = { folder, replacements: [] };
-          setPreview({ found: await readPreview(search), search });
+          const search = { folder: folder || undefined, replacements: [] };
+          const { data, error: refused } = await api.imports.qbittorrent.preview.post(search);
+          if (refused) {
+            throw refused;
+          }
+          setPreview({ found: data, search });
         });
       }}
     >
@@ -256,7 +249,6 @@ function ImportChoice({
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     () => new Set(ready.map(({ sourceId }) => sourceId)),
   );
-  const [closed, setClosed] = useState(false);
   const start = useMutation(api.imports.qbittorrent.post);
   const { action, busy, error } = useAsyncAction("Unable to import these torrents");
   const choose = (torrents: ImportPreviewTorrent[], checked: boolean) => {
@@ -292,7 +284,11 @@ function ImportChoice({
                 ...search,
                 replacements: replaced(search.replacements, folder, to),
               };
-              setPreview({ found: await readPreview(next), search: next });
+              const { data, error: failure } = await api.imports.qbittorrent.preview.post(next);
+              if (failure) {
+                throw failure;
+              }
+              setPreview({ found: data, search: next });
             })
           }
           torrents={torrents}
@@ -322,52 +318,18 @@ function ImportChoice({
               </AlertDescription>
             </Alert>
           )}
-          {preview.running === null && (
-            <Field orientation="horizontal">
-              <Checkbox
-                checked={closed}
-                disabled={busy}
-                id="qbittorrent-closed"
-                onCheckedChange={setClosed}
-              />
-              <FieldLabel htmlFor="qbittorrent-closed">
-                qBittorrent is closed. Tofu cannot see it from here.
-              </FieldLabel>
-            </Field>
-          )}
-          <p className="text-muted-foreground text-[13px]">
-            Finished torrents that were running seed at once and are checked in the background. The
-            others are checked first and stay paused until you resume them. Do not reopen
-            qBittorrent with the same torrents running.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              disabled={busy || selected.size === 0 || (preview.running === null && !closed)}
-              onClick={() =>
-                action(async () => {
-                  await start.mutateAsync({
-                    ...(search.folder ? { folder: search.folder } : {}),
-                    closed,
-                    replacements: search.replacements,
-                    torrents: [...selected],
-                  });
-                  started();
-                })
-              }
-              type="button"
-            >
-              Import {torrentCount(selected.size)}
-            </Button>
-            <Button
-              className="text-foreground"
-              disabled={busy}
-              onClick={() => setPreview(null)}
-              type="button"
-              variant="outline"
-            >
-              Cancel
-            </Button>
-          </div>
+          <ImportStart
+            asksClosed={preview.running === null}
+            busy={busy}
+            cancel={() => setPreview(null)}
+            chosen={selected.size}
+            start={(closed) =>
+              action(async () => {
+                await start.mutateAsync({ ...search, closed, torrents: [...selected] });
+                started();
+              })
+            }
+          />
         </>
       )}
       {error !== null && (
@@ -376,6 +338,78 @@ function ImportChoice({
         </Alert>
       )}
     </div>
+  );
+}
+
+function ImportStart({
+  asksClosed,
+  busy,
+  cancel,
+  chosen,
+  start,
+}: {
+  asksClosed: boolean;
+  busy: boolean;
+  cancel: () => void;
+  chosen: number;
+  start: (closed: boolean) => void;
+}) {
+  const form = useForm({
+    initialInput: { closed: false },
+    schema: v.object({
+      closed: v.pipe(
+        v.boolean(),
+        v.check((closed) => closed || !asksClosed, "Close qBittorrent, then tick this box"),
+      ),
+    }),
+  });
+  const closedField = useField(form, { path: ["closed"] });
+  const [failure] = closedField.errors ?? [];
+  return (
+    <Form
+      className="flex flex-col gap-4"
+      of={form}
+      onSubmit={({ closed }) => {
+        start(closed);
+      }}
+    >
+      {asksClosed ? (
+        <Field data-invalid={failure !== undefined} orientation="horizontal">
+          <Checkbox
+            aria-invalid={failure !== undefined}
+            checked={closedField.input === true}
+            disabled={busy}
+            id="qbittorrent-closed"
+            onCheckedChange={(value) => closedField.onChange(value === true)}
+          />
+          <FieldContent>
+            <FieldLabel htmlFor="qbittorrent-closed">
+              qBittorrent is closed. Tofu cannot see it from here.
+            </FieldLabel>
+            <FieldError>{failure}</FieldError>
+          </FieldContent>
+        </Field>
+      ) : null}
+      <p className="text-muted-foreground text-[13px]">
+        Finished torrents that were running seed at once and are checked in the background. The
+        others are checked first and stay paused until you resume them. Do not reopen qBittorrent
+        with the same torrents running.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={busy || chosen === 0} type="submit">
+          Import {torrentCount(chosen)}
+        </Button>
+        <Button
+          className="text-foreground"
+          disabled={busy}
+          onClick={cancel}
+          type="button"
+          variant="outline"
+        >
+          Cancel
+        </Button>
+      </div>
+    </Form>
   );
 }
 

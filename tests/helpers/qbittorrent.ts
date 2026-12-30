@@ -58,7 +58,7 @@ export async function resumeDatabase(
   const db = new Database(join(folder, "torrents.db"));
   db.run("PRAGMA journal_mode = WAL");
   db.run(
-    "CREATE TABLE torrents (id INTEGER PRIMARY KEY, torrent_id BLOB NOT NULL UNIQUE, queue_position INTEGER NOT NULL DEFAULT -1, name TEXT, category TEXT, tags TEXT, ratio_limit INTEGER NOT NULL, seeding_time_limit INTEGER NOT NULL, inactive_seeding_time_limit INTEGER NOT NULL, has_outer_pieces_priority INTEGER NOT NULL, has_seed_status INTEGER NOT NULL, operating_mode TEXT NOT NULL, stopped INTEGER NOT NULL, libtorrent_resume_data BLOB NOT NULL, metadata BLOB)",
+    "CREATE TABLE torrents (id INTEGER PRIMARY KEY, torrent_id BLOB NOT NULL UNIQUE, queue_position INTEGER NOT NULL DEFAULT -1, name TEXT, category TEXT, tags TEXT, target_save_path TEXT, ratio_limit INTEGER NOT NULL, seeding_time_limit INTEGER NOT NULL, inactive_seeding_time_limit INTEGER NOT NULL, has_outer_pieces_priority INTEGER NOT NULL, has_seed_status INTEGER NOT NULL, operating_mode TEXT NOT NULL, stopped INTEGER NOT NULL, libtorrent_resume_data BLOB NOT NULL, metadata BLOB)",
   );
   for (const [position, torrent] of torrents.entries()) {
     const row = {
