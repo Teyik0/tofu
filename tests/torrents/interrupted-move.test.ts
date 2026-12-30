@@ -1,6 +1,15 @@
 import { expect, test } from "bun:test";
 import { existsSync, statSync } from "node:fs";
-import { appendFile, mkdir, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  mkdir,
+  readdir,
+  rename,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
@@ -12,13 +21,15 @@ import {
   commitDurability,
   controlMoves,
   defaultMove,
+  interruptedDefaultMove,
   interruptedMove,
   moveServer,
   settledJournals,
 } from "../helpers/interrupted-move";
-import { forgetMoveFolders, journalStatuses } from "../helpers/journal-recovery";
+import { forgetFolder, forgetMoveFolders, journalStatuses } from "../helpers/journal-recovery";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { torrentFile } from "../helpers/torrent-files";
 import { webhookReceiver } from "../helpers/webhook-receiver";
 
 type Application = Awaited<ReturnType<typeof application>>;
@@ -295,6 +306,38 @@ test.each([
   },
   60_000,
 );
+
+test("a copy on a returned drive stays when another torrent lists it through a link", async () => {
+  await using source = await peer();
+  const other = await torrentFile(source.filename);
+  await using app = await application({ entry: moveServer });
+  let server = await app.start();
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await inspected(server, source);
+  const drive = join(app.directory, "drive");
+  const linked = join(app.directory, "linked");
+  await symlink(app.directory, linked, "junction");
+  success(
+    await server.client.torrents.file.post({
+      downloadPath: join(linked, "drive"),
+      file: other.file,
+      paused: "true",
+    }),
+  );
+  await interruptedDefaultMove(app, server, drive, ["copy", "before-commit"]);
+  forgetFolder(app.directory, other.id);
+
+  await rename(drive, `${drive}-away`);
+  server = await app.start();
+  await moved(server, source);
+  expect(journalStatuses(app.directory)).toEqual(["pending"]);
+
+  await rename(`${drive}-away`, drive);
+  expect(await settledJournals(app)).toEqual(["failed"]);
+  expect(await names(drive)).toEqual([source.filename]);
+  await expectContent(join(drive, source.filename), source.bytes);
+  await expectContent(join(app.downloadPath, source.filename), source.bytes);
+}, 60_000);
 
 test("copies stay on a returned drive while the torrent has lost its original", async () => {
   await using source = await peer();
