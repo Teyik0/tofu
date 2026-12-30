@@ -13,6 +13,7 @@ import {
   repairLabel,
   speed,
   torrentStatusLabel,
+  waitingToSeedReason,
 } from "../format";
 import { Icon } from "../icon";
 import { TorrentMenuItems } from "../torrent-menu";
@@ -179,6 +180,9 @@ export const Detail = memo(function DetailView({
                 </span>
               </div>
               <PieceStrip torrent={torrent} />
+              {torrent.waitingToSeed ? (
+                <p className="text-muted-foreground text-[12px]">{waitingToSeedReason}</p>
+              ) : null}
             </div>
           )}
           {stopped ? null : (
