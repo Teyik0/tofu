@@ -63,6 +63,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Protect a file that an earlier version let two torrents claim. Neither torrent can write to it or delete it, and each one names the other. Remove one of them and keep its files, then resume the other. Resuming a torrent in error now tries again.
 - Refuse to add a removed torrent again when another torrent has claimed its kept files since. Both used to claim them, so the other torrent could fail at the next start and lose its files when the first one was removed with its data.
 - Say that a skipped file must be selected before it can play. Playing it failed with an internal error, because its data does not go to the final file. The play button is hidden for these files, and a linked server shows their episodes as unavailable.
+- Resume a torrent whose files were ticked or unticked while it was paused. It could stop with "Previously downloaded pieces are missing or invalid", or download again what it already had. Repair brings back a torrent stopped this way by an earlier version.
 - Untick a finished file and tick it again without stopping its torrent. The engine then writes the file once more, and Tofu took this for a change made by someone else: "Downloaded files were modified or truncated".
 - Move torrents that have unselected files. Tofu refused when a downloaded piece also covered part of an unselected file.
 - Stop reporting a file as missing just after it is selected, when its first bytes are still only in the engine's `.parts` file.

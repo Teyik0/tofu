@@ -67,7 +67,7 @@ async function verifiedFile(
   { initial, recorded }: Partial<Record<"initial" | "recorded", StoredFileIdentity>>,
 ) {
   const unchanged =
-    torrent.received > 0
+    torrent.received > 0 || torrent.moved
       ? !recorded?.complete || recordedFile(recorded, path)
       : recordedFile(initial, path);
   if (!unchanged || torrent.options.trusted) {
@@ -496,6 +496,7 @@ export function torrentStart(
     torrent.on("ready", () => readyTorrent(entry, torrent, checking, before.expected));
     torrent.on("done", () => completeTorrent(entry, torrent, before.files));
     torrent.on("selected", () => {
+      entry.placed = torrent.placed;
       buildDetail(entry);
       void recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
     });
@@ -527,14 +528,18 @@ export function torrentStart(
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
     entry.oldPartsFile = await adoptPartsFile(entry);
-    const unticked =
-      entry.detail.files.some((file) => file.priority === "skip") &&
+    const inParts =
+      (entry.placed?.includes(false) ||
+        entry.detail.files.some((file) => file.priority === "skip")) &&
       (await ownPartsPath(entry, realFolder(entry))) !== null;
+    entry.placed = entry.placed?.map(
+      (placed, index) => placed || !(inParts || entry.detail.files[index]?.priority === "skip"),
+    );
     const files = currentFiles(entry);
     const complete =
       entry.detail.files.length > 0 &&
       entry.detail.files.every((file) => file.progress === 1) &&
-      !unticked;
+      !inParts;
     const trusted =
       complete &&
       !checking &&
@@ -550,6 +555,7 @@ export function torrentStart(
               oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
               paused: checking || entry.paused,
+              placed: entry.placed,
               priorities: entry.detail.files.map((file) => file.priority),
               readOnly: entry.readOnly === true,
               strategy: entry.detail.strategy,

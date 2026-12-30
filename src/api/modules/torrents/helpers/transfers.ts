@@ -62,6 +62,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     recordOpened(entry);
     entry.unwatch?.();
     entry.torrent = null;
+    entry.placed = await torrent.placement();
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
       await new Promise<void>((resolve, reject) =>
