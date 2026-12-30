@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { container, containerServer, pairWith } from "../helpers/container";
 import { paddedV1, versionedPeer } from "../helpers/hybrid-peer";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
@@ -315,18 +316,23 @@ test("an import waits until qBittorrent is closed", async () => {
 test("a container cannot see qBittorrent, so the user confirms that it is closed", async () => {
   const source = await sources(["Complete.mkv"]);
   const complete = source("Complete.mkv");
-  await using app = await application({ container: true });
+  await using app = await application({ entry: containerServer });
   const media = join(app.directory, "media");
   await finished(join(media, "Complete.mkv"), complete.bytes);
   const profile = join(app.directory, "profile");
   await resumeFolder(profile, [saved(complete)]);
-  const { client } = await app.start();
+  const tofu = container(app);
+  const { client: visitor, url } = await tofu.start();
   const input = { folder: profile, replacements: [{ from: "/downloads", to: media }] };
+  expect((await visitor.imports.qbittorrent.preview.post(input)).status).toBe(401);
+  const { client } = await pairWith(url, await tofu.nextCode(1));
   expect(success(await client.imports.qbittorrent.preview.post(input)).running).toBeNull();
   const torrents = [complete.id];
-  const refused = await client.imports.qbittorrent.post({ ...input, closed: false, torrents });
+  const start = { ...input, closed: true, torrents };
+  expect((await visitor.imports.qbittorrent.post(start)).status).toBe(401);
+  const refused = await client.imports.qbittorrent.post({ ...start, closed: false });
   expect(refused.status).toBe(409);
-  success(await client.imports.qbittorrent.post({ ...input, closed: true, torrents }));
+  success(await client.imports.qbittorrent.post(start));
   expect((await imported(client)).report?.imported).toBe(1);
 });
 

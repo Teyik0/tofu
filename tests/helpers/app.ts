@@ -51,7 +51,6 @@ function nativeStacks(pid: number) {
 }
 
 export async function application(options?: {
-  container?: boolean;
   entry?: string;
   runtime?: string;
   provider?: string;
@@ -66,6 +65,7 @@ export async function application(options?: {
     downloadPath,
     async start(listen?: {
       desktop?: boolean;
+      env?: Record<string, string>;
       port?: number;
       onMessage?: (message: unknown) => void;
     }) {
@@ -88,12 +88,12 @@ export async function application(options?: {
             DATABASE_URL: join(directory, "state", "tofu.sqlite"),
             FURIN_APP_DATA_DIR: undefined,
             NODE_ENV: "development",
-            TOFU_CONTAINER: options?.container ? "1" : undefined,
             TOFU_DISCOVERY: "0",
             TOFU_TAILSCALE_CLI: join(directory, "tailscale-not-installed"),
             TOFU_TEST_DESKTOP: listen?.desktop ? "1" : undefined,
             TOFU_TEST_PROVIDER: options?.provider,
             TOFU_TEST_SHUTDOWN: process.platform === "win32" ? shutdownPath : undefined,
+            ...listen?.env,
           },
           ipc: listen?.onMessage,
           stderr: "pipe",

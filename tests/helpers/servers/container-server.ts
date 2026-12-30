@@ -1,6 +1,16 @@
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { instance } from "../../../src/api/lib/instance";
 
-Object.assign(instance, { container: true });
+const printed = join(process.argv[3] ?? "", "printed.txt");
+const write = process.stdout.write.bind(process.stdout);
+Object.assign(process.stdout, {
+  write(text: string) {
+    appendFileSync(printed, text);
+    return write(text);
+  },
+});
 
 const { default: app } = await import("../../../src/server");
 

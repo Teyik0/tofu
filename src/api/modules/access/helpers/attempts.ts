@@ -6,10 +6,11 @@ const LIMIT = 30;
 export function clientAddress(
   request: Request,
   peerAddress: string | undefined,
-  trustedProxies: string[],
+  { forwarding, trustedProxies }: { forwarding: boolean; trustedProxies: string[] },
 ) {
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
   if (
+    forwarding &&
     forwarded &&
     peerAddress &&
     (LOOPBACK_PEER.test(peerAddress) || trustedProxies.includes(peerAddress))

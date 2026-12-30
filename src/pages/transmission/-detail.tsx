@@ -29,6 +29,7 @@ import { Progress } from "../../components/ui/progress";
 import { Skeleton } from "../../components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/ui/tabs";
 import { useMountedLoad } from "../../hooks/use-mounted-load";
+import { copyText } from "../../lib/browser";
 import { api } from "../../lib/client";
 import { errorMessage } from "../../lib/errors";
 
@@ -216,7 +217,7 @@ function OverviewTab({ detail }: { detail: TransmissionTorrentDetail }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(detail.magnetLink);
+      await copyText(detail.magnetLink);
       setCopied(true);
     } catch {
       setCopied(false);

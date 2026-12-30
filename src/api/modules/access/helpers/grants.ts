@@ -23,6 +23,10 @@ export function grantsOf(caller: Caller): Grants | null {
   return null;
 }
 
+export function deviceOf(caller: Caller) {
+  return "device" in caller ? caller.device : null;
+}
+
 /** Owner > Administration > Management > Playback. */
 export function rank(role: Grants["role"]) {
   return role === "owner" ? 4 : roleRank[role];
