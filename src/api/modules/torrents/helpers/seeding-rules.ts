@@ -1,9 +1,9 @@
-import { and, desc, eq, notInArray } from "drizzle-orm";
+import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import type * as v from "valibot";
 
-import { operationReceipts } from "../../../../db/schema";
+import { automationDecisions, automationRules, operationReceipts } from "../../../../db/schema";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { seedingPreviewSchema } from "../model";
 import type { TorrentControls } from "./controls";
@@ -69,6 +69,11 @@ export function seedingRules(
     return { destinations, detailOf, settings };
   }
 
+  function removable({ detail, paused, readOnly }: Entry) {
+    const blocked = readOnly || detail.error || detail.storageIssue;
+    return !blocked && (!paused || detail.seedLimitReached !== null);
+  }
+
   function preview(change: v.InferOutput<typeof seedingPreviewSchema>) {
     const planned = plannedRules(change);
     if (planned instanceof ElysiaStatus) {
@@ -87,7 +92,7 @@ export function seedingRules(
       }
       if (goal.action.value === "pause" && !entry.paused) {
         count.pause += 1;
-      } else if (goal.action.value === "remove" && (!entry.paused || detail.seedLimitReached)) {
+      } else if (goal.action.value === "remove" && removable(entry)) {
         count.remove += 1;
       }
     }
@@ -117,6 +122,27 @@ export function seedingRules(
     }
     const limit = { inactive: goal.inactiveMinutes, ratio: goal.ratio, time: goal.minutes }[reason];
     return { reason, rule: { from: limit.from, name: limit.name } };
+  }
+
+  function replacesAnother(id: string) {
+    const { value } = automationDecisions;
+    return (
+      db
+        .select({ id: automationDecisions.id })
+        .from(automationDecisions)
+        .innerJoin(
+          automationRules,
+          eq(automationRules.id, sql`json_extract(${value}, '$.automationId')`),
+        )
+        .where(
+          and(
+            eq(sql`json_extract(${value}, '$.torrentId')`, id),
+            eq(sql`json_extract(${value}, '$.status')`, "added"),
+            sql`json_extract(${value}, '$.supersedes.torrentId') IS NOT NULL`,
+          ),
+        )
+        .get() !== undefined
+    );
   }
 
   function record(removal: LimitRemoval) {
@@ -164,6 +190,9 @@ export function seedingRules(
     if (!due) {
       return null;
     }
+    if (replacesAnother(entry.detail.id)) {
+      return null;
+    }
     if (entry.readOnly || parts.controls.sharesFiles(entry)) {
       entry.removalRetryAt = Date.now() + retryAfter;
       return null;
@@ -173,7 +202,7 @@ export function seedingRules(
       id,
       false,
       undefined,
-      () => dueRemoval(entry) !== null,
+      () => dueRemoval(entry) !== null && !replacesAnother(id),
     );
     if (removed instanceof ElysiaStatus) {
       entry.removalRetryAt = Date.now() + retryAfter;

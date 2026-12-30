@@ -139,3 +139,61 @@ test("disabled sources leave searches and never delay an automation", async () =
   const { automations } = success(await client.automation.get());
   expect(automations.map((item) => item.status)).toEqual(["source-disabled"]);
 });
+
+test("a limit removes a better version only after it has replaced the old one", async () => {
+  await using first = await peer(undefined, "Example 01 x264.mkv");
+  await using better = await peer(undefined, "Example 01 x265.mkv");
+  await using upstream = provider(first, better);
+  await using app = await application({
+    entry: "tests/helpers/servers/providers-server.ts",
+    provider: upstream.url,
+  });
+  const { client } = await app.start();
+  success(await client.plugins({ id: "nyaa" }).put({ enabled: true }));
+  const rule = success(
+    await client.automations.post({
+      ...defaultAutomationPreferences,
+      destinationId: "default",
+      enabled: true,
+      includeExisting: true,
+      matchMode: "exact",
+      query: "Example",
+      season: null,
+      sources: ["nyaa"],
+      title: "Example",
+    }),
+  );
+  success(await client.automations({ id: rule.id }).run.post({}));
+  await waitFor(
+    async () => success(await client.torrents({ id: first.id }).get()),
+    (torrent) => torrent.status === "seeding",
+  );
+  const unlimited = { action: null, inactiveMinutes: -1, minutes: -1, ratio: -1 };
+  success(await client.torrents({ id: first.id }).options.patch({ seeding: unlimited }));
+  success(
+    await client.settings.patch({
+      seeding: { action: "remove", inactiveMinutes: -1, minutes: 0, ratio: -1 },
+    }),
+  );
+  upstream.state.betterPublished = true;
+  success(await client.automations({ id: rule.id }).run.post({}));
+  await waitFor(
+    async () => success(await client.torrents({ id: better.id }).get()),
+    (torrent) => torrent.seedLimitReached === "time",
+  );
+  const sweepMs = 6000;
+  await Bun.sleep(sweepMs);
+  expect(success(await client.state.get()).torrents).toHaveLength(2);
+  const { decisions: replaced } = success(await client.automations({ id: rule.id }).run.post({}));
+  expect(replaced).toContainEqual(
+    expect.objectContaining({
+      reason: "Better version downloaded · old files kept",
+      status: "added",
+    }),
+  );
+  await waitFor(
+    async () => success(await client.state.get()).torrents.length,
+    (count) => count === 0,
+  );
+  expect(success(await client.seeding.removals.get()).map(({ id }) => id)).toEqual([better.id]);
+});

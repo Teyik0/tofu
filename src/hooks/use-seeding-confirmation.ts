@@ -8,7 +8,7 @@ type SeedingChange = NonNullable<Parameters<typeof api.seeding.preview.post>[0]>
 function impact({ pause, remove }: { pause: number; remove: number }) {
   const leaving =
     remove > 0
-      ? `${remove} ${remove === 1 ? "torrent leaves" : "torrents leave"} the list now, ${remove === 1 ? "its" : "their"} files stay.`
+      ? `Up to ${remove} ${remove === 1 ? "torrent leaves" : "torrents leave"} the list, ${remove === 1 ? "its" : "their"} files stay.`
       : null;
   const stopping =
     pause > 0

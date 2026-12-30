@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 
 import parseTorrent from "parse-torrent";
@@ -10,7 +11,7 @@ import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { torrentFile } from "../helpers/torrent-files";
+import { reuseTorrent } from "../helpers/reuse-torrent";
 import { connect, downloader } from "../helpers/transmission-rpc";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
@@ -140,7 +141,7 @@ test("a tracker rule takes only its torrents off the list, keeps their files and
   expect(await Bun.file(leaving.path).exists()).toBe(true);
   expect(success(await client.seeding.removals.get())).toEqual([
     {
-      folder: app.downloadPath,
+      folder: await realpath(app.downloadPath),
       id: leaving.id,
       name: "Leaving.bin",
       reason: "time",
@@ -231,23 +232,31 @@ test("a torrent whose files another one uses, or that Sonarr added, stays in the
     (torrent) => torrent.status === "seeding",
   );
   const shared = await seed(client, app.downloadPath, "Shared.bin");
-  const twin = await torrentFile("Shared.bin");
+  const twin = await reuseTorrent(app.directory, [
+    { bytes: new Uint8Array(await Bun.file(shared.path).bytes()), path: "Twin.bin" },
+  ]);
+  const { files } = success(
+    await client.torrents.reuse.preview.post({ sourceId: shared.id, torrent: twin.torrent }),
+  );
   success(
-    await client.torrents.file.post({
-      downloadPath: app.downloadPath,
-      file: twin.file,
-      paused: "false",
+    await client.torrents.reuse.post({
+      destinationId: "default",
+      files: files.map((file) => ({ index: file.index, sourcePath: file.suggested })),
+      operationId: crypto.randomUUID(),
+      paused: false,
+      sourceId: shared.id,
+      torrent: twin.torrent,
     }),
   );
   await waitFor(
     async () => success(await client.torrents({ id: twin.id }).get()),
-    (torrent) => torrent.error !== null,
+    (torrent) => torrent.status === "seeding",
   );
   const leaving = await seed(client, app.downloadPath, "Leaving.bin");
   const seeding = { ...never, action: "remove" as const, minutes: 0 };
   expect(success(await client.seeding.preview.post({ change: "settings", seeding }))).toEqual({
     pause: 1,
-    remove: 2,
+    remove: 1,
   });
   success(await client.settings.patch({ seeding }));
   await removed(client, leaving.id);
