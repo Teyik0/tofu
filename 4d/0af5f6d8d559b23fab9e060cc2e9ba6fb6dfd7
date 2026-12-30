@@ -1,0 +1,138 @@
+src/api/modules/torrents/helpers/types.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 132,171-177
+  s_a0bba9a6ed8763::t_d0d27e9d1bec32 3
+  s_a0bba9a6ed8763::t_cb5e9b72dcc929 178-179
+src/server.ts
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 166-167,169-171,173,179
+  s_a0bba9a6ed8763::t_768c7ec72c628b 168,172,174-178,180
+  s_a0bba9a6ed8763::t_271ee124611353 181-183
+src/components/seeding-rule-fields.tsx
+  s_a0bba9a6ed8763::t_1bcb4545439330 12-16
+  s_a0bba9a6ed8763::t_c241810a08e89a 45,51,53-58
+  s_a0bba9a6ed8763::t_9623e3fcbaefb3 1-11,17-44,46-50,52,59-111
+src/api/modules/dashboard/index.ts
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 60
+src/components/detail/detail.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 19,56-57,64
+  s_a0bba9a6ed8763::t_ceec0dc50206a6 351
+src/db/schema.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 5,28
+src/api/modules/torrents/model.ts
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 8,197-213,225
+  s_a0bba9a6ed8763::t_768c7ec72c628b 5-7,9-10,66,105-125
+  s_a0bba9a6ed8763::t_a43e296753149b 126
+src/api/modules/transmission-rpc/service.ts
+  s_a0bba9a6ed8763::t_d0d27e9d1bec32 16,106-108
+  s_a0bba9a6ed8763::t_768c7ec72c628b 92-95
+  s_a0bba9a6ed8763::t_1bcb4545439330 174-190,208-210
+src/api/modules/torrents/helpers/add.ts
+  s_a0bba9a6ed8763::t_0b616fff6eae2c 92
+  s_a0bba9a6ed8763::t_c241810a08e89a 23
+src/components/modals/delete-destination-modal.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 7,17,19
+src/components/torrent-menu.tsx
+  s_a0bba9a6ed8763::t_ceec0dc50206a6 10
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 64,123-128,132-133
+src/pages/settings/downloads/index.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 15,277
+tests/torrents/seeding-rules.test.ts
+  s_a0bba9a6ed8763::t_ed708426ef1135 89
+  s_a0bba9a6ed8763::t_a823b5cb675027 2-12,14-52,85,109,113-132,136-180,183-184,187-195,214-232,246-249,251-253,261-262
+  s_a0bba9a6ed8763::t_fcb0582c82ea5a 181-182,185-186,233,235-245,250,254-260
+  s_a0bba9a6ed8763::t_1bcb4545439330 1,53-84,86-88,90-108,110-112,196-213
+  s_a0bba9a6ed8763::t_ceec0dc50206a6 13,133-135,234
+src/components/modals/use-bulk-submission.ts
+  s_a0bba9a6ed8763::t_1bcb4545439330 34-35
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 23-26
+src/api/modules/torrents/helpers/controls.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 404-415,474-479,505-507,536
+  s_a0bba9a6ed8763::t_d0d27e9d1bec32 543-544
+src/api/modules/torrents/helpers/persistence.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 165
+src/components/tracker-seeding.tsx
+  s_a0bba9a6ed8763::t_c241810a08e89a 131
+  s_a0bba9a6ed8763::t_9623e3fcbaefb3 1-130,132-184
+src/api/modules/destinations/model.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 3-5,30,67
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_ed708426ef1135 9
+src/api/modules/torrents/helpers/settings-model.ts
+  s_a0bba9a6ed8763::t_0b616fff6eae2c 132-138
+  s_a0bba9a6ed8763::t_589d33706a336d 21-22,24,30-56,86,126,130
+  s_a0bba9a6ed8763::t_e5eebe62c63206 131
+src/components/modals/modal.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 55
+src/api/modules/torrents/helpers/moves.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 479,593-602,615-617,619,1909
+src/api/modules/torrents/helpers/policy.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 1-3,5-59
+tests/transmission-rpc/downloads.test.ts
+  s_a0bba9a6ed8763::t_fcb0582c82ea5a 426-427,429-434
+  s_a0bba9a6ed8763::t_7d88a4dd7b4490 416,477
+  s_a0bba9a6ed8763::t_acfd3f57df4e9e 5
+tests/torrents/controls.test.ts
+  s_a0bba9a6ed8763::t_acfd3f57df4e9e 154-159
+tests/plugins/automation.test.ts
+  s_a0bba9a6ed8763::t_acfd3f57df4e9e 72-83
+src/api/modules/torrents/helpers/queue.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 9,11,81-84,111
+src/components/modals/category-modal.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 4,34-39
+  s_a0bba9a6ed8763::t_ceec0dc50206a6 19-23
+src/api/modules/torrents/helpers/settings.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 77
+src/components/transfer-settings.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 13-14,16,93,106-109,131,190-191,196-205,227-228,261-262,277-290
+  s_a0bba9a6ed8763::t_ceec0dc50206a6 206-223,225-226
+src/api/modules/transmission-rpc/helpers/torrent.ts
+  s_a0bba9a6ed8763::t_768c7ec72c628b 1,97,99-100,124,147
+src/components/modals/destination-modal.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 6,9-10,15,19-27,91,104-106,133,135-137,316-338,340-342
+  s_a0bba9a6ed8763::t_c241810a08e89a 339
+src/api/modules/torrents/index.ts
+  s_a0bba9a6ed8763::t_768c7ec72c628b 32,354-355,357-359
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 203,356
+src/api/modules/torrents/helpers/engine.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 67,70,201,270,401,688,690-691
+  s_a0bba9a6ed8763::t_768c7ec72c628b 162,689
+  s_a0bba9a6ed8763::t_0b616fff6eae2c 106-107
+  s_a0bba9a6ed8763::t_d0d27e9d1bec32 33
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 35-36
+  s_a0bba9a6ed8763::t_40b635d2cb4867 692
+src/api/modules/torrents/helpers/entries.ts
+  s_a0bba9a6ed8763::t_589d33706a336d 58,212-213
+  s_a0bba9a6ed8763::t_768c7ec72c628b 148
+  s_a0bba9a6ed8763::t_d0d27e9d1bec32 19
+  s_a0bba9a6ed8763::t_adbfcc541b6b83 214-215
+src/api/modules/torrents/helpers/seeding-rules.ts
+  s_a0bba9a6ed8763::t_0b616fff6eae2c 97
+  s_a0bba9a6ed8763::t_768c7ec72c628b 1-96,98-243
+src/api/modules/torrents/helpers/projection.ts
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 4
+  s_a0bba9a6ed8763::t_0b616fff6eae2c 100-103,112-116
+src/components/detail/detail-transfer-controls.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 1,6-7,11,38-41,68-69,71,240,249-254,267-271,273
+  s_a0bba9a6ed8763::t_ceec0dc50206a6 246-247
+  s_a0bba9a6ed8763::t_c241810a08e89a 272
+src/hooks/use-seeding-confirmation.ts
+  s_a0bba9a6ed8763::t_9623e3fcbaefb3 1-39
+src/components/detail/detail-organization.tsx
+  s_a0bba9a6ed8763::t_c2ec12181e9ce3 44,53-62
+  s_a0bba9a6ed8763::t_c241810a08e89a 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4d0af5f6d8d559b23fab9e060cc2e9ba6fb6dfd7",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
