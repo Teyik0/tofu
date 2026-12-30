@@ -1,0 +1,61 @@
+src/api/modules/qbittorrent-import/model.ts
+  s_54826580f867cf::t_a8fe57f31b504f 26
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_a8fe57f31b504f 131
+  s_54826580f867cf::t_2db954ce7c8fca 109
+tests/library/qbittorrent-import.test.ts
+  s_54826580f867cf::t_877f0c01d84616 276
+  s_54826580f867cf::t_67f302086e8c88 297-298
+  s_54826580f867cf::t_7eba52b2395bb5 266-275,277-296,299-308
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_2db954ce7c8fca 654-659
+  s_54826580f867cf::t_877f0c01d84616 403
+tests/helpers/qbittorrent.ts
+  s_54826580f867cf::t_7eba52b2395bb5 61
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_54826580f867cf::t_2db954ce7c8fca 182-185
+src/api/modules/qbittorrent-import/helpers/categories.ts
+  s_54826580f867cf::t_a8fe57f31b504f 11,15-18,35-37
+tests/library/qbittorrent-import-start.test.ts
+  s_54826580f867cf::t_7eba52b2395bb5 2,8,20,227-291
+  s_54826580f867cf::t_9849b541e05dcf 292-293
+src/api/modules/qbittorrent-import/helpers/resume.ts
+  s_54826580f867cf::t_a8fe57f31b504f 6,72,109
+src/api/modules/qbittorrent-import/helpers/adoption.ts
+  s_54826580f867cf::t_a8fe57f31b504f 45
+src/api/modules/torrents/helpers/verification.ts
+  s_54826580f867cf::t_a8fe57f31b504f 252-254
+src/api/modules/torrents/helpers/moves.ts
+  s_54826580f867cf::t_877f0c01d84616 51
+  s_54826580f867cf::t_2db954ce7c8fca 1560
+src/api/modules/qbittorrent-import/helpers/plan.ts
+  s_54826580f867cf::t_a8fe57f31b504f 113-122,124-135,207,286-292
+  s_54826580f867cf::t_2db954ce7c8fca 123
+src/api/modules/qbittorrent-import/helpers/storages.ts
+  s_54826580f867cf::t_a8fe57f31b504f 46,55
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_2db954ce7c8fca 524-528
+  s_54826580f867cf::t_7eba52b2395bb5 30
+src/pages/settings/downloads/-qbittorrent-import.tsx
+  s_54826580f867cf::t_2db954ce7c8fca 34,118-123,287-291,321-332,344-375,377-391,393-412
+  s_54826580f867cf::t_877f0c01d84616 376,392
+  s_54826580f867cf::t_6252af31f7180f 413-415
+CHANGELOG.md
+  s_54826580f867cf::t_ac02e2154e28e1 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5211b48ab43fc335ff07d4454a257c8b18d65015",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
