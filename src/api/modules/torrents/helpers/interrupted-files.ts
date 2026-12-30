@@ -1,19 +1,18 @@
 import { dlopen, FFIType } from "bun:ffi";
-import type { Stats } from "node:fs";
-import { createReadStream, lstatSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { link, lstat, mkdir, open, rename, rm } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { pipeline } from "node:stream/promises";
 
 import { Effect, Result } from "effect";
 
+import { exactLstat, exactLstatSync, fileNumber, sameIdentity, sameNumber } from "./file-identity";
+import type { ExactStats, FileIdentity, FileNumber } from "./file-identity";
 import { missingPath, parentDirectories } from "./storage-paths";
-
-type FileIdentity = Pick<Stats, "dev" | "ino">;
 
 export interface JournaledFile extends FileIdentity {
   mtimeMs: number;
-  published?: { ino: number; mtimeMs: number };
+  published?: FileNumber & { mtimeMs: number };
   resumedBy?: string;
   resumedIndex?: number;
   sha256?: string;
@@ -134,11 +133,11 @@ export async function publishFile(file: JournaledFile): Promise<JournaledFile> {
   if (refused) {
     await replaceReservedName(file);
   }
-  const { ino, mtimeMs } = await lstat(file.target);
-  return { ...file, published: { ino, mtimeMs } };
+  const published = await exactLstat(file.target);
+  return { ...file, published: { ...fileNumber(published), mtimeMs: published.mtimeMs } };
 }
 
-export type ObservedFile = Stats & { exactIno: bigint };
+export type ObservedFile = ExactStats;
 
 export interface ProvenFile {
   observed: ObservedFile;
@@ -151,35 +150,23 @@ export async function observedFile(path: string): Promise<ObservedFile | null> {
   return await Effect.runPromise(
     Effect.tryPromise({
       catch: (cause) => cause,
-      try: async () => {
-        const { ino } = await lstat(path, { bigint: true });
-        return Object.assign(await lstat(path), { exactIno: ino });
-      },
+      try: () => exactLstat(path),
     }).pipe(Effect.catchIf(missingPath, () => Effect.succeed(null))),
   );
 }
 
 function presentFile(path: string): ObservedFile | null {
-  const exact = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-  const current = lstatSync(path, { throwIfNoEntry: false });
-  return exact && current ? Object.assign(current, { exactIno: exact.ino }) : null;
+  return exactLstatSync(path) ?? null;
 }
 
 function sameFile(first: ObservedFile | null, second: ObservedFile | null) {
-  return (
-    first !== null &&
-    second !== null &&
-    first.exactIno !== 0n &&
-    first.dev === second.dev &&
-    first.exactIno === second.exactIno
-  );
+  return first !== null && second !== null && first.ino !== 0 && sameIdentity(first, second);
 }
 
 function stillProven(current: ObservedFile | null, proven: ObservedFile) {
   return (
     current !== null &&
-    current.dev === proven.dev &&
-    current.exactIno === proven.exactIno &&
+    sameIdentity(current, proven) &&
     current.size === proven.size &&
     current.mtimeMs === proven.mtimeMs
   );
@@ -258,7 +245,7 @@ async function observe(file: JournaledFile, originalAway?: boolean): Promise<Cop
 async function sameContent(
   file: JournaledFile,
   path: string,
-  observed: Stats,
+  observed: ObservedFile,
   signal: AbortSignal | undefined,
   other?: string,
 ) {
@@ -271,7 +258,7 @@ async function sameContent(
 
 async function originalIntact(
   file: JournaledFile,
-  source: Stats | null,
+  source: ObservedFile | null,
   signal: AbortSignal | undefined,
   copy?: string,
 ) {
@@ -280,7 +267,7 @@ async function originalIntact(
   }
   const unchanged =
     file.ino !== 0 &&
-    source.ino === file.ino &&
+    sameNumber(source, file) &&
     source.size === file.size &&
     source.mtimeMs === file.mtimeMs;
   return unchanged || (await sameContent(file, file.source, source, signal, copy));
@@ -309,13 +296,15 @@ async function publishedByMove(
 async function copyIntact(
   file: JournaledFile,
   path: string,
-  copy: Stats,
+  copy: ObservedFile,
   signal: AbortSignal | undefined,
 ) {
   return (
     copy.size === file.size &&
     (file.sha256 === undefined ||
-      (copy.ino === file.published?.ino && copy.mtimeMs === file.published.mtimeMs) ||
+      (file.published !== undefined &&
+        sameNumber(copy, file.published) &&
+        copy.mtimeMs === file.published.mtimeMs) ||
       (await sameContent(file, path, copy, signal)))
   );
 }

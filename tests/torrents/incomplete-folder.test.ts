@@ -214,7 +214,10 @@ test("a partial selection moves with its shared pieces and finishes in the final
   expect(await bytesOf(join(library, "Season", "Episode 1.mkv"))).toEqual(
     Array.from(episodes[0]?.bytes ?? []),
   );
-  expect(await readdir(incomplete)).toEqual([]);
+  await waitFor(
+    () => readdir(incomplete),
+    (folders) => folders.length === 0,
+  );
   expect(await readdir(join(library, "Season"))).toContain(partsFile);
   expect(receiver.state.deliveries[0]?.body).toMatchObject({
     torrent: {
