@@ -115,6 +115,33 @@ test("two players of one file each wait for their own disk flush", async () => {
   expect(answered).toEqual([206, 206]);
 }, 60_000);
 
+test("a player gets verified bytes when the engine refuses to reserve them", async () => {
+  await using source = await peer(1024 * 1024);
+  await using app = await application({ entry: "tests/helpers/servers/deferred-flush-server.ts" });
+  const directory = join(app.directory, "state", "flushes");
+  await Bun.write(join(directory, "refuse"), "");
+  const { client, url } = await app.start();
+  success(await client.settings.patch({ downloadLimit: 64 * 1024 }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const torrent = client.torrents({ id: source.id });
+  const { pieceMap } = await waitFor(
+    async () => success(await torrent.get()),
+    (current) => current.pieceMap.includes(1),
+  );
+  const start = pieceMap.indexOf(1) * 16_384;
+  const response = await fetch(
+    `${url}/api/torrents/${source.id}/files/0/stream/${encodeURIComponent(source.filename)}`,
+    { headers: { range: `bytes=${start}-${start + 1023}` } },
+  );
+  expect(response.status).toBe(206);
+  expect(Buffer.from(await response.arrayBuffer())).toEqual(
+    Buffer.from(source.bytes.subarray(start, start + 1024)),
+  );
+  const files = await readdir(directory);
+  expect(files.some((file) => file.endsWith(".refused"))).toBe(true);
+  expect(files.some((file) => file.endsWith(".pending"))).toBe(false);
+}, 60_000);
+
 test("a player waits only for the bytes it asks for", async () => {
   const size = 6 * 1024 * 1024;
   await using seed = await application();

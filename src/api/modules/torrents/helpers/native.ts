@@ -669,6 +669,7 @@ export class NativeTorrent extends EventEmitter {
   private readonly trackerStates = new Map<string, string>();
   private priorities: number[] | undefined;
   private admitted = false;
+  private refusedReservation = false;
   private limits: { download_limit_bytes_s: number; upload_limit_bytes_s: number } | null = null;
   private masked = false;
   private firstLast = false;
@@ -1279,7 +1280,18 @@ export class NativeTorrent extends EventEmitter {
         offset_bytes: BigInt(start),
         ttl_ms: 90_000,
       });
-      return result.error ? null : result.data.token;
+      if (result.error) {
+        if (!(this.done || this.refusedReservation)) {
+          this.refusedReservation = true;
+          const { code } = result.error;
+          this.client.emit(
+            "warning",
+            new Error(`The torrent engine refused to prioritize playback: ${code}`),
+          );
+        }
+        return null;
+      }
+      return result.data.token;
     })();
     this.reservations.set(request, reserved);
     const release = () => {
