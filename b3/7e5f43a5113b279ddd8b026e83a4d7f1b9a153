@@ -1,0 +1,20 @@
+tests/remote/administrators.test.ts
+  s_54826580f867cf::t_7305ad0c7040f7 49,75-78,82-83,92,97,103,125,131-133
+  s_54826580f867cf::t_9c8a9dbeca05d9 90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b37e5f43a5113b279ddd8b026e83a4d7f1b9a153",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
