@@ -1,0 +1,16 @@
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 1-35
+tests/torrents/exfat-mac.test.ts
+  h_a2cbd1b0e3ae6e 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "01b84cd8ed4cc800c4b166ba6fe07fc89b3cdf9b",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
