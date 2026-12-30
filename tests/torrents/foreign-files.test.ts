@@ -101,10 +101,12 @@ test("Verify accepts the unticked file of a hybrid torrent only when its own dat
   expect(await prioritize(client, id, 1, "normal")).toMatchObject(refused);
   expect(await contentOf(target)).toEqual(other);
 
+  success(await client.torrents({ id }).pause.post());
   await replaceFile(target, bytes);
   expect(await prioritize(client, id, 1, "normal")).toMatchObject(refused);
   success(await client.torrents({ id }).verify.post());
   success(await prioritize(client, id, 1, "normal"));
+  success(await client.torrents({ id }).resume.post());
   success(await client.torrents({ id }).peers.post({ peer: source.address }));
   await downloaded(client, id, 1);
   for (const file of source.files) {
