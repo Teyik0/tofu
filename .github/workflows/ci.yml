@@ -79,7 +79,6 @@ jobs:
       - run: bunx --bun tsc --noEmit
 
       # Integration tests spawn real servers; limit contention on Windows runners, where process
-      # startup and file I/O run about twice as slowly, so the default test budget triples there:
-      # the longest restart and move tests already need 40 to 50 seconds.
+      # startup and file I/O run about twice as slowly, so the default test budget doubles there.
       # The whole suite takes close to an hour on Windows, so two jobs each run half of its files.
-      - run: bun run test ${{ runner.os == 'Windows' && format('--parallel=2 --timeout 90000 --shard={0}', matrix.shard) || '' }}
+      - run: bun run test ${{ runner.os == 'Windows' && format('--parallel=2 --timeout 60000 --shard={0}', matrix.shard) || '' }}
