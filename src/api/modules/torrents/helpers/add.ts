@@ -92,6 +92,7 @@ function newDetail(
     seedLimitReached: null,
     seedSeconds: 0,
     seeds: 0,
+    selected: { downloaded: 0, length: parsed.length ?? 0 },
     status: "metadata",
     storageIssue: null,
     strategy: "sequential",

@@ -8,6 +8,7 @@ import type { LibraryTorrent, LiveState } from "@/api/modules/torrents/helpers/p
 import { ActionTooltip } from "@/components/action-tooltip";
 import { date, relative, statusLabels, useDateZone } from "@/components/format";
 import { Button } from "@/components/ui/button";
+import { holdsEveryFile } from "@/lib/library-sort";
 
 import { NotificationAutomation } from "./-notification-automation";
 
@@ -65,7 +66,7 @@ export function NotificationRow({
     match &&
     !unavailable &&
     match.torrent.status !== "checking" &&
-    (match.source.progress === 1 || match.torrent.progress === 1);
+    (match.source.progress === 1 || holdsEveryFile(match.torrent));
   let label = "Download episode";
   if (match) {
     label = statusLabels[match.torrent.status];

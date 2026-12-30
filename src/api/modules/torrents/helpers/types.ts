@@ -96,6 +96,7 @@ export interface TorrentSummary {
   received: number;
   seedLimitReached: "ratio" | "time" | "inactive" | null;
   seeds: number;
+  selected: { downloaded: number; length: number };
   sharedData?: boolean;
   status: TorrentStatus;
   storageIssue: TorrentStorageIssue | null;

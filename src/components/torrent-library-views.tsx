@@ -22,7 +22,7 @@ import { useState } from "react";
 import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
 import { filters, statusFilters } from "../hooks/use-torrent-library";
 import { api } from "../lib/client";
-import { librarySorts } from "../lib/library-sort";
+import { librarySorts, selectedSize } from "../lib/library-sort";
 import { ActionTooltip } from "./action-tooltip";
 import {
   bytes,
@@ -472,9 +472,11 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
                       <span className={ROW_FACT}>
                         {SEPARATOR}
                         <span className="min-w-0 truncate font-mono tabular-nums">
-                          {torrent.downloaded === null || torrent.progress === 1
-                            ? bytes(torrent.length)
-                            : `${bytes(torrent.downloaded)} of ${bytes(torrent.length)}`}
+                          {torrent.downloaded === null ||
+                          torrent.progress === 1 ||
+                          torrent.selected.length === 0
+                            ? bytes(selectedSize(torrent))
+                            : `${bytes(torrent.selected.downloaded)} of ${bytes(torrent.selected.length)}`}
                         </span>
                       </span>
                     </span>
@@ -801,7 +803,7 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
                 className="text-muted-foreground shrink-0 font-mono text-[11.5px] tabular-nums"
                 role="gridcell"
               >
-                {bytes(row.items.reduce((sum, item) => sum + item.length, 0))}
+                {bytes(row.items.reduce((sum, item) => sum + selectedSize(item), 0))}
               </GridPart>
             </div>
           );
@@ -884,7 +886,7 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
                 title={torrent.waitingToSeed ? waitingToSeedReason : undefined}
               />
               <span className="text-muted-foreground w-[76px] shrink-0 text-right font-mono text-[11.5px] whitespace-nowrap tabular-nums @max-[420px]/library:hidden">
-                {bytes(torrent.length)}
+                {bytes(selectedSize(torrent))}
               </span>
             </GridPart>
             <TorrentActions

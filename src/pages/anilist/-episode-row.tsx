@@ -17,6 +17,7 @@ import { Skeleton } from "../../components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../components/ui/tooltip";
 import type { AsyncAction as Action } from "../../hooks/use-async-action";
 import { api } from "../../lib/client";
+import { holdsEveryFile } from "../../lib/library-sort";
 import { useRefresh } from "../../lib/navigation";
 import { playSoundCue } from "../../lib/sound-cues";
 import { globalSearchOpenAtom } from "../../state/workspace";
@@ -72,7 +73,7 @@ export function EpisodeRow({
     !torrent.storageIssue &&
     torrent.status !== "error" &&
     torrent.status !== "checking" &&
-    (local?.progress === 1 || torrent.progress === 1);
+    (local?.progress === 1 || holdsEveryFile(torrent));
   const remoteMatches = remote.flatMap((item) =>
     item.sources
       .filter((source) => source.episode === episode)

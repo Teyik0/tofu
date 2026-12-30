@@ -106,7 +106,10 @@ export const Detail = memo(function DetailView({
               </span>
             </h2>
             <p className="text-muted-foreground mt-0.5 text-[12px]">
-              {bytes(torrent.length)} · {torrent.files.length} file
+              {torrent.selected.length === torrent.length
+                ? bytes(torrent.length)
+                : `${bytes(torrent.selected.length)} of ${bytes(torrent.length)} selected`}{" "}
+              · {torrent.files.length} file
               {torrent.files.length === 1 ? "" : "s"} · {destination?.name ?? "Downloads"}
             </p>
           </div>

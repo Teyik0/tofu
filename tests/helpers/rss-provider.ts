@@ -1,6 +1,6 @@
 import type { peer } from "./peer";
 
-export function rssProvider(source?: Awaited<ReturnType<typeof peer>>) {
+export function rssProvider(source?: Pick<Awaited<ReturnType<typeof peer>>, "id" | "torrentFile">) {
   const state: {
     activeRequests: number;
     body: string;

@@ -7,7 +7,7 @@ import { createLogger } from "evlog";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
-import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import { buildDetail, refreshFiles, savedProgress, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
 import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import { missingPieceLayersMessage, parseMetainfo } from "./metainfo";
@@ -308,7 +308,8 @@ export function storageInspection(
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
       const { downloaded, length } = entry.detail;
-      entry.detail.progress = downloaded === null || length === 0 ? null : downloaded / length;
+      entry.detail.progress =
+        downloaded === null || length === 0 ? null : savedProgress(entry.detail);
       if (outcome === "oversized") {
         return oversizedProblem(entry);
       }
@@ -456,7 +457,7 @@ export function storageInspection(
       file.progress = file.length ? file.downloaded / file.length : 1;
     }
     detail.downloaded = detail.files.reduce((sum, file) => sum + (file.downloaded ?? 0), 0);
-    detail.progress = detail.length ? detail.downloaded / detail.length : 0;
+    detail.progress = savedProgress(detail);
     detail.storageIssue = null;
     detail.error = null;
   }
