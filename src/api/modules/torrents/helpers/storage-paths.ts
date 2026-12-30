@@ -570,6 +570,7 @@ function ownershipIndex(state: EngineState) {
 interface LibraryEntry {
   claim: KnownClaim;
   keys: Set<string>;
+  missing: string[];
   resolved: boolean;
 }
 
@@ -600,11 +601,14 @@ function libraryIndex(
   }
 
   function insert(entry: Entry, claim: KnownClaim, resolved: Map<string, string | null>) {
-    const known: LibraryEntry = { claim, keys: new Set(), resolved: true };
+    const known: LibraryEntry = { claim, keys: new Set(), missing: [], resolved: true };
     const own = (savePath: string, keysIn: (folder: string) => string[]) => {
       const root = resolved.has(savePath) ? resolved.get(savePath) : roots.reachable(savePath);
       resolved.set(savePath, root ?? null);
       known.resolved &&= typeof root === "string";
+      if (root === savePath && !existsSync(savePath)) {
+        known.missing.push(savePath);
+      }
       const folder = root ?? savePath;
       for (const name of new Set([savePath, folder, claim.canonicalPath ?? folder])) {
         for (const key of keysIn(name)) {
@@ -632,7 +636,11 @@ function libraryIndex(
     for (const entry of state.entries.values()) {
       const claim = claimOf(entry);
       const known = indexed.get(entry);
-      if (known?.resolved && sameClaim(known.claim, claim)) {
+      if (
+        known?.resolved &&
+        sameClaim(known.claim, claim) &&
+        !known.missing.some((folder) => existsSync(folder))
+      ) {
         known.claim = claim;
       } else {
         changed.push({ claim, entry });
