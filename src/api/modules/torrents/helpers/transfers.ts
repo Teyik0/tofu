@@ -194,6 +194,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       return;
     }
     const complete = detail.pieces > 0 && detail.verifiedPieces === detail.pieces;
+    torrent.force(detail.forceStart);
     torrent.configure({
       downloadLimit: detail.downloadLimit,
       strategy: detail.strategy,

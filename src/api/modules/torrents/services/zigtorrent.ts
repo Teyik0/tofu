@@ -4,6 +4,7 @@ import { Context, Effect, Layer } from "effect";
 import { createLogger } from "evlog";
 
 import { instance } from "../../../lib/instance";
+import { activeTransfersMax } from "../helpers/native";
 
 export class ZigTorrent extends Context.Service<ZigTorrent, Engine>()("tofu/zigtorrent") {}
 
@@ -17,7 +18,7 @@ const make = Effect.acquireRelease(
           // Each network session starts its DHT with its own bootstrap and port.
           network_autostart: false,
           capacity: {
-            active_transfers_max: 32,
+            active_transfers_max: activeTransfersMax,
             // Capacities are ceilings: each connected peer uses one engine I/O thread, started on demand.
             download_peers_max: 64,
             seed_peers_max: 128,

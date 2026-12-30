@@ -216,7 +216,7 @@ export function storageInspection(
     await stop(entry);
     const client = startableClient();
     if (client) {
-      await attachTorrent(entry, client, true);
+      await attachTorrent(entry, client, { checking: true, inTurn: false });
     }
     const { torrent } = entry;
     if (!torrent) {
