@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { versionedPeer } from "../helpers/hybrid-peer";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
@@ -71,6 +72,43 @@ test("ticking a file never writes over one that Tofu did not create", async () =
   await source.connect(client);
   await downloaded(client, source.id, 1);
   expect(await contentOf(path)).toEqual(episodes[second]);
+}, 60_000);
+
+test("Verify accepts the unticked file of a hybrid torrent only when its own data matches", async () => {
+  await using source = await versionedPeer("hybrid", {
+    "a.bin": 40_000,
+    "b.bin": 10_000,
+    "c.bin": 20_000,
+  });
+  await using app = await application();
+  const { client } = await app.start();
+  const { bytes = foreign, path = "" } = source.files[1] ?? {};
+  const target = join(app.downloadPath, path);
+  const other = Buffer.alloc(bytes.length, 9);
+  success(await client.torrents.file.post({ file: source.file, paused: "true" }));
+  success(await prioritize(client, source.id, 1, "skip"));
+  await Bun.write(target, other);
+  const verify = async () => success(await client.torrents({ id: source.id }).verify.post());
+
+  await verify();
+  expect(await prioritize(client, source.id, 1, "normal")).toMatchObject({
+    error: { status: 409, value: { detail: expect.stringContaining(path) } },
+  });
+  expect(await contentOf(target)).toEqual(other);
+
+  await replaceFile(target, bytes);
+  await verify();
+  success(await prioritize(client, source.id, 1, "normal"));
+  success(await client.torrents({ id: source.id }).resume.post());
+  success(await client.torrents({ id: source.id }).peers.post({ peer: source.address }));
+  await waitFor(
+    async () => await detailOf(client, source.id),
+    ({ status }) => status === "seeding",
+  );
+  for (const file of source.files) {
+    // biome-ignore lint/performance/noAwaitInLoops: One file is compared at a time.
+    expect(await contentOf(join(app.downloadPath, file.path))).toEqual(Buffer.from(file.bytes));
+  }
 }, 60_000);
 
 test("a file that Tofu opened is ticked again without a question", async () => {

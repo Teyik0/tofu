@@ -8,11 +8,11 @@ import { basename, join, posix } from "node:path";
 import type { Alert, Engine, IpFilterRule, SdkError } from "@zigtorrent/sdk";
 import { alert_mask } from "@zigtorrent/sdk";
 import { Cause, Effect, Exit } from "effect";
-import parseTorrent, { toMagnetURI, toTorrentFile } from "parse-torrent";
+import { toMagnetURI } from "parse-torrent";
 
+import type { Metainfo } from "./metainfo";
+import { encodeMetainfo, originalPaths, parseMetainfo } from "./metainfo";
 import type { FilePriority } from "./types";
-
-type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
 
 /** Session options resolved by the torrent network service. */
 export interface OpenOptions {
@@ -55,6 +55,7 @@ export interface TorrentOptions {
   priorities?: FilePriority[];
   readOnly?: boolean;
   strategy?: "rarest" | "sequential";
+  trusted?: boolean;
   /** Hash the existing data once, publish it through `ready`, then honor `paused`. */
   verify?: boolean;
 }
@@ -113,6 +114,7 @@ export interface SessionSnapshot {
 
 const signaling = /^wss?:\/\//iu;
 const engineTrackersMax = 16;
+const seedModePiecesMax = 65_536;
 const nativeQueueBelowCapacity = {
   active_downloads: -1,
   active_limit: 28,
@@ -483,7 +485,7 @@ export class NativeClient extends EventEmitter {
     this.emit("snapshot", this.snapshot);
   }
 
-  async add(parsed: ParsedTorrent, options: TorrentOptions) {
+  async add(parsed: Metainfo, options: TorrentOptions) {
     if (this.torrents.has(parsed.infoHash)) {
       throw new Error("The torrent is already active");
     }
@@ -638,6 +640,7 @@ export class NativeTorrent extends EventEmitter {
   /** The next client tick refreshes this torrent even when the engine posts no update. */
   due = true;
   metadata = false;
+  missingPieceLayers: boolean;
   torrentFile = Buffer.alloc(0);
   name = "";
   length = 0;
@@ -678,7 +681,7 @@ export class NativeTorrent extends EventEmitter {
   private wantedDone = -1n;
   private trackersDue = true;
 
-  constructor(client: NativeClient, parsed: ParsedTorrent, options: TorrentOptions) {
+  constructor(client: NativeClient, parsed: Metainfo, options: TorrentOptions) {
     super();
     this.client = client;
     this.infoHash = parsed.infoHash;
@@ -692,16 +695,17 @@ export class NativeTorrent extends EventEmitter {
     this.signaling = parsed.announce.filter((url) => signaling.test(url));
     this.sourcePeers = parsed.peerAddresses ?? [];
     this.priorities = options.priorities?.map((priority) => priorityValues[priority]);
-    if (parsed.infoBuffer) {
+    this.missingPieceLayers = parsed.hybrid?.pieceLayers === null;
+    if (parsed.infoBuffer && !this.missingPieceLayers) {
       this.metadata = true;
-      this.torrentFile = Buffer.from(toTorrentFile(parsed));
+      this.torrentFile = encodeMetainfo(parsed);
     }
   }
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: The start call depends on metadata, completion and local file remapping.
   async start() {
     const { engine } = this.client;
-    const parsed = this.metadata ? await parseTorrent(this.torrentFile) : null;
+    const parsed = this.metadata ? await parseMetainfo(this.torrentFile) : null;
     const files = parsed?.files ?? [];
     // Multi-file content always shares one root folder, which a local rename may replace.
     const local = files.map((file) => {
@@ -712,17 +716,17 @@ export class NativeTorrent extends EventEmitter {
     // A multi-file torrent may hold a single file; only the metadata layout tells them apart.
     const folder = Boolean(parsed?.info && "files" in parsed.info);
     const root = parsed ? ((local[0] ?? name).split("/")[0] ?? name) : null;
+    const inside = parsed?.hybrid && !folder ? "" : (root ?? "");
+    const contained = folder || parsed?.hybrid !== undefined;
     const output = root
-      ? join(this.options.path, folder ? root : (local[0] ?? root))
+      ? join(this.options.path, contained ? inside : (local[0] ?? root))
       : join(tmpdir(), `tofu-metadata-${this.infoHash}`);
-    const names: string[] = (parsed?.info?.files ?? []).map((file: { path: Uint8Array[] }) =>
-      file.path.map((part) => Buffer.from(part).toString()).join("/"),
-    );
-    const mappings = folder
+    const names = parsed?.info ? originalPaths(parsed) : [];
+    const mappings = contained
       ? local.flatMap((path, index) =>
           path === files[index]?.path.split("\\").join("/") && !names[index]?.includes("\uFEFF")
             ? []
-            : [{ file_index: index, path: posix.relative(root ?? "", path) }],
+            : [{ file_index: index, path: posix.relative(inside, path) }],
         )
       : [];
     const ownMappings =
@@ -752,6 +756,9 @@ export class NativeTorrent extends EventEmitter {
               : []),
             text("info"),
             Buffer.from(parsed.infoBuffer),
+            ...(parsed.hybrid?.pieceLayers
+              ? [text("piece layers"), parsed.hybrid.pieceLayers]
+              : []),
             Buffer.from("e"),
           ]),
         )
@@ -765,10 +772,15 @@ export class NativeTorrent extends EventEmitter {
       (this.options.readOnly || (this.options.complete && !this.verifying)),
     );
     // shortcut: read-only shared data restarts as a seed, so an incomplete shared torrent fails verification; add an upload-only download path if that case appears.
+    const trusted =
+      !this.verifying &&
+      this.options.trusted === true &&
+      (parsed?.pieces?.length ?? 0) <= seedModePiecesMax;
     const started = this.seeding
       ? await engine.start_seed({
           // A full check reads every piece without writing, which keeps shared hard links intact.
           ...(this.verifying ? { check_mode: "full" as const } : {}),
+          ...(trusted ? { seed_mode: true } : {}),
           // Seeds default to TCP; a uTP-only session serves them over uTP.
           ...(this.client.transport === "utp" ? { transport: "utp" as const } : {}),
           ...(mappings.length ? { file_paths: mappings } : {}),
@@ -801,9 +813,7 @@ export class NativeTorrent extends EventEmitter {
                   const missing =
                     this.verifying &&
                     !existsSync(
-                      folder
-                        ? join(output, posix.relative(root ?? "", local[index] ?? ""))
-                        : output,
+                      contained ? join(output, posix.relative(inside, local[index] ?? "")) : output,
                     );
                   this.masked ||= missing;
                   return missing ? 0 : (this.priorities?.[index] ?? 4);
@@ -850,8 +860,9 @@ export class NativeTorrent extends EventEmitter {
     if (exported) {
       this.torrentFile = Buffer.from(exported.data);
       this.metadata = true;
+      this.missingPieceLayers = false;
     }
-    const parsed = await parseTorrent(this.torrentFile);
+    const parsed = await parseMetainfo(this.torrentFile);
     this.name = metadata.data.name;
     this.length = Number(metadata.data.length_bytes);
     this.pieceLength = Number(metadata.data.piece_length_bytes);
@@ -1317,7 +1328,7 @@ export class NativeTorrent extends EventEmitter {
       return false;
     }
     this.manualPeers.add(address);
-    if (this.handle !== null && this.admitted && !this.paused) {
+    if (this.handle !== null && (this.admitted || this.placeholder) && !this.paused) {
       this.client.command("connect peer", this.client.engine.connect_peer(this.handle, address));
     }
     return true;

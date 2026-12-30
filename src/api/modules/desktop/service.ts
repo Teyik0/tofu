@@ -1,14 +1,14 @@
 import { EventEmitter } from "node:events";
-import type { Stats } from "node:fs";
-import { stat } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Context, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import parseTorrent from "parse-torrent";
 
 import type { TorrentAddOptions } from "../torrents/helpers/entries";
+import type { ExactStats } from "../torrents/helpers/file-identity";
+import { exactStat } from "../torrents/helpers/file-identity";
+import { invalidMetainfo, parseMetainfo } from "../torrents/helpers/metainfo";
 import { TorrentClient } from "../torrents/service";
 
 export class Openings extends Context.Service<Openings, Effect.Success<typeof make>>()(
@@ -18,7 +18,7 @@ export class Openings extends Context.Service<Openings, Effect.Success<typeof ma
 interface StagedTorrent {
   opened: OpenedTorrent;
   source: string | Uint8Array;
-  sourceFile: { path: string; read: Stats } | null;
+  sourceFile: { path: string; read: ExactStats } | null;
 }
 
 /**
@@ -51,17 +51,15 @@ const make = Effect.gen(function* () {
       if (file.size > 8 * 1024 * 1024) {
         return problem(400, { detail: "The torrent file is too large" });
       }
-      const read = yield* Effect.promise(() => stat(path));
+      const read = yield* Effect.promise(() => exactStat(path));
       source = new Uint8Array(yield* Effect.promise(() => file.arrayBuffer()));
       sourceFile = { path, read };
     } else {
       return problem(400, { detail: "Only magnet links and .torrent files can be opened" });
     }
-    const parsing = yield* Effect.result(Effect.tryPromise(() => parseTorrent(source)));
+    const parsing = yield* Effect.result(Effect.tryPromise(() => parseMetainfo(source)));
     if (Result.isFailure(parsing)) {
-      return problem(400, {
-        detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
-      });
+      return invalidMetainfo(parsing.failure);
     }
     const parsed = parsing.success;
     const waiting = [...serviceStaged.values()].find(

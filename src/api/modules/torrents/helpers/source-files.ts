@@ -1,28 +1,27 @@
-import type { Stats } from "node:fs";
-import { lstatSync } from "node:fs";
-import { stat, unlink } from "node:fs/promises";
+import { unlink } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 
 import type { EngineContext } from "./entries";
+import type { ExactStats } from "./file-identity";
+import { exactLstatSync, exactStat, sameIdentity } from "./file-identity";
 
 export function sourceFiles({ state }: EngineContext) {
-  function usedByTorrent({ dev, ino }: Stats) {
+  function usedByTorrent(source: ExactStats) {
     return [...state.entries.values()].some(({ detail }) =>
       detail.files.some((file) => {
         if (extname(file.path).toLowerCase() !== ".torrent") {
           return false;
         }
-        const stored = lstatSync(resolve(detail.savePath, file.path), { throwIfNoEntry: false });
-        return stored?.dev === dev && stored.ino === ino;
+        const stored = exactLstatSync(resolve(detail.savePath, file.path));
+        return stored !== undefined && sameIdentity(stored, source);
       }),
     );
   }
 
-  async function deleteSource(path: string, read: Stats) {
-    const current = await stat(path);
-    const unchanged = (["dev", "ino", "size", "mtimeMs"] as const).every(
-      (field) => current[field] === read[field],
-    );
+  async function deleteSource(path: string, read: ExactStats) {
+    const current = await exactStat(path);
+    const unchanged =
+      sameIdentity(current, read) && current.size === read.size && current.mtimeMs === read.mtimeMs;
     if (!unchanged || usedByTorrent(current)) {
       return false;
     }

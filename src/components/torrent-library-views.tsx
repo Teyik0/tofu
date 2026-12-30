@@ -40,6 +40,7 @@ import { StatusGlyph } from "./status-glyph";
 import type { LibraryModel, LibraryRow } from "./torrent-library-grid";
 import { GridPart, LibraryGrid, SelectCell } from "./torrent-library-grid";
 import { TorrentLibraryMenuTrigger } from "./torrent-menu";
+import { TruncatedText } from "./truncated-text";
 import { Button } from "./ui/button";
 import {
   Empty,
@@ -440,10 +441,13 @@ export function TorrentLibraryList({ model }: { model: LibraryModel }) {
                 type="button"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em]">
+                  <TruncatedText
+                    className="relative block truncate text-[13.5px] font-semibold tracking-[-0.01em]"
+                    text={torrent.name}
+                  >
                     {title}
                     <span className="text-muted-foreground font-normal">{release}</span>
-                  </span>
+                  </TruncatedText>
                   <span className="text-muted-foreground mt-[3px] flex min-w-0 items-center gap-2 overflow-hidden text-[11.5px] whitespace-nowrap">
                     <span className="max-w-[45%] shrink-0 truncate font-semibold text-(--status)">
                       {torrentStatusLabel(torrent)}
@@ -861,10 +865,10 @@ export function TorrentLibraryTree({ model }: { model: LibraryModel }) {
                 tabIndex={-1}
                 type="button"
               >
-                <span className="block truncate font-medium">
+                <TruncatedText className="relative block truncate font-medium" text={torrent.name}>
                   {title}
                   <span className="text-muted-foreground font-normal">{release}</span>
-                </span>
+                </TruncatedText>
               </button>
             </GridPart>
             <GridPart className="flex shrink-0 items-center gap-1.5" role="gridcell">
@@ -924,8 +928,8 @@ function TorrentFiles({ firstLine, id }: { firstLine: number; id: string }) {
       ) : (
         <FileIcon className="text-muted-foreground size-4 shrink-0" />
       )}
-      <GridPart className="min-w-0 flex-1 truncate" role="gridcell" title={file.name}>
-        {file.name}
+      <GridPart className="min-w-0 flex-1" role="gridcell">
+        <TruncatedText className="block truncate" text={file.name} />
       </GridPart>
       <GridPart
         className="text-muted-foreground w-10 shrink-0 text-right text-[11.5px] tabular-nums"

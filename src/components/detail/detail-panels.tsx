@@ -11,6 +11,7 @@ import { sessionAtom } from "../../state/workspace";
 import { ActionTooltip } from "../action-tooltip";
 import { bytes, date, duration, percent, ratio, speed, useDateZone } from "../format";
 import { Icon } from "../icon";
+import { TruncatedText } from "../truncated-text";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -95,17 +96,15 @@ export function DetailFiles({
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span
+                  <TruncatedText
                     className={cn(
                       "block truncate text-[12.5px]/[18px] font-medium",
                       file.priority === "skip" && "text-muted-foreground line-through",
                     )}
-                    title={path ?? file.name}
-                  >
-                    {file.name}
-                  </span>
+                    text={file.name}
+                  />
                   <span className={cn(META, "flex items-center gap-2 whitespace-nowrap")}>
-                    {folder ? <span className="min-w-0 truncate">{folder}</span> : null}
+                    {folder ? <TruncatedText className="min-w-0 truncate" text={folder} /> : null}
                     {bytes(file.length)}
                     {file.progress === 1 ? null : (
                       <>

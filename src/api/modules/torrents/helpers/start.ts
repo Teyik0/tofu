@@ -3,18 +3,20 @@ import { lstatSync } from "node:fs";
 import { Effect, Result } from "effect";
 import { ElysiaStatus } from "elysia";
 import { createLogger } from "evlog";
-import parseTorrent from "parse-torrent";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
+import { exactLstatSync, fileIdentity } from "./file-identity";
+import type { Metainfo } from "./metainfo";
+import { parseMetainfo } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
-import { engineCode, filesInUseMessage, storageFailure } from "./storage";
+import { engineCode, filesInUseMessage, flushedFile, storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
   claimFiles,
@@ -28,9 +30,51 @@ import {
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
-type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
-
 const exactSourceLimit = 8 * 1024 * 1024;
+
+function currentFiles(entry: Entry) {
+  const recorded = recordedFiles(entry);
+  const files = Effect.runSync(
+    Effect.result(
+      Effect.try(() =>
+        entry.detail.files.flatMap((file): StoredFileIdentity[] => {
+          const path = storagePath(entry.detail.savePath, file.path);
+          const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+          if (path instanceof ElysiaStatus || !stored?.isFile()) {
+            return [];
+          }
+          const before = recorded.get(file.path);
+          return [
+            {
+              complete: file.progress === 1,
+              ...fileIdentity(stored),
+              mtimeMs: stored.mtimeMs,
+              path: file.path,
+              size: stored.size,
+              verified: before?.verified === true && recordedFile(before, path),
+            },
+          ];
+        }),
+      ),
+    ),
+  );
+  return new Map((Result.isSuccess(files) ? files.success : []).map((file) => [file.path, file]));
+}
+
+async function verifiedFile(
+  torrent: Torrent,
+  path: string,
+  { initial, recorded }: Partial<Record<"initial" | "recorded", StoredFileIdentity>>,
+) {
+  const unchanged =
+    torrent.received > 0
+      ? !recorded?.complete || recordedFile(recorded, path)
+      : recordedFile(initial, path);
+  if (!unchanged || torrent.options.trusted) {
+    return unchanged && initial?.verified === true;
+  }
+  return await flushedFile(path);
+}
 
 /** Reads exact-source metadata from an external HTTP host, bounded and checked against the hash. */
 const fetchExactSource = Effect.fn("TorrentStart.fetchExactSource")(function* (
@@ -69,7 +113,7 @@ const fetchExactSource = Effect.fn("TorrentStart.fetchExactSource")(function* (
         await reader?.cancel();
       }),
   );
-  const metadata = yield* Effect.tryPromise(() => parseTorrent(Buffer.concat(chunks)));
+  const metadata = yield* Effect.tryPromise(() => parseMetainfo(Buffer.concat(chunks)));
   if (metadata.infoHash !== infoHash) {
     return yield* Effect.fail(new Error("The exact-source metadata has a different info hash"));
   }
@@ -144,7 +188,7 @@ export function torrentStart(
   }
 
   /** Completes magnet metadata from up to three exact-source hints, in their advertised order. */
-  async function exactSourceMetadata(parsed: ParsedTorrent) {
+  async function exactSourceMetadata(parsed: Metainfo) {
     const connection = state.transport;
     if (parsed.infoBuffer || !parsed.xs || !connection) {
       return parsed;
@@ -321,7 +365,11 @@ export function torrentStart(
   }
 
   /** Records completed file identities within the torrent's operation queue. */
-  async function recordFileIdentities(entry: Entry) {
+  async function recordFileIdentities(
+    entry: Entry,
+    torrent: Torrent,
+    initial: Map<string, StoredFileIdentity>,
+  ) {
     const { detail } = entry;
     const identities = new Map(entry.storageFiles.map((file) => [file.path, file]));
     for (const file of detail.files) {
@@ -335,20 +383,28 @@ export function torrentStart(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (stored) {
+        const verified = await verifiedFile(torrent, path, {
+          initial: initial.get(file.path),
+          recorded: identities.get(file.path),
+        });
         identities.set(file.path, {
           complete: true,
-          dev: stored.dev,
-          ino: stored.ino,
+          ...fileIdentity(stored),
           mtimeMs: stored.mtimeMs,
           path: file.path,
           size: stored.size,
+          ...(verified ? { verified } : {}),
         });
       }
     }
     entry.storageFiles = [...identities.values()];
   }
 
-  function completeTorrent(entry: Entry) {
+  function completeTorrent(
+    entry: Entry,
+    torrent: Torrent,
+    initial: Map<string, StoredFileIdentity>,
+  ) {
     const { detail } = entry;
     detail.completedAt ??= Date.now();
     buildDetail(entry);
@@ -364,7 +420,7 @@ export function torrentStart(
         Effect.result(
           Effect.tryPromise({
             catch: (error) => error,
-            try: () => serial(entry, () => recordFileIdentities(entry)),
+            try: () => serial(entry, () => recordFileIdentities(entry, torrent, initial)),
           }),
         ),
       );
@@ -387,7 +443,7 @@ export function torrentStart(
     entry: Entry,
     torrent: Torrent,
     checking: boolean,
-    expected: Map<string, number>,
+    before: { expected: Map<string, number>; files: Map<string, StoredFileIdentity> },
   ) {
     const { detail } = entry;
     torrent.on("close", () => {
@@ -426,8 +482,8 @@ export function torrentStart(
       queueTelemetry();
     });
     torrent.on("error", (error) => failTorrent(entry, torrent, error));
-    torrent.on("ready", () => readyTorrent(entry, torrent, checking, expected));
-    torrent.on("done", () => completeTorrent(entry));
+    torrent.on("ready", () => readyTorrent(entry, torrent, checking, before.expected));
+    torrent.on("done", () => completeTorrent(entry, torrent, before.files));
     entry.unwatch = watchTrackers(torrent, detail.trackers);
   }
 
@@ -448,9 +504,9 @@ export function torrentStart(
       entry.readOnly = true;
     }
     const parsed = await exactSourceMetadata(
-      await parseTorrent(entry.metadata ? Buffer.from(entry.metadata, "base64") : entry.source),
+      await parseMetainfo(entry.metadata ? Buffer.from(entry.metadata, "base64") : entry.source),
     );
-    parsed.peerAddresses = (await parseTorrent(entry.source)).peerAddresses;
+    parsed.peerAddresses = (await parseMetainfo(entry.source)).peerAddresses;
     parsed.announce = entry.detail.trackers.map((tracker) => tracker.url);
     // The expected bytes are read before the native client can report progress.
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
@@ -459,16 +515,22 @@ export function torrentStart(
     const unticked =
       entry.detail.files.some((file) => file.priority === "skip") &&
       (await ownPartsPath(entry, realFolder(entry))) !== null;
+    const files = currentFiles(entry);
+    const complete =
+      entry.detail.files.length > 0 &&
+      entry.detail.files.every((file) => file.progress === 1) &&
+      !unticked;
+    const trusted =
+      complete &&
+      !checking &&
+      entry.detail.files.every((file) => files.get(file.path)?.verified === true);
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
           catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
           try: () =>
             client.add(parsed, {
-              complete:
-                entry.detail.files.length > 0 &&
-                entry.detail.files.every((file) => file.progress === 1) &&
-                !unticked,
+              complete,
               filePaths: entry.filePaths,
               oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
@@ -476,6 +538,7 @@ export function torrentStart(
               priorities: entry.detail.files.map((file) => file.priority),
               readOnly: entry.readOnly === true,
               strategy: entry.detail.strategy,
+              trusted,
               verify: checking,
             }),
         }),
@@ -496,7 +559,7 @@ export function torrentStart(
     const torrent = added.success;
     entry.torrent = torrent;
     applyRuntimeOptions(entry);
-    watchTorrent(entry, torrent, checking, expected);
+    watchTorrent(entry, torrent, checking, { expected, files });
   }
 
   return { attachTorrent, startableClient };

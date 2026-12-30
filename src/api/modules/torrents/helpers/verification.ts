@@ -12,6 +12,7 @@ import { logOperation } from "../../../lib/logger.plugin";
 import type { DetachJournal } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, entryStatus } from "./entries";
+import { exactStats, fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import type { Unsettled } from "./interrupted-files";
 import {
   deleteProvenFile,
@@ -280,8 +281,14 @@ export function torrentVerification(
     }
     const file = { path: join(root, path) };
     const current = await observedFile(file.path);
-    const { ino, mtimeMs, size } = { ...observed.success, ...expected };
-    const kept = current?.ino === ino && current.mtimeMs === mtimeMs && current.size === size;
+    const { mtimeMs, size } = { ...observed.success, ...expected };
+    const recorded =
+      expected.ino === undefined ? observed.success : { ...expected, ino: expected.ino };
+    const kept =
+      current !== null &&
+      sameNumber(current, recorded) &&
+      current.mtimeMs === mtimeMs &&
+      current.size === size;
     return { kept: kept ? { ...file, observed: current } : null, missing: current === null };
   }
 
@@ -461,13 +468,14 @@ export function torrentVerification(
     using descriptor = new DisposableStack();
     const copy = yield* Effect.try(() => openSync(targetPath, "wx"));
     descriptor.defer(() => closeSync(copy));
-    const copiedIdentity = yield* Effect.try(() => fstatSync(copy));
+    const copiedIdentity = yield* Effect.try(() =>
+      exactStats(fstatSync(copy), () => fstatSync(copy, { bigint: true })),
+    );
     journal.files.push({
-      copy: { dev: copiedIdentity.dev, ino: copiedIdentity.ino },
+      copy: fileIdentity(copiedIdentity),
       path: target.path,
       source: {
-        dev: stored.dev,
-        ino: stored.ino,
+        ...fileIdentity(stored),
         mtimeMs: stored.mtimeMs,
         size: stored.size,
       },
@@ -480,11 +488,7 @@ export function torrentVerification(
     yield* Effect.tryPromise(() => chmod(targetPath, 0o600));
     yield* Effect.tryPromise(() => syncPath(targetPath, "r+"));
     const copied = yield* inspectReuseFile(target.root, target.path);
-    if (
-      copied.dev !== copiedIdentity.dev ||
-      copied.ino !== copiedIdentity.ino ||
-      copied.size !== stored.size
-    ) {
+    if (!sameIdentity(copied, copiedIdentity) || copied.size !== stored.size) {
       return problem(409, {
         detail: "Private storage changed while copying; shared data was preserved",
       });

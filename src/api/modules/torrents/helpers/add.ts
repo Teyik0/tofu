@@ -5,12 +5,15 @@ import { isAbsolute, join } from "node:path";
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import parseTorrent, { toMagnetURI } from "parse-torrent";
+import { toMagnetURI } from "parse-torrent";
 
 import { operationReceipts } from "../../../../db/schema";
 import type { Destination } from "../../destinations/model";
 import type { EngineContext, Entry, TorrentAddOptions } from "./entries";
 import { canonicalPath, trackerStats, trackerUrls } from "./entries";
+import { exactStats, fileIdentity, sameIdentity } from "./file-identity";
+import type { Metainfo } from "./metainfo";
+import { invalidMetainfo, parseMetainfo } from "./metainfo";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
@@ -22,8 +25,6 @@ import { storageRoot } from "./storage";
 import type { StoragePaths, StorageReservations } from "./storage-paths";
 import { missingPath, storagePath } from "./storage-paths";
 import type { TorrentDetail } from "./types";
-
-type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
 
 interface AddTarget {
   destination: Destination;
@@ -37,7 +38,7 @@ const torrentUrl = /^https?:\/\//u;
 
 /** The initial record of a torrent that has not started yet. */
 function newDetail(
-  parsed: ParsedTorrent,
+  parsed: Metainfo,
   { destination, finalPath, savePath }: AddTarget,
   queuePosition: number,
 ): TorrentDetail {
@@ -192,7 +193,12 @@ export function torrentAdd(
   ) {
     // A missing file is admitted; other inspection failures make the path unusable.
     const observed = Effect.runSync(
-      Effect.result(Effect.try({ catch: (cause) => cause, try: () => lstatSync(path) })),
+      Effect.result(
+        Effect.try({
+          catch: (cause) => cause,
+          try: () => exactStats(lstatSync(path), () => lstatSync(path, { bigint: true })),
+        }),
+      ),
     );
     if (Result.isFailure(observed)) {
       if (!missingPath(observed.failure)) {
@@ -209,8 +215,7 @@ export function torrentAdd(
     if (options.claimExisting && existing.isFile() && existing.size === file.length) {
       entry.storageFiles.push({
         complete: false,
-        dev: existing.dev,
-        ino: existing.ino,
+        ...fileIdentity(existing),
         mtimeMs: existing.mtimeMs,
         path: canonicalPath(file.path),
         size: existing.size,
@@ -220,8 +225,7 @@ export function torrentAdd(
     const owned = retained?.files.find((item) => item.path === canonicalPath(file.path));
     if (
       owned &&
-      existing.dev === owned.dev &&
-      existing.ino === owned.ino &&
+      sameIdentity(existing, owned) &&
       existing.size === owned.size &&
       existing.mtimeMs === owned.mtimeMs
     ) {
@@ -262,7 +266,7 @@ export function torrentAdd(
   /** Checks every torrent file path for safety, shared ownership and existing data. */
   function admitFiles(
     entry: Entry,
-    parsed: ParsedTorrent,
+    parsed: Metainfo,
     savePath: string,
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,
@@ -285,7 +289,7 @@ export function torrentAdd(
 
   async function admitTarget(
     entry: Entry,
-    parsed: ParsedTorrent,
+    parsed: Metainfo,
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,
   ) {
@@ -315,14 +319,12 @@ export function torrentAdd(
       Effect.result(
         Effect.tryPromise({
           catch: (cause) => cause,
-          try: () => parseTorrent(source),
+          try: () => parseMetainfo(source),
         }),
       ),
     );
     if (Result.isFailure(decoded)) {
-      return problem(400, {
-        detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
-      });
+      return invalidMetainfo(decoded.failure);
     }
     if (options.claimExisting && !decoded.success.info) {
       return problem(400, { detail: "Existing files require complete torrent metadata" });
@@ -416,7 +418,7 @@ export function torrentAdd(
 
   /** The new entry, owning retained or claimed files of the same folder. */
   function newEntry(
-    decoded: { parsed: ParsedTorrent; source: string | Uint8Array },
+    decoded: { parsed: Metainfo; source: string | Uint8Array },
     target: AddTarget,
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,

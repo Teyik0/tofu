@@ -4,11 +4,13 @@ import { join } from "node:path";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
-import parseTorrent from "parse-torrent";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import type { ExactStats } from "./file-identity";
+import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import { missingPieceLayersMessage, parseMetainfo } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
@@ -24,6 +26,7 @@ import {
   claimFiles,
   enginePartsFiles,
   foreignFile,
+  recordedFile,
   storagePath,
   storedFile,
 } from "./storage-paths";
@@ -82,17 +85,17 @@ function verificationOutcome(
 }
 
 async function matchesPiece({ detail, metadata, verifying }: Entry, { index }: FileStats) {
-  const { pieceLength, pieces } = await parseTorrent(Buffer.from(metadata ?? "", "base64"));
-  let length = 0;
+  const parsed = await parseMetainfo(Buffer.from(metadata ?? "", "base64"));
+  const { lastPieceLength = 0, pieceLength, pieces } = parsed;
   const files = detail.files.map((file) => {
-    const start = length;
-    length += file.length;
-    return { end: length, path: join(detail.savePath, file.path), start };
+    const start = parsed.files?.[file.index]?.offset ?? 0;
+    return { end: start + file.length, path: join(detail.savePath, file.path), start };
   });
   const own = files[index];
   if (!(own && pieceLength && pieces)) {
     return false;
   }
+  const length = (pieces.length - 1) * pieceLength + lastPieceLength;
   for (let piece = Math.floor(own.start / pieceLength); piece * pieceLength < own.end; piece += 1) {
     if (verifying?.signal.aborted) {
       return false;
@@ -100,13 +103,18 @@ async function matchesPiece({ detail, metadata, verifying }: Entry, { index }: F
     const from = piece * pieceLength;
     const to = Math.min(from + pieceLength, length);
     const hash = new Bun.CryptoHasher("sha1");
-    for (const file of files) {
-      if (file.start < to && file.end > from && existsSync(file.path)) {
-        const range = Bun.file(file.path).slice(Math.max(from - file.start, 0), to - file.start);
+    let hashed = from;
+    for (const { end, path, start } of files.filter((file) => file.start < to && file.end > from)) {
+      const [first, last] = [Math.max(from, start), Math.min(to, end)];
+      hash.update(new Uint8Array(first - hashed));
+      if (existsSync(path)) {
+        const range = Bun.file(path).slice(first - start, last - start);
         // biome-ignore lint/performance/noAwaitInLoops: The bytes of a piece are hashed in order.
         hash.update(await range.bytes());
       }
+      hashed = last;
     }
+    hash.update(new Uint8Array(to - hashed));
     if (hash.digest("hex") === pieces[piece]) {
       return true;
     }
@@ -123,6 +131,22 @@ async function onlyInPartsFile(
   }
   const paths = files.map((file) => file.path);
   return (await enginePartsFiles(savePath, id, paths)).length > 0;
+}
+
+function observedIdentity(
+  file: TorrentDetail["files"][number],
+  stored: ExactStats,
+  { before, path }: { before: StoredFileIdentity | undefined; path: string },
+): StoredFileIdentity {
+  const verified = before?.verified === true && recordedFile(before, path);
+  return {
+    complete: file.progress === 1,
+    ...fileIdentity(stored),
+    mtimeMs: stored.mtimeMs,
+    path: file.path,
+    size: stored.size,
+    ...(verified ? { verified } : {}),
+  };
 }
 
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
@@ -161,14 +185,7 @@ export function storageInspection(
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
-      observed.push({
-        complete: file.progress === 1,
-        dev: stored.dev,
-        ino: stored.ino,
-        mtimeMs: stored.mtimeMs,
-        path: file.path,
-        size: stored.size,
-      });
+      observed.push(observedIdentity(file, stored, { before, path }));
     }
     await recordFileIssues(entry, { missing, modified, observed });
   }
@@ -207,10 +224,7 @@ export function storageInspection(
       catch: (cause) => cause,
       try: () => storageRoot(entry.detail.savePath, entry.storageRoot),
     });
-    if (
-      previousRoot &&
-      (previousRoot.dev !== entry.storageRoot.dev || previousRoot.ino !== entry.storageRoot.ino)
-    ) {
+    if (previousRoot && !sameIdentity(previousRoot, entry.storageRoot)) {
       logOperation("info", {
         component: "storage",
         context: {
@@ -372,6 +386,10 @@ export function storageInspection(
     if (!torrent) {
       return problem(409, { detail: entry.detail.error ?? "Unable to verify" });
     }
+    if (torrent.missingPieceLayers) {
+      await stop(entry);
+      return problem(409, { detail: missingPieceLayersMessage });
+    }
     // A native verification failure stops the torrent and records its error before propagating.
     const verified = await Effect.runPromise(
       awaitVerification(entry, torrent).pipe(
@@ -410,7 +428,7 @@ export function storageInspection(
       if (
         !(before && stored?.isFile()) ||
         stored.dev !== root.dev ||
-        stored.ino !== before.ino ||
+        !sameNumber(stored, before) ||
         stored.size !== before.size ||
         stored.mtimeMs !== before.mtimeMs ||
         (file.downloaded === null && !before.complete)
@@ -439,7 +457,7 @@ export function storageInspection(
     if (
       !previous ||
       previous.dev === root.dev ||
-      previous.ino !== root.ino ||
+      !sameNumber(previous, root) ||
       !previous.canonicalPath ||
       previous.canonicalPath !== root.canonicalPath ||
       !entry.metadata ||
@@ -484,10 +502,7 @@ export function storageInspection(
     if (recovered || detail.storageIssue) {
       return;
     }
-    if (
-      entry.storageRoot &&
-      (entry.storageRoot.dev !== root.dev || entry.storageRoot.ino !== root.ino)
-    ) {
+    if (entry.storageRoot && !sameIdentity(entry.storageRoot, root)) {
       yield* Effect.tryPromise({
         catch: (cause) => cause,
         try: () => storageRoot(detail.savePath, entry.storageRoot),
@@ -524,8 +539,15 @@ export function storageInspection(
       recordOpened(entry);
     }
     // Filesystem failures while inspecting this torrent's storage become its storage issue.
+    const { storageFiles, storageRoot: recordedRoot } = entry;
     const inspected = await Effect.runPromise(Effect.result(inspectRoot(entry, detail)));
     if (Result.isSuccess(inspected)) {
+      if (
+        entry.storageRoot?.exactIno !== recordedRoot?.exactIno ||
+        entry.storageFiles.some(({ exactIno }, index) => exactIno !== storageFiles[index]?.exactIno)
+      ) {
+        state.dirtyEntries.add(entry);
+      }
       return inspected.success;
     }
     const { failure } = inspected;

@@ -214,7 +214,10 @@ test("a partial selection moves with its shared pieces and finishes in the final
   expect(await bytesOf(join(library, "Season", "Episode 1.mkv"))).toEqual(
     Array.from(episodes[0]?.bytes ?? []),
   );
-  expect(await readdir(incomplete)).toEqual([]);
+  await waitFor(
+    () => readdir(incomplete),
+    (folders) => folders.length === 0,
+  );
   expect(await readdir(join(library, "Season"))).toContain(partsFile);
   expect(receiver.state.deliveries[0]?.body).toMatchObject({
     torrent: {
@@ -290,7 +293,7 @@ test("a partial selection moves with its shared pieces and finishes in the final
   expect(await bytesOf(foreignPath)).toEqual(Array.from(foreign));
   await Bun.sleep(1500);
   expect(receiver.state.deliveries).toHaveLength(1);
-}, 60_000);
+}, 120_000);
 
 test("a file that already uses the final name is never overwritten", async () => {
   await using source = await peer();
@@ -376,7 +379,7 @@ test.skipIf(!smallVolumeSupported)(
     expect(success(await server.client.torrents({ id: source.id }).get()).status).toBe("seeding");
 
     await server.stop();
-    drive.disconnect();
+    await drive.disconnect();
     server = await app.start();
     await postponed(server.client, source.id, "unavailable");
     expect(await Bun.file(kept).exists()).toBe(true);

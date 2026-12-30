@@ -9,6 +9,7 @@ import type {
   OpenOptions as TorrentNetworkOptions,
 } from "./native";
 import type { TorrentTransport } from "./network";
+import type { TorrentNetworkConfig } from "./network-model";
 import type { Settings } from "./settings-model";
 import { peers } from "./stats";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
@@ -81,6 +82,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
 
 export interface EngineOpenOptions {
   dataDir: string;
+  defaultNetwork: Partial<TorrentNetworkConfig>;
   downloadPath: string;
   mode: "desktop" | "server";
   network: TorrentNetworkOptions;
@@ -244,6 +246,7 @@ function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
 export function summarizeTorrent(entry: Entry): TorrentDetail {
   const { torrent, detail } = entry;
   detail.awaitingVerification = entry.awaitingVerification === true;
+  detail.missingPieceLayers = torrent?.missingPieceLayers === true;
   detail.sharedData = entry.readOnly === true;
   detail.status = entryStatus(entry);
   detail.downloadSpeed = torrent?.downloadSpeed ?? 0;
@@ -251,7 +254,7 @@ export function summarizeTorrent(entry: Entry): TorrentDetail {
   detail.peers = torrent?.numPeers ?? 0;
   if (torrent?.ready) {
     summarizeTransfer(detail, torrent);
-  } else if (torrent && detail.status === "checking") {
+  } else if (torrent && !detail.missingPieceLayers && detail.status === "checking") {
     // While the engine hashes existing data, its progress counts the bytes verified so far.
     detail.progress = torrent.progress;
   }
