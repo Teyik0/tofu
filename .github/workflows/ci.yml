@@ -33,11 +33,55 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile && bun run setup && bun run codegen
         working-directory: fix
-      - name: Paused players with 16 MiB on disk
+      - name: What each paused player receives
         run: |
-          for name in next:762ada9c fix:3f321bba old-0.6.4:f5a08ee6 new-0.6.4:e303f4d3; do
+          for name in next:762ada9c fix:3f321bba; do
             tree=${name%%:*}
             git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
-            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/limits.ts proof/)
-            (cd $tree-tree && timeout 600 bun proof/limits.ts "$tree") || echo "FAILED limits $tree"
+            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/players.ts proof/)
+            for turn in 1 2; do (cd $tree-tree && timeout 500 bun proof/players.ts "$tree $turn") || echo "FAILED players $tree"; done
           done
+  speed:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 80
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: tools
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3f321bbac5f7009fc81d978c8fc4a3e756c91826
+          path: fix
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: fix/native/tailscale/go.mod
+          cache-dependency-path: fix/native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.5.0
+      - run: bun install --frozen-lockfile && bun run setup && bun run codegen
+        working-directory: fix
+      - name: Download speed while a player reads
+        run: |
+          for name in next:762ada9c fix:3f321bba nofence:3f321bba noreserve:3f321bba; do
+            tree=${name%%:*}
+            git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
+            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/speed.ts proof/)
+          done
+          sed -i '/torrent.flush(signal, release)/d' nofence-tree/src/api/modules/torrents/helpers/file-reads.ts
+          sed -i 's/if (this.handle === null || this.seeding) {/if (this.handle !== undefined) {/' noreserve-tree/src/api/modules/torrents/helpers/native.ts
+          git -C nofence-tree diff | cat
+          git -C noreserve-tree diff | cat
+          sudo tc qdisc add dev lo root netem delay 25ms limit 100000
+          for turn in 1 2; do for tree in next fix nofence noreserve; do
+            (cd $tree-tree && timeout 300 bun proof/speed.ts "$tree $turn" "50 ms round trip") || echo "FAILED speed $tree"
+          done; done
+          sudo tc qdisc del dev lo root
