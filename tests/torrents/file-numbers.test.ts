@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
-import type { StorageIdentity } from "../../src/api/modules/torrents/helpers/storage";
+import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { openDatabase } from "../helpers/database";
@@ -16,14 +16,27 @@ const windows = process.platform === "win32";
 const digits = /^\d+$/u;
 const strangerText = "Another file of the user";
 
-async function addPaused({ client }: Server, source: Peer, downloadPath: string) {
+function storedEntry(directory: string, id: string) {
+  using database = openDatabase(directory);
+  const row = database
+    .query<{ value: string }, [string]>("SELECT value FROM torrents WHERE id = ?")
+    .get(id);
+  return JSON.parse(row?.value ?? "{}") as Pick<StoredEntry, "storageClaimed" | "storageRoot">;
+}
+
+async function addStarted({ client }: Server, source: Peer, directory: string, folder: string) {
   success(
     await client.torrents.file.post({
-      downloadPath,
+      downloadPath: folder,
       file: new File([new Uint8Array(source.torrentFile)], "source.torrent"),
-      paused: "true",
+      paused: "false",
     }),
   );
+  await waitFor(
+    () => storedEntry(directory, source.id),
+    ({ storageClaimed }) => storageClaimed === true,
+  );
+  success(await client.torrents({ id: source.id }).pause.post());
 }
 
 async function settled({ client }: Server, id: string) {
@@ -41,19 +54,11 @@ async function download(server: Server, { id, magnet }: Peer) {
   return await settled(server, id);
 }
 
-function storedRoot(directory: string, id: string) {
-  using database = openDatabase(directory);
-  const row = database
-    .query<{ value: string }, [string]>("SELECT value FROM torrents WHERE id = ?")
-    .get(id);
-  return JSON.parse(row?.value ?? "{}").storageRoot as StorageIdentity;
-}
-
 test("a folder is refused when only its exact number differs from the recorded one", async () => {
   await using source = await peer();
   await using app = await application();
   let server = await app.start();
-  await addPaused(server, source, app.downloadPath);
+  await addStarted(server, source, app.directory, app.downloadPath);
   await server.stop();
   {
     using database = openDatabase(app.directory);
@@ -78,7 +83,7 @@ test.skipIf(!windows)(
     await using app = await application();
     const { recorded, stranger } = await twinFolders(app.directory);
     let server = await app.start();
-    await addPaused(server, source, recorded);
+    await addStarted(server, source, app.directory, recorded);
     await server.stop();
     await Bun.write(join(stranger, source.filename), strangerText);
     await swapFolders(recorded, stranger);
@@ -97,7 +102,7 @@ test.skipIf(!windows)(
     await using app = await application();
     const { recorded, stranger } = await twinFolders(app.directory);
     let server = await app.start();
-    await addPaused(server, source, recorded);
+    await addStarted(server, source, app.directory, recorded);
     await server.stop();
     await Bun.write(join(stranger, source.filename), strangerText);
     await swapFolders(recorded, stranger);
@@ -116,13 +121,13 @@ test.skipIf(!windows)(
     await using app = await application();
     const { recorded } = await twinFolders(app.directory);
     let server = await app.start();
-    await addPaused(server, source, recorded);
+    await addStarted(server, source, app.directory, recorded);
     expect((await download(server, source)).status).toBe("seeding");
     success(await server.client.torrents({ id: source.id }).pause.post());
     await server.stop();
-    const saved = storedRoot(app.directory, source.id);
-    expect(saved.exactIno).toMatch(digits);
-    expect(Number(saved.exactIno)).toBe(saved.ino);
+    const saved = storedEntry(app.directory, source.id).storageRoot;
+    expect(saved?.exactIno).toMatch(digits);
+    expect(Number(saved?.exactIno)).toBe(saved?.ino ?? 0);
     {
       using database = openDatabase(app.directory);
       database
@@ -134,10 +139,10 @@ test.skipIf(!windows)(
     }
     server = await app.start();
     const rewritten = await waitFor(
-      () => storedRoot(app.directory, source.id),
-      ({ exactIno }) => exactIno !== undefined,
+      () => storedEntry(app.directory, source.id).storageRoot,
+      (root) => root?.exactIno !== undefined,
     );
-    expect(rewritten).toEqual(saved);
+    expect(rewritten).toEqual(saved ?? null);
     success(await server.client.torrents({ id: source.id }).resume.post());
     expect(await settled(server, source.id)).toMatchObject({
       error: null,
