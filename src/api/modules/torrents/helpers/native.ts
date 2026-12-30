@@ -11,7 +11,7 @@ import { Cause, Effect, Exit } from "effect";
 import { toMagnetURI } from "parse-torrent";
 
 import type { Metainfo } from "./metainfo";
-import { encodeMetainfo, originalPaths, parseMetainfo } from "./metainfo";
+import { encodeMetainfo, hasRepeatedPadding, originalPaths, parseMetainfo } from "./metainfo";
 import type { FilePriority } from "./types";
 
 /** Session options resolved by the torrent network service. */
@@ -713,6 +713,7 @@ export class NativeTorrent extends EventEmitter {
   due = true;
   metadata = false;
   missingPieceLayers: boolean;
+  repeatedPadding = false;
   torrentFile = Buffer.alloc(0);
   name = "";
   length = 0;
@@ -967,6 +968,7 @@ export class NativeTorrent extends EventEmitter {
       this.missingPieceLayers = false;
     }
     const parsed = await parseMetainfo(this.torrentFile);
+    this.repeatedPadding = !this.seeding && hasRepeatedPadding(parsed);
     this.name = metadata.data.name;
     this.length = Number(metadata.data.length_bytes);
     this.pieceLength = Number(metadata.data.piece_length_bytes);

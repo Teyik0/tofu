@@ -9,7 +9,7 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
 import { exactLstatSync, fileIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
-import { hasPadding, parseMetainfo } from "./metainfo";
+import { hasPadding, parseMetainfo, repeatedPaddingMessage } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
@@ -247,7 +247,7 @@ export function torrentStart(
       save(entry);
       return;
     }
-    const collision = checked.success;
+    const collision = torrent.repeatedPadding ? repeatedPaddingMessage : checked.success;
     // Reserve the metadata paths before another torrent becomes ready.
     const savedFiles = new Map(detail.files.map((file) => [canonicalPath(file.path), file]));
     detail.files = torrent.files.map((file, index) => ({

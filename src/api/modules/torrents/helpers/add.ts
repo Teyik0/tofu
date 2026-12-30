@@ -13,7 +13,13 @@ import type { AdoptedTorrent, EngineContext, Entry, TorrentAddOptions } from "./
 import { canonicalPath, trackerStats, trackerUrls } from "./entries";
 import { exactLstatSync, exactStats, fileIdentity, sameIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
-import { hasPadding, invalidMetainfo, parseMetainfo } from "./metainfo";
+import {
+  hasPadding,
+  hasRepeatedPadding,
+  invalidMetainfo,
+  parseMetainfo,
+  repeatedPaddingMessage,
+} from "./metainfo";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
@@ -316,6 +322,20 @@ export function torrentAdd(
     return refused;
   }
 
+  async function decodeMetainfo(source: string | Uint8Array) {
+    const decoded = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: () => parseMetainfo(source),
+        }),
+      ),
+    );
+    return Result.isFailure(decoded)
+      ? invalidMetainfo(decoded.failure)
+      : { parsed: decoded.success, source };
+  }
+
   /** Resolves a torrent URL and decodes the torrent, rejecting invalid input. */
   async function decodeTorrent(input: string | Uint8Array, options: TorrentAddOptions) {
     let source = input;
@@ -326,21 +346,17 @@ export function torrentAdd(
       }
       source = downloaded;
     }
-    const decoded = await Effect.runPromise(
-      Effect.result(
-        Effect.tryPromise({
-          catch: (cause) => cause,
-          try: () => parseMetainfo(source),
-        }),
-      ),
-    );
-    if (Result.isFailure(decoded)) {
-      return invalidMetainfo(decoded.failure);
+    const decoded = await decodeMetainfo(source);
+    if (decoded instanceof ElysiaStatus) {
+      return decoded;
     }
-    if (options.claimExisting && !decoded.success.info) {
+    if (hasRepeatedPadding(decoded.parsed)) {
+      return problem(422, { detail: repeatedPaddingMessage });
+    }
+    if (options.claimExisting && !decoded.parsed.info) {
       return problem(400, { detail: "Existing files require complete torrent metadata" });
     }
-    return { parsed: decoded.success, source };
+    return decoded;
   }
 
   async function incompleteFolder(
@@ -636,7 +652,7 @@ export function torrentAdd(
 
   async function adopt(input: AdoptedTorrent) {
     const options = { claimExisting: true, downloadPath: input.downloadPath, paused: true };
-    const decoded = await decodeTorrent(input.metadata, options);
+    const decoded = await decodeMetainfo(input.metadata);
     if (decoded instanceof ElysiaStatus) {
       return decoded;
     }
