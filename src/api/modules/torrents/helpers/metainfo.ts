@@ -3,10 +3,12 @@ import { createHash } from "node:crypto";
 import { problem } from "elysia";
 import parseTorrent, { toTorrentFile } from "parse-torrent";
 
+import { dictionaryBytes, dictionaryValue, valueEnd } from "../../../lib/bencode";
+
 type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
 
 export interface Metainfo extends ParsedTorrent {
-  hybrid?: { pieceLayers: Uint8Array | null };
+  hybrid?: { pieceLayers: Uint8Array | null; positions: number[] };
 }
 
 export const missingPieceLayersMessage =
@@ -19,85 +21,6 @@ class V2OnlyError extends Error {}
 
 const v2Topic = /[?&]xt=urn:btmh:/iu;
 const v1Topic = /[?&]xt=urn:btih:/iu;
-const [zero, colon, dictionary, end, integer, list] = [0x30, 0x3a, 0x64, 0x65, 0x69, 0x6c];
-const lengthDigitsMax = 10;
-const integerLengthMax = 32;
-const nestingMax = 256;
-
-function malformed(position: number) {
-  return new Error(`Malformed torrent metadata at byte ${position}`);
-}
-
-function stringBounds(bytes: Uint8Array, start: number) {
-  let position = start;
-  let length = 0;
-  while (position < start + lengthDigitsMax) {
-    const digit = (bytes[position] ?? colon) - zero;
-    if (digit < 0 || digit > 9) {
-      break;
-    }
-    length = length * 10 + digit;
-    position += 1;
-  }
-  const from = position + 1;
-  if (position === start || bytes[position] !== colon || from + length > bytes.length) {
-    throw malformed(start);
-  }
-  return { from, to: from + length };
-}
-
-function integerEnd(bytes: Uint8Array, start: number) {
-  const length = bytes.subarray(start, start + integerLengthMax).indexOf(end);
-  if (length === -1) {
-    throw malformed(start);
-  }
-  return start + length + 1;
-}
-
-function valueEnd(bytes: Uint8Array, start: number) {
-  let position = start;
-  let depth = 0;
-  do {
-    const type = bytes[position];
-    if (type === dictionary || type === list) {
-      depth += 1;
-      position += 1;
-      if (depth > nestingMax) {
-        throw malformed(position);
-      }
-    } else if (type === end && depth > 0) {
-      depth -= 1;
-      position += 1;
-    } else if (type === integer) {
-      position = integerEnd(bytes, position);
-    } else {
-      position = stringBounds(bytes, position).to;
-    }
-  } while (depth > 0);
-  return position;
-}
-
-function dictionaryValue(bytes: Uint8Array, name: string) {
-  if (bytes[0] !== dictionary) {
-    throw malformed(0);
-  }
-  let position = 1;
-  while (bytes[position] !== end) {
-    const key = stringBounds(bytes, position);
-    const to = valueEnd(bytes, key.to);
-    if (Buffer.from(bytes.subarray(key.from, key.to)).toString("latin1") === name) {
-      return { from: key.to, to };
-    }
-    position = to;
-  }
-  return null;
-}
-
-function dictionaryBytes(bytes: Uint8Array, name: string) {
-  const bounds = dictionaryValue(bytes, name);
-  return bounds && bytes.slice(bounds.from, bounds.to);
-}
-
 function digest(algorithm: "sha1" | "sha256", bytes: Uint8Array) {
   return createHash(algorithm).update(bytes).digest("hex");
 }
@@ -106,9 +29,13 @@ function isPadding(file: { attr?: Uint8Array } | undefined) {
   return file?.attr !== undefined && Buffer.from(file.attr).includes("p");
 }
 
-export function hasRepeatedPadding({ files = [], hybrid, info }: Metainfo) {
-  const paths = files
-    .filter((_, index) => !hybrid && isPadding(info?.files?.[index]))
+export function hasPadding({ hybrid, info }: Metainfo, index: number) {
+  return !hybrid && isPadding(info?.files?.[index]);
+}
+
+export function hasRepeatedPadding(parsed: Metainfo) {
+  const paths = (parsed.files ?? [])
+    .filter((_, index) => hasPadding(parsed, index))
     .map(({ path }) => path.toLowerCase());
   return new Set(paths).size < paths.length;
 }
@@ -141,7 +68,9 @@ export async function parseMetainfo(source: string | Uint8Array): Promise<Metain
   }
   const parsed = await parseTorrent(source);
   const entries: { attr?: Uint8Array }[] = parsed.info?.files ?? [];
-  const files = (parsed.files ?? []).filter((_, index) => !isPadding(entries[index]));
+  const listed = parsed.files ?? [];
+  const positions = [...listed.keys()].filter((index) => !isPadding(entries[index]));
+  const files = listed.filter((_, index) => !isPadding(entries[index]));
   const needsLayers = files.some(({ length }) => length > (parsed.pieceLength ?? 0));
   return {
     ...parsed,
@@ -149,6 +78,7 @@ export async function parseMetainfo(source: string | Uint8Array): Promise<Metain
     hybrid: {
       pieceLayers:
         dictionaryBytes(source, "piece layers") ?? (needsLayers ? null : Buffer.from("de")),
+      positions,
     },
     infoBuffer: info,
     infoHash: digest("sha1", info),

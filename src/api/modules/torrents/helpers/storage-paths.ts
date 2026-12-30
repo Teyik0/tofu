@@ -178,6 +178,10 @@ export function sharesFiles({ detail }: Entry) {
   });
 }
 
+export function hasOwnFolder({ id, savePath }: Entry["detail"]) {
+  return basename(savePath) === id;
+}
+
 /** The parent directories of each path below the root, deepest first. */
 export function parentDirectories(root: string, paths: string[], includeRoot: boolean) {
   const directories = new Set<string>(includeRoot ? [root] : []);
