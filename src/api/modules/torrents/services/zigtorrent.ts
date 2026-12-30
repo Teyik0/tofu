@@ -4,7 +4,7 @@ import { Context, Effect, Layer } from "effect";
 import { createLogger } from "evlog";
 
 import { instance } from "../../../lib/instance";
-import { activeTransfersMax } from "../helpers/native";
+import { activeTransfersMax, transfersMax } from "../helpers/native";
 
 export class ZigTorrent extends Context.Service<ZigTorrent, Engine>()("tofu/zigtorrent") {}
 
@@ -23,7 +23,7 @@ const make = Effect.acquireRelease(
             download_peers_max: 64,
             seed_peers_max: 128,
             // Empty slots are free; each loaded torrent costs about 0.6 MB, paused or not.
-            transfers_max: 4096,
+            transfers_max: transfersMax,
           },
         }),
     });

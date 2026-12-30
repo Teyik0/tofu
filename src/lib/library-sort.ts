@@ -48,6 +48,11 @@ const statusOrder: { [Status in TorrentStatus]: number } = {
   seeding: 6,
 };
 
+export const selectedSize = ({ length, selected }: LibraryTorrent) => selected.length || length;
+
+export const holdsEveryFile = ({ downloaded, length, progress }: LibraryTorrent) =>
+  progress === 1 && downloaded === length;
+
 const sortValues: { [Key in LibrarySort["key"]]: (torrent: LibraryTorrent) => number | null } = {
   added: (torrent) => torrent.addedAt,
   completed: (torrent) => torrent.completedAt,
@@ -57,7 +62,7 @@ const sortValues: { [Key in LibrarySort["key"]]: (torrent: LibraryTorrent) => nu
   progress: (torrent) => torrent.progress,
   queue: (torrent) => torrent.queuePosition,
   ratio: (torrent) => torrent.ratio,
-  size: (torrent) => torrent.length || null,
+  size: (torrent) => selectedSize(torrent) || null,
   status: (torrent) => statusOrder[torrent.status],
   upload: (torrent) => torrent.uploadSpeed,
 };

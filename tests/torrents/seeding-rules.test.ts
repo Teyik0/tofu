@@ -312,8 +312,11 @@ test("a torrent paused at its limit stays in the list while a file ticked since 
   await Bun.sleep(7000);
   expect(await listed(client)).toEqual([season.id]);
 
-  success(await client.settings.patch({ seeding }));
+  const queue = { enabled: true, maxActive: 0, maxDownloads: 0, maxSeeds: 0 };
+  success(await client.settings.patch({ queue, seeding }));
   success(await torrent.resume.post());
+  expect(await reach("queued")).toMatchObject({ waitingToSeed: false });
+  success(await client.settings.patch({ queue: { ...queue, enabled: false } }));
   await season.connect(client);
   await waitFor(
     async () => success(await torrent.get()),

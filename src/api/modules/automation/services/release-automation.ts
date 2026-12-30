@@ -345,7 +345,7 @@ const make = Effect.gen(function* () {
       }
       const { torrents } = engine.snapshot(null, false);
       const current = torrents.find((torrent) => torrent.id === decision.torrentId);
-      if (current?.progress !== 1 || current.error) {
+      if (current?.progress !== 1 || current.downloaded !== current.length || current.error) {
         continue;
       }
       const oldId = decision.supersedes.torrentId;

@@ -9,7 +9,7 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
 import { exactLstatSync, fileIdentity } from "./file-identity";
 import type { Metainfo } from "./metainfo";
-import { parseMetainfo } from "./metainfo";
+import { parseMetainfo, repeatedPaddingMessage } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
@@ -67,7 +67,7 @@ async function verifiedFile(
   { initial, recorded }: Partial<Record<"initial" | "recorded", StoredFileIdentity>>,
 ) {
   const unchanged =
-    torrent.received > 0
+    torrent.received > 0 || torrent.moved
       ? !recorded?.complete || recordedFile(recorded, path)
       : recordedFile(initial, path);
   if (!unchanged || torrent.options.trusted) {
@@ -132,9 +132,9 @@ export function torrentStart(
 ) {
   const { options: engineOptions, state } = ctx;
   const { checkpoint, save } = parts.persistence;
-  const { adoptPartsFile, storageKey, storageReservations } = parts.paths;
+  const { adoptPartsFile, storageReservations } = parts.paths;
   const { queueTelemetry } = parts.telemetry;
-  const { applyRuntimeOptions, blockStorage, markStorageIssue, selectFiles, serial } =
+  const { applyRuntimeOptions, blockStorage, markStorageIssue, recordOpened, selectFiles, serial } =
     parts.transfers;
 
   /** The native client when torrents may start, or null while networking or reuse blocks them. */
@@ -166,7 +166,7 @@ export function torrentStart(
     }
     const recorded = recordedFiles(entry);
     for (const file of torrent.files) {
-      const key = storageKey(entry.detail.savePath, file.path);
+      const key = reserved.key(entry.detail.savePath, file.path);
       if (key instanceof ElysiaStatus) {
         return key;
       }
@@ -247,7 +247,7 @@ export function torrentStart(
       save(entry);
       return;
     }
-    const collision = checked.success;
+    const collision = torrent.repeatedPadding ? repeatedPaddingMessage : checked.success;
     // Reserve the metadata paths before another torrent becomes ready.
     const savedFiles = new Map(detail.files.map((file) => [canonicalPath(file.path), file]));
     detail.files = torrent.files.map((file, index) => ({
@@ -289,6 +289,9 @@ export function torrentStart(
     });
     log.setLevel("error");
     log.emit();
+    if (entry.torrent?.ready) {
+      recordOpened(entry, true);
+    }
     entry.torrent = null;
     entry.unwatch?.();
     const issue = storageFailure(
@@ -358,7 +361,10 @@ export function torrentStart(
       selectFiles(entry);
     }
     if (!checking) {
-      claimFiles(entry, (file) => file.priority !== "skip");
+      claimFiles(
+        entry,
+        ({ index, priority }) => priority !== "skip" && torrent.placed?.[index] !== false,
+      );
     }
     applyRuntimeOptions(entry);
     save(entry);
@@ -496,6 +502,7 @@ export function torrentStart(
     torrent.on("ready", () => readyTorrent(entry, torrent, checking, before.expected));
     torrent.on("done", () => completeTorrent(entry, torrent, before.files));
     torrent.on("selected", () => {
+      entry.placed = torrent.placed;
       buildDetail(entry);
       void recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
     });
@@ -531,14 +538,18 @@ export function torrentStart(
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
     entry.oldPartsFile = await adoptPartsFile(entry);
-    const unticked =
-      entry.detail.files.some((file) => file.priority === "skip") &&
+    const inParts =
+      (entry.placed?.includes(false) ||
+        entry.detail.files.some((file) => file.priority === "skip")) &&
       (await ownPartsPath(entry, realFolder(entry))) !== null;
+    entry.placed = entry.placed?.map(
+      (placed, index) => placed || !(inParts || entry.detail.files[index]?.priority === "skip"),
+    );
     const files = currentFiles(entry);
     const complete =
       entry.detail.files.length > 0 &&
       entry.detail.files.every((file) => file.progress === 1) &&
-      !unticked;
+      !inParts;
     const trusted =
       complete &&
       !checking &&
@@ -555,6 +566,7 @@ export function torrentStart(
               oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
               paused: checking || entry.paused,
+              placed: entry.placed,
               priorities: entry.detail.files.map((file) => file.priority),
               readOnly: entry.readOnly === true,
               strategy: entry.detail.strategy,

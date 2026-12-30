@@ -7,7 +7,7 @@ import { createLogger } from "evlog";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
-import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import { buildDetail, refreshFiles, savedProgress, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
 import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import { missingPieceLayersMessage, parseMetainfo } from "./metainfo";
@@ -134,11 +134,11 @@ async function onlyInPartsFile(
 }
 
 function holdsData(
-  { torrent }: Entry,
+  { placed, torrent }: Entry,
   file: TorrentDetail["files"][number],
   before: StoredFileIdentity | undefined,
 ) {
-  const beingWritten = !before && torrent?.selecting === true;
+  const beingWritten = placed?.[file.index] === false || (!before && torrent?.selecting === true);
   return file.priority !== "skip" && !beingWritten && Boolean(file.downloaded || before);
 }
 
@@ -284,6 +284,14 @@ export function storageInspection(
     return problem(409, { detail: "Verification stopped before completion" });
   }
 
+  function stalledProblem({ checkWaiting }: Torrent) {
+    return problem(408, {
+      detail: checkWaiting
+        ? "The check could not run. No file was changed. Try again later."
+        : "Verification stopped after 60 seconds without progress",
+    });
+  }
+
   function progressOfEveryCheck() {
     return [...state.entries.values()].flatMap(({ torrent }) =>
       torrent && !torrent.ready ? [torrent.progress, torrent.pieces] : [],
@@ -308,7 +316,8 @@ export function storageInspection(
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
       const { downloaded, length } = entry.detail;
-      entry.detail.progress = downloaded === null || length === 0 ? null : downloaded / length;
+      entry.detail.progress =
+        downloaded === null || length === 0 ? null : savedProgress(entry.detail);
       if (outcome === "oversized") {
         return oversizedProblem(entry);
       }
@@ -318,9 +327,7 @@ export function storageInspection(
       if (outcome === "closed") {
         return interruptedProblem();
       }
-      return problem(408, {
-        detail: "Verification stopped after 60 seconds without progress",
-      });
+      return stalledProblem(torrent);
     }
     buildDetail(entry);
     entry.storageFiles = [];
@@ -456,7 +463,7 @@ export function storageInspection(
       file.progress = file.length ? file.downloaded / file.length : 1;
     }
     detail.downloaded = detail.files.reduce((sum, file) => sum + (file.downloaded ?? 0), 0);
-    detail.progress = detail.length ? detail.downloaded / detail.length : 0;
+    detail.progress = savedProgress(detail);
     detail.storageIssue = null;
     detail.error = null;
   }

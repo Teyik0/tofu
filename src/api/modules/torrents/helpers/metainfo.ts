@@ -12,6 +12,9 @@ export interface Metainfo extends ParsedTorrent {
 export const missingPieceLayersMessage =
   "The BitTorrent v2 piece layers of this hybrid torrent are missing. Tofu is asking peers for them. Its files and progress stay as they are until then.";
 
+export const repeatedPaddingMessage =
+  "Tofu cannot download this torrent yet: several of its padding files have the same name. Choose another version of this torrent.";
+
 class V2OnlyError extends Error {}
 
 const v2Topic = /[?&]xt=urn:btmh:/iu;
@@ -101,6 +104,13 @@ function digest(algorithm: "sha1" | "sha256", bytes: Uint8Array) {
 
 function isPadding(file: { attr?: Uint8Array } | undefined) {
   return file?.attr !== undefined && Buffer.from(file.attr).includes("p");
+}
+
+export function hasRepeatedPadding({ files = [], hybrid, info }: Metainfo) {
+  const paths = files
+    .filter((_, index) => !hybrid && isPadding(info?.files?.[index]))
+    .map(({ path }) => path.toLowerCase());
+  return new Set(paths).size < paths.length;
 }
 
 export function originalPaths({ hybrid, info }: Metainfo): string[] {
