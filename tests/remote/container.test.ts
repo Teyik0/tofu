@@ -1,5 +1,6 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { chmod, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
@@ -112,7 +113,7 @@ test("a restart ends the earlier code and prints another only when it is needed"
   const refused = await second.client.auth.pair.post(redemption(unused), {
     headers: { origin: second.url },
   });
-  expect(refused.status).toBe(410);
+  expect(refused.status).toBe(401);
   const owner = await pairWith(second.url, code);
   await second.stop();
 
@@ -308,6 +309,189 @@ test("proxy headers count only when the public address is set", async () => {
   expect(answer.headers.get("set-cookie")).toContain("__Host-");
   expect(answer.headers.get("set-cookie")).toContain("Secure");
 }, 60_000);
+
+test("wrong codes from a shared address block neither the owner nor an invitation link", async () => {
+  await using app = await application({ entry: containerServer });
+  const tofu = container(app);
+  const { client, url } = await tofu.start();
+  const code = await tofu.nextCode(1);
+  const pair = (body: Parameters<typeof client.auth.pair.post>[0]) =>
+    client.auth.pair.post(body, { headers: { origin: url } });
+  const wrong = redemption(code.startsWith("000") ? "11111-11111" : "00000-00000");
+  await Promise.all(Array.from({ length: 30 }, () => pair(wrong)));
+  expect((await pair(wrong)).status).toBe(429);
+
+  const owner = await pairWith(url, code);
+  expect(owner.device.owner).toBe(true);
+  const invitation = success(
+    await owner.client.access.invitations.post({
+      canDeleteFiles: false,
+      expiresInMinutes: 1440,
+      label: "Guest",
+      role: "playback",
+    }),
+  );
+  expect((await pair(redemption(invitation.code))).status).toBe(429);
+  const { code: _, ...link } = { ...redemption(""), secret: invitation.secret };
+  expect((await pair({ ...link, preview: true })).status).toBe(200);
+  expect((await pair(link)).status).toBe(200);
+}, 30_000);
+
+test("the limit on wrong codes counts the address the proxy adds, not one the visitor sends", async () => {
+  await using app = await application({ entry: containerServer });
+  const tofu = container(app);
+  const { url } = await tofu.start({ TOFU_PUBLIC_URL: publicOrigin });
+  const { host } = new URL(url);
+  const guess = (addresses: string) =>
+    through(url, host, "/api/auth/pair", {
+      body: JSON.stringify(redemption("00000-00000")),
+      headers: {
+        "content-type": "application/json",
+        origin: publicOrigin,
+        "x-forwarded-for": addresses,
+        "x-forwarded-host": "tofu.example.test",
+        "x-forwarded-proto": "https",
+      },
+      method: "POST",
+    });
+  const guesses = await Promise.all(
+    Array.from({ length: 31 }, (_, index) => guess(`203.0.113.${index}, 198.51.100.9`)),
+  );
+  expect(guesses.filter(({ status }) => status === 429)).toHaveLength(1);
+  expect((await guess("198.51.100.9, 203.0.113.1")).status).toBe(401);
+}, 30_000);
+
+test("the stored form of the printed code cannot be searched without the running server", async () => {
+  await using app = await application({ entry: containerServer });
+  const tofu = container(app);
+  await tofu.start();
+  const code = (await tofu.nextCode(1)).replace("-", "");
+  using database = new Database(join(app.directory, "state", "tofu.sqlite"), { readonly: true });
+  const stored = database.query<{ codeHash: string }, []>("SELECT codeHash FROM invitations").all();
+  const plain = new Bun.CryptoHasher("sha256").update(code).digest("hex");
+  expect(stored).toHaveLength(1);
+  expect(stored[0]?.codeHash).toStartWith(code.slice(0, 3));
+  expect(stored[0]?.codeHash).not.toContain(plain);
+}, 30_000);
+
+test.skipIf(process.platform === "win32")(
+  "only the account that runs Tofu can read its database",
+  async () => {
+    await using app = await application({ entry: containerServer });
+    const tofu = container(app);
+    const state = join(app.directory, "state");
+    const modes = async () => {
+      const names = (await readdir(state)).filter((name) => name.startsWith("tofu.sqlite"));
+      const found = await Promise.all(names.map((name) => stat(join(state, name))));
+      return found.map(({ mode }) => mode % 0o1000);
+    };
+    const { stop } = await tofu.start();
+    expect(await modes()).toEqual([0o600, 0o600, 0o600]);
+    await stop();
+    await chmod(join(state, "tofu.sqlite"), 0o644);
+    await tofu.start();
+    expect(await modes()).toEqual([0o600, 0o600, 0o600]);
+  },
+  30_000,
+);
+
+test("a link from a guest cannot replace the connection of a browser", async () => {
+  await using app = await application({ entry: containerServer });
+  const tofu = container(app);
+  const { client, url } = await tofu.start();
+  const owner = await pairWith(url, await tofu.nextCode(1));
+  const invitation = success(
+    await owner.client.access.invitations.post({
+      canDeleteFiles: false,
+      expiresInMinutes: 10,
+      label: "Guest",
+      role: "administration",
+    }),
+  );
+  const guest = await pairWith(url, invitation.code, "Guest");
+  const { secret } = success(await guest.client.auth["session-transfers"].post());
+  const refused = await owner.client.auth["session-transfers"].redeem.post({ secret });
+  expect(refused.status).toBe(409);
+  expect(refused.response.headers.get("set-cookie")).toBeNull();
+  const received = await client.auth["session-transfers"].redeem.post(
+    { secret },
+    { headers: { origin: url } },
+  );
+  expect(received.status).toBe(200);
+}, 30_000);
+
+test("a reconnection code from a guest cannot replace the connection of a browser", async () => {
+  await using app = await application({ entry: containerServer });
+  const tofu = container(app);
+  const { client, url } = await tofu.start();
+  const owner = await pairWith(url, await tofu.nextCode(1));
+  const invitation = success(
+    await owner.client.access.invitations.post({
+      canDeleteFiles: false,
+      expiresInMinutes: 10,
+      label: "Guest",
+      role: "administration",
+    }),
+  );
+  const guest = await pairWith(url, invitation.code, "Guest");
+
+  const reconnection = success(
+    await owner.client.access.devices({ id: guest.device.id }).reconnections.post({ origin: url }),
+  );
+  const scan = {
+    browserSecret: "a".repeat(43),
+    label: "Browser",
+    secret: reconnection.secret,
+  };
+  expect((await owner.client.auth.reconnections.claim.post(scan)).status).toBe(409);
+  expect(
+    (await client.auth.reconnections.claim.post(scan, { headers: { origin: url } })).status,
+  ).toBe(200);
+}, 30_000);
+
+test("the device list names who added an assistant, even after that owner is removed", async () => {
+  await using app = await application({ entry: containerServer });
+  const tofu = container(app);
+  const { stop, url } = await tofu.start();
+  const first = await pairWith(url, await tofu.nextCode(1), "First");
+  await stop();
+  const restarted = await tofu.start({ TOFU_PAIR: "1" });
+  const second = await pairWith(restarted.url, await tofu.nextCode(2), "Second");
+  success(
+    await second.client.access.assistants.post({
+      canDeleteFiles: false,
+      label: "Assistant",
+      role: "management",
+    }),
+  );
+  const remaining = treaty<Api>(restarted.url, {
+    headers: { cookie: first.cookie, origin: restarted.url },
+  }).api;
+  const assistant = async () =>
+    success(await remaining.access.devices.get()).find(({ kind }) => kind === "assistant");
+  expect(await assistant()).toMatchObject({ addedBy: { label: "Second", removed: false } });
+  success(await remaining.access.devices({ id: second.device.id }).delete());
+  expect(await assistant()).toMatchObject({ addedBy: { label: "Second", removed: true } });
+}, 60_000);
+
+test("no page opens inside a frame", async () => {
+  await using app = await application({ entry: containerServer });
+  const tofu = container(app);
+  const { url } = await tofu.start();
+  const owner = await pairWith(url, await tofu.nextCode(1));
+  for (const [path, cookie] of [
+    ["/pair", ""],
+    ["/", owner.cookie],
+    ["/settings/connections", owner.cookie],
+  ] as const) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each page renders in turn.
+    const page = await through(url, new URL(url).host, path, {
+      headers: { accept: "text/html", cookie },
+    });
+    expect(page.status).toBe(200);
+    expect(page.headers.get("x-frame-options")).toBe("DENY");
+  }
+}, 30_000);
 
 test("a container refuses to start with an unusable public address", async () => {
   await using app = await application({ entry: containerServer });
