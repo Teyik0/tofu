@@ -71,6 +71,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Untick a finished file and tick it again without stopping its torrent. The engine then writes the file once more, and Tofu took this for a change made by someone else: "Downloaded files were modified or truncated".
 - Move torrents that have unselected files. Tofu refused when a downloaded piece also covered part of an unselected file.
 - Stop reporting a file as missing just after it is selected, when its first bytes are still only in the engine's `.parts` file.
+- Say that a file is missing when Verify finds it deleted just after its download ended. The torrent showed **Files changed** instead of **Files missing**.
 - Download two torrents that have the same root folder. The second one stopped with `WouldBlock` when a file of the first one was unselected, because both used the same hidden `.parts` file. Each torrent now has its own, and an existing one is renamed with its pieces. A torrent that stopped this way starts again after the update. An older version of Tofu does not find the renamed file and downloads those pieces again.
 - Explain what to do when another program or torrent uses the files of a torrent. Verify, Repair and Locate failed with an internal error, and the torrent showed `WouldBlock`.
 - Download torrents whose file names start with an invisible byte order mark. Tofu reported their files as missing.
