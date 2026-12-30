@@ -368,12 +368,13 @@ export function torrentStart(
   async function recordFileIdentities(
     entry: Entry,
     torrent: Torrent,
-    initial: Map<string, StoredFileIdentity>,
+    { initial, missingOnly }: { initial: Map<string, StoredFileIdentity>; missingOnly: boolean },
   ) {
     const { detail } = entry;
     const identities = new Map(entry.storageFiles.map((file) => [file.path, file]));
     for (const file of detail.files) {
-      if (file.progress !== 1) {
+      const beingWritten = torrent.selecting && !identities.has(file.path);
+      if (file.progress !== 1 || beingWritten || (missingOnly && identities.has(file.path))) {
         continue;
       }
       const path = storagePath(detail.savePath, file.path);
@@ -400,6 +401,38 @@ export function torrentStart(
     entry.storageFiles = [...identities.values()];
   }
 
+  async function recordIdentities(
+    entry: Entry,
+    torrent: Torrent,
+    files: { initial: Map<string, StoredFileIdentity>; missingOnly: boolean },
+  ) {
+    const { detail } = entry;
+    // Observe filesystem and persistence failures at the native event boundary.
+    const recorded = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (error) => error,
+          try: () =>
+            serial(entry, () => {
+              const replaced = files.missingOnly && entry.torrent !== torrent;
+              return replaced ? undefined : recordFileIdentities(entry, torrent, files);
+            }),
+        }),
+      ),
+    );
+    if (Result.isFailure(recorded)) {
+      const log = createLogger({
+        component: "storage",
+        context: { savePath: detail.savePath, torrentId: detail.id },
+        dataDir: engineOptions.dataDir,
+        error: recorded.failure,
+        operation: "completed-file-identity",
+      });
+      log.setLevel("error");
+      log.emit();
+    }
+  }
+
   function completeTorrent(
     entry: Entry,
     torrent: Torrent,
@@ -414,29 +447,7 @@ export function torrentStart(
     applyRuntimeOptions(entry);
     save(entry);
     // Record completed file identities independently of periodic storage validation.
-    const recordIdentity = async () => {
-      // Observe filesystem and persistence failures at the native event boundary.
-      const recorded = await Effect.runPromise(
-        Effect.result(
-          Effect.tryPromise({
-            catch: (error) => error,
-            try: () => serial(entry, () => recordFileIdentities(entry, torrent, initial)),
-          }),
-        ),
-      );
-      if (Result.isFailure(recorded)) {
-        const log = createLogger({
-          component: "storage",
-          context: { savePath: detail.savePath, torrentId: detail.id },
-          dataDir: engineOptions.dataDir,
-          error: recorded.failure,
-          operation: "completed-file-identity",
-        });
-        log.setLevel("error");
-        log.emit();
-      }
-    };
-    void recordIdentity();
+    void recordIdentities(entry, torrent, { initial, missingOnly: false });
   }
 
   function watchTorrent(
@@ -484,6 +495,10 @@ export function torrentStart(
     torrent.on("error", (error) => failTorrent(entry, torrent, error));
     torrent.on("ready", () => readyTorrent(entry, torrent, checking, before.expected));
     torrent.on("done", () => completeTorrent(entry, torrent, before.files));
+    torrent.on("selected", () => {
+      buildDetail(entry);
+      void recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
+    });
     entry.unwatch = watchTrackers(torrent, detail.trackers);
   }
 
