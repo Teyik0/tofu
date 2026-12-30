@@ -111,7 +111,7 @@ function TrackerRuleForm({
   const id = `tracker-${rule?.host ?? "new"}`;
   return (
     <Form
-      className="border-border rounded-[14px] border p-5"
+      className="border-border rounded-[14px] border p-5 max-[760px]:px-4"
       of={form}
       onSubmit={(input) => run(() => save(input))}
     >

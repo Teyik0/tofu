@@ -116,7 +116,7 @@ function DownloadSettings({
     (torrent) => torrent.status === "checking" || torrent.status === "moving",
   );
   return (
-    <div aria-busy={busy}>
+    <div aria-busy={busy} className="[&_[data-slot=field-set]>[data-slot=field-description]]:px-5">
       <SettingsGroup legend="Storage">
         <Field className={pathRowClass}>
           <FieldContent>
