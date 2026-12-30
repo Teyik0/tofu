@@ -22,6 +22,14 @@ mock.module("@zigtorrent/sdk", () => ({
     return {
       data: {
         ...engine,
+        async reserve_range(...reservation: Parameters<typeof engine.reserve_range>) {
+          if (existsSync(join(directory, "refuse"))) {
+            const error = await engine.reserve_range(-1, reservation[1]);
+            writeFileSync(join(directory, `${crypto.randomUUID()}.refused`), "");
+            return error;
+          }
+          return await engine.reserve_range(...reservation);
+        },
         async request_read_fence(handle: number, token: bigint) {
           const requested = await engine.request_read_fence(handle, token);
           if (requested.data) {

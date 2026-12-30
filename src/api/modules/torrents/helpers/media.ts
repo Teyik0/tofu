@@ -14,6 +14,8 @@ const RANGE_LIMIT = 4 * 1024 * 1024;
 const byteRange = /^bytes=(?<first>\d*)-(?<last>\d*)$/u;
 const PER_CALLER = 4;
 const GLOBAL = 16;
+const WAIT_SECONDS = 120;
+const IDLE_SECONDS = 10;
 
 /**
  * Admission for media reads: bounded per caller and globally so slow or numerous clients cannot
@@ -183,8 +185,15 @@ export async function streamTorrentFile(options: {
   /** Response headers of the route, for the 416 Content-Range. */
   set: Pick<Context["set"], "headers">;
   signal: AbortSignal;
+  timeout?: (seconds: number) => void;
 }) {
   const { engine, id, index, signal } = options;
+  const waitForBytes = async (key: string, from: number, to: number) => {
+    options.timeout?.(WAIT_SECONDS);
+    const found = await engine.waitForRange(key, id, index, from, to);
+    options.timeout?.(IDLE_SECONDS);
+    return found;
+  };
   let released = false;
   const release = () => {
     if (!released) {
@@ -259,7 +268,7 @@ export async function streamTorrentFile(options: {
   } else {
     const key = crypto.randomUUID();
     // Register the wait first so cancellation cannot overtake it.
-    const waiting = engine.waitForRange(key, id, index, start, initialEnd);
+    const waiting = waitForBytes(key, start, initialEnd);
     const cancel = async () => {
       const cancelled = await Effect.runPromise(
         Effect.result(
@@ -298,7 +307,7 @@ export async function streamTorrentFile(options: {
               return true;
             }
             const key = crypto.randomUUID();
-            const waiting = engine.waitForRange(key, id, index, from, to);
+            const waiting = waitForBytes(key, from, to);
             const cancel = () => {
               engine.cancelRange(key);
             };
