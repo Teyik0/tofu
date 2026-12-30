@@ -1,0 +1,19 @@
+tests/library/qbittorrent-import.test.ts
+  s_54826580f867cf::t_95ed79eb0d9d5e 340-357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ae8bb82561ef863ea97598b4510f1c0f191cfd45",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
