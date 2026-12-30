@@ -11,6 +11,7 @@ tests/helpers/qbittorrent.ts
   s_54826580f867cf::t_cf0c9475bb9cae 1-87
 src/api/modules/torrents/helpers/metainfo.ts
   s_54826580f867cf::t_293c31ac31e01b 6-7,11,57-59
+  s_54826580f867cf::t_e901bfe4ea5604 67
 src/api/modules/qbittorrent-import/plugin.ts
   s_54826580f867cf::t_2a02be254ba5b7 1-13
 src/api/lib/services-layer.ts
