@@ -53,6 +53,7 @@ export interface Entry {
   operation: Promise<void>;
   otherClaim?: StorageClaim;
   paused: boolean;
+  provenBytes?: (number | null)[];
   queued?: boolean;
   readOnly?: boolean;
   requested?: boolean;
@@ -75,6 +76,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   filePaths?: Record<string, string>;
   hold?: OperationHold;
   openedFiles?: (string | null)[];
+  provenBytes?: (number | null)[];
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
