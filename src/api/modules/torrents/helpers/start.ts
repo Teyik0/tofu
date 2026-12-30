@@ -488,7 +488,11 @@ export function torrentStart(
   }
 
   /** Adds the entry to the native client; storage inspection happens before this call. */
-  async function attachTorrent(entry: Entry, client: NativeClient, checking: boolean) {
+  async function attachTorrent(
+    entry: Entry,
+    client: NativeClient,
+    { checking, inTurn }: { checking: boolean; inTurn: boolean },
+  ) {
     // Hard links mark shared data, which the native store must never write.
     const sharing = Effect.runSync(
       Effect.result(
@@ -532,6 +536,7 @@ export function torrentStart(
             client.add(parsed, {
               complete,
               filePaths: entry.filePaths,
+              inTurn,
               oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
               paused: checking || entry.paused,
