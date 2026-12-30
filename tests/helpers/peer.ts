@@ -14,7 +14,7 @@ let closing: Promise<unknown> = Promise.resolve();
 
 async function openEngine() {
   await Promise.allSettled([closing]);
-  const opened = await create_engine({ network_autostart: false, transfers_limit: 5 });
+  const opened = await create_engine({ network_autostart: false, transfers_limit: 8 });
   if (opened.error) {
     throw opened.error;
   }

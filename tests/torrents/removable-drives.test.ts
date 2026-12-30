@@ -1,169 +1,191 @@
 import { expect, test } from "bun:test";
-import { rename, stat, utimes } from "node:fs/promises";
+import { rename, stat, truncate, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { changeStored, storedTorrent } from "../helpers/double-claim";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import {
-  hardLinklessVolumeSupported,
-  smallVolume,
-  smallVolumeSupported,
-} from "../helpers/small-volume";
+import { fatFileSystems, smallVolume } from "../helpers/small-volume";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
+type Source = Awaited<ReturnType<typeof peer>>;
 
-const length = 4 * 1024 * 1024;
-const removable = test.skipIf(!(smallVolumeSupported && hardLinklessVolumeSupported));
-
-async function detailOf(client: Client, id: string) {
-  return success(await client.torrents({ id }).get());
-}
+const finishedLength = 256 * 1024;
+const unfinishedLength = 2 * 1024 * 1024;
+const healthy = { error: null, status: "seeding", storageIssue: null };
 
 async function settled(client: Client, id: string) {
   return await waitFor(
-    async () => await detailOf(client, id),
+    async () => success(await client.torrents({ id }).get()),
     ({ error, status, storageIssue }) =>
       error !== null || storageIssue !== null || status === "seeding",
     30_000,
   );
 }
 
-async function partly(client: Client, magnet: string, id: string) {
-  success(await client.settings.patch({ downloadLimit: 1024 * 1024 }));
-  success(await client.torrents.post({ paused: false, source: magnet }));
-  await waitFor(
-    async () => await detailOf(client, id),
-    ({ downloaded }) => (downloaded ?? 0) > length / 4,
-  );
+async function add(client: Client, source: Source) {
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
 }
 
 async function useFolder(client: Client, downloadPath: string) {
   success(await client.destinations({ id: "default" }).put({ downloadPath, name: "Drive" }));
 }
 
-async function foreignFile(path: string, content: Buffer, date?: Date) {
-  const other = `${path}.other`;
-  await Bun.write(other, content);
-  if (date) {
-    await utimes(other, date, date);
+const recordsOf = (directory: string, id: string) =>
+  (JSON.parse(storedTorrent(directory, id).value) as StoredEntry).storageFiles ?? [];
+
+async function finish(client: Client, sources: Source[]) {
+  for (const source of sources) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each download uses the whole connection.
+    await add(client, source);
+    expect(await settled(client, source.id)).toMatchObject(healthy);
   }
-  await rename(other, path);
 }
 
-function forgetCreationTimes(directory: string, id: string) {
-  changeStored(directory, id, (entry) => {
-    for (const file of entry.storageFiles ?? []) {
-      file.birthtimeMs = undefined;
-    }
-  });
+async function begin(client: Client, directory: string, sources: Source[]) {
+  success(await client.settings.patch({ downloadLimit: sources.length * 64 * 1024 }));
+  for (const source of sources) {
+    // biome-ignore lint/performance/noAwaitInLoops: The torrents are added in one order.
+    await add(client, source);
+  }
+  await waitFor(
+    () => sources.map(({ id }) => recordsOf(directory, id)),
+    (records) => records.every((files) => files.length > 0),
+    30_000,
+  );
 }
 
-removable.each([
-  { record: "this version", older: false },
-  { record: "an earlier version", older: true },
-])(
-  "torrents recorded by $record continue when their FAT drive returns",
-  async ({ older }) => {
-    await using finished = await peer(1024 * 1024, "Finished.mkv");
-    await using unfinished = await peer(length, "Unfinished.mkv");
-    await using drive = await smallVolume({ hardLinks: false });
+test.each(
+  fatFileSystems.flatMap((fileSystem) => [
+    { fileSystem, older: false, record: "this version" },
+    { fileSystem, older: true, record: "an earlier version" },
+  ]),
+)(
+  "torrents recorded by $record continue when their $fileSystem drive returns",
+  async ({ fileSystem, older }) => {
+    await using finished = await peer(finishedLength, "Finished.mkv");
+    await using unfinished = await peer(unfinishedLength, "Unfinished.mkv");
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
     await using app = await application();
     let server = await app.start();
     await useFolder(server.client, join(drive.path, "library"));
-    success(await server.client.torrents.post({ paused: false, source: finished.magnet }));
-    expect(await settled(server.client, finished.id)).toMatchObject({ status: "seeding" });
-    await partly(server.client, unfinished.magnet, unfinished.id);
+    await finish(server.client, [finished]);
+    await begin(server.client, app.directory, [unfinished]);
     await server.stop();
-    if (older) {
-      forgetCreationTimes(app.directory, finished.id);
-      forgetCreationTimes(app.directory, unfinished.id);
+    for (const { id } of older ? [finished, unfinished] : []) {
+      changeStored(app.directory, id, (entry) => {
+        for (const file of entry.storageFiles ?? []) {
+          file.birthtimeMs = undefined;
+        }
+      });
     }
     await drive.disconnect();
     drive.connect();
 
     server = await app.start();
     success(await server.client.settings.patch({ downloadLimit: 0 }));
-    const healthy = { error: null, status: "seeding", storageIssue: null };
     expect(await settled(server.client, finished.id)).toMatchObject(healthy);
     expect(await settled(server.client, unfinished.id)).toMatchObject(healthy);
-    const { storageFiles } = JSON.parse(storedTorrent(app.directory, finished.id).value);
-    expect(storageFiles).toMatchObject([{ birthtimeMs: expect.any(Number), complete: true }]);
+    await server.stop();
+    expect(recordsOf(app.directory, finished.id)).toMatchObject([
+      { birthtimeMs: expect.any(Number), complete: true },
+    ]);
   },
   90_000,
 );
 
-removable(
-  "a paused download continues when its FAT drive was unplugged and returns",
-  async () => {
-    await using source = await peer(length, "Paused.mkv");
-    await using drive = await smallVolume({ hardLinks: false });
+test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
+  "a paused download continues when its $fileSystem drive was unplugged and returns",
+  async ({ fileSystem }) => {
+    await using source = await peer(unfinishedLength, "Paused.mkv");
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
     await using app = await application();
     const { client } = await app.start();
     await useFolder(client, join(drive.path, "library"));
-    await partly(client, source.magnet, source.id);
+    await begin(client, app.directory, [source]);
     success(await client.torrents({ id: source.id }).pause.post());
     await drive.disconnect();
     drive.connect();
     success(await client.settings.patch({ downloadLimit: 0 }));
     success(await client.torrents({ id: source.id }).resume.post());
-    expect(await settled(client, source.id)).toMatchObject({
-      error: null,
-      status: "seeding",
-      storageIssue: null,
-    });
+    expect(await settled(client, source.id)).toMatchObject(healthy);
   },
   90_000,
 );
 
-removable.each([
-  { change: "another size", complete: true, sameDate: true, size: length / 2 },
-  { change: "another date", complete: true, sameDate: false, size: length },
-  { change: "the same size and date", complete: true, sameDate: true, size: length },
-  { change: "more data than was downloaded", complete: false, sameDate: false, size: length },
-])(
-  "a file with $change that replaced one on a FAT drive stops its torrent",
-  async ({ complete, sameDate, size }) => {
-    await using source = await peer(length, "Replaced.mkv");
-    await using drive = await smallVolume({ hardLinks: false });
+test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
+  "files replaced or truncated on a $fileSystem drive stop their torrents",
+  async ({ fileSystem }) => {
+    await using finishedDate = await peer(finishedLength, "Finished, another date.mkv");
+    await using finishedLarger = await peer(finishedLength, "Finished, larger file.mkv");
+    await using finishedSame = await peer(finishedLength, "Finished, same size and date.mkv");
+    await using finishedCut = await peer(finishedLength, "Finished, truncated.mkv");
+    await using unfinishedLarger = await peer(unfinishedLength, "Unfinished, larger file.mkv");
+    await using unfinishedCut = await peer(unfinishedLength, "Unfinished, truncated.mkv");
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
     await using app = await application();
     let server = await app.start();
     const folder = join(drive.path, "library");
     await useFolder(server.client, folder);
-    if (complete) {
-      success(await server.client.torrents.post({ paused: false, source: source.magnet }));
-      expect(await settled(server.client, source.id)).toMatchObject({ status: "seeding" });
-    } else {
-      await partly(server.client, source.magnet, source.id);
-    }
+    const finished = [finishedDate, finishedLarger, finishedSame, finishedCut];
+    const unfinished = [unfinishedLarger, unfinishedCut];
+    await finish(server.client, finished);
+    await begin(server.client, app.directory, unfinished);
     await server.stop();
-    const path = join(folder, source.filename);
-    const foreign = Buffer.alloc(size, 7);
-    await foreignFile(path, foreign, sameDate ? (await stat(path)).mtime : undefined);
+
+    const pathOf = ({ filename }: Source) => join(folder, filename);
+    async function replace(source: Source, length: number, date?: Date) {
+      const other = `${pathOf(source)}.other`;
+      await Bun.write(other, Buffer.alloc(length, 7));
+      if (date) {
+        await utimes(other, date, date);
+      }
+      await rename(other, pathOf(source));
+    }
+    await replace(finishedDate, finishedLength);
+    await replace(finishedLarger, finishedLength + 1000);
+    await replace(finishedSame, finishedLength, (await stat(pathOf(finishedSame))).mtime);
+    await replace(unfinishedLarger, unfinishedLength);
+    await truncate(pathOf(finishedCut), 1000);
+    await truncate(pathOf(unfinishedCut), 1000);
+    const sources = [...finished, ...unfinished];
+    const contents = async () =>
+      await Promise.all(
+        sources.map(async (source) => Bun.hash(await Bun.file(pathOf(source)).bytes())),
+      );
+    const before = await contents();
     await drive.disconnect();
     drive.connect();
 
     server = await app.start();
-    expect(await settled(server.client, source.id)).toMatchObject({
-      storageIssue: { kind: "modified-files" },
-    });
+    const { client } = server;
+    const stopped = await Promise.all(
+      sources.map(async ({ filename, id }) => {
+        const { storageIssue } = await settled(client, id);
+        return [filename, storageIssue?.kind];
+      }),
+    );
+    expect(stopped).toEqual(sources.map(({ filename }) => [filename, "modified-files"]));
     await server.stop();
-    expect(foreign.equals(await Bun.file(path).bytes())).toBe(true);
+    expect(await contents()).toEqual(before);
   },
-  90_000,
+  120_000,
 );
 
 test("another file with the same size and date on the computer's own drive stops its torrent", async () => {
   await using source = await peer(undefined, "Replaced.mkv");
   await using app = await application();
   let server = await app.start();
-  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
-  expect(await settled(server.client, source.id)).toMatchObject({ status: "seeding" });
+  await finish(server.client, [source]);
   await server.stop();
   const path = join(app.downloadPath, source.filename);
-  await foreignFile(path, Buffer.alloc(source.bytes.length, 7), (await stat(path)).mtime);
+  const { mtime } = await stat(path);
+  await Bun.write(`${path}.other`, Buffer.alloc(source.bytes.length, 7));
+  await utimes(`${path}.other`, mtime, mtime);
+  await rename(`${path}.other`, path);
   server = await app.start();
   expect(await settled(server.client, source.id)).toMatchObject({
     storageIssue: { kind: "modified-files" },
