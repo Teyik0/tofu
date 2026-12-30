@@ -26,6 +26,10 @@ function isPadding(file: { attr?: Uint8Array } | undefined) {
   return file?.attr !== undefined && Buffer.from(file.attr).includes("p");
 }
 
+export function hasPadding({ info }: Metainfo, position: number) {
+  return isPadding(info?.files?.[position]);
+}
+
 export function originalPaths({ hybrid, info }: Metainfo): string[] {
   const text = (part: Uint8Array) => Buffer.from(part).toString();
   const files: { attr?: Uint8Array; path: Uint8Array[] }[] = info?.files ?? [

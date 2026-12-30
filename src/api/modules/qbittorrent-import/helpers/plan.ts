@@ -6,7 +6,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus } from "elysia";
 
 import type { Metainfo } from "../../torrents/helpers/metainfo";
-import { invalidMetainfo, parseMetainfo } from "../../torrents/helpers/metainfo";
+import { hasPadding, invalidMetainfo, parseMetainfo } from "../../torrents/helpers/metainfo";
 import { storagePath } from "../../torrents/helpers/storage-paths";
 import type { ImportPreviewTorrent, QbittorrentImportInput } from "../model";
 import type { ResumedTorrent } from "./resume";
@@ -58,15 +58,20 @@ export function replacedFolder(path: string, replacements: Replacement[]) {
 }
 
 function plannedFiles(torrent: ResumedTorrent, parsed: Metainfo): PlannedFile[] {
-  return (parsed.files ?? []).map((file, index) => {
+  return (parsed.files ?? []).flatMap((file, index) => {
     const position = parsed.hybrid?.positions[index] ?? index;
+    if (hasPadding(parsed, position)) {
+      return [];
+    }
     const original = forward(file.path);
-    return {
-      local: forward(torrent.mappedFiles[position] || original),
-      original,
-      priority: torrent.filePriorities[position] ?? "normal",
-      size: file.length,
-    };
+    return [
+      {
+        local: forward(torrent.mappedFiles[position] || original),
+        original,
+        priority: torrent.filePriorities[position] ?? "normal",
+        size: file.length,
+      },
+    ];
   });
 }
 function sharesOneFolder(parsed: Metainfo, files: PlannedFile[]) {
@@ -206,8 +211,9 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
     return refused("The resume data belongs to another torrent.");
   }
   plan.parsed = parsed.success;
+  const files = plannedFiles(torrent, parsed.success);
   plan.preview.id = parsed.success.infoHash;
-  plan.preview.length = parsed.success.length ?? 0;
+  plan.preview.length = files.reduce((total, { size }) => total + size, 0);
   plan.preview.name = torrent.name ?? parsed.success.name ?? torrent.id;
   if (context.known.has(plan.preview.id)) {
     return refused("This torrent is already in your library.");
@@ -215,7 +221,7 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
   if (!isAbsolute(savePath) || (process.platform === "win32" && savePath.startsWith("/"))) {
     return refused("This folder is not on this computer. Say where it is now.");
   }
-  plan.files = plannedFiles(torrent, parsed.success);
+  plan.files = files;
   if (!sharesOneFolder(parsed.success, plan.files)) {
     return refused("The files of this torrent are not in one folder of their own.");
   }
