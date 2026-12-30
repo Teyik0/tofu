@@ -21,7 +21,7 @@ jobs:
           path: tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 3f321bbac5f7009fc81d978c8fc4a3e756c91826
+          ref: 1ebe961197e03b2c5dcc40da215fbdc5e7ec9504
           path: fix
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -33,14 +33,23 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile && bun run setup && bun run codegen
         working-directory: fix
-      - name: What each paused player receives
+      - name: Green three times
+        working-directory: fix
+        run: for turn in 1 2 3; do bun test --timeout 30000 tests/torrents/streaming.test.ts; done
+      - name: Red without the longer limit
+        if: always()
+        working-directory: fix
         run: |
-          for name in next:762ada9c fix:3f321bba; do
-            tree=${name%%:*}
-            git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
-            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/players.ts proof/)
-            for turn in 1 2; do (cd $tree-tree && timeout 500 bun proof/players.ts "$tree $turn") || echo "FAILED players $tree"; done
-          done
+          sed -i 's/WAIT_SECONDS = 120/WAIT_SECONDS = 10/' src/api/modules/torrents/helpers/media.ts
+          if bun test --timeout 60000 tests/torrents/streaming.test.ts -t "own limit"; then echo "LIMIT green"; else echo "LIMIT red"; fi
+          git checkout -q -- src
+      - name: Players and playback
+        if: always()
+        run: |
+          mkdir -p fix/proof && cp tools/proof/*.ts fix/proof/
+          cd fix
+          timeout 500 bun proof/players.ts "new" || echo "FAILED players"
+          for turn in 1 2 3; do timeout 300 bun proof/playback.ts "new $turn" || echo "FAILED playback"; done
   speed:
     strategy:
       fail-fast: false
@@ -57,7 +66,7 @@ jobs:
           path: tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 3f321bbac5f7009fc81d978c8fc4a3e756c91826
+          ref: 1ebe961197e03b2c5dcc40da215fbdc5e7ec9504
           path: fix
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -71,17 +80,9 @@ jobs:
         working-directory: fix
       - name: Download speed while a player reads
         run: |
-          for name in next:762ada9c fix:3f321bba nofence:3f321bba noreserve:3f321bba; do
-            tree=${name%%:*}
-            git -C fix worktree add -q --detach ../$tree-tree ${name##*:}
-            (cd $tree-tree && bun install --frozen-lockfile >/dev/null && bun run setup >/dev/null && bun run codegen >/dev/null && mkdir -p proof && cp ../tools/proof/speed.ts proof/)
-          done
-          sed -i '/torrent.flush(signal, release)/d' nofence-tree/src/api/modules/torrents/helpers/file-reads.ts
-          sed -i 's/if (this.handle === null || this.seeding) {/if (this.handle !== undefined) {/' noreserve-tree/src/api/modules/torrents/helpers/native.ts
-          git -C nofence-tree diff | cat
-          git -C noreserve-tree diff | cat
+          mkdir -p fix/proof && cp tools/proof/speed.ts fix/proof/
+          cd fix
+          timeout 300 bun proof/speed.ts "new" "no delay" || echo "FAILED speed"
           sudo tc qdisc add dev lo root netem delay 25ms limit 100000
-          for turn in 1 2; do for tree in next fix nofence noreserve; do
-            (cd $tree-tree && timeout 300 bun proof/speed.ts "$tree $turn" "50 ms round trip") || echo "FAILED speed $tree"
-          done; done
+          for turn in 1 2; do timeout 300 bun proof/speed.ts "new $turn" "50 ms round trip" || echo "FAILED speed"; done
           sudo tc qdisc del dev lo root
