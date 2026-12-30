@@ -90,12 +90,10 @@ function readableFile(entry: Entry, index: number) {
   return { file, path };
 }
 
-/** Waits until every piece of the range is verified and flushed, then identifies the file. */
 const awaitRange = Effect.fnUntraced(function* (
   torrent: Torrent,
   missing: () => boolean,
   signal: AbortSignal,
-  release: () => void,
   path: string,
 ) {
   while (missing()) {
@@ -104,8 +102,6 @@ const awaitRange = Effect.fnUntraced(function* (
       try: () => once(torrent, "verified", { signal }),
     });
   }
-  // Each request waits for its own physical cache fence before reading the filesystem.
-  yield* Effect.tryPromise(() => torrent.flush(signal, release));
   const identity = yield* Effect.tryPromise({
     catch: (cause) => cause,
     try: () => exactLstat(path),
@@ -194,7 +190,7 @@ export function fileReads(
     torrent.once("close", stopped);
     // A cancelled or timed out wait is the expected end of playback; other failures propagate.
     return await Effect.runPromise(
-      awaitRange(torrent, missing, signal, release, path).pipe(
+      awaitRange(torrent, missing, signal, path).pipe(
         Effect.catchIf(
           () => signal.aborted,
           () =>
