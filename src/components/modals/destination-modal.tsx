@@ -7,11 +7,11 @@ import * as v from "valibot";
 
 import type { DestinationInput } from "../../api/modules/destinations/model";
 import { destinationFormSchema, seedingRuleFormSchema } from "../../api/modules/torrents/model";
-import { useSeedingConfirmation } from "../../hooks/use-seeding-confirmation";
 import { api } from "../../lib/client";
 import { sessionAtom } from "../../state/workspace";
 import { BoundedDestination } from "../connections/storage-locations";
 import { DestinationIconPicker } from "../destinations/destination-icon";
+import { useSeedingConfirmation } from "../seeding-confirmation";
 import { SeedingRuleFields, seedingRuleInput } from "../seeding-rule-fields";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -102,7 +102,7 @@ function OwnerDestinationModal({
   const incompleteChoice = useField(form, { path: ["incompleteMode"] });
   const incompletePath = useField(form, { path: ["incompletePath"] });
   const seeding = useField(form, { path: ["seeding"] });
-  const { confirmSeeding } = useSeedingConfirmation();
+  const { confirmation, confirmSeeding } = useSeedingConfirmation();
   const settings = data.host?.settings;
   const [deleting, setDeleting] = useState(false);
   const existing = destination
@@ -132,8 +132,12 @@ function OwnerDestinationModal({
       pinned: pinned.input === true,
       seeding: v.parse(seedingRuleFormSchema, seeding.input),
     };
-    if (destination && body.seeding) {
-      await confirmSeeding({ change: "category", id: destination.id, seeding: body.seeding });
+    if (
+      destination &&
+      body.seeding &&
+      !(await confirmSeeding({ change: "category", id: destination.id, seeding: body.seeding }))
+    ) {
+      return null;
     }
     const result = destination
       ? await update.mutateAsync(destination.id, body)
@@ -313,6 +317,7 @@ function OwnerDestinationModal({
           Finished downloads move to this tab&apos;s folder and keep seeding.
         </FieldDescription>
       </Field>
+      {confirmation}
       <FieldSet>
         <FieldLegend>Seeding limits</FieldLegend>
         <FieldDescription>

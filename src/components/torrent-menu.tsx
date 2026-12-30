@@ -7,7 +7,6 @@ import { useState } from "react";
 import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection";
 import { useBulkAction } from "../hooks/use-bulk-action";
 import type { DetailActionsProps } from "../hooks/use-detail-actions";
-import { useSeedingConfirmation } from "../hooks/use-seeding-confirmation";
 import type { useTorrentLibrary } from "../hooks/use-torrent-library";
 import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
@@ -15,6 +14,7 @@ import { sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
 import { repairLabel } from "./format";
 import { Icon } from "./icon";
+import { useSeedingConfirmation } from "./seeding-confirmation";
 import { Button } from "./ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./ui/context-menu";
 import {

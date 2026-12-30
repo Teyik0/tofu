@@ -11,9 +11,9 @@ import {
   seedingLimitsSchema,
 } from "../api/modules/torrents/helpers/settings-model";
 import { useAsyncAction } from "../hooks/use-async-action";
-import { useSeedingConfirmation } from "../hooks/use-seeding-confirmation";
 import { useSettingsAction } from "../hooks/use-settings-action";
 import { OptionSelect } from "./option-select";
+import { useSeedingConfirmation } from "./seeding-confirmation";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import {
@@ -105,7 +105,7 @@ export function TransferSettings({
 }) {
   const { busy: saving, dispatchAction, error: serverError } = useSettingsAction();
   const confirmation = useAsyncAction("Unable to update settings");
-  const { confirmSeeding } = useSeedingConfirmation();
+  const { confirmation: seedingConfirmation, confirmSeeding } = useSeedingConfirmation();
   const busy = saving || confirmation.busy;
   const form = useForm({
     initialInput: {
@@ -201,7 +201,9 @@ export function TransferSettings({
           ratio: input.ratio,
         };
         await confirmation.run(async () => {
-          await confirmSeeding({ change: "settings", seeding });
+          if (!(await confirmSeeding({ change: "settings", seeding }))) {
+            return;
+          }
           startTransition(() =>
             dispatchAction({
               settings: {
@@ -228,6 +230,7 @@ export function TransferSettings({
         });
       }}
     >
+      {seedingConfirmation}
       <FieldSet disabled={busy}>
         <FieldLegend>Transfer queue</FieldLegend>
         <FieldDescription>

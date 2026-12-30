@@ -5,10 +5,10 @@ import { useState } from "react";
 import type { Settings } from "../api/modules/torrents/helpers/settings-model";
 import { trackerRuleFormSchema } from "../api/modules/torrents/model";
 import { useAsyncAction } from "../hooks/use-async-action";
-import { useSeedingConfirmation } from "../hooks/use-seeding-confirmation";
 import type { useSettingsAction } from "../hooks/use-settings-action";
 import { api } from "../lib/client";
-import { SeedingRuleFields, seedingRuleInput } from "./seeding-rule-fields";
+import { useSeedingConfirmation } from "./seeding-confirmation";
+import { limitOrigin, SeedingRuleFields, seedingRuleInput } from "./seeding-rule-fields";
 import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "./ui/field";
@@ -29,7 +29,7 @@ export function TrackerSeeding({
   save: ReturnType<typeof useSettingsAction>["saveSettings"];
   settings: Settings;
 }) {
-  const { confirmSeeding } = useSeedingConfirmation();
+  const { confirmation, confirmSeeding } = useSeedingConfirmation();
   const [adding, setAdding] = useState(false);
   const rules = settings.trackerSeeding;
   const replace = async (host: string | null, rule: TrackerRule | null) => {
@@ -37,11 +37,15 @@ export function TrackerSeeding({
       ...rules.filter((item) => item.host !== host),
       ...(rule ? [rule] : []),
     ].toSorted((one, other) => one.host.localeCompare(other.host));
-    await confirmSeeding({ change: "settings", trackerSeeding });
+    if (!(await confirmSeeding({ change: "settings", trackerSeeding }))) {
+      return false;
+    }
     await save({ trackerSeeding });
+    return true;
   };
   return (
     <FieldSet>
+      {confirmation}
       <FieldLegend>Seeding limits per tracker</FieldLegend>
       <FieldDescription>
         They come before the limits of a tab and the server; a torrent&apos;s own limits come first.
@@ -65,8 +69,9 @@ export function TrackerSeeding({
           }}
           rule={null}
           save={async (next) => {
-            await replace(next.host, next);
-            setAdding(false);
+            if (await replace(next.host, next)) {
+              setAdding(false);
+            }
           }}
         />
       ) : (
@@ -91,9 +96,9 @@ function TrackerRuleForm({
   rule,
   save,
 }: {
-  remove: () => Promise<void>;
+  remove: () => Promise<unknown>;
   rule: TrackerRule | null;
-  save: (rule: TrackerRule) => Promise<void>;
+  save: (rule: TrackerRule) => Promise<unknown>;
 }) {
   const form = useForm({
     initialInput: { host: rule?.host ?? "", limits: seedingRuleInput(rule?.limits ?? null) },
@@ -171,9 +176,7 @@ function LimitRemovals() {
             <span className="font-semibold">{removal.name}</span>
             <span className="text-muted-foreground block">
               {new Date(removal.removedAt).toLocaleString()} · {stopReasons[removal.reason]} set by{" "}
-              {removal.rule.name === null
-                ? `this ${removal.rule.from}`
-                : `${removal.rule.from} ${removal.rule.name}`}
+              {limitOrigin(removal.rule)}
             </span>
             <span className="text-muted-foreground block">Files kept in {removal.folder}</span>
           </li>

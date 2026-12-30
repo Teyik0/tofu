@@ -18,7 +18,8 @@ interface Limit {
 const actionLabels = { pause: "Pause", remove: "Remove from the list, keep the files" };
 
 export function limitOrigin({ from, name }: Pick<Limit, "from" | "name">) {
-  return name === null ? `this ${from}` : `${from} ${name}`;
+  const place = from === "category" ? "tab" : from;
+  return name === null ? `this ${place}` : `${place} ${name}`;
 }
 
 export function seedingRuleInput(

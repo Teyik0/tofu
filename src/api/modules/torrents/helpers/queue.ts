@@ -89,7 +89,7 @@ export function torrentQueue(
   function stopReachedSeeding(entries: Entry[]) {
     for (const entry of entries) {
       const detail = summarizeTorrent(entry);
-      if (downloadComplete(entry) && !entry.paused && !detail.forceStart) {
+      if (downloadComplete(entry) && !entry.paused && !entry.queued && !detail.forceStart) {
         const goal = seedingGoal(detail, state.destinations, engineSettings);
         const reached = seedingStopReason(detail, goal);
         if (reached && (goal.action.value === "pause" || entry.torrent?.ready)) {

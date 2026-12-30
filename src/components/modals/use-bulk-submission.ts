@@ -21,7 +21,7 @@ export function useBulkSubmission(
   });
   const torrents = remaining.length > 0 ? remaining : selected;
   const submit = (
-    actions: () => BulkAction | BulkAction[] | Promise<BulkAction>,
+    actions: () => BulkAction | BulkAction[] | Promise<BulkAction | null>,
     succeeded?: () => void,
   ) =>
     submission.submit(async () => {
@@ -32,6 +32,9 @@ export function useBulkSubmission(
         );
       }
       const planned = await actions();
+      if (planned === null) {
+        return null;
+      }
       for (const action of [planned].flat()) {
         // biome-ignore lint/performance/noAwaitInLoops: A failure keeps the actions after it from running.
         const failed = await runBulk(action, torrents);

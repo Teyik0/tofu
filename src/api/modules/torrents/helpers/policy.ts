@@ -2,11 +2,10 @@ import type { Destination } from "../../destinations/model";
 import type { SeedingRule, Settings } from "./settings-model";
 import type { LimitRemoval, TorrentDetail } from "./types";
 
-function trackerRule(detail: Pick<TorrentDetail, "trackers">, rules: Settings["trackerSeeding"]) {
-  if (rules.length === 0) {
-    return;
-  }
-  for (const { url } of detail.trackers) {
+type TrackerRules = Settings["trackerSeeding"];
+
+function matchingRule(trackers: TorrentDetail["trackers"], rules: TrackerRules) {
+  for (const { url } of trackers) {
     const host = URL.parse(url)?.hostname.toLowerCase() ?? "";
     const [rule] = rules
       .filter((item) => host === item.host || host.endsWith(`.${item.host}`))
@@ -15,6 +14,24 @@ function trackerRule(detail: Pick<TorrentDetail, "trackers">, rules: Settings["t
       return rule;
     }
   }
+}
+
+const matches = new WeakMap<
+  TorrentDetail["trackers"],
+  { rule: TrackerRules[number] | undefined; rules: TrackerRules }
+>();
+
+function trackerRule({ trackers }: Pick<TorrentDetail, "trackers">, rules: TrackerRules) {
+  if (rules.length === 0) {
+    return;
+  }
+  const known = matches.get(trackers);
+  if (known?.rules === rules) {
+    return known.rule;
+  }
+  const rule = matchingRule(trackers, rules);
+  matches.set(trackers, { rule, rules });
+  return rule;
 }
 
 export type SeedingSettings = Pick<Settings, "seeding" | "trackerSeeding">;

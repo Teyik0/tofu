@@ -90,7 +90,7 @@ export function seedingRules(
       if (seedingStopReason(detail, goal) === null) {
         continue;
       }
-      if (goal.action.value === "pause" && !entry.paused) {
+      if (goal.action.value === "pause" && !entry.paused && !entry.queued) {
         count.pause += 1;
       } else if (goal.action.value === "remove" && removable(entry)) {
         count.remove += 1;

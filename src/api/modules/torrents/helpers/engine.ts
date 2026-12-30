@@ -28,6 +28,7 @@ import { defaultTorrentNetwork } from "./network-model";
 import { networkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
 import { torrentPersistence } from "./persistence";
+import { seedingGoal } from "./policy";
 import { torrentQueue } from "./queue";
 import { reuseOperations } from "./reuse-operations";
 import { seedingRules } from "./seeding-rules";
@@ -687,6 +688,8 @@ export async function openTorrentEngine(
     startCompletions: (listener: NonNullable<EngineState["completionListener"]>) => {
       state.completionListener = listener;
     },
+    seedingGoal: (detail: Entry["detail"]) =>
+      seedingGoal(detail, state.destinations, engineSettings),
     previewSeeding: seeding.preview,
     recentRemovals: seeding.recentRemovals,
     startRemovalNotices: (listener: NonNullable<EngineState["removalListener"]>) => {

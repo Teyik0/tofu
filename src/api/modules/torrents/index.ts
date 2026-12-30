@@ -200,7 +200,7 @@ export const torrentPlugin = new Elysia({
     if (detail instanceof ElysiaStatus) {
       return detail;
     }
-    return hostDetail(detail, torrents.snapshot(null, false));
+    return hostDetail(detail, torrents.seedingGoal(detail));
   })
   .post(
     "/torrents",
