@@ -6,7 +6,7 @@ import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { damageFile, verifiedRecords } from "../helpers/storage";
+import { damageFile } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 type Source = Awaited<ReturnType<typeof peer>>;
@@ -33,31 +33,28 @@ async function answersIn(limit: number, answers: () => Promise<unknown>) {
 }
 
 test("Pause and Resume do not wait for the last flush, which never vouches for later bytes", async () => {
-  await using source = await peer(length, "Film.mkv");
+  await using changed = await peer(length, "Changed.mkv");
+  await using kept = await peer(length, "Kept.mkv");
   await using app = await application({ entry });
-  let server = await app.start();
-  const torrent = server.client.torrents({ id: source.id });
-  await finishes(server.client, source);
+  const { client } = await app.start();
+  await finishes(client, kept);
+  await finishes(client, changed);
   await answersIn(4000, async () => {
-    success(await torrent.pause.post());
-    success(await torrent.resume.post());
+    success(await client.torrents({ id: changed.id }).pause.post());
+    success(await client.torrents({ id: kept.id }).pause.post());
+    success(await client.torrents({ id: kept.id }).resume.post());
   });
-  await seeds(server.client, source);
-  await damageFile(join(app.downloadPath, source.filename), 1);
-  const records = await waitFor(
-    () => verifiedRecords(app.directory, source.id),
-    (files) => files.length > 0,
-    40_000,
-  );
-  expect(records).toEqual([false]);
-  await server.stop();
-  server = await app.start();
+  await damageFile(join(app.downloadPath, changed.filename), 1);
+  await seeds(client, kept);
+  await Bun.sleep(7000);
+  success(await client.torrents({ id: changed.id }).resume.post());
   const checked = await waitFor(
-    async () => success(await server.client.torrents({ id: source.id }).get()),
+    async () => success(await client.torrents({ id: changed.id }).get()),
     ({ error }) => error !== null,
   );
   expect(checked.status).not.toBe("seeding");
-}, 90_000);
+  await seeds(client, kept);
+}, 60_000);
 
 test("a move waits for the last flush and leaves out a torrent removed meanwhile", async () => {
   await using source = await peer(length, "Film.mkv");

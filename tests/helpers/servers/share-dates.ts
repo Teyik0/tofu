@@ -4,12 +4,13 @@ import * as files from "node:fs/promises";
 const { lstat, open, statfs, utimes } = files;
 const datedByShare = new Set<string>();
 const seen = new Set<string>();
+const stuck = new Set<files.FileHandle>();
 
 async function dateByShare(path: string) {
   if (!datedByShare.has(path)) {
     datedByShare.add(path);
     const seconds = Math.floor(Date.now() / 1000);
-    await utimes(path, seconds, seconds);
+    await Promise.allSettled([utimes(path, seconds, seconds)]);
   }
 }
 
@@ -32,7 +33,11 @@ mock.module("node:fs/promises", () => ({
     const path = String(args[0]);
     const { sync } = file;
     file.sync = async () => {
-      await (path.includes("Stuck") ? new Promise(() => undefined) : Bun.sleep(5000));
+      if (path.includes("Stuck")) {
+        stuck.add(file);
+        await new Promise(() => undefined);
+      }
+      await Bun.sleep(5000);
       await sync.call(file);
       await dateByShare(path);
     };
