@@ -1,0 +1,28 @@
+tests/lifecycle/large-library.test.ts
+  s_54826580f867cf::t_239f9e7f64efb3 17,144-147,153-154,156-157,162-168
+  s_54826580f867cf::t_67b2f356033dd1 3,160-161
+tests/helpers/completed-library.ts
+  s_54826580f867cf::t_239f9e7f64efb3 24
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_874e7069809103 703,771
+  s_54826580f867cf::t_67b2f356033dd1 5,123-124,510,529-538,542-544,748,772,867
+  s_54826580f867cf::t_fb53d71c3285f2 545-546
+CHANGELOG.md
+  s_54826580f867cf::t_41d63e12677257 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a8c6f59c7663255197840fab44337a95cef64c27",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
