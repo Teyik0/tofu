@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { chmod, link, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -145,6 +146,22 @@ test("a finished file whose date changes when it reaches a network share keeps s
     error: null,
     storageIssue: null,
   });
+});
+
+test("a pack that arrives slowly on a network share downloads to the end", async () => {
+  await using source = await peer(undefined, "Season", {
+    files: { "1.mkv": randomBytes(pieceLength), "2.mkv": randomBytes(3 * 1024 * 1024) },
+  });
+  await using app = await application({ entry: "tests/helpers/servers/share-dates-server.ts" });
+  const { client } = await app.start();
+  success(await client.settings.patch({ downloadLimit: 100 * 1024 }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const ended = await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    ({ status, storageIssue }) => status === "seeding" || storageIssue !== null,
+    60_000,
+  );
+  expect(ended).toMatchObject({ error: null, status: "seeding", storageIssue: null });
 });
 
 test.skipIf(process.platform === "win32")(

@@ -15,7 +15,13 @@ import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
-import { storageFailure, storageFileChanged, storageRoot } from "./storage";
+import {
+  flushedFile,
+  reopenedDate,
+  storageFailure,
+  storageFileChanged,
+  storageRoot,
+} from "./storage";
 import { ownsPartsFile, recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
@@ -68,16 +74,18 @@ async function onlyInPartsFile(
   );
 }
 
-function observedIdentity(
+async function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
   { before, path }: { before: StoredFileIdentity | undefined; path: string },
-): StoredFileIdentity {
+): Promise<StoredFileIdentity> {
   const verified = before?.verified === true && recordedFile(before, path);
+  const finished = file.progress === 1 && !before?.complete;
+  const flushedAt = finished && (await flushedFile(path)) ? await reopenedDate(path) : null;
   return {
     complete: file.progress === 1,
     ...fileIdentity(stored),
-    mtimeMs: stored.mtimeMs,
+    mtimeMs: flushedAt ?? stored.mtimeMs,
     path: file.path,
     size: stored.size,
     ...(verified ? { verified } : {}),
@@ -120,7 +128,7 @@ export function storageInspection(
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
-      observed.push(observedIdentity(file, stored, { before, path }));
+      observed.push(await observedIdentity(file, stored, { before, path }));
     }
     await recordFileIssues(entry, { missing, modified, observed });
   }
