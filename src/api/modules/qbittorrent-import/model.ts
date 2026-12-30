@@ -27,6 +27,7 @@ export interface ImportPreviewTorrent {
   length: number;
   name: string;
   notes: string[];
+  originalPath: string;
   paths: string[];
   reason: string | null;
   savePath: string;
@@ -38,12 +39,13 @@ export interface ImportPreviewCategory {
   destinationId: string | null;
   folder: string;
   name: string;
+  names: string[];
 }
 
 export interface ImportPreview {
   categories: ImportPreviewCategory[];
   folder: string;
-  missingFolders: string[];
+  missingFolders: { folder: string; torrents: number }[];
   running: boolean | null;
   storage: "database" | "folder";
   torrents: ImportPreviewTorrent[];
@@ -62,6 +64,6 @@ export interface ImportReport {
 export interface ImportStatus {
   failed: { id: string; name: string; reason: string }[];
   report: ImportReport | null;
-  resumable: string[];
+  resumable: number;
   waiting: number;
 }

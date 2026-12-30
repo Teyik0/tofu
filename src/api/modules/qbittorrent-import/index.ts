@@ -1,6 +1,8 @@
+import { furinSync } from "@teyik0/furin/sync";
 import { Effect } from "effect";
 import { Elysia } from "elysia";
 
+import { sync } from "../../../sync";
 import { accessPlugin } from "../access/plugin";
 import { qbittorrentImportSchema, startQbittorrentImportSchema } from "./model";
 import { qbittorrentImportServicePlugin } from "./plugin";
@@ -12,19 +14,20 @@ export const qbittorrentImportPlugin = new Elysia({
 })
   .use(qbittorrentImportServicePlugin)
   .use(accessPlugin)
-  .post(
-    "/imports/qbittorrent/preview",
-    { body: qbittorrentImportSchema, owner: true },
-    ({ body, qbittorrentImport }) => Effect.runPromise(qbittorrentImport.preview(body)),
-  )
-  .get("/imports/qbittorrent", { owner: true }, ({ qbittorrentImport }) =>
-    qbittorrentImport.status(),
-  )
+  .use(furinSync(sync))
+  .guard({ idempotent: false, owner: true })
+  .get("/imports/qbittorrent", ({ qbittorrentImport }) => qbittorrentImport.status())
   .post(
     "/imports/qbittorrent",
-    { body: startQbittorrentImportSchema, owner: true },
+    { body: startQbittorrentImportSchema },
     ({ body, qbittorrentImport }) => Effect.runPromise(qbittorrentImport.start(body)),
   )
-  .post("/imports/qbittorrent/stop", { owner: true }, ({ qbittorrentImport }) =>
-    qbittorrentImport.stop(),
-  );
+  .post(
+    "/imports/qbittorrent/preview",
+    { body: qbittorrentImportSchema },
+    ({ body, qbittorrentImport }) => Effect.runPromise(qbittorrentImport.preview(body)),
+  )
+  .post("/imports/qbittorrent/resume", ({ qbittorrentImport }) =>
+    Effect.runPromise(qbittorrentImport.resume()),
+  )
+  .post("/imports/qbittorrent/stop", ({ qbittorrentImport }) => qbittorrentImport.stop());

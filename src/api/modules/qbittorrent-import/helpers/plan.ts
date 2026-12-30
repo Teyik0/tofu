@@ -184,6 +184,7 @@ export const planImport = Effect.fn("QbittorrentImport.plan")(function* (
       length: 0,
       name: torrent.name ?? torrent.id,
       notes: torrent.notes,
+      originalPath: trimmed(torrent.savePath),
       paths: [],
       reason: null,
       savePath,

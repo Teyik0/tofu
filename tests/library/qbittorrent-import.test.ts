@@ -92,8 +92,8 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
   );
   expect(preview).toMatchObject({
     categories: [
-      { destinationId: null, folder: media.replaceAll("\\", "/"), name: "films" },
-      { destinationId: anime.id, folder: anime.downloadPath, name: "Anime" },
+      { destinationId: null, folder: media.replaceAll("\\", "/"), name: "films", names: ["films"] },
+      { destinationId: anime.id, folder: anime.downloadPath, name: "Anime", names: ["anime"] },
     ],
     missingFolders: [],
     storage: "folder",
@@ -141,10 +141,35 @@ test("a preview says what happens to each qBittorrent torrent and changes nothin
   const elsewhere = success(
     await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }),
   );
-  expect(elsewhere.missingFolders).toEqual(["/downloads"]);
+  expect(elsewhere.missingFolders).toEqual([{ folder: "/downloads", torrents: 9 }]);
   expect(elsewhere.torrents.every(({ verdict }) => verdict !== "accepted")).toBe(true);
   expect([await contents(profile), await contents(media)]).toEqual(before);
   expect(success(await client.state.get()).torrents).toHaveLength(1);
+});
+
+test("a preview names each missing folder once, with its torrents", async () => {
+  const source = await sources(["Film.mkv", "Show.mkv", "Song.flac", "Here.mkv"]);
+  await using app = await application();
+  const media = join(app.directory, "media");
+  await finished(join(media, "Here.mkv"), source("Here.mkv").bytes);
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [
+    { ...saved(source("Film.mkv")), savePath: "/nowhere/torrents/films/" },
+    { ...saved(source("Show.mkv")), savePath: "/nowhere/torrents/shows" },
+    { ...saved(source("Song.flac")), savePath: join(media, "music") },
+    { ...saved(source("Here.mkv")), savePath: media },
+  ]);
+  const { client } = await app.start();
+  const missing = async (replacements: { from: string; to: string }[]) =>
+    success(await client.imports.qbittorrent.preview.post({ folder: profile, replacements }))
+      .missingFolders;
+  const music = { folder: join(media, "music").replaceAll("\\", "/"), torrents: 1 };
+  expect(await missing([])).toEqual([{ folder: "/nowhere/torrents", torrents: 2 }, music]);
+  expect(await missing([{ from: "/nowhere/torrents", to: media }])).toEqual([
+    { folder: "/nowhere/torrents/films", torrents: 1 },
+    { folder: "/nowhere/torrents/shows", torrents: 1 },
+    music,
+  ]);
 });
 
 test("a preview reads an open qBittorrent database, hybrids and files that two torrents share", async () => {

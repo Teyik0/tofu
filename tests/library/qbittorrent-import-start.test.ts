@@ -126,7 +126,7 @@ test("an import seeds finished torrents, checks the others and changes no file",
   });
   const after = await checked(client);
   expect(after.failed.map(({ id }) => id)).toEqual([damaged.id]);
-  expect(after.resumable.toSorted()).toEqual([partial.id, touched.id].toSorted());
+  expect(after.resumable).toBe(2);
   expect([await contents(profile), await userFiles(media, 1)]).toEqual(before);
 
   const seeding = await waitFor(
@@ -156,12 +156,12 @@ test("an import seeds finished torrents, checks the others and changes no file",
   expect(refused.status).toBe(409);
   expect(await Bun.file(join(media, "Damaged.mkv")).exists()).toBe(true);
 
-  success(await client.bulk.post({ action: "resume", ids: after.resumable }));
+  expect(success(await client.imports.qbittorrent.resume.post())).toEqual({ refused: 0 });
   await waitFor(
     () => torrent(client, touched),
     (current) => current.status === "seeding",
   );
-  expect((await status(client)).resumable).toEqual([]);
+  expect((await status(client)).resumable).toBe(0);
 
   success(await client.imports.qbittorrent.post({ ...input, torrents }));
   const again = await imported(client);
@@ -299,9 +299,9 @@ test("a crash loses no check of an imported torrent, and its files stay until th
   server = await app.start();
   const after = await waitFor(
     () => status(server.client),
-    ({ resumable, waiting }) => waiting === 0 && resumable.length === 1,
+    ({ resumable, waiting }) => waiting === 0 && resumable === 1,
   );
-  expect(after).toMatchObject({ failed: [], report: null, resumable: [partial.id] });
+  expect(after).toMatchObject({ failed: [], report: null, resumable: 1 });
   expect(await userFiles(media, 1)).toEqual(before);
   success(await server.client.torrents({ id: complete.id }).delete({ deleteFiles: true }));
   expect(await Bun.file(join(media, "Complete.mkv")).exists()).toBe(false);

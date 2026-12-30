@@ -23,6 +23,7 @@ export function importedCategories(
     destinationId: id,
     folder: downloadPath,
     name,
+    names: [],
   }));
   const categories = new Map<string, ImportPreviewCategory>();
   for (const [category, members] of wanted) {
@@ -33,10 +34,11 @@ export function importedCategories(
     const existing =
       known.find((other) => other.name.toLowerCase() === name.toLowerCase()) ??
       known.find((other) => foldedPath(resolve(other.folder)) === foldedPath(resolve(folder)));
-    const target = existing ?? { destinationId: null, folder, name };
+    const target = existing ?? { destinationId: null, folder, name, names: [] };
     if (!existing) {
       known.push(target);
     }
+    target.names.push(category);
     categories.set(category, target);
   }
   return categories;

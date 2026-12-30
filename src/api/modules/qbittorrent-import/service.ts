@@ -1,4 +1,4 @@
-import { stat } from "node:fs/promises";
+import { EventEmitter } from "node:events";
 
 import { Context, Deferred, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
@@ -10,6 +10,7 @@ import { TorrentClient } from "../torrents/service";
 import { adoptedTorrent } from "./helpers/adoption";
 import type { CategorizedFolder } from "./helpers/categories";
 import { importedCategories } from "./helpers/categories";
+import { missingFolders } from "./helpers/missing";
 import type { ImportPlan } from "./helpers/plan";
 import { planImport } from "./helpers/plan";
 import { resumedTorrent } from "./helpers/resume";
@@ -32,6 +33,7 @@ export class QbittorrentImport extends Context.Service<
 
 type Refusal = ElysiaStatus<404, { detail: string }> | ElysiaStatus<409, { detail: string }>;
 
+const announceInterval = 1000;
 const torrentsReadAtOnce = 16;
 const changedMessage = "This torrent cannot be read any more. Look at the list again.";
 const unexpectedMessage = "An unexpected error stopped the import of this torrent.";
@@ -80,7 +82,8 @@ const resumed = Effect.fn("QbittorrentImport.resumed")(function* ({ read }: Stor
 const make = Effect.gen(function* () {
   const engine = yield* TorrentClient;
   const scope = yield* Effect.scope;
-  const state: { report: ImportReport | null } = { report: null };
+  const events = new EventEmitter<{ changed: [] }>();
+  const state: { announced: string; report: ImportReport | null } = { announced: "", report: null };
   yield* removePrivateCopies;
 
   function known(id: string) {
@@ -113,15 +116,6 @@ const make = Effect.gen(function* () {
     );
     const readable = plans.filter((plan) => plan !== null);
     const torrents = claimOnce(readable);
-    const missing = yield* Effect.forEach(
-      new Set(torrents.map(({ savePath }) => savePath)),
-      (path) =>
-        Effect.tryPromise(() => stat(path)).pipe(
-          Effect.as<string[]>([]),
-          Effect.orElseSucceed(() => [path]),
-        ),
-      { concurrency: torrentsReadAtOnce },
-    );
     const categories = importedCategories(
       torrents.filter(({ verdict }) => verdict !== "refused"),
       engine.snapshot(null, false).destinations,
@@ -129,7 +123,7 @@ const make = Effect.gen(function* () {
     return {
       categories: [...new Set(categories.values())],
       folder: storage.folder,
-      missingFolders: missing.flat(),
+      missingFolders: yield* missingFolders(torrents),
       running: yield* qbittorrentRuns(),
       storage: storage.storage,
       torrents,
@@ -283,8 +277,18 @@ const make = Effect.gen(function* () {
   });
 
   function status(): ImportStatus {
-    return { ...engine.importedTorrents(), report: state.report };
+    const { failed, resumable, waiting } = engine.importedTorrents();
+    return { failed, report: state.report, resumable: resumable.length, waiting };
   }
+
+  const resume = Effect.fn("QbittorrentImport.resume")(function* () {
+    const outcomes = yield* Effect.forEach(
+      engine.importedTorrents().resumable,
+      (id) => Effect.tryPromise(() => engine.resume(id)),
+      { concurrency: "unbounded" },
+    );
+    return { refused: outcomes.filter((outcome) => outcome instanceof ElysiaStatus).length };
+  });
 
   function stop() {
     if (state.report?.finished === false) {
@@ -293,7 +297,20 @@ const make = Effect.gen(function* () {
     return { ok: true };
   }
 
-  return { preview, start, status, stop };
+  yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      setInterval(() => {
+        const current = JSON.stringify(status());
+        if (current !== state.announced) {
+          state.announced = current;
+          events.emit("changed");
+        }
+      }, announceInterval).unref(),
+    ),
+    (timer) => Effect.sync(() => clearInterval(timer)),
+  );
+
+  return { events, preview, resume, start, status, stop };
 });
 
 export const qbittorrentImportLayer = Layer.effect(QbittorrentImport, make);
