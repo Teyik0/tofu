@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream, existsSync, lstatSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, statfs } from "node:fs/promises";
+import { mkdir, mkdtemp, statfs } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 
@@ -18,6 +18,7 @@ import type {
 } from "../../destinations/model";
 import type { torrentOrganizationSchema, TorrentRenameInput } from "../model";
 import type { EngineContext, Entry } from "./entries";
+import { exactLstat, fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import type { JournaledFile, ObservedFile, SurvivingData, Unsettled } from "./interrupted-files";
 import {
   copyChunkBytes,
@@ -233,11 +234,11 @@ const folderSignature = (folders: Set<string>) => JSON.stringify([...folders].so
 
 function matchesRecord(
   current: ObservedFile | null,
-  recorded: Pick<StoredFileIdentity, "ino" | "mtimeMs" | "size">,
+  recorded: Pick<StoredFileIdentity, "exactIno" | "ino" | "mtimeMs" | "size">,
 ) {
   return (
     current !== null &&
-    current.ino === recorded.ino &&
+    sameNumber(current, recorded) &&
     current.size === recorded.size &&
     current.mtimeMs === recorded.mtimeMs
   );
@@ -345,12 +346,7 @@ export function torrentMoves(
             catch: (cause) => cause,
             try: () => storageRoot(path, null),
           });
-          if (
-            bound.length > 0 &&
-            !bound.some(
-              (identity) => identity.dev === observed.dev && identity.ino === observed.ino,
-            )
-          ) {
+          if (bound.length > 0 && !bound.some((identity) => sameIdentity(identity, observed))) {
             yield* Effect.tryPromise({
               catch: (cause) => cause,
               try: () => storageRoot(path, bound[0] ?? null),
@@ -988,7 +984,7 @@ export function torrentMoves(
     const stored = verified && (await storedFile(file.source));
     return (
       (stored &&
-        stored.ino === verified.ino &&
+        sameNumber(stored, verified) &&
         stored.size === verified.size &&
         stored.mtimeMs === verified.mtimeMs) ||
       (await originalRemains(file, state.shutdown.signal))
@@ -1503,11 +1499,10 @@ export function torrentMoves(
       try: () =>
         Promise.all(
           files.map(async (file) => {
-            const stats = await lstat(file.source);
+            const stats = await exactLstat(file.source);
             return {
               ...file,
-              dev: stats.dev,
-              ino: stats.ino,
+              ...fileIdentity(stats),
               mtimeMs: stats.mtimeMs,
               nlink: stats.nlink,
               size: stats.size,

@@ -23,9 +23,19 @@ function getStateRoot() {
   return join(homeDir, ".local/share");
 }
 
+function getListenPort() {
+  const port = Number(process.env.TOFU_LISTEN_PORT || 0);
+  if (!(Number.isInteger(port) && port >= 0 && port <= 65_535)) {
+    throw new Error("TOFU_LISTEN_PORT must be a port number between 0 and 65535");
+  }
+  return port;
+}
+
 export const instance = {
+  container: process.env.TOFU_CONTAINER === "1",
   dataDir,
-  defaultDownloadPath: join(homeDir, "Downloads", "Tofu"),
+  defaultDownloadPath: resolve(process.env.TOFU_DOWNLOAD_DIR || join(homeDir, "Downloads", "Tofu")),
+  defaultListenPort: getListenPort(),
   desktop: Boolean(process.env.FURIN_APP_DATA_DIR),
   identifier: development ? "app.tofu.torrents.dev" : "app.tofu.torrents",
   logDirectory: join(dataDir, "logs"),

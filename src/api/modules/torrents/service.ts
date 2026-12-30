@@ -21,6 +21,10 @@ const make = Effect.gen(function* () {
         openTorrentEngine(
           {
             dataDir: instance.dataDir,
+            defaultNetwork: {
+              listenPort: instance.defaultListenPort,
+              ...(instance.container ? { lsd: false, natPmp: false, natUpnp: false } : {}),
+            },
             downloadPath: instance.defaultDownloadPath,
             mode: instance.desktop ? "desktop" : "server",
             network: { maxConnectionsPerTorrent: 40, userAgent: `Tofu/${version}` },

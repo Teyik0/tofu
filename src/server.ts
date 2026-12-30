@@ -186,6 +186,11 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
     });
     await Effect.runPromise(updates.start(sync));
   })
+  .onStart(async () => {
+    if (instance.container) {
+      await Effect.runPromise(Context.get(services, Updates).start(sync));
+    }
+  })
   .onStop(() => {
     Context.get(services, TorrentFolders).events.removeAllListeners("added");
     Context.get(services, TorrentCompletions).events.removeAllListeners("completed");
