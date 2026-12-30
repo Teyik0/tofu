@@ -6,6 +6,7 @@ CHANGELOG.md
   s_a0bba9a6ed8763::t_6355cc3cfcd7e5 40
 tests/helpers/servers/refused-reservation-server.ts
   s_a0bba9a6ed8763::t_d99001aa9a2ccb 1,3,5,7-27
+  s_a0bba9a6ed8763::t_1edda4caafce2a 2,4,6,28-33
 tests/torrents/streaming.test.ts
   s_a0bba9a6ed8763::t_a389df85ce7b31 10,12-14,20-33,35,40-42,65,67,74-75,81,84-85,90
 ---
