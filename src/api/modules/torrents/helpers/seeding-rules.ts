@@ -10,7 +10,7 @@ import type { TorrentControls } from "./controls";
 import type { EngineContext, Entry } from "./entries";
 import { downloadComplete, summarizeTorrent } from "./entries";
 import type { TorrentMoves } from "./moves";
-import type { SeedingSettings } from "./policy";
+import type { SeedingGoal, SeedingSettings } from "./policy";
 import { seedingGoal, seedingStopReason } from "./policy";
 import { localName } from "./projection";
 import type { LimitRemoval } from "./types";
@@ -74,26 +74,40 @@ export function seedingRules(
     return !blocked && (!paused || detail.seedLimitReached !== null);
   }
 
+  function plannedStop(entry: Entry, detail: Entry["detail"], goal: SeedingGoal) {
+    const seeding = downloadComplete(entry) && !detail.forceStart;
+    if (!seeding || seedingStopReason(detail, goal) === null) {
+      return null;
+    }
+    const stops =
+      goal.action.value === "remove" ? removable(entry) : !(entry.paused || entry.queued);
+    return stops ? goal.action.value : null;
+  }
+
   function preview(change: v.InferOutput<typeof seedingPreviewSchema>) {
     const planned = plannedRules(change);
     if (planned instanceof ElysiaStatus) {
       return planned;
     }
-    const count = { pause: 0, remove: 0 };
+    const category = change.change === "category" ? change.id : null;
+    const count = { listedElsewhere: 0, pause: 0, remove: 0 };
     for (const entry of state.entries.values()) {
       summarizeTorrent(entry);
       const detail = planned.detailOf(entry);
-      if (!downloadComplete(entry) || detail.forceStart) {
+      if (category !== null && (detail.categoryId ?? detail.destinationId) !== category) {
         continue;
       }
-      const goal = seedingGoal(detail, planned.destinations, planned.settings);
-      if (seedingStopReason(detail, goal) === null) {
+      const stop = plannedStop(
+        entry,
+        detail,
+        seedingGoal(detail, planned.destinations, planned.settings),
+      );
+      if (stop === null) {
         continue;
       }
-      if (goal.action.value === "pause" && !entry.paused && !entry.queued) {
-        count.pause += 1;
-      } else if (goal.action.value === "remove" && removable(entry)) {
-        count.remove += 1;
+      count[stop] += 1;
+      if (category !== null && detail.destinationId !== category) {
+        count.listedElsewhere += 1;
       }
     }
     return count;

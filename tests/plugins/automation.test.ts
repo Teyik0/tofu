@@ -184,6 +184,17 @@ test("a limit removes a better version only after it has replaced the old one", 
   const sweepMs = 6000;
   await Bun.sleep(sweepMs);
   expect(success(await client.state.get()).torrents).toHaveLength(2);
+  const empty = success(
+    await client.destinations.post({
+      downloadPath: join(app.directory, "empty"),
+      name: "Empty",
+      seeding: null,
+    }),
+  );
+  const seeding = { action: "remove" as const, inactiveMinutes: null, minutes: 0, ratio: null };
+  expect(
+    success(await client.seeding.preview.post({ change: "category", id: empty.id, seeding })),
+  ).toEqual({ listedElsewhere: 0, pause: 0, remove: 0 });
   const { decisions: replaced } = success(await client.automations({ id: rule.id }).run.post({}));
   expect(replaced).toContainEqual(
     expect.objectContaining({

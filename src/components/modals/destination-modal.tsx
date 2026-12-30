@@ -135,7 +135,10 @@ function OwnerDestinationModal({
     if (
       destination &&
       body.seeding &&
-      !(await confirmSeeding({ change: "category", id: destination.id, seeding: body.seeding }))
+      !(await confirmSeeding(
+        { change: "category", id: destination.id, seeding: body.seeding },
+        destination.name,
+      ))
     ) {
       return null;
     }

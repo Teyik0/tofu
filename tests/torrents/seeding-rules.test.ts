@@ -133,7 +133,7 @@ test("a tracker rule takes only its torrents off the list, keeps their files and
   ];
   expect(
     success(await client.seeding.preview.post({ change: "settings", trackerSeeding })),
-  ).toEqual({ pause: 0, remove: 1 });
+  ).toEqual({ listedElsewhere: 0, pause: 0, remove: 1 });
   expect(await listed(client)).toHaveLength(3);
   success(await client.settings.patch({ trackerSeeding }));
   await removed(client, leaving.id);
@@ -165,8 +165,9 @@ test("moving a torrent to a category, changing the category or deleting it count
   );
   const preview = async (change: Parameters<typeof server.client.seeding.preview.post>[0]) =>
     success(await server.client.seeding.preview.post(change));
-  const nothing = { pause: 0, remove: 0 };
+  const nothing = { listedElsewhere: 0, pause: 0, remove: 0 };
   expect(await preview({ categoryId: category.id, change: "move", ids: [id] })).toEqual({
+    listedElsewhere: 0,
     pause: 0,
     remove: 1,
   });
@@ -209,6 +210,12 @@ test("moving a torrent to a category, changing the category or deleting it count
   );
   success(await server.client.torrents({ id }).options.patch({ forceStart: false }));
   expect(await preview({ change: "delete-category", id: category.id })).toEqual({
+    listedElsewhere: 0,
+    pause: 1,
+    remove: 0,
+  });
+  expect(await preview({ change: "category", id: category.id, seeding: rule })).toEqual({
+    listedElsewhere: 1,
     pause: 1,
     remove: 0,
   });
@@ -255,6 +262,7 @@ test("a torrent whose files another one uses, or that Sonarr added, stays in the
   const leaving = await seed(client, app.downloadPath, "Leaving.bin");
   const seeding = { ...never, action: "remove" as const, minutes: 0 };
   expect(success(await client.seeding.preview.post({ change: "settings", seeding }))).toEqual({
+    listedElsewhere: 0,
     pause: 1,
     remove: 1,
   });
