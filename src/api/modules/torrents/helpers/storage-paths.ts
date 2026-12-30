@@ -83,6 +83,18 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
   return [...directories].sort((a, b) => b.length - a.length);
 }
 
+const enginePartsFile = /^\.zigtorrent(?:-(?<owner>[0-9a-f]+))?\.parts$/u;
+
+export function mayOwnPartsFile(name: string, id: string) {
+  const owner = name.match(enginePartsFile)?.groups?.owner;
+  return enginePartsFile.test(name) && (owner?.length !== id.length || owner === id);
+}
+
+export async function ownsPartsFile(path: string, id: string) {
+  const header = await Bun.file(path).slice(4, 24).bytes();
+  return Buffer.compare(header, Buffer.from(id, "hex")) === 0;
+}
+
 const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", "EIO"]);
 
 /** Physical file ownership keys shared by every torrent that claims its storage. */

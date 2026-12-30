@@ -99,7 +99,7 @@ function digest(algorithm: "sha1" | "sha256", bytes: Uint8Array) {
   return createHash(algorithm).update(bytes).digest("hex");
 }
 
-function isPadding(file: { attr?: Uint8Array } | undefined) {
+export function isPadding(file: { attr?: Uint8Array } | undefined) {
   return file?.attr !== undefined && Buffer.from(file.attr).includes("p");
 }
 
