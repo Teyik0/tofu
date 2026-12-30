@@ -1,0 +1,16 @@
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 35
+tests/torrents/verify-unfinished.test.ts
+  h_a2cbd1b0e3ae6e 6,9,54-60,81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "07748028183c16abea7493cf9f45e96bd433a850",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
