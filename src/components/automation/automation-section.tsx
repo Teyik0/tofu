@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 
 import type { AutomationRule, AutomationState } from "../../api/modules/automation/model";
+import { customSourceName } from "../../api/modules/plugins/model";
 import type { LiveState } from "../../api/modules/torrents/helpers/projection";
 import { createAutomationMutations } from "../../lib/automation-mutations";
 import { api } from "../../lib/client";
@@ -124,11 +125,7 @@ export function RuleCard({
       <ul className="[&_li]:bg-muted m-0 flex list-none flex-wrap gap-1.5 p-0 [&_li]:rounded-full [&_li]:px-[9px] [&_li]:py-[3px] [&_li]:text-[11.5px] [&_li]:text-(--text-secondary)">
         <li>{rule.languages.join(" → ") || "Any language"}</li>
         <li>{rule.resolutions.join(" → ") || "Any resolution"}</li>
-        <li>
-          {rule.sources
-            .map((id) => sourceNames[id] ?? (id.startsWith("rss.") ? "RSS feed" : id))
-            .join(" → ")}
-        </li>
+        <li>{rule.sources.map((id) => sourceNames[id] ?? customSourceName(id)).join(" → ")}</li>
         {rule.season === null ? null : <li>Season {rule.season}</li>}
         <li>{rule.includeExisting ? "Includes existing releases" : "New releases only"}</li>
         <li>{rule.automatic ? "Downloads automatically" : "Asks before downloading"}</li>

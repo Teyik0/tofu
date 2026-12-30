@@ -1,35 +1,45 @@
-import { lstatSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { existsSync, lstatSync } from "node:fs";
+import { mkdir, stat } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 
 import { eq } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import parseTorrent, { toMagnetURI } from "parse-torrent";
+import { toMagnetURI } from "parse-torrent";
 
 import { operationReceipts } from "../../../../db/schema";
 import type { Destination } from "../../destinations/model";
 import type { EngineContext, Entry, TorrentAddOptions } from "./entries";
 import { canonicalPath, trackerStats, trackerUrls } from "./entries";
+import { exactStats, fileIdentity, sameIdentity } from "./file-identity";
+import type { Metainfo } from "./metainfo";
+import { invalidMetainfo, parseMetainfo } from "./metainfo";
 import type { TorrentMoves } from "./moves";
 import type { NetworkSession } from "./network-session";
 import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
+import { pruneRenameDirectories } from "./renames";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageRoot } from "./storage";
 import type { StoragePaths, StorageReservations } from "./storage-paths";
 import { missingPath, storagePath } from "./storage-paths";
 import type { TorrentDetail } from "./types";
 
-type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
+interface AddTarget {
+  destination: Destination;
+  finalPath: string | null;
+  finalRoot: StorageIdentity | null;
+  root: StorageIdentity;
+  savePath: string;
+}
 
 const torrentUrl = /^https?:\/\//u;
 
 /** The initial record of a torrent that has not started yet. */
 function newDetail(
-  parsed: ParsedTorrent,
-  destination: Destination,
-  savePath: string,
+  parsed: Metainfo,
+  { destination, finalPath, savePath }: AddTarget,
   queuePosition: number,
 ): TorrentDetail {
   const id = parsed.infoHash;
@@ -56,12 +66,14 @@ function newDetail(
       priority: "normal",
       progress: 0,
     })),
+    finalPath,
     firstLastPriority: false,
     forceStart: false,
     id,
     lastTransferAt: null,
     length: parsed.length ?? 0,
     magnet: toMagnetURI(parsed),
+    moveError: null,
     name: parsed.name || id,
     payloadUploaded: 0,
     peerList: [],
@@ -181,7 +193,12 @@ export function torrentAdd(
   ) {
     // A missing file is admitted; other inspection failures make the path unusable.
     const observed = Effect.runSync(
-      Effect.result(Effect.try({ catch: (cause) => cause, try: () => lstatSync(path) })),
+      Effect.result(
+        Effect.try({
+          catch: (cause) => cause,
+          try: () => exactStats(lstatSync(path), () => lstatSync(path, { bigint: true })),
+        }),
+      ),
     );
     if (Result.isFailure(observed)) {
       if (!missingPath(observed.failure)) {
@@ -198,8 +215,7 @@ export function torrentAdd(
     if (options.claimExisting && existing.isFile() && existing.size === file.length) {
       entry.storageFiles.push({
         complete: false,
-        dev: existing.dev,
-        ino: existing.ino,
+        ...fileIdentity(existing),
         mtimeMs: existing.mtimeMs,
         path: canonicalPath(file.path),
         size: existing.size,
@@ -209,8 +225,7 @@ export function torrentAdd(
     const owned = retained?.files.find((item) => item.path === canonicalPath(file.path));
     if (
       owned &&
-      existing.dev === owned.dev &&
-      existing.ino === owned.ino &&
+      sameIdentity(existing, owned) &&
       existing.size === owned.size &&
       existing.mtimeMs === owned.mtimeMs
     ) {
@@ -251,7 +266,7 @@ export function torrentAdd(
   /** Checks every torrent file path for safety, shared ownership and existing data. */
   function admitFiles(
     entry: Entry,
-    parsed: ParsedTorrent,
+    parsed: Metainfo,
     savePath: string,
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,
@@ -272,6 +287,24 @@ export function torrentAdd(
     }
   }
 
+  async function admitTarget(
+    entry: Entry,
+    parsed: Metainfo,
+    options: TorrentAddOptions,
+    retained: ReturnType<typeof retainedStorage>,
+  ) {
+    const { finalPath, savePath } = entry.detail;
+    const admitted = admitFiles(entry, parsed, savePath, options, retained);
+    if (finalPath === null) {
+      return admitted;
+    }
+    const refused = admitted ?? admitFiles(entry, parsed, finalPath, options, null);
+    if (refused) {
+      await Effect.runPromise(pruneRenameDirectories([savePath]));
+    }
+    return refused;
+  }
+
   /** Resolves a torrent URL and decodes the torrent, rejecting invalid input. */
   async function decodeTorrent(input: string | Uint8Array, options: TorrentAddOptions) {
     let source = input;
@@ -286,19 +319,72 @@ export function torrentAdd(
       Effect.result(
         Effect.tryPromise({
           catch: (cause) => cause,
-          try: () => parseTorrent(source),
+          try: () => parseMetainfo(source),
         }),
       ),
     );
     if (Result.isFailure(decoded)) {
-      return problem(400, {
-        detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
-      });
+      return invalidMetainfo(decoded.failure);
     }
     if (options.claimExisting && !decoded.success.info) {
       return problem(400, { detail: "Existing files require complete torrent metadata" });
     }
     return { parsed: decoded.success, source };
+  }
+
+  async function incompleteFolder(
+    id: string,
+    { downloadPath, incompletePath }: Destination,
+    options: TorrentAddOptions,
+  ) {
+    const folder = incompletePath ?? engineSettings.incompletePath;
+    if (!folder || options.claimExisting || options.reuseRoot !== undefined) {
+      return null;
+    }
+    const kept = retainedStorage(id, downloadPath)?.files ?? [];
+    if (kept.some((file) => existsSync(join(downloadPath, file.path)))) {
+      return null;
+    }
+    const path = join(folder, id);
+    const created = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: async () => {
+            await stat(folder);
+            await mkdir(path, { recursive: true });
+          },
+        }),
+      ),
+    );
+    if (Result.isFailure(created)) {
+      return problem(409, {
+        detail:
+          "The folder for incomplete downloads is unavailable. Reconnect its drive or choose another folder in Settings.",
+      });
+    }
+    return path;
+  }
+
+  async function storageTarget(
+    id: string,
+    destination: Destination,
+    folder: string,
+    options: TorrentAddOptions,
+  ) {
+    const folderRoot = await storageRoot(folder, null);
+    const incomplete = await incompleteFolder(id, destination, options);
+    if (incomplete instanceof ElysiaStatus) {
+      return incomplete;
+    }
+    return incomplete === null
+      ? { finalPath: null, finalRoot: null, root: folderRoot, savePath: folder }
+      : {
+          finalPath: folder,
+          finalRoot: folderRoot,
+          root: await storageRoot(incomplete, null),
+          savePath: incomplete,
+        };
   }
 
   /** Resolves the destination and prepares its folder, refusing a duplicate or a moving tab. */
@@ -307,15 +393,18 @@ export function torrentAdd(
     if (destination instanceof ElysiaStatus) {
       return destination;
     }
-    const savePath = options.reuseRoot ?? destination.downloadPath;
+    const folder = options.reuseRoot ?? destination.downloadPath;
     if (state.entries.has(id)) {
       return problem(409, { detail: "This torrent is already in your library" });
     }
-    const prepared = await prepareDestination(savePath);
+    const prepared = await prepareDestination(folder);
     if (prepared instanceof ElysiaStatus) {
       return prepared;
     }
-    const root = await storageRoot(savePath, null);
+    const storage = await storageTarget(id, destination, folder, options);
+    if (storage instanceof ElysiaStatus) {
+      return storage;
+    }
     if (state.entries.has(id)) {
       return problem(409, { detail: "This torrent is already in your library" });
     }
@@ -324,13 +413,13 @@ export function torrentAdd(
         detail: "The destination changed while adding the torrent. Try again.",
       });
     }
-    return { destination, root, savePath };
+    return { destination, ...storage } satisfies AddTarget;
   }
 
   /** The new entry, owning retained or claimed files of the same folder. */
   function newEntry(
-    decoded: { parsed: ParsedTorrent; source: string | Uint8Array },
-    target: { destination: Destination; root: StorageIdentity; savePath: string },
+    decoded: { parsed: Metainfo; source: string | Uint8Array },
+    target: AddTarget,
     options: TorrentAddOptions,
     retained: ReturnType<typeof retainedStorage>,
   ): Entry {
@@ -338,14 +427,15 @@ export function torrentAdd(
     const { root } = target;
     const detail = newDetail(
       parsed,
-      target.destination,
-      target.savePath,
+      target,
       Math.max(-1, ...[...state.entries.values()].map((item) => item.detail.queuePosition)) + 1,
     );
     const claimExisting = options.claimExisting === true;
     return {
+      completion: claimExisting || options.reuseRoot !== undefined ? "announced" : "pending",
       detail,
       filePaths: {},
+      finalRoot: target.finalRoot,
       metadata: parsed.info ? Buffer.from(source as Uint8Array).toString("base64") : null,
       operation: Promise.resolve(),
       paused: options.paused,
@@ -443,7 +533,7 @@ export function torrentAdd(
     }
     const retained = retainedStorage(id, target.savePath);
     const entry = newEntry(decoded, target, options, retained);
-    const admitted = admitFiles(entry, parsed, target.savePath, options, retained);
+    const admitted = await admitTarget(entry, parsed, options, retained);
     if (admitted instanceof ElysiaStatus) {
       return admitted;
     }

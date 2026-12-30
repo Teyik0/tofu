@@ -1,6 +1,5 @@
-import type { Stats } from "node:fs";
-import { existsSync, lstatSync } from "node:fs";
-import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { link, mkdir, mkdtemp } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
 import { eq } from "drizzle-orm";
@@ -13,7 +12,10 @@ import type { ReuseJournal, ReuseSource, ReuseTorrentInput } from "../model";
 import type { TorrentAdd } from "./add";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
+import { exactLstatSync, identityKey, sameIdentity, sameNumber } from "./file-identity";
+import type { ExactStats } from "./file-identity";
 import type { Unsettled } from "./interrupted-files";
+import { deleteProvenFile, observedFile } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
@@ -54,7 +56,7 @@ function selectedSources(input: ReuseTorrentInput, plan: ReusePlan) {
     ) {
       return problem(400, { detail: "Each target must use a source file with the same size" });
     }
-    const identity = `${candidate.dev}:${candidate.ino}`;
+    const identity = identityKey(candidate);
     if (identities.has(identity)) {
       return problem(400, { detail: "Choose a distinct source file for every target" });
     }
@@ -64,13 +66,13 @@ function selectedSources(input: ReuseTorrentInput, plan: ReusePlan) {
   return { identities, selected };
 }
 
-function ownsFile({ detail }: Entry, selected: (stored: Stats) => boolean) {
+function ownsFile({ detail }: Entry, selected: (stored: ExactStats) => boolean) {
   return detail.files.some((file) => {
     const path = storagePath(detail.savePath, file.path);
     if (path instanceof ElysiaStatus) {
       return false;
     }
-    const observed = lstatSync(path, { throwIfNoEntry: false });
+    const observed = exactLstatSync(path);
     return observed !== undefined && selected(observed);
   });
 }
@@ -89,7 +91,7 @@ export function reuseOperations(
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { add } = parts.add;
-  const { libraryFiles } = parts.paths;
+  const { claimed } = parts.paths;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
   const { changed } = parts.telemetry;
@@ -180,12 +182,22 @@ export function reuseOperations(
         detail: "A provisional file changed; it was preserved for owner review",
       });
     }
-    if (current.success.ino !== file.ino) {
+    if (!sameNumber(current.success, file)) {
       return problem(409, {
         detail: "A provisional file was replaced; it was preserved for owner review",
       });
     }
-    await rm(join(root, file.path));
+    const path = join(root, file.path);
+    const observed = await observedFile(path);
+    if (
+      observed &&
+      (!sameNumber(observed, file) ||
+        (await deleteProvenFile({ observed, path }, "linked", claimed)) !== "deleted")
+    ) {
+      return problem(409, {
+        detail: "A provisional file changed; it was preserved for owner review",
+      });
+    }
   }
 
   /** Removes the provisional links of an uncommitted operation, preserving any that changed. */
@@ -206,8 +218,7 @@ export function reuseOperations(
       }
       return;
     }
-    const library = libraryFiles();
-    for (const file of journal.files.filter(({ path }) => !library.has(join(journal.root, path)))) {
+    for (const file of journal.files.filter(({ path }) => !claimed(join(journal.root, path)))) {
       // biome-ignore lint/performance/noAwaitInLoops: Reconcile ownership before removing each provisional link.
       const removed = await removeProvisionalLink(journal.root, file);
       if (removed instanceof ElysiaStatus) {
@@ -260,14 +271,13 @@ export function reuseOperations(
   }
 
   function clearSharedMarks({ files }: ReuseJournal) {
-    const inodes = new Set(files.map(({ ino }) => ino));
     for (const entry of state.entries.values()) {
       const unshared = Effect.runSync(
         Effect.result(
           Effect.try(
             () =>
               entry.readOnly &&
-              ownsFile(entry, ({ ino }) => inodes.has(ino)) &&
+              ownsFile(entry, (stored) => files.some((file) => sameNumber(file, stored))) &&
               !sharesFiles(entry),
           ),
         ),
@@ -349,7 +359,7 @@ export function reuseOperations(
       // An unreadable path of another torrent prevents establishing who owns the files.
       const matching = Effect.runSync(
         Effect.result(
-          Effect.try(() => ownsFile(entry, ({ dev, ino }) => identities.has(`${dev}:${ino}`))),
+          Effect.try(() => ownsFile(entry, (stored) => identities.has(identityKey(stored)))),
         ),
       );
       if (Result.isFailure(matching)) {
@@ -386,8 +396,7 @@ export function reuseOperations(
       }
       const current = yield* inspectReuseFile(directory, file.sourcePath);
       if (
-        current.dev !== file.dev ||
-        current.ino !== file.ino ||
+        !sameIdentity(current, file) ||
         current.size !== file.size ||
         current.mtimeMs !== file.mtimeMs
       ) {
@@ -401,7 +410,7 @@ export function reuseOperations(
         try: () => link(join(directory, file.sourcePath), target),
       });
       const linked = yield* inspectReuseFile(root, file.path);
-      if (linked.dev !== file.dev || linked.ino !== file.ino) {
+      if (!sameIdentity(linked, file)) {
         return problem(409, {
           detail: "Source identity changed while creating shared links",
         });
@@ -460,8 +469,7 @@ export function reuseOperations(
     for (const file of selected) {
       const current = yield* inspectReuseFile(journal.root, file.path);
       if (
-        current.dev !== file.dev ||
-        current.ino !== file.ino ||
+        !sameIdentity(current, file) ||
         current.size !== file.size ||
         current.mtimeMs !== file.mtimeMs
       ) {
@@ -645,6 +653,7 @@ export function reuseOperations(
       state.reuseTransition ||
       state.networkOperation ||
       state.destinationOperation ||
+      state.recovery ||
       state.closed
     ) {
       return problem(409, {

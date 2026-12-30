@@ -1,5 +1,5 @@
 import { closeSync, existsSync, fstatSync, openSync } from "node:fs";
-import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
 import { eq } from "drizzle-orm";
@@ -7,12 +7,21 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { operationReceipts } from "../../../../db/schema";
+import { durableTransaction } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { DetachJournal } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, entryStatus } from "./entries";
+import { exactStats, fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import type { Unsettled } from "./interrupted-files";
-import { interruptedFileReasons } from "./interrupted-files";
+import {
+  deleteProvenFile,
+  fileDigest,
+  interruptedFileReasons,
+  observedFile,
+  syncFolders,
+  syncPath,
+} from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
@@ -49,7 +58,7 @@ export function torrentVerification(
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { get, save } = parts.persistence;
-  const { libraryFiles, storageKey, storageReservations } = parts.paths;
+  const { claimed, releaseJournal, reserveJournal, storageKey, storageReservations } = parts.paths;
   const { reconcileQueue } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed, subscribeChanges } = parts.telemetry;
@@ -97,6 +106,7 @@ export function torrentVerification(
     using verification = new DisposableStack();
     verification.defer(() => {
       entry.verifying = undefined;
+      entry.moveRetry = undefined;
       changed("state");
     });
     return await operation;
@@ -266,37 +276,83 @@ export function torrentVerification(
       if (!missing && "code" in observed.failure) {
         throw observed.failure;
       }
-      return { kept: false, missing };
+      return { kept: null, missing };
     }
-    const { ino, mtimeMs, size } = { ...observed.success, ...expected };
+    const file = { path: join(root, path) };
+    const current = await observedFile(file.path);
+    const { mtimeMs, size } = { ...observed.success, ...expected };
+    const recorded =
+      expected.ino === undefined ? observed.success : { ...expected, ino: expected.ino };
     const kept =
-      ino === observed.success.ino &&
-      mtimeMs === observed.success.mtimeMs &&
-      size === observed.success.size;
-    return { kept, missing: false };
+      current !== null &&
+      sameNumber(current, recorded) &&
+      current.mtimeMs === mtimeMs &&
+      current.size === size;
+    return { kept: kept ? { ...file, observed: current } : null, missing: current === null };
   }
 
-  async function removeDetachedFile(
-    { committed, previousRoot, previousRootIdentity, root }: DetachJournal,
+  async function removeSharedLink(
+    { previousRoot, previousRootIdentity, root }: DetachJournal,
+    { copy, path, source }: DetachJournal["files"][number],
+  ): Promise<Unsettled | undefined> {
+    const sharedRoot = previousRootIdentity.canonicalPath ?? previousRoot;
+    const shared = await detachedCopy(sharedRoot, path, source);
+    if (shared.missing) {
+      return;
+    }
+    const paths = [join(previousRoot, path)];
+    const { signal } = state.shutdown;
+    if (!shared.kept) {
+      return { paths, reason: interruptedFileReasons.changedOriginal };
+    }
+    const separated = await detachedCopy(root, path, { ...copy, size: source.size });
+    if (
+      !separated.kept ||
+      (await fileDigest(shared.kept.path, signal)) !==
+        (await fileDigest(separated.kept.path, signal))
+    ) {
+      return { paths, reason: interruptedFileReasons.unverified };
+    }
+    const outcome = await deleteProvenFile(shared.kept, separated.kept, claimed);
+    if (outcome === "replaced" || outcome === "unproven") {
+      const { changedOriginal, unverified } = interruptedFileReasons;
+      return { paths, reason: outcome === "replaced" ? changedOriginal : unverified };
+    }
+  }
+
+  async function removePrivateCopy(
+    { previousRoot, previousRootIdentity, root }: DetachJournal,
     { copy, path, source }: DetachJournal["files"][number],
   ): Promise<Unsettled | undefined> {
     const [shared, separated] = await Promise.all([
       detachedCopy(previousRootIdentity.canonicalPath ?? previousRoot, path, source),
-      detachedCopy(root, path, committed ? { ...copy, size: source.size } : { ...copy }),
+      detachedCopy(root, path, { ...copy }),
     ]);
-    const [stale, other] = committed ? [shared, separated] : [separated, shared];
-    if (stale.missing) {
+    const separatedPath = join(root, path);
+    if (shared.missing) {
+      const kept = separated.missing ? [] : [separatedPath];
+      return {
+        paths: [join(previousRoot, path), ...kept],
+        reason: interruptedFileReasons.lostOriginal,
+      };
+    }
+    if (separated.missing) {
       return;
     }
-    const stalePath = join(committed ? previousRoot : root, path);
-    const { changedOriginal, missingOriginal, replacedCopy, unverified } = interruptedFileReasons;
-    if (!stale.kept) {
-      return { paths: [stalePath], reason: committed ? changedOriginal : replacedCopy };
+    if (!separated.kept) {
+      return { paths: [separatedPath], reason: interruptedFileReasons.replacedCopy };
     }
-    if (!other.kept) {
-      return { paths: [stalePath], reason: committed ? unverified : missingOriginal };
+    if (!shared.kept) {
+      return { paths: [separatedPath], reason: interruptedFileReasons.missingOriginal };
     }
-    await rm(stalePath);
+    const outcome = await deleteProvenFile(separated.kept, shared.kept, claimed);
+    if (outcome === "replaced" || outcome === "unproven") {
+      const { missingOriginal, replacedCopy } = interruptedFileReasons;
+      return {
+        paths: [separatedPath],
+        reason: outcome === "replaced" ? replacedCopy : missingOriginal,
+      };
+    }
   }
 
   async function removeDetachedFiles(journal: DetachJournal, root: string) {
@@ -313,12 +369,11 @@ export function torrentVerification(
       }
       return { paths: [root], reason: interruptedFileReasons.unavailable };
     }
-    const library = libraryFiles();
     for (const file of journal.files.filter(
-      ({ copy, path }) => (committed || copy) && !library.has(join(root, path)),
+      ({ copy, path }) => (committed || copy) && !claimed(join(root, path)),
     )) {
       // biome-ignore lint/performance/noAwaitInLoops: Check ownership before unlinking each old link or provisional copy.
-      const unsettled = await removeDetachedFile(journal, file);
+      const unsettled = await (committed ? removeSharedLink : removePrivateCopy)(journal, file);
       if (unsettled) {
         return unsettled;
       }
@@ -336,8 +391,8 @@ export function torrentVerification(
 
   /** Reconcile private copies and old links without deleting replaced files. */
   async function reconcileDetach(id: string, unfinished: Map<Entry, Unsettled[]>) {
-    const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
-    if (receipt?.status !== "pending") {
+    const receipt = pendingDetach(id);
+    if (!receipt) {
       return;
     }
     const journal = JSON.parse(receipt.result ?? "null") as DetachJournal;
@@ -359,8 +414,31 @@ export function torrentVerification(
       .run();
   }
 
-  function finishDetachJournal(id: string) {
-    return settleJournal(id, (unfinished) => reconcileDetach(id, unfinished));
+  function pendingDetach(id: string) {
+    const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
+    return receipt?.status === "pending" ? receipt : null;
+  }
+
+  function reserveDetachedFiles(id: string) {
+    const receipt = pendingDetach(id);
+    const journal = JSON.parse(receipt?.result ?? "null") as DetachJournal | null;
+    if (receipt && journal) {
+      reserveJournal(
+        id,
+        journal.files.map(({ path }) => ({
+          id: receipt.target,
+          path: join(journal.previousRoot, path),
+        })),
+      );
+    }
+  }
+
+  async function finishDetachJournal(id: string) {
+    const refused = await settleJournal(id, (unfinished) => reconcileDetach(id, unfinished));
+    if (!pendingDetach(id)) {
+      releaseJournal(id);
+    }
+    return refused;
   }
 
   /** Copies one shared file into private storage, journaling the copy before writing it. */
@@ -389,13 +467,14 @@ export function torrentVerification(
     using descriptor = new DisposableStack();
     const copy = yield* Effect.try(() => openSync(targetPath, "wx"));
     descriptor.defer(() => closeSync(copy));
-    const copiedIdentity = yield* Effect.try(() => fstatSync(copy));
+    const copiedIdentity = yield* Effect.try(() =>
+      exactStats(fstatSync(copy), () => fstatSync(copy, { bigint: true })),
+    );
     journal.files.push({
-      copy: { dev: copiedIdentity.dev, ino: copiedIdentity.ino },
+      copy: fileIdentity(copiedIdentity),
       path: target.path,
       source: {
-        dev: stored.dev,
-        ino: stored.ino,
+        ...fileIdentity(stored),
         mtimeMs: stored.mtimeMs,
         size: stored.size,
       },
@@ -406,12 +485,9 @@ export function torrentVerification(
       .run();
     yield* Effect.tryPromise(() => copyFile(sourcePath, targetPath));
     yield* Effect.tryPromise(() => chmod(targetPath, 0o600));
+    yield* Effect.tryPromise(() => syncPath(targetPath, "r+"));
     const copied = yield* inspectReuseFile(target.root, target.path);
-    if (
-      copied.dev !== copiedIdentity.dev ||
-      copied.ino !== copiedIdentity.ino ||
-      copied.size !== stored.size
-    ) {
+    if (!sameIdentity(copied, copiedIdentity) || copied.size !== stored.size) {
       return problem(409, {
         detail: "Private storage changed while copying; shared data was preserved",
       });
@@ -460,11 +536,21 @@ export function torrentVerification(
         return copied;
       }
     }
+    yield* Effect.promise(() =>
+      syncFolders([
+        ...parentDirectories(
+          root,
+          journal.files.map((file) => file.path),
+          true,
+        ),
+        previous.root,
+      ]),
+    );
     entry.detail.savePath = root;
     entry.storageRoot = rootIdentity;
     entry.storageFiles = [];
     entry.readOnly = false;
-    db.transaction((tx) => {
+    durableTransaction(db, (tx) => {
       save(entry, tx);
       tx.update(operationReceipts)
         .set({ result: JSON.stringify({ ...journal, committed: true }) })
@@ -472,6 +558,7 @@ export function torrentVerification(
         .run();
     });
     journal.committed = true;
+    reserveDetachedFiles(id);
     changed("state");
   });
 
@@ -599,6 +686,8 @@ export function torrentVerification(
   function locationPoint(entry: Entry) {
     const { detail } = entry;
     const claim = {
+      completion: entry.completion,
+      finalRoot: entry.finalRoot,
       readOnly: entry.readOnly,
       storageClaimed: entry.storageClaimed,
       storageFiles: entry.storageFiles,
@@ -611,6 +700,8 @@ export function torrentVerification(
       error: detail.error,
       eta: detail.eta,
       files: detail.files,
+      finalPath: detail.finalPath,
+      moveError: detail.moveError,
       pieceMap: detail.pieceMap,
       pieces: detail.pieces,
       progress: detail.progress,
@@ -642,6 +733,11 @@ export function torrentVerification(
         savePath: entry.storageRoot?.canonicalPath ?? entry.detail.savePath,
       };
     }
+    const { completion } = entry;
+    entry.completion = "announced";
+    entry.detail.finalPath = null;
+    entry.detail.moveError = null;
+    entry.finalRoot = null;
     entry.detail.savePath = path;
     entry.storageRoot = root;
     entry.storageFiles = [];
@@ -650,6 +746,9 @@ export function torrentVerification(
     const verified = await verifyData(entry);
     if (verified instanceof ElysiaStatus) {
       return verified;
+    }
+    if (!verifiedSelection(entry)) {
+      entry.completion = completion;
     }
     rollback.move();
     entry.locating = false;
@@ -693,5 +792,5 @@ export function torrentVerification(
     });
   }
 
-  return { finishDetachJournal, locate, queueVerification, repair, verify };
+  return { finishDetachJournal, locate, queueVerification, repair, reserveDetachedFiles, verify };
 }

@@ -29,7 +29,10 @@ export const discoveryPlugin = new Elysia({
         readOnly: true,
       },
     },
-    ({ discovery, body }) => Effect.runPromise(discovery.discover(body.query, body.sources)),
+    ({ discovery, body, request, server }) => {
+      server?.timeout(request, 0);
+      return Effect.runPromise(discovery.discover(body.query, body.sources));
+    },
   )
   .post(
     "/discover/add",
@@ -41,8 +44,10 @@ export const discoveryPlugin = new Elysia({
         name: "add_release",
       },
     },
-    ({ discovery, body }) =>
-      Effect.runPromise(
+    ({ discovery, body, request, server }) => {
+      server?.timeout(request, 0);
+      return Effect.runPromise(
         discovery.addRelease(body.sourceId, body.id, body.destinationId, body.paused),
-      ),
+      );
+    },
   );

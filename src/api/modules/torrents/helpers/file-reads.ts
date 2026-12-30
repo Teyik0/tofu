@@ -1,11 +1,11 @@
 import { once } from "node:events";
-import { lstat } from "node:fs/promises";
 
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, entryStatus } from "./entries";
+import { exactLstat, fileIdentity } from "./file-identity";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { StorageInspection } from "./storage-inspection";
@@ -103,9 +103,9 @@ const awaitRange = Effect.fnUntraced(function* (
   yield* Effect.tryPromise(() => torrent.flush(signal, release));
   const identity = yield* Effect.tryPromise({
     catch: (cause) => cause,
-    try: () => lstat(path),
+    try: () => exactLstat(path),
   });
-  return { identity: { dev: identity.dev, ino: identity.ino }, path };
+  return { identity: fileIdentity(identity), path };
 });
 
 /** Playback ranges and complete file reads, served from verified data on disk. */
@@ -164,6 +164,7 @@ export function fileReads(
     if (range instanceof ElysiaStatus) {
       return range;
     }
+    entry.lastReadAt = Date.now();
     const { file, path, torrent } = range;
     const first = Math.floor((file.offset + start) / torrent.pieceLength);
     const last = Math.floor((file.offset + end) / torrent.pieceLength);
@@ -228,6 +229,7 @@ export function fileReads(
     if (readable instanceof ElysiaStatus) {
       return readable;
     }
+    entry.lastReadAt = Date.now();
     const { file, path } = readable;
     const { torrent } = entry;
     if (torrent?.ready) {
@@ -244,8 +246,8 @@ export function fileReads(
     if (!(await Bun.file(path).exists())) {
       return problem(404, { detail: `The downloaded file is no longer present : ${file.path}` });
     }
-    const identity = await lstat(path);
-    return { identity: { dev: identity.dev, ino: identity.ino }, name: file.name, path };
+    const identity = await exactLstat(path);
+    return { identity: fileIdentity(identity), name: file.name, path };
   }
 
   return { waitForRange, readFile };

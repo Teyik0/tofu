@@ -29,6 +29,7 @@
     "bencode",
     "bittorrent-tracker"
   ],
+  "ignoreBinaries": ["mkfs.vfat", "truncate"],
   "ignoreIssues": {
     "src/components/ui/**": ["exports"]
   }

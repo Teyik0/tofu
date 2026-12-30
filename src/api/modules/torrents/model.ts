@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { updateDestinationSchema } from "../destinations/model";
+import type { FileIdentity } from "./helpers/file-identity";
 import { seedingLimitsSchema } from "./helpers/settings-model";
 
 export const trackersSchema = v.strictObject({
@@ -172,15 +173,27 @@ export const addTorrentFormSchema = v.pipe(
     ["source"],
   ),
 );
-export const destinationFormSchema = v.strictObject({
-  autoAddTorrentFiles: v.boolean(),
-  deleteTorrentFile: v.picklist(["inherit", "always", "never"]),
-  destinationIcon: updateDestinationSchema.entries.icon.wrapped,
-  moveFiles: v.boolean(),
-  name: updateDestinationSchema.entries.name,
-  path: updateDestinationSchema.entries.downloadPath,
-  pinned: v.boolean(),
-});
+export const destinationFormSchema = v.pipe(
+  v.strictObject({
+    autoAddTorrentFiles: v.boolean(),
+    deleteTorrentFile: v.picklist(["inherit", "always", "never"]),
+    destinationIcon: updateDestinationSchema.entries.icon.wrapped,
+    incompleteMode: v.picklist(["inherit", "direct", "custom"]),
+    incompletePath: v.pipe(v.string(), v.trim(), v.maxLength(4096)),
+    moveFiles: v.boolean(),
+    name: updateDestinationSchema.entries.name,
+    path: updateDestinationSchema.entries.downloadPath,
+    pinned: v.boolean(),
+  }),
+  v.forward(
+    v.partialCheck(
+      [["incompleteMode"], ["incompletePath"]],
+      (input) => input.incompleteMode !== "custom" || input.incompletePath !== "",
+      "Enter the folder for incomplete downloads",
+    ),
+    ["incompletePath"],
+  ),
+);
 export const dropTorrentFormSchema = v.pipe(
   v.strictObject({ destinationId: v.string(), name: v.string(), path: v.string() }),
   v.forward(
@@ -333,23 +346,39 @@ export interface ReuseProgress {
 }
 
 export interface ReuseJournal {
-  files: { path: string; dev: number; ino: number; size: number; mtimeMs: number }[];
+  files: (FileIdentity & { path: string; size: number; mtimeMs: number })[];
   fingerprint: string;
   paused: boolean;
   progress: ReuseProgress;
   root: string;
-  rootIdentity: { dev: number; ino: number };
+  rootIdentity: FileIdentity;
 }
 
 export interface DetachJournal {
   committed: boolean;
   files: {
     path: string;
-    source: { dev: number; ino: number; size: number; mtimeMs: number };
-    copy?: { dev: number; ino: number };
+    source: FileIdentity & { size: number; mtimeMs: number };
+    copy?: FileIdentity;
   }[];
   previousRoot: string;
-  previousRootIdentity: { canonicalPath?: string; dev: number; ino: number };
+  previousRootIdentity: FileIdentity & { canonicalPath?: string };
   root: string;
-  rootIdentity: { dev: number; ino: number };
+  rootIdentity: FileIdentity;
 }
+
+export const completionWebhookSchema = v.strictObject({
+  url: v.nullable(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.maxLength(4096),
+      v.check((value) => {
+        const url = URL.parse(value);
+        return Boolean(
+          url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password,
+        );
+      }, "Enter an HTTP or HTTPS address without username/password credentials"),
+    ),
+  ),
+});
