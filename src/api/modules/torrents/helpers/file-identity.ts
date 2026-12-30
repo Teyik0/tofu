@@ -45,8 +45,11 @@ const exactNumber = (file: FileNumber) =>
   file.exactIno ?? (rounded(file) ? undefined : String(file.ino));
 
 export function sameNumber(one: FileNumber, other: FileNumber) {
+  if (one.ino !== other.ino) {
+    return false;
+  }
   const [first, second] = [exactNumber(one), exactNumber(other)];
-  return one.ino === other.ino && (!(first && second) || first === second);
+  return !(first && second) || first === second;
 }
 
 export function sameIdentity(one: FileIdentity, other: FileIdentity) {
