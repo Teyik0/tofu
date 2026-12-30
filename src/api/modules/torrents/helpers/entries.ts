@@ -89,6 +89,7 @@ export interface EngineState {
   /** Entries whose only change is their activity clock, persisted less often. */
   clockedEntries: Set<Entry>;
   closed: boolean;
+  closing: PromiseWithResolvers<void>;
   /** The running destination move or rename; other storage operations wait for it. */
   destinationOperation: Promise<unknown> | null;
   destinations: Map<string, Destination>;

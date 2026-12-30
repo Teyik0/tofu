@@ -505,7 +505,10 @@ export function storageInspection(
       // Serialize filesystem checks with pause, removal, and other lifecycle operations.
       // Each torrent's failure is reported here so the sweep continues with the next torrent.
       // biome-ignore lint/performance/noAwaitInLoops: A slow flush must not hold the torrent operation queue.
-      const dated = await flushFinishedFiles(entry);
+      const dated = await Promise.race([flushFinishedFiles(entry), state.closing.promise]);
+      if (!dated) {
+        return;
+      }
       const inspected = await Effect.runPromise(
         Effect.result(
           Effect.tryPromise({

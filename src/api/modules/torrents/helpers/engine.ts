@@ -169,6 +169,7 @@ export async function openTorrentEngine(
     client: null,
     clockedEntries: new Set(),
     closed: false,
+    closing: Promise.withResolvers<void>(),
     destinationOperation: null,
     destinations: new Map(),
     dirtyEntries: new Set(),
@@ -361,6 +362,7 @@ export async function openTorrentEngine(
       return;
     }
     state.closed = true;
+    state.closing.resolve();
     if (state.reuseTransition) {
       state.reuseTransition.controller.abort();
       await state.reuseTransition.done;
