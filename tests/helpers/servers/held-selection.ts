@@ -39,12 +39,12 @@ mock.module("@zigtorrent/sdk", () => ({
           (enabled ? null : refusal("set_upload_mode")) ??
           (await engine.set_upload_mode(handle, enabled)),
         async file_policy(handle: number) {
-          if (existsSync(held)) {
-            appendFileSync(held, ".");
-          }
           const policy = await engine.file_policy(handle);
-          const refused =
-            policy.data?.pending || policy.data?.applying ? null : refusal("file_policy");
+          const applying = policy.data?.pending || policy.data?.applying;
+          if (existsSync(held)) {
+            appendFileSync(held, applying ? "." : "!");
+          }
+          const refused = applying ? null : refusal("file_policy");
           if (refused) {
             return refused;
           }
