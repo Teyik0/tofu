@@ -1,0 +1,19 @@
+tests/torrents/shared-root.test.ts
+  s_54826580f867cf::t_b292e012d36ca7 9,246-312
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "89166b567ed6d4edbeaef8eca5e289e6c68a0cdb",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
