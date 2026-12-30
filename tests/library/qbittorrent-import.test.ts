@@ -232,7 +232,30 @@ test("a preview reads an open qBittorrent database, hybrids and files that two t
   expect(preview.torrents[2]?.reason).toContain("BitTorrent v2");
 });
 
-test("a preview does not ask for the padding files that qBittorrent never writes", async () => {
+const paddedFolder = {
+  file_priority: [1, 0, 1, 0, 1],
+  mapped_files: [
+    "Shared/a.bin",
+    "Shared/.pad/9152",
+    "Shared/New name.bin",
+    "Shared/.pad/9152",
+    "Shared/c.bin",
+  ],
+};
+
+test.each([
+  ["accepts a finished", {}, { paths: [], reason: null, verdict: "accepted" }],
+  [
+    "refuses an unfinished",
+    { pieces: Buffer.from([1, 1, 1, 0, 0, 0, 0]) },
+    {
+      paths: [],
+      reason:
+        "Tofu cannot finish a torrent with padding files yet. Finish it in qBittorrent first, then import it.",
+      verdict: "refused",
+    },
+  ],
+])("a preview %s v1 torrent whose padding files share a name", async (_, fields, expected) => {
   await using hybrid = await versionedPeer("hybrid", {
     "a.bin": 40_000,
     "b.bin": 40_000,
@@ -241,37 +264,21 @@ test("a preview does not ask for the padding files that qBittorrent never writes
   const padded = paddedV1(hybrid.torrentFile);
   await using app = await application();
   const media = join(app.directory, "media");
-  const [first, second, third] = hybrid.files;
-  await Promise.all([
-    finished(join(media, "Shared/a.bin"), first?.bytes ?? new Uint8Array()),
-    finished(join(media, "Shared/New name.bin"), second?.bytes ?? new Uint8Array()),
-    finished(join(media, "Shared/c.bin"), third?.bytes ?? new Uint8Array()),
-  ]);
+  const names = ["a.bin", "New name.bin", "c.bin"];
+  await Promise.all(
+    hybrid.files.map(({ bytes }, index) =>
+      finished(join(media, "Shared", names[index] ?? ""), bytes),
+    ),
+  );
   const profile = join(app.directory, "profile");
   await resumeFolder(profile, [
-    {
-      ...padded,
-      fields: {
-        file_priority: [1, 0, 1, 0, 1],
-        mapped_files: [
-          "Shared/a.bin",
-          "Shared/.pad/9152",
-          "Shared/New name.bin",
-          "Shared/.pad/9152",
-          "Shared/c.bin",
-        ],
-      },
-      pieces: 7,
-      savePath: media,
-    },
+    { ...padded, fields: { ...paddedFolder, ...fields }, pieces: 7, savePath: media },
   ]);
   const { client } = await app.start();
   const preview = success(
     await client.imports.qbittorrent.preview.post({ folder: profile, replacements: [] }),
   );
-  expect(preview.torrents).toMatchObject([
-    { id: padded.id, length: 80_005, paths: [], reason: null, verdict: "accepted" },
-  ]);
+  expect(preview.torrents).toMatchObject([{ id: padded.id, length: 80_005, ...expected }]);
 });
 
 test("a preview reads the piece list of libtorrent 2.1, one bit per piece", async () => {
