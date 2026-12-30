@@ -111,6 +111,20 @@ export function repairLabel({ kind }: Pick<TorrentStorageIssue, "kind">) {
 export const waitingToSeedReason =
   "Waiting to seed: Tofu shares a limited number of torrents at once. This one starts when another one stops.";
 
+const waitingToCheckReason =
+  "Queued: Tofu checks the files of a few torrents at a time. This one starts by itself.";
+
+export function waitingReason({
+  progress,
+  status,
+  waitingToSeed,
+}: Pick<LibraryTorrent, "progress" | "status" | "waitingToSeed">) {
+  if (waitingToSeed) {
+    return waitingToSeedReason;
+  }
+  return status === "queued" && progress === 1 ? waitingToCheckReason : null;
+}
+
 export function torrentStatusLabel(
   torrent: Pick<LibraryTorrent, "status" | "storageIssue"> &
     Partial<Pick<LibraryTorrent, "waitingToSeed">>,
