@@ -1,7 +1,8 @@
 import type { Stats } from "node:fs";
 import { constants } from "node:fs";
-import { access, realpath, stat } from "node:fs/promises";
+import { access, open, realpath, stat } from "node:fs/promises";
 
+import { Effect, Result } from "effect";
 import { HTTPError } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
@@ -21,6 +22,7 @@ export interface StoredFileIdentity extends StorageIdentity {
   mtimeMs: number;
   path: string;
   size: number;
+  verified?: boolean;
 }
 
 export function storageFileChanged(
@@ -38,6 +40,19 @@ export function storageFileChanged(
         stored.size < before.size ||
         (before.complete && file.progress === 1 && before.mtimeMs !== stored.mtimeMs)))
   );
+}
+
+export async function flushedFile(path: string) {
+  const flushed = await Effect.runPromise(
+    Effect.result(
+      Effect.acquireUseRelease(
+        Effect.tryPromise(() => open(path, process.platform === "win32" ? "r+" : "r")),
+        (file) => Effect.tryPromise(() => file.sync()),
+        (file) => Effect.promise(() => file.close()),
+      ),
+    ),
+  );
+  return Result.isSuccess(flushed);
 }
 
 export function verifiedFileBytes(torrent: Torrent, file: Torrent["files"][number]) {

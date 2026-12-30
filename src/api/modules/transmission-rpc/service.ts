@@ -3,7 +3,6 @@ import { basename, dirname, isAbsolute, resolve } from "node:path";
 import { eq, notInArray } from "drizzle-orm";
 import { Context, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
-import parseTorrent from "parse-torrent";
 import * as v from "valibot";
 
 import { operationReceipts, torrentRecords, transmissionRpcTorrents } from "../../../db/schema";
@@ -13,6 +12,7 @@ import { randomToken } from "../access/helpers/tokens";
 import type { Caller } from "../access/service";
 import { StorageRoots } from "../destinations/services/storage-roots";
 import type { Entry } from "../torrents/helpers/entries";
+import { invalidMetainfo, parseMetainfo } from "../torrents/helpers/metainfo";
 import { foldedPath } from "../torrents/helpers/storage-paths";
 import { TorrentClient } from "../torrents/service";
 import { rpcTorrent } from "./helpers/torrent";
@@ -170,11 +170,11 @@ const make = Effect.gen(function* () {
       return problem(400, { detail: "Send either a magnet link or a torrent file" });
     }
     const source = input.filename ?? new Uint8Array(Buffer.from(input.metainfo ?? "", "base64"));
-    const parsed = yield* Effect.result(Effect.tryPromise(() => parseTorrent(source)));
+    const parsed = yield* Effect.result(
+      Effect.tryPromise({ catch: (cause) => cause, try: () => parseMetainfo(source) }),
+    );
     if (Result.isFailure(parsed)) {
-      return problem(400, {
-        detail: "Invalid magnet link or .torrent file (BitTorrent v1 required)",
-      });
+      return invalidMetainfo(parsed.failure);
     }
     const { infoHash: id, name } = parsed.success;
     const duplicate = owned(id) !== null;

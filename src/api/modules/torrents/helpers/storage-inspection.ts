@@ -1,3 +1,4 @@
+import type { Stats } from "node:fs";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,12 +9,13 @@ import { createLogger } from "evlog";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { enginePartsFiles, storagePath, storedFile } from "./storage-paths";
+import { enginePartsFiles, recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
@@ -86,6 +88,23 @@ async function onlyInPartsFile(
   return (await enginePartsFiles(savePath, id, paths)).length > 0;
 }
 
+function observedIdentity(
+  file: TorrentDetail["files"][number],
+  stored: Stats,
+  { before, path }: { before: StoredFileIdentity | undefined; path: string },
+): StoredFileIdentity {
+  const verified = before?.verified === true && recordedFile(before, path);
+  return {
+    complete: file.progress === 1,
+    dev: stored.dev,
+    ino: stored.ino,
+    mtimeMs: stored.mtimeMs,
+    path: file.path,
+    size: stored.size,
+    ...(verified ? { verified } : {}),
+  };
+}
+
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
 export function storageInspection(
   ctx: EngineContext,
@@ -122,14 +141,7 @@ export function storageInspection(
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
-      observed.push({
-        complete: file.progress === 1,
-        dev: stored.dev,
-        ino: stored.ino,
-        mtimeMs: stored.mtimeMs,
-        path: file.path,
-        size: stored.size,
-      });
+      observed.push(observedIdentity(file, stored, { before, path }));
     }
     await recordFileIssues(entry, { missing, modified, observed });
   }
@@ -296,6 +308,10 @@ export function storageInspection(
     const { torrent } = entry;
     if (!torrent) {
       return problem(409, { detail: entry.detail.error ?? "Unable to verify" });
+    }
+    if (torrent.missingPieceLayers) {
+      await stop(entry);
+      return problem(409, { detail: missingPieceLayersMessage });
     }
     // A native verification failure stops the torrent and records its error before propagating.
     return await Effect.runPromise(

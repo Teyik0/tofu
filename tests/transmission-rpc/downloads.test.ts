@@ -7,6 +7,7 @@ import { rpcTorrent } from "../../src/api/modules/transmission-rpc/helpers/torre
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { openDatabase } from "../helpers/database";
+import { versionedPeer } from "../helpers/hybrid-peer";
 import { downloadFrom, peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { connect, downloader, importable } from "../helpers/transmission-rpc";
@@ -182,6 +183,28 @@ test("a downloader is refused unknown methods, addresses, folders and deletions"
   );
   expect(await rpc.torrents()).toHaveLength(1);
   expect((await rpc.call("torrent-remove", { ids })).result).toBe("success");
+});
+
+test("a hybrid torrent is accepted; a v2-only or malformed one is refused with its reason", async () => {
+  await using hybrid = await versionedPeer("hybrid", { "Episode.mkv": 40_000 });
+  await using modern = await versionedPeer("v2", { "Episode.mkv": 40_000 });
+  await using app = await application();
+  const { client, url } = await app.start();
+  const { authorization } = await connect(client, "sonarr");
+  const rpc = downloader(url, authorization);
+  const add = (metainfo: Uint8Array) =>
+    rpc.call("torrent-add", { metainfo: base64(metainfo), paused: true });
+  const unsupported = "only use BitTorrent v2";
+  expect((await add(modern.torrentFile)).result).toContain(unsupported);
+  const magnet = { filename: `magnet:?xt=urn:btmh:1220${modern.idV2}` };
+  expect((await rpc.call("torrent-add", magnet)).result).toContain(unsupported);
+  expect((await add(Buffer.from("d1:al-3:e"))).result).toContain("Invalid magnet link or .torrent");
+  expect(await rpc.torrents()).toEqual([]);
+  expect(await add(hybrid.torrentFile)).toMatchObject({
+    arguments: { "torrent-added": { hashString: hybrid.id } },
+    result: "success",
+  });
+  expect(await rpc.torrents([hybrid.id])).toHaveLength(1);
 });
 
 test("a removal with data keeps a file the user replaced and its torrent", async () => {

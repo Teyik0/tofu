@@ -45,9 +45,9 @@ import type { StoragePaths } from "./storage-paths";
 import {
   enginePartsFiles,
   enginePartsPath,
-  entryPartsPath,
   holdsPieces,
   missingPath,
+  ownPartsPath,
   parentDirectories,
   realFolder,
   recordedFile,
@@ -265,7 +265,7 @@ async function currentPartsFile(
   { staged, target }: JournaledFile,
   signal: AbortSignal,
 ) {
-  const path = entryPartsPath(entry, realFolder(entry));
+  const path = await ownPartsPath(entry, realFolder(entry));
   const observed = path && (await observedFile(path));
   if (!observed) {
     return null;
@@ -795,7 +795,7 @@ export function torrentMoves(
   }
 
   async function plannedPartsFiles(
-    { detail, filePaths }: Entry,
+    { detail }: Entry,
     downloadPath: string,
     staging: string,
     renaming: MoveOptions["rename"],
@@ -809,14 +809,12 @@ export function torrentMoves(
     if (!first || found.length === 0) {
       return { files: [], found: false, leftovers: [] };
     }
-    const partsPath = (folder: string, path: string, mapping: Record<string, string>) =>
-      enginePartsPath(folder, detail.id, path, Object.keys(mapping).length > 0);
-    const current = partsPath(detail.savePath, first.path, filePaths);
+    const current = enginePartsPath(detail.savePath, detail.id, first.path);
     const source = found.includes(current) ? current : (found[0] ?? current);
-    const target = partsPath(
+    const target = enginePartsPath(
       downloadPath,
+      detail.id,
       renaming?.localPaths.get(first.path) ?? first.path,
-      renaming?.filePaths ?? filePaths,
     );
     if (target !== source && existsSync(target)) {
       if (!found.some(holdsPieces)) {

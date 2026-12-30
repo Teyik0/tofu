@@ -3,8 +3,8 @@ import { lstat, readdir } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { Effect } from "effect";
-import parseTorrent from "parse-torrent";
 
+import { parseMetainfo } from "./metainfo";
 import { ReadonlyStore } from "./readonly-store";
 
 const drivePath = /^[a-z]:/iu;
@@ -60,7 +60,7 @@ export const inspectReuse = Effect.fn("Torrent.reuse.inspect")(function* (
   if (!isAbsolute(directory)) {
     return yield* Effect.fail(new Error("Choose an absolute source folder on this host"));
   }
-  const parsed = yield* Effect.tryPromise(() => parseTorrent(Buffer.from(encoded, "base64")));
+  const parsed = yield* Effect.tryPromise(() => parseMetainfo(Buffer.from(encoded, "base64")));
   if (
     !(parsed.infoHash && parsed.files?.length && parsed.pieceLength && parsed.pieces?.length) ||
     parsed.files.length > 10_000
@@ -68,6 +68,15 @@ export const inspectReuse = Effect.fn("Torrent.reuse.inspect")(function* (
     return yield* Effect.fail(
       new Error("Choose a BitTorrent v1 .torrent file containing at most 10,000 files"),
     );
+  }
+  let nextOffset = 0;
+  for (const { length, offset } of parsed.files) {
+    if (offset !== nextOffset) {
+      return yield* Effect.fail(
+        new Error("Existing files cannot be reused for a hybrid torrent with several files yet"),
+      );
+    }
+    nextOffset += length;
   }
   // parse-torrent joins file paths with the platform separator ("\" on Windows). Rebuild them with
   // "/" from the raw components so a backslash inside a name still fails the unsafe-path check.
