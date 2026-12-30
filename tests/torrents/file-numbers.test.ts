@@ -46,7 +46,7 @@ function storedRoot(directory: string, id: string) {
   const row = database
     .query<{ value: string }, [string]>("SELECT value FROM torrents WHERE id = ?")
     .get(id);
-  return JSON.parse(row?.value ?? "{}").storageRoot as StorageIdentity & { exactIno?: string };
+  return JSON.parse(row?.value ?? "{}").storageRoot as StorageIdentity;
 }
 
 test("a folder is refused when only its exact number differs from the recorded one", async () => {

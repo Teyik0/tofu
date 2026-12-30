@@ -62,3 +62,7 @@ export function sameNumber(one: FileNumber, other: FileNumber) {
 export function sameIdentity(one: FileIdentity, other: FileIdentity) {
   return one.dev === other.dev && sameNumber(one, other);
 }
+
+export function identityKey(file: FileIdentity) {
+  return `${file.dev}:${file.exactIno ?? file.ino}`;
+}

@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
 import { updateDestinationSchema } from "../destinations/model";
+import type { FileIdentity } from "./helpers/file-identity";
 import { seedingLimitsSchema } from "./helpers/settings-model";
 
 export const trackersSchema = v.strictObject({
@@ -345,25 +346,25 @@ export interface ReuseProgress {
 }
 
 export interface ReuseJournal {
-  files: { path: string; dev: number; ino: number; size: number; mtimeMs: number }[];
+  files: (FileIdentity & { path: string; size: number; mtimeMs: number })[];
   fingerprint: string;
   paused: boolean;
   progress: ReuseProgress;
   root: string;
-  rootIdentity: { dev: number; ino: number };
+  rootIdentity: FileIdentity;
 }
 
 export interface DetachJournal {
   committed: boolean;
   files: {
     path: string;
-    source: { dev: number; ino: number; size: number; mtimeMs: number };
-    copy?: { dev: number; ino: number };
+    source: FileIdentity & { size: number; mtimeMs: number };
+    copy?: FileIdentity;
   }[];
   previousRoot: string;
-  previousRootIdentity: { canonicalPath?: string; dev: number; ino: number };
+  previousRootIdentity: FileIdentity & { canonicalPath?: string };
   root: string;
-  rootIdentity: { dev: number; ino: number };
+  rootIdentity: FileIdentity;
 }
 
 export const completionWebhookSchema = v.strictObject({
