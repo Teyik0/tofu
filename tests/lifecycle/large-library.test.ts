@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { chmod, rm } from "node:fs/promises";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 
 import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
@@ -13,6 +14,7 @@ import { damageSilently } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 
+const blockLength = 16_384;
 const seedingMax = process.platform === "win32" ? 28 : 224;
 const slowFiles = () =>
   process.platform === "win32"
@@ -139,26 +141,31 @@ test.each([true, false])(
 
 test("Force start, Resume and Verify check a torrent ahead of the others that wait for their turn", async () => {
   await using app = await application();
-  const files = [...slowFiles(), ...Array.from({ length: 60 }, smallFile)];
+  const files = [
+    ...slowFiles(),
+    ...Array.from({ length: 8 }, () => largeEmptyFile(4160, blockLength)),
+  ];
   const torrents = await completedLibrary(app, files, { verified: false });
   const { client } = await app.start();
   const waiting = (await library(client)).filter(
     ({ status, waitingToSeed }) => status === "queued" && !waitingToSeed,
   );
-  const small = torrents.findLast(
-    ({ id, size }) => size === 16_384 && waiting.some((row) => row.id === id),
+  const chosen = torrents.findLast(
+    ({ id, pieceLength }) => pieceLength === blockLength && waiting.some((row) => row.id === id),
   );
-  if (!small) {
-    throw new Error("No small torrent waits for its check");
+  if (!chosen) {
+    throw new Error("No torrent waits for its check");
   }
   expect(waiting.length).toBeGreaterThan(1);
-  success(await client.torrents({ id: small.id }).options.patch({ forceStart: true }));
-  await delivers(client, small);
-  success(await client.torrents({ id: small.id }).pause.post({}));
-  success(await client.torrents({ id: small.id }).resume.post({}));
-  await delivers(client, small);
-  success(await client.torrents({ id: small.id }).verify.post());
-  await delivers(client, small);
+  const checking = (await library(client)).filter(({ status }) => status === "checking");
+  expect(checking.length).toBeLessThanOrEqual(Math.max(1, Math.min(4, availableParallelism() / 2)));
+  success(await client.torrents({ id: chosen.id }).options.patch({ forceStart: true }));
+  await delivers(client, chosen);
+  success(await client.torrents({ id: chosen.id }).pause.post({}));
+  success(await client.torrents({ id: chosen.id }).resume.post({}));
+  await delivers(client, chosen);
+  success(await client.torrents({ id: chosen.id }).verify.post());
+  await delivers(client, chosen);
 }, 120_000);
 
 test("downloads added and torrents verified while checks take every free place start by themselves", async () => {

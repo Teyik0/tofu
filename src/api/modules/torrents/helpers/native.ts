@@ -2,7 +2,7 @@
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import { isIP } from "node:net";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 
 import type { Alert, Engine, IpFilterRule, SdkError } from "@zigtorrent/sdk";
@@ -120,6 +120,8 @@ export const activeTransfersMax = process.platform === "win32" ? 32 : 256;
 const reservedTransfers = activeTransfersMax / 8;
 const managedTransfersMax = activeTransfersMax - reservedTransfers;
 const checksMax = (reservedTransfers * 3) / 4;
+const longChecksMax = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 2)));
+const shortCheckBytesMax = 64 * 1024 * 1024;
 const forcedMax = managedTransfersMax / 4;
 const nativeQueueBelowCapacity = {
   active_downloads: -1,
@@ -505,7 +507,7 @@ export class NativeClient extends EventEmitter {
       this.torrents.delete(parsed.infoHash);
       throw releaseError;
     }
-    if (options.complete && options.inTurn && this.checks.size >= checksMax) {
+    if (options.complete && options.inTurn && !this.canCheck(torrent)) {
       this.waitingChecks.add(torrent);
       return torrent;
     }
@@ -524,10 +526,22 @@ export class NativeClient extends EventEmitter {
   endCheck(torrent: NativeTorrent) {
     this.waitingChecks.delete(torrent);
     this.checks.delete(torrent);
-    const [next] = this.waitingChecks;
-    if (next && !this.destroyed && this.checks.size < checksMax) {
-      this.checkNow(next);
+    if (this.destroyed) {
+      return;
     }
+    for (const next of this.waitingChecks) {
+      if (this.checks.size >= checksMax) {
+        return;
+      }
+      if (this.canCheck(next)) {
+        this.checkNow(next);
+      }
+    }
+  }
+
+  private canCheck({ longCheck }: NativeTorrent) {
+    const longChecks = [...this.checks].filter((torrent) => torrent.longCheck).length;
+    return this.checks.size < checksMax && !(longCheck && longChecks >= longChecksMax);
   }
 
   awaitsCheck(torrent: NativeTorrent) {
@@ -686,6 +700,7 @@ export class NativeClient extends EventEmitter {
 export class NativeTorrent extends EventEmitter {
   readonly client: NativeClient;
   readonly infoHash: string;
+  readonly longCheck: boolean;
   readonly options: TorrentOptions;
   handle: number | null = null;
   ready = false;
@@ -730,6 +745,7 @@ export class NativeTorrent extends EventEmitter {
   private firstLast = false;
   private metadataEmitted = false;
   private placeholder = false;
+  private readonly recorded: boolean;
   private seeding = false;
   private parked = false;
   private forced = false;
@@ -752,6 +768,8 @@ export class NativeTorrent extends EventEmitter {
     });
     this.signaling = parsed.announce.filter((url) => signaling.test(url));
     this.sourcePeers = parsed.peerAddresses ?? [];
+    this.recorded = options.trusted === true && (parsed.pieces?.length ?? 0) <= seedModePiecesMax;
+    this.longCheck = !this.recorded && (parsed.length ?? 0) > shortCheckBytesMax;
     this.priorities = options.priorities?.map((priority) => priorityValues[priority]);
     this.missingPieceLayers = parsed.hybrid?.pieceLayers === null;
     if (parsed.infoBuffer && !this.missingPieceLayers) {
@@ -843,10 +861,7 @@ export class NativeTorrent extends EventEmitter {
       (this.options.readOnly || (this.options.complete && !this.verifying)),
     );
     // shortcut: read-only shared data restarts as a seed, so an incomplete shared torrent fails verification; add an upload-only download path if that case appears.
-    const trusted =
-      !this.verifying &&
-      this.options.trusted === true &&
-      (parsed?.pieces?.length ?? 0) <= seedModePiecesMax;
+    const trusted = !this.verifying && this.recorded;
     const started = this.seeding
       ? await engine.start_seed({
           // A full check reads every piece without writing, which keeps shared hard links intact.
