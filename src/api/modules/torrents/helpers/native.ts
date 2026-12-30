@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 
-import type { Alert, Engine, IpFilterRule, SdkError } from "@zigtorrent/sdk";
+import type { Alert, Engine, FilePolicySnapshot, IpFilterRule, SdkError } from "@zigtorrent/sdk";
 import { alert_mask } from "@zigtorrent/sdk";
 import { Cause, Effect, Exit } from "effect";
 import { toMagnetURI } from "parse-torrent";
@@ -53,6 +53,7 @@ export interface TorrentOptions {
   oldPartsFile?: boolean;
   path: string;
   paused?: boolean;
+  placed?: boolean[];
   priorities?: FilePriority[];
   readOnly?: boolean;
   strategy?: "rarest" | "sequential";
@@ -753,6 +754,9 @@ export class NativeTorrent extends EventEmitter {
   private fileProgressPieces = -1;
   private trackersDue = true;
   private pendingSelections = 0;
+  placing = false;
+  placed: boolean[] | undefined;
+  moved = false;
 
   constructor(client: NativeClient, parsed: Metainfo, options: TorrentOptions) {
     super();
@@ -770,6 +774,7 @@ export class NativeTorrent extends EventEmitter {
     this.recorded = options.trusted === true && (parsed.pieces?.length ?? 0) <= seedModePiecesMax;
     this.longCheck = !this.recorded && (parsed.length ?? 0) > shortCheckBytesMax;
     this.priorities = options.priorities?.map((priority) => priorityValues[priority]);
+    this.placed = options.placed;
     this.missingPieceLayers = parsed.hybrid?.pieceLayers === null;
     if (parsed.infoBuffer && !this.missingPieceLayers) {
       this.metadata = true;
@@ -898,13 +903,19 @@ export class NativeTorrent extends EventEmitter {
             ? {
                 // Verification never creates files: missing ones are skipped until a resume.
                 file_priorities: files.map((_, index) => {
+                  const priority = this.priorities?.[index] ?? 4;
                   const missing =
-                    this.verifying &&
+                    (this.verifying || priority === 0) &&
                     !existsSync(
                       contained ? join(output, posix.relative(inside, local[index] ?? "")) : output,
                     );
-                  this.masked ||= missing;
-                  return missing ? 0 : (this.priorities?.[index] ?? 4);
+                  this.masked ||= this.verifying && missing;
+                  if (missing) {
+                    return 0;
+                  }
+                  const placed = this.placed?.[index] ?? priority > 0;
+                  this.placing ||= placed !== priority > 0;
+                  return placed ? priority || 4 : 0;
                 }),
               }
             : {}),
@@ -919,6 +930,9 @@ export class NativeTorrent extends EventEmitter {
     }
     this.handle = handle;
     this.client.handles.set(handle, this);
+    if (this.placing) {
+      this.client.command("upload mode", engine.set_upload_mode(handle, true));
+    }
     if (this.limits) {
       this.client.command("torrent rate limits", engine.set_rate_limits(this.limits, handle));
     }
@@ -1058,6 +1072,7 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     const { engine } = this.client;
+    const { placing } = this;
     this.due = false;
     const status = await engine.torrent_status(handle);
     if (status.error || this.handle !== handle || this.destroyed) {
@@ -1210,7 +1225,7 @@ export class NativeTorrent extends EventEmitter {
       this.emit("verified");
     }
     // The engine reports a finished selection only after its physical flush.
-    const finished = this.ready && current.is_finished && !this.masked;
+    const finished = this.ready && current.is_finished && !(this.masked || placing);
     if (finished && !this.done) {
       this.done = true;
       this.emit("done");
@@ -1290,6 +1305,9 @@ export class NativeTorrent extends EventEmitter {
 
   private async selectFiles(handle: number) {
     const settled = await this.settlePriorities(handle);
+    if (settled.error && this.placing && this.current(handle)) {
+      this.fail(engineError(settled.error));
+    }
     if (settled.error === null && !this.selecting && this.current(handle)) {
       this.emit("selected");
     }
@@ -1317,11 +1335,37 @@ export class NativeTorrent extends EventEmitter {
         return policy;
       }
       if (!(policy.data.pending || policy.data.applying)) {
-        return { error: policy.data.error };
+        return await this.placeFiles(handle, policy.data);
       }
       await Bun.sleep(100);
     }
     return applied;
+  }
+
+  private async placeFiles(
+    handle: number,
+    { applied_priorities, error }: Pick<FilePolicySnapshot, "applied_priorities" | "error">,
+  ) {
+    if (error) {
+      return { error };
+    }
+    this.placed = applied_priorities.map((priority) => priority > 0);
+    if (!this.placing) {
+      return { error };
+    }
+    this.moved = true;
+    const opened = await this.client.engine.set_upload_mode(handle, false);
+    this.placing = opened.error !== null;
+    this.due = true;
+    return opened;
+  }
+
+  async placement() {
+    if (this.handle === null || this.seeding || !this.admitted) {
+      return this.placed;
+    }
+    const policy = await this.client.engine.file_policy(this.handle);
+    return policy.data?.applied_priorities.map((priority) => priority > 0) ?? this.placed;
   }
 
   /** The engine applies one priority change at a time and refuses the next until it settles. */

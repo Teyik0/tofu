@@ -96,6 +96,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       openedFiles: entry.openedFiles,
       provenBytes: entry.provenBytes,
       paused: entry.paused,
+      placed: entry.placed,
       readOnly: entry.readOnly,
       reuseOperationId: entry.reuseOperationId,
       source: entry.source,

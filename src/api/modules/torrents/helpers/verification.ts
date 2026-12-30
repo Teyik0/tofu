@@ -570,6 +570,7 @@ export function torrentVerification(
     entry.detail.savePath = root;
     entry.storageRoot = rootIdentity;
     entry.openedFiles = undefined;
+    entry.placed = undefined;
     entry.storageFiles = [];
     entry.readOnly = false;
     durableTransaction(db, (tx) => {
@@ -591,6 +592,7 @@ export function torrentVerification(
       files: entry.storageFiles,
       identity: entry.storageRoot,
       openedFiles: entry.openedFiles,
+      placed: entry.placed,
       root: entry.detail.savePath,
     };
     await using cleanup = new AsyncDisposableStack();
@@ -602,6 +604,7 @@ export function torrentVerification(
         entry.detail.savePath = previous.root;
         entry.storageRoot = previous.identity;
         entry.openedFiles = previous.openedFiles;
+        entry.placed = previous.placed;
         entry.storageFiles = previous.files;
         entry.readOnly = true;
       }
@@ -712,6 +715,7 @@ export function torrentVerification(
     const { detail } = entry;
     const claim = {
       openedFiles: entry.openedFiles,
+      placed: entry.placed,
       completion: entry.completion,
       finalRoot: entry.finalRoot,
       readOnly: entry.readOnly,
@@ -767,6 +771,7 @@ export function torrentVerification(
     entry.detail.savePath = path;
     entry.storageRoot = root;
     entry.openedFiles = undefined;
+    entry.placed = undefined;
     entry.storageFiles = [];
     entry.storageClaimed = true;
     entry.validateRetained = false;

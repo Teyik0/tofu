@@ -158,3 +158,18 @@ export async function damageSilently(
     "UPDATE torrents SET value = json_set(value, '$.storageFiles[0].mtimeMs', ?) WHERE id = ?",
   ).run(seconds * 1000, id);
 }
+
+export function forgetPlacement(directory: string, id: string) {
+  using db = openDatabase(directory);
+  db.query("UPDATE torrents SET value = json_remove(value, '$.placed') WHERE id = ?").run(id);
+}
+
+export function savedPlacement(directory: string, id: string) {
+  using db = openDatabase(directory);
+  const row = db
+    .query<{ placed: string | null }, [string]>(
+      "SELECT json_extract(value, '$.placed') AS placed FROM torrents WHERE id = ?",
+    )
+    .get(id);
+  return JSON.parse(row?.placed ?? "null") as boolean[] | null;
+}
