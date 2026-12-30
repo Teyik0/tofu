@@ -192,7 +192,7 @@ test("a partial selection moves with its shared pieces and finishes in the final
   success(
     await server.client.torrents({ id: infoHash }).files({ index: "2" }).put({ priority: "skip" }),
   );
-  const partsFile = ".zigtorrent.parts";
+  const partsFile = `.zigtorrent-${infoHash}.parts`;
   const occupied = join(library, "Season", partsFile);
   await Bun.write(occupied, "Another parts file");
   const { port } = success(await owner.client.host.get()).session;

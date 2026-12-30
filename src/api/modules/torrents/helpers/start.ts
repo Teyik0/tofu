@@ -18,12 +18,12 @@ import type { StoredFileIdentity } from "./storage";
 import { storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
+  ownPartsPath,
   realFolder,
   recordedFile,
   recordedFiles,
   storagePath,
   storedFile,
-  untickedInPartsFile,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -88,7 +88,7 @@ export function torrentStart(
 ) {
   const { options: engineOptions, state } = ctx;
   const { checkpoint, save } = parts.persistence;
-  const { storageKey, storageReservations } = parts.paths;
+  const { adoptPartsFile, storageKey, storageReservations } = parts.paths;
   const { queueTelemetry } = parts.telemetry;
   const { applyRuntimeOptions, blockStorage, markStorageIssue, selectFiles, serial } =
     parts.transfers;
@@ -450,7 +450,10 @@ export function torrentStart(
     // The expected bytes are read before the native client can report progress.
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
-    const unticked = await untickedInPartsFile(entry);
+    entry.oldPartsFile = await adoptPartsFile(entry);
+    const unticked =
+      entry.detail.files.some((file) => file.priority === "skip") &&
+      (await ownPartsPath(entry, realFolder(entry))) !== null;
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
@@ -462,6 +465,7 @@ export function torrentStart(
                 entry.detail.files.every((file) => file.progress === 1) &&
                 !unticked,
               filePaths: entry.filePaths,
+              oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
               paused: checking || entry.paused,
               priorities: entry.detail.files.map((file) => file.priority),

@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { constants, existsSync, lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
+import {
+  constants,
+  existsSync,
+  lstatSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import { access, readdir } from "node:fs/promises";
 import {
   basename,
@@ -14,6 +22,7 @@ import {
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
+import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { exactLstat, exactLstatSync, exactStats, sameIdentity, sameNumber } from "./file-identity";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
@@ -124,7 +133,8 @@ export function parentDirectories(root: string, paths: string[], includeRoot: bo
 }
 
 const enginePartsHeaderBytes = 32;
-const enginePartsFile = /^\.zigtorrent(?:-[0-9a-f]+)?\.parts$/u;
+const enginePartsFile = /^\.zigtorrent(?:-(?<owner>[0-9a-f]+))?\.parts$/u;
+const oldPartsName = ".zigtorrent.parts";
 
 export async function ownsPartsFile(path: string, id: string) {
   const header = await Effect.runPromise(
@@ -141,27 +151,30 @@ export function holdsPieces(partsPath: string) {
   return stored !== undefined && stored.size > enginePartsHeaderBytes;
 }
 
-export function enginePartsPath(savePath: string, id: string, path: string, renamed: boolean) {
+export function enginePartsPath(savePath: string, id: string, path: string) {
   const [root = "", ...nested] = path.split("/");
   if (nested.length === 0) {
     const name = createHash("sha256").update(Buffer.from(id, "hex")).update(root).digest("hex");
     return join(savePath, `.zigtorrent-${name}.parts`);
   }
-  return join(savePath, root, renamed ? `.zigtorrent-${id}.parts` : ".zigtorrent.parts");
+  return join(savePath, root, `.zigtorrent-${id}.parts`);
 }
 
-export function entryPartsPath({ detail, filePaths }: Entry, folder: string) {
+export function entryPartsPath({ detail }: Entry, folder: string) {
   const [first] = detail.files;
-  return first
-    ? enginePartsPath(folder, detail.id, first.path, Object.keys(filePaths).length > 0)
-    : null;
+  return first ? enginePartsPath(folder, detail.id, first.path) : null;
 }
 
-export async function untickedInPartsFile(entry: Entry) {
-  const path =
-    entry.detail.files.some((file) => file.priority === "skip") &&
-    entryPartsPath(entry, realFolder(entry));
-  return path && existsSync(path) ? await ownsPartsFile(path, entry.detail.id) : false;
+function oldPartsPath({ detail }: Entry, folder: string) {
+  const [root, ...nested] = detail.files[0]?.path.split("/") ?? [];
+  return root && nested.length > 0 ? join(folder, root, oldPartsName) : null;
+}
+
+export async function ownPartsPath(entry: Entry, folder: string) {
+  const path = [entryPartsPath(entry, folder), oldPartsPath(entry, folder)].find(
+    (candidate) => candidate !== null && existsSync(candidate),
+  );
+  return path && (await ownsPartsFile(path, entry.detail.id)) ? path : null;
 }
 
 export async function enginePartsFiles(savePath: string, id: string, paths: string[]) {
@@ -173,7 +186,10 @@ export async function enginePartsFiles(savePath: string, id: string, paths: stri
   const owned = await Promise.all(
     listed
       .flat()
-      .filter(({ name }) => enginePartsFile.test(name))
+      .filter(({ name }) => {
+        const owner = name.match(enginePartsFile)?.groups?.owner;
+        return enginePartsFile.test(name) && (owner?.length !== id.length || owner === id);
+      })
       .map(async ({ folder, name }) => {
         const path = join(folder, name);
         return (await ownsPartsFile(path, id)) ? [path] : [];
@@ -297,9 +313,12 @@ export function sameFileKeys(shared: StorageReservations) {
 }
 
 function ownedKeys(entry: Entry, folder: string) {
-  const partsPath = entryPartsPath(entry, folder);
-  return [...entry.detail.files.map(({ path }) => path), ...(partsPath ? [partsPath] : [])].map(
-    (path) => foldedPath(resolvePath(folder, path)),
+  const partsPaths = [
+    entryPartsPath(entry, folder),
+    entry.oldPartsFile === false ? null : oldPartsPath(entry, folder),
+  ].filter((path) => path !== null);
+  return [...entry.detail.files.map(({ path }) => path), ...partsPaths].map((path) =>
+    foldedPath(resolvePath(folder, path)),
   );
 }
 
@@ -311,6 +330,7 @@ function claimOf(entry: Entry) {
     entry,
     filePaths: entry.filePaths,
     files: entry.detail.files,
+    oldPartsFile: entry.oldPartsFile,
     otherClaim: entry.otherClaim,
     savePath: entry.detail.savePath,
     storageClaimed: entry.storageClaimed,
@@ -330,6 +350,7 @@ function sameClaims(before: KnownClaim[], after: KnownClaim[]) {
         claim.canonicalPath === current.canonicalPath &&
         claim.otherClaim === current.otherClaim &&
         claim.filePaths === current.filePaths &&
+        claim.oldPartsFile === current.oldPartsFile &&
         (claim.files === current.files ||
           (claim.files.length === current.files.length &&
             claim.files.every(({ path }, file) => path === current.files[file]?.path)))
@@ -342,7 +363,7 @@ const unavailableStorageCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENODEV", 
 
 /** Physical file ownership keys shared by every torrent that claims its storage. */
 export function storagePaths(ctx: EngineContext) {
-  const { state } = ctx;
+  const { options, state } = ctx;
   const journals = new Map<string, { id: string; path: string }[]>();
   let known: {
     claims: KnownClaim[];
@@ -476,6 +497,45 @@ export function storagePaths(ctx: EngineContext) {
     journals.delete(operationId);
   }
 
+  async function adoptPartsFile(entry: Entry) {
+    const folder = realFolder(entry);
+    const old = oldPartsPath(entry, folder);
+    const own = entryPartsPath(entry, folder);
+    if (!(old && own && existsSync(old)) || existsSync(own)) {
+      return false;
+    }
+    const { detail, hold, locating, moving } = entry;
+    const adopted = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: async () => {
+            if (!(await ownsPartsFile(old, detail.id))) {
+              return true;
+            }
+            const unsettled = [...journals.values()].flat().some(({ id }) => id === detail.id);
+            if (hold || locating || moving || unsettled || existsSync(own)) {
+              return false;
+            }
+            renameSync(old, own);
+            return true;
+          },
+        }),
+      ),
+    );
+    if (Result.isFailure(adopted)) {
+      logOperation("warn", {
+        component: "storage",
+        context: { path: old, torrentId: detail.id },
+        dataDir: options.dataDir,
+        error: adopted.failure,
+        operation: "rename-parts-file",
+      });
+      return true;
+    }
+    return !adopted.success;
+  }
+
   function storageReservations(excluded: Set<Entry>) {
     const reserved = journalReservations(excluded);
     const changed = new Map<string, Entry>();
@@ -553,6 +613,7 @@ export function storagePaths(ctx: EngineContext) {
   }
 
   return {
+    adoptPartsFile,
     claimed: pathClaimed,
     libraryFiles,
     releaseJournal,
