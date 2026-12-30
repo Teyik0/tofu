@@ -11,7 +11,7 @@ const seen = new Set<string>();
 const stuck = new Set<files.FileHandle>();
 
 async function dateByShare(path: string) {
-  if (!(datedByShare.has(path) || path.includes("Local"))) {
+  if (!(datedByShare.has(path) || path.includes("NormalDisk"))) {
     datedByShare.add(path);
     const seconds = Math.floor(Date.now() / 1000);
     await Promise.allSettled([utimes(path, seconds, seconds)]);
@@ -31,7 +31,7 @@ mock.module("node:fs/promises", () => ({
   },
   async statfs(...args: Parameters<typeof statfs>) {
     const volume = await statfs(...args);
-    return String(args[0]).includes("Local") ? volume : { ...volume, type: 0xfe_53_4d_42n };
+    return String(args[0]).includes("NormalDisk") ? volume : { ...volume, type: 0xfe_53_4d_42n };
   },
   async open(...args: Parameters<typeof open>) {
     const file = await open(...args);

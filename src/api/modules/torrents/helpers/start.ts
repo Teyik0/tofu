@@ -79,7 +79,7 @@ async function verifiedFile(
 ) {
   const unchanged =
     torrent.received > 0
-      ? !recorded?.complete || recordedFile(recorded, path)
+      ? recorded?.verified !== false && (!recorded?.complete || recordedFile(recorded, path))
       : recordedFile(initial, path);
   if (!unchanged || torrent.options.trusted) {
     return unchanged && initial?.verified === true;
@@ -412,7 +412,7 @@ export function torrentStart(
         mtimeMs: (entry.torrent === torrent ? redated : null) ?? stored.mtimeMs,
         path: file.path,
         size: stored.size,
-        ...(verified ? { verified } : {}),
+        verified,
       });
     }
     return settled;
@@ -432,6 +432,7 @@ export function torrentStart(
       }
     }
     entry.storageFiles = [...identities.values()];
+    entry.datedAt = Date.now();
   }
 
   function completeTorrent(
@@ -633,7 +634,12 @@ export function torrentStart(
     }
     const torrent = added.success;
     entry.torrent = torrent;
-    entry.attachedAt = Date.now();
+    entry.datedAt = Date.now();
+    if (!trusted) {
+      entry.storageFiles = entry.storageFiles.map(({ verified, ...file }) =>
+        verified ? { ...file, verified } : file,
+      );
+    }
     applyRuntimeOptions(entry);
     watchTorrent(entry, torrent, checking, { expected, files });
   }

@@ -179,6 +179,83 @@ test("a date that the server sets just after a Resume does not stop the torrent,
   expect(stopped.storageIssue?.kind).toBe("modified-files");
 }, 90_000);
 
+test("a date that the server sets just after the end stops nothing, and never vouches for a change", async () => {
+  await using changed = await peer(16 * length, "Changed.mkv");
+  await using kept = await peer(16 * length, "Kept.mkv");
+  await using app = await application({ entry });
+  let server = await app.start();
+  success(await server.client.settings.patch({ downloadLimit: length }));
+  const state = async (id: string) => success(await server.client.torrents({ id }).get());
+  for (const { filename, id, magnet } of [changed, kept]) {
+    const path = join(app.downloadPath, filename);
+    // biome-ignore lint/performance/noAwaitInLoops: Each file gets its late date right after its record.
+    success(await server.client.torrents.post({ paused: false, source: magnet }));
+    await waitFor(
+      () => state(id),
+      ({ status }) => status === "seeding",
+      40_000,
+    );
+    await recorded(app.directory, id);
+    await (id === changed.id ? damageFile(path, 1) : Promise.resolve());
+    await redate(path);
+  }
+  await Bun.sleep(20_000);
+  for (const { id } of [changed, kept]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Two small reads.
+    expect(await state(id)).toMatchObject({ status: "seeding", storageIssue: null });
+    expect(verifiedRecords(app.directory, id)).toEqual([false]);
+  }
+  await server.stop();
+  const interrupted = await app.start();
+  await interrupted.stop();
+  server = await app.start();
+  await seeds(server.client, kept);
+  await recorded(app.directory, kept.id);
+  const checked = await waitFor(
+    () => state(changed.id),
+    ({ error, status }) => error !== null || status === "seeding",
+  );
+  expect(checked.status).not.toBe("seeding");
+}, 180_000);
+
+test("a finished file of a pack that changes with a late date is never recorded as verified", async () => {
+  await using source = await peer(undefined, "Season", {
+    files: { "1.mkv": Buffer.alloc(length, 1), "2.mkv": Buffer.alloc(96 * length, 2) },
+  });
+  await using app = await application({ entry });
+  let server = await app.start();
+  success(await server.client.settings.patch({ downloadLimit: 2 * length }));
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  const state = async () => success(await server.client.torrents({ id: source.id }).get());
+  const flushes = Bun.file(join(app.directory, "state", "started-flushes"));
+  await waitFor(
+    async () => ((await flushes.exists()) ? await flushes.text() : ""),
+    (paths) => paths.includes("1.mkv"),
+    40_000,
+  );
+  await Bun.sleep(6500);
+  const first = join(app.downloadPath, "Season", "1.mkv");
+  await damageFile(first, 1);
+  await redate(first);
+  await Bun.sleep(12_000);
+  expect(await state()).toMatchObject({ status: "downloading", storageIssue: null });
+  success(await server.client.settings.patch({ downloadLimit: -1 }));
+  await seeds(server.client, source);
+  await waitFor(
+    () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+    (files) => files[1] === true,
+    30_000,
+  );
+  expect(verifiedRecords(app.directory, source.id)).toEqual([false, true]);
+  await server.stop();
+  server = await app.start();
+  const checked = await waitFor(
+    state,
+    ({ error, status }) => error !== null || status === "seeding",
+  );
+  expect(checked.status).not.toBe("seeding");
+}, 120_000);
+
 test("a file changed while the end of the download waits for a flush is never recorded as verified", async () => {
   await using source = await peer(undefined, "Season", {
     files: { "1.mkv": Buffer.alloc(length, 1), "2.mkv": Buffer.alloc(48 * length, 2) },
@@ -213,8 +290,10 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   await using source = await peer(length, "Film.mkv");
   await using app = await application({ entry });
   let server = await app.start();
-  const downloadPath = join(app.directory, "Local");
-  success(await server.client.destinations({ id: "default" }).put({ downloadPath, name: "Local" }));
+  const downloadPath = join(app.directory, "NormalDisk");
+  success(
+    await server.client.destinations({ id: "default" }).put({ downloadPath, name: "NormalDisk" }),
+  );
   await finishes(server.client, source);
   const flushes = Bun.file(join(app.directory, "state", "started-flushes"));
   await waitFor(

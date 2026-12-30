@@ -28,7 +28,7 @@ interface OperationHold {
 }
 
 export interface Entry {
-  attachedAt?: number;
+  datedAt?: number;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   flushing?: Promise<unknown>;

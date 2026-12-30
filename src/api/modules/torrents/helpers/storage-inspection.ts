@@ -29,7 +29,13 @@ import {
   storageFileChanged,
   storageRoot,
 } from "./storage";
-import { ownsPartsFile, recordedFile, storagePath, storedFile } from "./storage-paths";
+import {
+  ownsPartsFile,
+  recordedFile,
+  recordedFiles,
+  storagePath,
+  storedFile,
+} from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
@@ -106,9 +112,9 @@ async function recordBeforeLateShareDate(
   const dated =
     recorded?.complete &&
     recorded.mtimeMs !== stored.mtimeMs &&
-    (!entry.torrent || entry.attachedAt !== undefined) &&
+    (!entry.torrent || entry.datedAt !== undefined) &&
     (await onNetworkShare(path));
-  return dated ? { ...recorded, complete: false } : recorded;
+  return dated ? { ...recorded, complete: false, verified: false } : recorded;
 }
 
 async function observedIdentity(
@@ -127,7 +133,7 @@ async function observedIdentity(
     mtimeMs: sharedAt ?? stored.mtimeMs,
     path: file.path,
     size: stored.size,
-    ...(verified ? { verified } : {}),
+    ...(before?.verified === undefined ? {} : { verified }),
   };
 }
 
@@ -181,8 +187,8 @@ export function storageInspection(
     files: { missing: string[]; modified: string[]; observed: StoredFileIdentity[] },
   ) {
     const { missing, modified, observed } = files;
-    if (Date.now() - (entry.attachedAt ?? 0) > 3000) {
-      entry.attachedAt = undefined;
+    if (Date.now() - (entry.datedAt ?? 0) > 3000) {
+      entry.datedAt = undefined;
     }
     if (missing.length) {
       await blockStorage(entry, {
@@ -201,6 +207,10 @@ export function storageInspection(
         paths: modified,
       });
     } else {
+      const recorded = recordedFiles(entry);
+      if (observed.some(({ complete, path }) => complete && !recorded.get(path)?.complete)) {
+        entry.datedAt = Date.now();
+      }
       entry.storageFiles = observed;
     }
   }
