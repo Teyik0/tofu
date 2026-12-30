@@ -118,6 +118,8 @@ const signaling = /^wss?:\/\//iu;
 const engineTrackersMax = 16;
 const seedModePiecesMax = 65_536;
 export const activeTransfersMax = process.platform === "win32" ? 32 : 256;
+export const transfersMax = 4096;
+export const startedTransfersMax = transfersMax - 256;
 const reservedTransfers = activeTransfersMax / 8;
 const managedTransfersMax = activeTransfersMax - reservedTransfers;
 const checksMax = (reservedTransfers * 3) / 4;

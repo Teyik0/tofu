@@ -20,6 +20,7 @@ export function seedingStopReason(detail: TorrentDetail, defaults: Settings["see
 export function queuedTransfers(
   candidates: { id: string; complete: boolean; eligible: boolean; forceStart: boolean }[],
   settings: Settings["queue"],
+  startedMax: number,
 ) {
   const queued = new Set<string>();
   const active = { downloads: 0, seeds: 0, total: 0 };
@@ -37,6 +38,17 @@ export function queuedTransfers(
     } else {
       active[category] += 1;
       active.total += 1;
+    }
+  }
+  const started = candidates.filter(({ eligible, id }) => eligible && !queued.has(id));
+  if (started.length > startedMax) {
+    const byNeed = [
+      ...started.filter(({ forceStart }) => forceStart),
+      ...started.filter(({ complete, forceStart }) => !(complete || forceStart)),
+      ...started.filter(({ complete, forceStart }) => complete && !forceStart),
+    ];
+    for (const { id } of byNeed.slice(startedMax)) {
+      queued.add(id);
     }
   }
   return queued;
