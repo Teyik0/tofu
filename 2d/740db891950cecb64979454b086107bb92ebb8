@@ -1,0 +1,23 @@
+src/components/detail/detail-panels.tsx
+  s_7be80827c127fe::t_6fc7b1fb7eb77b 14,99,104-105
+src/components/torrent-library-views.tsx
+  s_7be80827c127fe::t_1bacd396689807 39,368-371,376,759-762,767,861
+src/components/truncated-text.tsx
+  s_7be80827c127fe::t_60ccc9e8eae0f8 1-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2d740db891950cecb64979454b086107bb92ebb8",
+  "prompts": {},
+  "sessions": {
+    "s_7be80827c127fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d5d969f9-2e8d-4b7e-929d-542b3a5c1759",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
