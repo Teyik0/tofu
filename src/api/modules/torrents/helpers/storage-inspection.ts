@@ -570,7 +570,13 @@ export function storageInspection(
               }
               return await serial(
                 entry,
-                () => inspectStorage(entry, savePath === entry.detail.savePath ? dated : undefined),
+                async () =>
+                  entry.recording
+                    ? undefined
+                    : await inspectStorage(
+                        entry,
+                        savePath === entry.detail.savePath ? dated : undefined,
+                      ),
                 { checkpoint: true },
               );
             },
