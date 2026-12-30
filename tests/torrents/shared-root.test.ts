@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { openDatabase } from "../helpers/database";
 import { versionedPeer } from "../helpers/hybrid-peer";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
@@ -253,6 +254,24 @@ test("a hybrid torrent with an unselected file starts, restarts and completes", 
     // biome-ignore lint/performance/noAwaitInLoops: Each file is compared on its own.
     expect(Buffer.compare(await contentOf(join(app.downloadPath, path)), bytes)).toBe(0);
   }
+}, 60_000);
+
+test("a torrent that an earlier version stopped with WouldBlock starts again after the update", async () => {
+  await using seed = await application();
+  const torrent = await seededSeason(seed, episodes(1, 161));
+  await using app = await application();
+  let server = await app.start();
+  success(await server.client.torrents.file.post({ file: torrent.file, paused: "false" }));
+  await server.stop();
+  {
+    using database = openDatabase(app.directory);
+    database.run(
+      "UPDATE torrents SET value = json_set(value, '$.detail.error', 'Error: WouldBlock', '$.detail.status', 'error')",
+    );
+  }
+  server = await app.start();
+  await torrent.connect(server.client);
+  expect(await settled(server.client, torrent)).toMatchObject(seeding);
 }, 60_000);
 
 test("a torrent with long and unusual names starts, verifies and restarts", async () => {

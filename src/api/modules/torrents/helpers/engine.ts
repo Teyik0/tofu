@@ -77,6 +77,8 @@ function loadSettings(db: Database, downloadPath: string): Settings {
   return settings;
 }
 
+const errorsOfEarlierVersions = /MissingPieceLayers|WouldBlock/u;
+
 /** A persisted torrent record, with fields added in later versions filled with their defaults. */
 function restoredEntry(
   stored: StoredEntry,
@@ -87,7 +89,7 @@ function restoredEntry(
   const { detail } = stored;
   detail.destinationId ??= destinationId();
   detail.storageIssue ??= null;
-  if (detail.error?.includes("MissingPieceLayers")) {
+  if (errorsOfEarlierVersions.test(detail.error ?? "")) {
     detail.error = null;
   }
   detail.forceStart ??= false;
