@@ -1,0 +1,14 @@
+drives.sh
+  h_a2cbd1b0e3ae6e 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "52dabbd32605e3d51bbdfe132554c8f8f577d5fb",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
