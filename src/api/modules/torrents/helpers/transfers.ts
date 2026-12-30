@@ -44,25 +44,37 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
-  function recordOpened(entry: Entry) {
-    const { openedFiles, storageClaimed, torrent, validateRetained } = entry;
-    const writing = torrent && !torrent.paused && !torrent.verifying;
-    if (writing && storageClaimed && !validateRetained) {
+  function claimOpened(entry: Entry) {
+    const { openedFiles, storageClaimed, validateRetained } = entry;
+    if (storageClaimed && !validateRetained) {
       claimFiles(entry, (file) => file.priority !== "skip" && !openedFiles?.[file.index]);
     }
   }
 
-  async function stop(entry: Entry) {
+  function recordOpened(entry: Entry) {
+    const { torrent } = entry;
+    const writing = torrent !== null && !torrent.paused && !torrent.verifying;
+    if (writing) {
+      claimOpened(entry);
+    }
+    return writing;
+  }
+
+  async function stop(entry: Entry): Promise<void> {
     cancelRanges(entry.detail.id);
     const { torrent } = entry;
     if (!torrent) {
       return;
     }
+    const placed = await torrent.placement();
+    if (entry.torrent !== torrent) {
+      return await stop(entry);
+    }
+    entry.placed = placed;
     buildDetail(entry);
-    recordOpened(entry);
+    const writing = recordOpened(entry);
     entry.unwatch?.();
     entry.torrent = null;
-    entry.placed = await torrent.placement();
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
       await new Promise<void>((resolve, reject) =>
@@ -70,6 +82,9 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
           error ? reject(error) : resolve(),
         ),
       );
+    }
+    if (writing) {
+      claimOpened(entry);
     }
   }
 

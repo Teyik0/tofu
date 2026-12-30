@@ -1278,6 +1278,9 @@ export class NativeTorrent extends EventEmitter {
 
   private async selectFiles(handle: number) {
     const settled = await this.settlePriorities(handle);
+    if (settled.error && this.placing && this.current(handle)) {
+      this.fail(engineError(settled.error));
+    }
     if (settled.error === null && !this.selecting && this.current(handle)) {
       this.emit("selected");
     }
@@ -1317,19 +1320,17 @@ export class NativeTorrent extends EventEmitter {
     { applied_priorities, error }: Pick<FilePolicySnapshot, "applied_priorities" | "error">,
   ) {
     if (error) {
-      if (this.placing) {
-        this.fail(engineError(error));
-      }
       return { error };
     }
     this.placed = applied_priorities.map((priority) => priority > 0);
     if (!this.placing) {
       return { error };
     }
-    this.placing = false;
     this.moved = true;
+    const opened = await this.client.engine.set_upload_mode(handle, false);
+    this.placing = opened.error !== null;
     this.due = true;
-    return await this.client.engine.set_upload_mode(handle, false);
+    return opened;
   }
 
   async placement() {

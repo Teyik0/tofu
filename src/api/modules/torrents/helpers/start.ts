@@ -134,7 +134,7 @@ export function torrentStart(
   const { checkpoint, save } = parts.persistence;
   const { adoptPartsFile, storageKey, storageReservations } = parts.paths;
   const { queueTelemetry } = parts.telemetry;
-  const { applyRuntimeOptions, blockStorage, markStorageIssue, selectFiles, serial } =
+  const { applyRuntimeOptions, blockStorage, markStorageIssue, recordOpened, selectFiles, serial } =
     parts.transfers;
 
   /** The native client when torrents may start, or null while networking or reuse blocks them. */
@@ -289,6 +289,9 @@ export function torrentStart(
     });
     log.setLevel("error");
     log.emit();
+    if (entry.torrent?.ready) {
+      recordOpened(entry);
+    }
     entry.torrent = null;
     entry.unwatch?.();
     const issue = storageFailure(

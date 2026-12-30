@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { chmod, rename, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
@@ -20,13 +20,13 @@ type Application = Awaited<ReturnType<typeof application>>;
 
 async function pausedSeason(
   seed: Application,
-  { finished = false, priorities = ["normal", "skip", "normal"] as Priority[] } = {},
+  { entry, finished = false }: { entry?: string; finished?: boolean } = {},
 ) {
   const season = await seededSeason(
     seed,
     Object.fromEntries(episodes.map(({ bytes, name }) => [name, bytes])),
   );
-  const app = await application();
+  const app = await application(entry ? { entry } : {});
   let server = await app.start();
   const torrent = () => server.client.torrents({ id: season.id });
   const detail = async () => success(await torrent().get());
@@ -55,7 +55,7 @@ async function pausedSeason(
   if (!finished) {
     await limit(1024);
   }
-  await prioritize(2, priorities[2] ?? "normal");
+  await prioritize(2, "normal");
   await waitFor(
     detail,
     ({ files }) => (files[2]?.downloaded ?? 0) >= (finished ? 524_288 : 16_384),
@@ -362,3 +362,63 @@ test("a torrent paused by an earlier version resumes as it did there", async () 
   await season.connect();
   expect(await season.reach("seeding")).toMatchObject({ error: null });
 }, 90_000);
+
+async function stopsUntil(
+  season: Awaited<ReturnType<typeof pausedSeason>>,
+  cause: { begin: () => Promise<unknown>; end: () => Promise<unknown> },
+) {
+  const before = await season.detail();
+  await season.prioritize(1, "normal");
+  await cause.begin();
+  success(await season.torrent().resume.post());
+  const stopped = await season.reach("error");
+  await cause.end();
+  if (stopped.storageIssue) {
+    success(await season.torrent().repair.post());
+  }
+  success(await season.torrent().resume.post());
+  await Bun.sleep(settling);
+  const after = await season.detail();
+  expect(after).toMatchObject({ error: null, status: "idle", storageIssue: null });
+  expect(amounts(after)).toEqual(amounts(before));
+  expect(season.exact(1)).toBe(true);
+  await season.limit(0);
+  await season.connect();
+  expect(await season.reach("seeding", "error")).toMatchObject({ error: null });
+  return stopped;
+}
+
+test.skipIf(process.platform === "win32")(
+  "a file ticked while paused in a folder that is read-only stops the torrent, until Repair",
+  async () => {
+    await using seed = await application();
+    await using season = await pausedSeason(seed);
+    const folder = dirname(season.path(1));
+    const stopped = await stopsUntil(season, {
+      begin: async () => await chmod(folder, 0o555),
+      end: async () => await chmod(folder, 0o755),
+    });
+    expect(stopped.storageIssue).toMatchObject({ kind: "permission-denied" });
+  },
+  90_000,
+);
+
+test.each(["set_file_priorities", "file_policy", "set_upload_mode"])(
+  "a torrent never waits in silence when the engine refuses %s",
+  async (call) => {
+    await using seed = await application();
+    await using season = await pausedSeason(seed, {
+      entry: "tests/helpers/servers/held-selection-server.ts",
+    });
+    const refused = join(season.directory, "state", `refused-${call}`);
+    const stopped = await stopsUntil(season, {
+      begin: async () => await Bun.write(refused, ""),
+      end: async () => await rm(refused),
+    });
+    expect(stopped).toMatchObject({
+      error: expect.stringContaining(`${call} refused`),
+      storageIssue: null,
+    });
+  },
+  90_000,
+);
