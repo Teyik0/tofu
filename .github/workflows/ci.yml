@@ -21,7 +21,7 @@ jobs:
           path: tools
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: fb1bca47f225669c38cdcd901620145a09753d90
+          ref: 3f321bbac5f7009fc81d978c8fc4a3e756c91826
           path: fix
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -33,11 +33,14 @@ jobs:
           bun-version: 1.5.0
       - run: bun install --frozen-lockfile && bun run setup && bun run codegen
         working-directory: fix
-      - name: What makes a finished part wait
+      - name: Which stage waits
         run: |
-          mkdir -p fix/proof && cp tools/proof/stall.ts fix/proof/
+          mkdir -p fix/proof && cp tools/proof/stages.ts fix/proof/
+          python3 tools/proof/stages.py fix
           cd fix && for turn in 1 2; do
-            for variant in "limit lowered, no other player" "limit lowered 25 s before four paused players" "four paused players, limit unchanged" "both at once"; do
-              timeout 200 bun proof/stall.ts "fix $turn" 1024 "$variant" || echo "FAILED $variant"
+            for shape in "1024 64" "256 64" "1024 128" "1024 256"; do
+              set -- $shape
+              echo "=== turn $turn, pieces of $1 KiB, limit lowered to $2 KiB/s"
+              timeout 200 bun proof/stages.ts "fix $turn, pieces $1 KiB, $2 KiB/s" "$1" "both at once" "$2" || echo "FAILED $shape"
             done
           done
