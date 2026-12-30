@@ -1,3 +1,6 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import { createLogger } from "evlog";
@@ -5,6 +8,7 @@ import { createLogger } from "evlog";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
+import type { ExactStats } from "./file-identity";
 import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
@@ -12,7 +16,7 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { recordedFile, storagePath, storedFile } from "./storage-paths";
+import { ownsPartsFile, recordedFile, storagePath, storedFile } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
@@ -49,6 +53,37 @@ function verificationOutcome(torrent: Torrent) {
   });
 }
 
+async function onlyInPartsFile(
+  { files, id, savePath }: TorrentDetail,
+  before: StoredFileIdentity | undefined,
+) {
+  if (before) {
+    return false;
+  }
+  const folder = join(savePath, files[0]?.path.split("/")[0] ?? "");
+  const old = join(folder, ".zigtorrent.parts");
+  return (
+    existsSync(join(folder, `.zigtorrent-${id}.parts`)) ||
+    (existsSync(old) && (await ownsPartsFile(old, id)))
+  );
+}
+
+function observedIdentity(
+  file: TorrentDetail["files"][number],
+  stored: ExactStats,
+  { before, path }: { before: StoredFileIdentity | undefined; path: string },
+): StoredFileIdentity {
+  const verified = before?.verified === true && recordedFile(before, path);
+  return {
+    complete: file.progress === 1,
+    ...fileIdentity(stored),
+    mtimeMs: stored.mtimeMs,
+    path: file.path,
+    size: stored.size,
+    ...(verified ? { verified } : {}),
+  };
+}
+
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
 export function storageInspection(
   ctx: EngineContext,
@@ -77,21 +112,15 @@ export function storageInspection(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (!stored) {
-        missing.push(file.path);
+        if (!(await onlyInPartsFile(detail, before))) {
+          missing.push(file.path);
+        }
         continue;
       }
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
-      const verified = before?.verified === true && recordedFile(before, path);
-      observed.push({
-        complete: file.progress === 1,
-        ...fileIdentity(stored),
-        mtimeMs: stored.mtimeMs,
-        path: file.path,
-        size: stored.size,
-        ...(verified ? { verified } : {}),
-      });
+      observed.push(observedIdentity(file, stored, { before, path }));
     }
     await recordFileIssues(entry, { missing, modified, observed });
   }
