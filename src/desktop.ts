@@ -57,31 +57,34 @@ const items = [
   { action: "quit", label: "Quit Tofu", type: "normal" as const },
 ];
 
-ApplicationMenu.setApplicationMenu([
-  {
-    label: identity.name,
-    submenu: [
-      { label: `About ${identity.name}`, role: "about" },
-      ...(identity.channel === "stable"
-        ? [{ action: "associations", label: "Set as default torrent app" }]
-        : []),
-      { accelerator: "CmdOrCtrl+Shift+S", action: "servers", label: "Servers…" },
-      ...items.filter((item) => item.action !== "servers" && item.action !== "quit"),
-      { accelerator: "CmdOrCtrl+Q", action: "quit", label: "Quit Tofu" },
-    ],
-  },
-  {
-    label: "Edit",
-    submenu: [
-      { role: "undo" },
-      { role: "redo" },
-      { role: "cut" },
-      { role: "copy" },
-      { role: "paste" },
-      { role: "selectAll" },
-    ],
-  },
-]);
+const mac = process.platform === "darwin";
+if (mac) {
+  ApplicationMenu.setApplicationMenu([
+    {
+      label: identity.name,
+      submenu: [
+        { label: `About ${identity.name}`, role: "about" },
+        ...(identity.channel === "stable"
+          ? [{ action: "associations", label: "Set as default torrent app" }]
+          : []),
+        { accelerator: "CmdOrCtrl+Shift+S", action: "servers", label: "Servers…" },
+        ...items.filter((item) => item.action !== "servers" && item.action !== "quit"),
+        { accelerator: "CmdOrCtrl+Q", action: "quit", label: "Quit Tofu" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+  ]);
+}
 
 // Native callbacks run outside HTTP and must observe their own failures.
 async function dispatch(event: unknown) {
@@ -147,7 +150,6 @@ async function dispatch(event: unknown) {
 }
 
 ApplicationMenu.on("application-menu-clicked", dispatch);
-const mac = process.platform === "darwin";
 const image = development
   ? join(development.root, "public", mac ? "tray-template.png" : "icon.png")
   : join(dirname(Bun.main), mac ? "tray-template.png" : "tray-icon.png");
