@@ -1,6 +1,6 @@
 import { once } from "node:events";
 
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { EngineContext, Entry } from "./entries";
@@ -127,21 +127,13 @@ export function fileReads(
   const { inspectStorage, requestedFileChanged } = parts.storage;
   const { serial } = parts.transfers;
 
-  /** Reserves the pieces ahead of the range for a player, released when it stops reading. */
-  function reserveReadAhead(
-    id: string,
-    index: number,
-    torrent: Torrent,
-    first: number,
-    ahead: number,
-  ) {
+  function keepReadAhead(id: string, index: number, release: () => void) {
     const playing = `${id}:${index}`;
     const previous = state.readAhead.get(playing);
     if (previous) {
       clearTimeout(previous.timer);
       previous.release();
     }
-    const release = torrent.reserveRange(first, ahead, 20);
     state.readAhead.set(playing, {
       id,
       release,
@@ -151,7 +143,6 @@ export function fileReads(
         state.readAhead.delete(playing);
       }, 30_000),
     });
-    return release;
   }
 
   async function waitForRange(
@@ -181,22 +172,24 @@ export function fileReads(
       }
       return false;
     };
-    const fileLast = Math.floor((file.offset + file.length - 1) / torrent.pieceLength);
-    // Read ahead in bytes: VLC asks for 1 MiB at a time, and pieces can be 16 KiB to 16 MiB.
-    const ahead = Math.min(last + Math.ceil((16 * 1024 * 1024) / torrent.pieceLength), fileLast);
-    const release = reserveReadAhead(id, index, torrent, first, ahead);
+    const release = torrent.reserveRange(file, start, end);
     const controller = new AbortController();
     state.ranges.set(request, { controller, id });
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)]);
     // The first request also fetches the end of the file, where containers often keep indexes.
-    const tail = start === 0 ? Math.max(first, fileLast - 1) : null;
-    const releaseTail = tail === null ? undefined : torrent.reserveRange(tail, fileLast, 15);
+    const tail = Math.max(file.length - 2 * torrent.pieceLength, 0);
+    const releaseTail = start === 0 ? torrent.reserveRange(file, tail, file.length - 1) : undefined;
     const stopped = () => controller.abort();
     using waiting = new DisposableStack();
     waiting.defer(() => {
       torrent.off("close", stopped);
       releaseTail?.();
       state.ranges.delete(request);
+      if (signal.aborted) {
+        release();
+      } else {
+        keepReadAhead(id, index, release);
+      }
     });
     torrent.once("close", stopped);
     // A cancelled or timed out wait is the expected end of playback; other failures propagate.
@@ -236,18 +229,6 @@ export function fileReads(
     }
     entry.lastReadAt = Date.now();
     const { file, path } = readable;
-    const { torrent } = entry;
-    if (torrent?.ready) {
-      // A failed native flush means the file cannot be read consistently yet.
-      const flushed = await Effect.runPromise(
-        Effect.result(Effect.tryPromise(() => torrent.flush())),
-      );
-      if (Result.isFailure(flushed)) {
-        return problem(409, {
-          detail: "The file could not be prepared for reading. Resume the torrent and try again.",
-        });
-      }
-    }
     if (!(await Bun.file(path).exists())) {
       return problem(404, { detail: `The downloaded file is no longer present : ${file.path}` });
     }

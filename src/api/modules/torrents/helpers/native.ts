@@ -1128,41 +1128,29 @@ export class NativeTorrent extends EventEmitter {
     }
   }
 
-  /** Waits until verified bytes in the reader's reserved range, or in every reserved range, are physically flushed. */
-  async flush(signal?: AbortSignal, reservation?: () => void) {
+  async flush(signal: AbortSignal, reservation: () => void) {
     if (this.destroyed || this.client.destroyed || this.handle === null) {
       throw new Error("The torrent storage is closed");
     }
     const { handle } = this;
-    const { engine } = this.client;
-    const deadline = AbortSignal.any([
-      AbortSignal.timeout(signal ? 90_000 : 300_000),
-      ...(signal ? [signal] : []),
-    ]);
-    const owned = reservation ? this.releases.get(reservation) : undefined;
-    const pending =
-      owned === undefined ? [...this.reservations.values()] : [this.reservations.get(owned)];
-    const tokens = (await Promise.all(pending)).filter(
-      (token): token is bigint => token !== null && token !== undefined,
-    );
-    for (const token of tokens) {
-      // biome-ignore lint/performance/noAwaitInLoops: Fences are requested and awaited one reservation at a time.
-      const fence = await engine.request_read_fence(handle, token);
-      if (fence.error) {
-        // A complete seed has no pending writes; its released reservation needs no fence.
-        if (fence.error.code === "InvalidRange" || this.done) {
-          continue;
-        }
-        throw engineError(fence.error);
-      }
-      await this.awaitFence(handle, token, fence.data.ticket, deadline);
+    const request = this.releases.get(reservation);
+    const token = request === undefined ? null : await this.reservations.get(request);
+    if (token === null || token === undefined) {
+      return;
     }
+    const fence = await this.client.engine.request_read_fence(handle, token);
+    if (fence.error) {
+      // A complete seed has no pending writes; its released reservation needs no fence.
+      if (fence.error.code === "InvalidRange" || this.done) {
+        return;
+      }
+      throw engineError(fence.error);
+    }
+    await this.awaitFence(handle, fence.data.ticket, signal);
   }
 
-  /** Polls one read fence until the engine flushes it or its reservation is released. */
   private async awaitFence(
     handle: number,
-    token: bigint,
     ticket: Parameters<NativeClient["engine"]["read_fence"]>[1],
     deadline: AbortSignal,
   ) {
@@ -1178,13 +1166,6 @@ export class NativeTorrent extends EventEmitter {
       }
       // biome-ignore lint/performance/noAwaitInLoops: Each fence is polled until the engine flushes it.
       const state = await engine.read_fence(handle, ticket);
-      // Releasing a reservation cancels its fence; the released range no longer needs one.
-      if (
-        state.data?.status === "cancelled" &&
-        !(await Promise.all(this.reservations.values())).includes(token)
-      ) {
-        return;
-      }
       if (state.error || state.data.status === "failed" || state.data.status === "cancelled") {
         throw engineError(state.error ?? state.data.error ?? "StreamNotReady");
       }
@@ -1283,24 +1264,19 @@ export class NativeTorrent extends EventEmitter {
     }
   }
 
-  reserveRange(from: number, to: number, _priority: number) {
+  reserveRange(file: FileSnapshot, start: number, end: number) {
     const request = crypto.randomUUID();
-    const start = from * this.pieceLength;
-    const file = this.files.find(
-      (item) => item.offset <= start && start < item.offset + item.length,
-    );
-    if (!file || this.handle === null || this.seeding) {
+    if (this.handle === null || this.seeding) {
       return () => undefined;
     }
-    const end = Math.min((to + 1) * this.pieceLength, file.offset + file.length);
     const { handle } = this;
     const { engine } = this.client;
     // A reservation raises its pieces to streaming priority until it is released or expires.
     const reserved = (async () => {
       const result = await engine.reserve_range(handle, {
         file_index: file.index,
-        length_bytes: BigInt(end - start),
-        offset_bytes: BigInt(start - file.offset),
+        length_bytes: BigInt(end - start + 1),
+        offset_bytes: BigInt(start),
         ttl_ms: 90_000,
       });
       return result.error ? null : result.data.token;

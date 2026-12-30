@@ -45,6 +45,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Start playing a file that is still downloading as soon as the requested part arrives. Each start and each seek waited until the next 16 MiB were downloaded too. An episode that begins in the middle of a piece now also gets its first bytes ahead of the rest, two players of one file no longer take the priority from each other, and a finished file no longer waits for what another player is missing.
 - Create no tab for a torrent that Tofu refuses to add to a new folder. On macOS and Windows, two folder paths that differ only by case are now one tab.
 - Require an assistant's token on every spelling of the `/mcp` path. On a shared server, a paired browser could open it with a trailing slash.
 - Download and seed hybrid torrents (BitTorrent v1 and v2 in one file). They stopped with `MissingPieceLayers`, from a `.torrent` file and from a magnet link. Tofu now keeps their original metadata, and no longer lists the padding files that these torrents contain. A torrent that only uses BitTorrent v2 is refused with that reason.
