@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_f37e331b4d60b9::t_0aa1f5fd264615 58
+src/api/modules/torrents/helpers/engine.ts
+  s_f37e331b4d60b9::t_a16100456c6f6e 96-98
+tests/torrents/shared-root.test.ts
+  s_f37e331b4d60b9::t_bd362c07b0439a 8,246-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d5f225d14f0c819551de3204c55eec34eb1a223c",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
