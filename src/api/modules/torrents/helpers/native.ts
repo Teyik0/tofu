@@ -769,6 +769,7 @@ export class NativeTorrent extends EventEmitter {
   private trackersDue = true;
   private pendingSelections = 0;
   placing = false;
+  accepted = new Set<number>();
   placed: boolean[] | undefined;
   moved = false;
 
@@ -1350,11 +1351,15 @@ export class NativeTorrent extends EventEmitter {
 
   private async selectFiles(handle: number) {
     const settled = await this.settlePriorities(handle);
-    if (settled.error && this.placing && this.current(handle)) {
-      this.fail(engineError(settled.error));
+    if (settled.error && this.current(handle)) {
+      this.accepted.clear();
+      if (this.placing) {
+        this.fail(engineError(settled.error));
+      }
     }
     if (settled.error === null && !this.selecting && this.current(handle)) {
       this.emit("selected");
+      this.accepted = new Set(this.placed?.flatMap((placed, index) => (placed ? [index] : [])));
     }
     return settled;
   }
@@ -1417,12 +1422,18 @@ export class NativeTorrent extends EventEmitter {
   private async applyPriorities(handle: number) {
     while (true) {
       // Read the current priorities on every attempt so a delayed change never overwrites a newer one.
+      const priorities = this.files.map((file) => this.priorities?.[file.index] ?? file.priority);
       // biome-ignore lint/performance/noAwaitInLoops: Each attempt waits for the previous change to settle.
-      const applied = await this.client.engine.set_file_priorities(
-        handle,
-        this.files.map((file) => this.priorities?.[file.index] ?? file.priority),
-        { first_last: this.firstLast },
-      );
+      const applied = await this.client.engine.set_file_priorities(handle, priorities, {
+        first_last: this.firstLast,
+      });
+      if (!applied.error) {
+        for (const [index, priority] of priorities.entries()) {
+          if (priority > 0) {
+            this.accepted.add(index);
+          }
+        }
+      }
       if (applied.error?.code !== "FilePolicyBusy" || !this.current(handle)) {
         return applied;
       }

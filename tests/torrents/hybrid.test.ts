@@ -254,6 +254,10 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
   success(await add(server, source.file));
   success(await server.client.torrents({ id: source.id }).peers.post({ peer: source.address }));
   const seeded = await seeds(server, source.id);
+  await waitFor(
+    () => verifiedRecords(app.directory, source.id),
+    (records) => records.length === source.files.length,
+  );
   await server.stop();
   const layers = layersOf(source.torrentFile).subarray(0, -1);
   const complete = storedMetadata(app.directory, source.id);
