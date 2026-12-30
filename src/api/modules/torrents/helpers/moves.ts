@@ -1,5 +1,5 @@
 import { lstatSync } from "node:fs";
-import { copyFile, link, lstat, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, link, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
 import { eq, inArray } from "drizzle-orm";
@@ -17,6 +17,7 @@ import type {
 import type { torrentOrganizationSchema, TorrentRenameInput } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { entryStatus } from "./entries";
+import { exactLstat, fileIdentity } from "./file-identity";
 import type { JournaledFile, Unsettled } from "./interrupted-files";
 import { dropStagedCopy, interruptedFileReasons, settleMovedFile } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
@@ -822,11 +823,10 @@ export function torrentMoves(
       try: () =>
         Promise.all(
           files.map(async (file) => {
-            const stats = await lstat(file.source);
+            const stats = await exactLstat(file.source);
             return {
               ...file,
-              dev: stats.dev,
-              ino: stats.ino,
+              ...fileIdentity(stats),
               mtimeMs: stats.mtimeMs,
               size: stats.size,
             };

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 const folders = Array.from({ length: 64 }, (_, index) => `${index}`);
@@ -8,14 +8,14 @@ async function numbered(path: string) {
   return { exact: ino, path, rounded: Number(ino) };
 }
 
-export async function twinFolders(directory: string) {
+async function twins(directory: string, create: (path: string) => Promise<unknown>) {
   const workspace = await mkdtemp(join(directory, "twins-"));
   for (let round = 0; round < 400; round += 1) {
     // biome-ignore lint/performance/noAwaitInLoops: Each round reuses the file records that the previous one freed.
     const made = await Promise.all(
       folders.map(async (name) => {
         const path = join(workspace, name);
-        await mkdir(path);
+        await create(path);
         return await numbered(path);
       }),
     );
@@ -35,8 +35,12 @@ export async function twinFolders(directory: string) {
     }
     await Promise.all(made.map(({ path }) => rm(path, { recursive: true })));
   }
-  throw new Error("No two folders of this drive share a rounded number");
+  throw new Error("No two entries of this drive share a rounded number");
 }
+
+export const twinFolders = (directory: string) => twins(directory, (path) => mkdir(path));
+
+export const twinFiles = (directory: string) => twins(directory, (path) => writeFile(path, ""));
 
 export async function swapFolders(recorded: string, stranger: string) {
   await rename(recorded, `${recorded}-away`);
