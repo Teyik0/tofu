@@ -122,10 +122,14 @@ export async function parseMetainfo(source: string | Uint8Array): Promise<Metain
   const parsed = await parseTorrent(source);
   const entries: { attr?: Uint8Array }[] = parsed.info?.files ?? [];
   const files = (parsed.files ?? []).filter((_, index) => !isPadding(entries[index]));
+  const needsLayers = files.some(({ length }) => length > (parsed.pieceLength ?? 0));
   return {
     ...parsed,
     files,
-    hybrid: { pieceLayers: dictionaryBytes(source, "piece layers") },
+    hybrid: {
+      pieceLayers:
+        dictionaryBytes(source, "piece layers") ?? (needsLayers ? null : Buffer.from("de")),
+    },
     infoBuffer: info,
     infoHash: digest("sha1", info),
     infoHashBuffer: undefined,
