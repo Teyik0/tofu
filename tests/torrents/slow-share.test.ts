@@ -209,6 +209,33 @@ test("a file changed while the end of the download waits for a flush is never re
   expect(checked.status).not.toBe("seeding");
 }, 90_000);
 
+test("a file edited on a normal disk during the last flush is never recorded as verified", async () => {
+  await using source = await peer(length, "Film.mkv");
+  await using app = await application({ entry });
+  let server = await app.start();
+  const downloadPath = join(app.directory, "Local");
+  success(await server.client.destinations({ id: "default" }).put({ downloadPath, name: "Local" }));
+  await finishes(server.client, source);
+  const flushes = Bun.file(join(app.directory, "state", "started-flushes"));
+  await waitFor(
+    async () => ((await flushes.exists()) ? await flushes.text() : ""),
+    (paths) => paths.includes(source.filename),
+  );
+  await Bun.sleep(500);
+  const path = join(downloadPath, source.filename);
+  await damageFile(path, 1);
+  await redate(path);
+  await Bun.sleep(20_000);
+  expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
+  await server.stop();
+  server = await app.start();
+  const checked = await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).get()),
+    ({ error, status }) => error !== null || status === "seeding",
+  );
+  expect(checked.status).not.toBe("seeding");
+}, 90_000);
+
 test("a file replaced during the last flush is not renamed", async () => {
   await using source = await peer(length, "Film.mkv");
   await using app = await application({ entry });
