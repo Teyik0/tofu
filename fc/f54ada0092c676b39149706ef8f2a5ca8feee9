@@ -1,0 +1,32 @@
+src/components/format.ts
+  s_54826580f867cf::t_54da0e4410b896 114-127
+src/components/detail/detail.tsx
+  s_54826580f867cf::t_e4ec94622d5d5d 60
+  s_54826580f867cf::t_54da0e4410b896 16,184
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_aa7ace0eb44150 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fcf54ada0092c676b39149706ef8f2a5ca8feee9",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
