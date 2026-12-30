@@ -220,6 +220,24 @@ test("torrents whose files are damaged, missing or unreadable do not keep the ot
   expect(rows).toHaveLength(torrents.length + 1);
 }, 120_000);
 
+test("quitting does not start the checks that still wait for their turn", async () => {
+  await using app = await application({ entry: "tests/helpers/servers/counted-checks-server.ts" });
+  await completedLibrary(app, slowFiles(), { verified: false });
+  const output = join(app.directory, "state", "started-checks");
+  await rm(output);
+  const { client, stop } = await app.start();
+  await waitFor(
+    () => library(client),
+    (torrents) =>
+      torrents.some(({ status }) => status === "checking") &&
+      torrents.some(({ status }) => status === "queued"),
+  );
+  const started = async () => (await Bun.file(output).text()).trim().split("\n").length;
+  const before = await started();
+  await stop();
+  expect(await started()).toBeLessThanOrEqual(before + 4);
+}, 120_000);
+
 test("changing the network while torrents wait for their turn leaves none of them behind", async () => {
   await using app = await application();
   const files = Array.from({ length: seedingMax + 16 }, smallFile);

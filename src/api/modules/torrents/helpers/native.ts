@@ -832,6 +832,9 @@ export class NativeTorrent extends EventEmitter {
       .filter((url) => !signaling.test(url))
       .slice(0, engineTrackersMax);
     await this.client.registerRtc(this.signaling);
+    if (this.destroyed) {
+      return null;
+    }
     const torrent = parsed?.infoBuffer
       ? new Uint8Array(
           Buffer.concat([
