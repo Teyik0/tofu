@@ -134,10 +134,11 @@ test("quitting ends a running verification at once and keeps no failure", async 
   await using source = await peer();
   await using app = await application({ entry });
   const server = await app.start();
-  await holdChecks(app, server, source);
+  const { held } = await holdChecks(app, server, source);
   success(await server.client.bulk.post({ action: "verify", ids: [source.id] }));
   await reaches(server, source, "checking");
   await server.stop();
+  await rm(held);
   const restarted = await app.start();
   expect(await reaches(restarted, source, "seeding")).toMatchObject({
     progress: 1,
