@@ -1210,6 +1210,14 @@ export class NativeTorrent extends EventEmitter {
     }
   }
 
+  async holdsFile(index: number) {
+    if (this.handle === null || this.seeding) {
+      return true;
+    }
+    const policy = await this.client.engine.file_policy(this.handle);
+    return policy.data?.applied_priorities[index] !== 0;
+  }
+
   reserveRange(file: FileSnapshot, start: number, end: number) {
     if (this.handle === null || this.seeding) {
       return () => undefined;

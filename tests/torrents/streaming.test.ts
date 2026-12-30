@@ -38,7 +38,7 @@ test("four players of one file all get their bytes at the same time", async () =
 test("a player gets verified bytes when the engine refuses to reserve them", async () => {
   await using source = await peer(1024 * 1024);
   await using app = await application({
-    entry: "tests/helpers/servers/refused-reservation-server.ts",
+    entry: "tests/helpers/servers/reluctant-engine-server.ts",
   });
   const { client, url } = await app.start();
   success(await client.settings.patch({ downloadLimit: 64 * 1024 }));
@@ -172,3 +172,59 @@ test("a skipped file is refused with its reason, and plays once it is selected",
   const played = await waitFor(play, ({ status }) => status === 206);
   expect(played.error).toBeNull();
 }, 60_000);
+
+test("a file played right after it is ticked never sends bytes it does not hold yet", async () => {
+  const episodes = Object.fromEntries(
+    [24, 24, 24, 2, 24, 24].map((size, index) => [
+      `Episode ${index + 1}.mkv`,
+      Buffer.alloc(size * 1024, 65 + index),
+    ]),
+  );
+  await using seed = await application();
+  const season = await seededSeason(seed, episodes);
+  await using app = await application({
+    entry: "tests/helpers/servers/reluctant-engine-server.ts",
+  });
+  const { client, url } = await app.start();
+  const torrent = client.torrents({ id: season.id });
+  success(await client.torrents.file.post({ file: season.file, paused: "true" }));
+  const { files } = success(await torrent.get());
+  const ticked = files.filter((_, index) => index % 2 === 1);
+  for (const { index } of ticked) {
+    // biome-ignore lint/performance/noAwaitInLoops: One priority at a time, as a person ticks files.
+    success(await torrent.files({ index: String(index) }).put({ priority: "skip" }));
+  }
+  success(await torrent.resume.post());
+  await season.connect(client);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ status }) => status === "seeding",
+  );
+  const play = async ({ index, name }: (typeof files)[number]) => {
+    const response = await fetch(
+      `${url}/api/torrents/${season.id}/files/${index}/stream/${encodeURIComponent(name)}`,
+      { headers: { range: "bytes=0-1023" } },
+    );
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (response.status !== 206) {
+      return `${response.status} ${bytes.toString()}`;
+    }
+    return bytes.equals(Buffer.alloc(1024, episodes[name])) ? "exact" : "wrong bytes";
+  };
+  const first: string[] = [];
+  for (const file of ticked) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each file is played as soon as it is ticked.
+    success(await torrent.files({ index: String(file.index) }).put({ priority: "normal" }));
+    first.push(await play(file));
+  }
+  expect(first).toEqual(["exact", expect.stringContaining("still being prepared"), "exact"]);
+  const later = await Promise.all(
+    ticked.map((file) =>
+      waitFor(
+        () => play(file),
+        (answer) => answer === "exact",
+      ),
+    ),
+  );
+  expect(later).toEqual(["exact", "exact", "exact"]);
+}, 90_000);
