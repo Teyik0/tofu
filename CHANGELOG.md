@@ -48,6 +48,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Create no tab for a torrent that Tofu refuses to add to a new folder. On macOS and Windows, two folder paths that differ only by case are now one tab.
 - Require an assistant's token on every spelling of the `/mcp` path. On a shared server, a paired browser could open it with a trailing slash.
 - Download and seed hybrid torrents (BitTorrent v1 and v2 in one file). They stopped with `MissingPieceLayers`, from a `.torrent` file and from a magnet link. Tofu now keeps their original metadata, and no longer lists the padding files that these torrents contain. A torrent that only uses BitTorrent v2 is refused with that reason.
+- Show the progress and time left of the files you selected. A finished torrent with an unselected file stayed below 100 %, and its time left counted data that was never going to arrive. The list shows the selected size, and the details show both sizes. An automation still deletes an old version only once every file of the better one is here.
 - Refuse a malformed `.torrent` file at once. A damaged or crafted file, for example one with a negative length, could keep the whole app busy without end.
 - Contact a peer added by hand to a magnet link that is still waiting for its metadata. Tofu accepted the address but only used it after a restart.
 - Start a hybrid torrent whose files all fit in one piece when its `.torrent` leaves out the BitTorrent v2 piece layers. Such a torrent has none, but Tofu waited for a peer to send them.
