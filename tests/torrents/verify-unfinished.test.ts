@@ -72,7 +72,8 @@ test.each([{ damaged: false }, { damaged: true }])(
     if (damaged) {
       success(await server.client.torrents({ id: source.id }).verify.post());
       expect(await detailOf(server.client, source.id)).toMatchObject({
-        storageIssue: { kind: "modified-files" },
+        status: "error",
+        storageIssue: { kind: "missing-files" },
       });
       return;
     }
