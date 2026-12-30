@@ -23,7 +23,7 @@ async function checkedAgain({ directory }: Application) {
   const path = join(directory, "state", "ownership-checks");
   const count = async () => (existsSync(path) ? Number(await readFile(path, "utf8")) : 0);
   const before = await count();
-  await waitFor(count, (checks) => checks >= before + 4);
+  await waitFor(count, (checks) => checks >= before + 3);
   const differences = join(directory, "state", "ownership-differences");
   expect(existsSync(differences) ? await readFile(differences, "utf8") : "").toBe("");
 }

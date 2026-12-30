@@ -7,7 +7,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 import { ElysiaStatus } from "elysia";
 
@@ -22,6 +22,17 @@ const createStoragePaths = storage.storagePaths;
 
 type Paths = ReturnType<typeof createStoragePaths>;
 
+function claimsOf({ detail, otherClaim, storageClaimed }: Entry) {
+  return [
+    ...(otherClaim ? [{ ...otherClaim, held: true }] : []),
+    {
+      held: storageClaimed,
+      paths: detail.files.map(({ path }) => path),
+      savePath: detail.savePath,
+    },
+  ];
+}
+
 function realFolder(folder: string) {
   try {
     return realpathSync.native(folder);
@@ -30,10 +41,35 @@ function realFolder(folder: string) {
   }
 }
 
+function keyOf(reserved: storage.StorageReservations, savePath: string, path: string) {
+  try {
+    return [String(reserved.key(savePath, path))];
+  } catch {
+    return [];
+  }
+}
+
 function ownedPaths(files: { path: string }[]) {
   const [root, ...nested] = files[0]?.path.split("/") ?? [];
   const parts = root && nested.length > 0 ? [`${root}/.zigtorrent.parts`] : [];
   return [...files.map(({ path }) => path), ...parts];
+}
+
+function listFromParent(entry: Entry, entries: Map<string, Entry>) {
+  const { detail } = entry;
+  const id = [...detail.id].reverse().join("");
+  const folder = basename(detail.savePath);
+  entries.set(id, {
+    ...entry,
+    detail: {
+      ...detail,
+      files: detail.files.map((file) => ({ ...file, path: `${folder}/${file.path}` })),
+      id,
+      savePath: dirname(detail.savePath),
+    },
+    storageClaimed: !entry.storageClaimed,
+    storageRoot: null,
+  });
 }
 
 const singleChanges: Record<string, (entry: Entry, entries: Map<string, Entry>) => void> = {
@@ -61,6 +97,7 @@ const singleChanges: Record<string, (entry: Entry, entries: Map<string, Entry>) 
   "folder claimed or released": (entry) => {
     entry.storageClaimed = !entry.storageClaimed;
   },
+  "listed from the parent folder too": listFromParent,
   "move started": (entry) => {
     entry.otherClaim = { paths: ["Moved.mkv"], savePath: instance.dataDir };
   },
@@ -69,7 +106,7 @@ const singleChanges: Record<string, (entry: Entry, entries: Map<string, Entry>) 
 function checkedStoragePaths(ctx: EngineContext) {
   const index = createStoragePaths(ctx);
   const journals = new Map<string, { id: string; path: string }[]>();
-  const listed = new Set<string>();
+  const seenPaths = new Set<string>();
   let seenBefore = new Set<string>();
   let seenNow = new Set<string>();
 
@@ -77,7 +114,8 @@ function checkedStoragePaths(ctx: EngineContext) {
     if (!entry) {
       return "free";
     }
-    return entries.get(entry.detail.id) === entry ? "owned" : "owned by a removed torrent";
+    const { id } = entry.detail;
+    return entries.get(id) === entry ? id : `${id}, which is removed`;
   }
 
   function compare(name: string, known: string, rebuilt: string) {
@@ -94,7 +132,7 @@ function checkedStoragePaths(ctx: EngineContext) {
     return rebuilt;
   }
 
-  function listPaths(entries: Map<string, Entry>) {
+  function listPaths(entries: Map<string, Entry>, listed: Set<string>) {
     for (const { detail, otherClaim, storageRoot } of entries.values()) {
       const claims = [
         { paths: ownedPaths(detail.files), savePath: detail.savePath },
@@ -110,14 +148,11 @@ function checkedStoragePaths(ctx: EngineContext) {
     }
   }
 
-  function check(name: string, context: EngineContext, paths: Paths) {
+  function check(name: string, context: EngineContext, paths: Paths, listed = new Set(seenPaths)) {
     const { entries } = context.state;
-    listPaths(entries);
+    listPaths(entries, listed);
     const rebuilt = rebuild(context);
     const [library, rebuiltLibrary] = [paths.libraryFiles(), rebuilt.libraryFiles()];
-    const [reserved, rebuiltReserved] = [paths, rebuilt].map(({ storageReservations }) =>
-      storageReservations(new Set()),
-    );
     for (const path of listed) {
       compare(
         `${name} library ${path}`,
@@ -126,7 +161,15 @@ function checkedStoragePaths(ctx: EngineContext) {
       );
       compare(`${name} claim ${path}`, String(paths.claimed(path)), String(rebuilt.claimed(path)));
     }
-    if (reserved instanceof ElysiaStatus || rebuiltReserved instanceof ElysiaStatus) {
+    expectLibraryOwners(name, entries, library);
+    const [reserved, rebuiltReserved] = [paths, rebuilt].map((known) =>
+      known.storageReservations(new Set()),
+    );
+    if (
+      !(reserved && rebuiltReserved) ||
+      reserved instanceof ElysiaStatus ||
+      rebuiltReserved instanceof ElysiaStatus
+    ) {
       compare(
         `${name} reservations`,
         String(reserved instanceof ElysiaStatus),
@@ -134,20 +177,103 @@ function checkedStoragePaths(ctx: EngineContext) {
       );
       return;
     }
-    if (!(reserved && rebuiltReserved)) {
-      return;
+    compareReservations(name, entries, { listed, rebuilt: rebuiltReserved, reserved });
+    for (const excluded of [[], ...[...entries.values()].map((entry) => [entry])]) {
+      const others = new Set(excluded);
+      const remaining = paths.storageReservations(others);
+      const without = [name, ...excluded.map(({ detail }) => `without ${detail.id}`)].join(" ");
+      if (!(remaining instanceof ElysiaStatus)) {
+        expectReservedOwners(without, entries, others, remaining);
+      }
     }
-    for (const path of new Set([...listed, ...reserved.keys(), ...rebuiltReserved.keys()])) {
+  }
+
+  function compareReservations(
+    name: string,
+    entries: Map<string, Entry>,
+    {
+      listed,
+      rebuilt,
+      reserved,
+    }: {
+      listed: Set<string>;
+      rebuilt: storage.StorageReservations;
+      reserved: storage.StorageReservations;
+    },
+  ) {
+    for (const path of new Set([...listed, ...reserved.keys(), ...rebuilt.keys()])) {
       compare(
         `${name} reserved ${path}`,
         owned(reserved.get(path), entries),
-        owned(rebuiltReserved.get(path), entries),
+        owned(rebuilt.get(path), entries),
       );
       compare(
         `${name} unconfirmed ${path}`,
         owned(reserved.unconfirmed(path), entries),
-        owned(rebuiltReserved.unconfirmed(path), entries),
+        owned(rebuilt.unconfirmed(path), entries),
       );
+    }
+  }
+
+  function expectLibraryOwners(
+    name: string,
+    entries: Map<string, Entry>,
+    library: ReturnType<Paths["libraryFiles"]>,
+  ) {
+    const lists = [...entries.values()].map((entry) => ({
+      entry,
+      paths: new Set(
+        claimsOf(entry).flatMap(({ paths, savePath }) =>
+          [savePath, realFolder(savePath), entry.storageRoot?.canonicalPath ?? savePath].flatMap(
+            (folder) => paths.map((path) => resolve(folder, path)),
+          ),
+        ),
+      ),
+    }));
+    for (const { detail } of entries.values()) {
+      for (const path of detail.files.map((file) => resolve(detail.savePath, file.path))) {
+        const listing = lists.filter(({ paths }) => paths.has(path)).map(({ entry }) => entry);
+        const expected = listing.findLast((entry) => entry.storageClaimed) ?? listing[0];
+        compare(
+          `${name} expected in the library ${path}`,
+          owned(library.get(path), entries),
+          owned(expected, entries),
+        );
+      }
+    }
+  }
+
+  function expectReservedOwners(
+    name: string,
+    entries: Map<string, Entry>,
+    excluded: Set<Entry>,
+    reserved: storage.StorageReservations,
+  ) {
+    if (journals.size > 0) {
+      return;
+    }
+    const lists = [...entries.values()].flatMap((entry) =>
+      claimsOf(entry).map(({ held, paths, savePath }) => ({
+        entry,
+        held,
+        keys: new Set(paths.flatMap((path) => keyOf(reserved, savePath, path))),
+      })),
+    );
+    for (const key of new Set(lists.flatMap(({ keys }) => [...keys]))) {
+      const listing = lists.filter(({ entry, keys }) => keys.has(key) && !excluded.has(entry));
+      const holders = listing.filter(({ held }) => held);
+      const owner = reserved.get(key);
+      const accepted =
+        holders.length === listing.length
+          ? holders.slice(-1)
+          : [...listing, ...(holders.length > 0 ? [] : [{ entry: undefined }])];
+      if (!accepted.some(({ entry }) => entry === owner) && (owner || accepted.length > 0)) {
+        compare(
+          `${name} expected ${key}`,
+          owned(owner, entries),
+          accepted.map(({ entry }) => owned(entry, entries)).join(" or ") || "free",
+        );
+      }
     }
   }
 
@@ -176,23 +302,81 @@ function checkedStoragePaths(ctx: EngineContext) {
     rmSync(volume, { recursive: true });
   }
 
-  function checkSingleChanges() {
-    for (const [name, change] of Object.entries(singleChanges)) {
-      const context = copiedContext();
-      const { entries } = context.state;
-      const paths = rebuild(context);
-      check(`before ${name}`, context, paths);
-      for (const entry of [...entries.values()]) {
-        change(entry, entries);
-        check(`after ${name}`, context, paths);
-      }
+  function checkLinkLeadingElsewhere() {
+    const context = copiedContext();
+    const link = join(instance.dataDir, "link");
+    const folders = ["first", "second"].map((name) => join(instance.dataDir, name));
+    for (const folder of folders) {
+      mkdirSync(join(folder, "library"), { recursive: true });
+    }
+    const [first = "", second = ""] = folders;
+    symlinkSync(first, link, "junction");
+    for (const entry of context.state.entries.values()) {
+      entry.detail.savePath = join(link, "library");
+    }
+    const paths = rebuild(context);
+    check("before a link leads elsewhere", context, paths);
+    rmSync(link);
+    symlinkSync(second, link, "junction");
+    check("after a link leads elsewhere", context, paths);
+    rmSync(link);
+    for (const folder of folders) {
+      rmSync(folder, { recursive: true });
     }
   }
 
-  function checkTwice() {
-    check("live", ctx, index);
-    checkSingleChanges();
-    checkReturningDrive();
+  function checkLibraryOrder(claimed: boolean) {
+    const context = copiedContext();
+    const { entries } = context.state;
+    const originals = [...entries.values()];
+    for (const entry of originals) {
+      listFromParent(entry, entries);
+    }
+    for (const entry of entries.values()) {
+      entry.storageClaimed = claimed;
+    }
+    const paths = rebuild(context);
+    check("before a torrent leaves a shared folder", context, paths);
+    for (const { detail } of originals) {
+      const { savePath } = detail;
+      detail.savePath = instance.dataDir;
+      check("after a torrent left a shared folder", context, paths);
+      detail.savePath = savePath;
+      check("after a torrent returned to a shared folder", context, paths);
+    }
+  }
+
+  function checkSingleChange(name: string, change: (typeof singleChanges)[string]) {
+    const context = copiedContext();
+    const { entries } = context.state;
+    const paths = rebuild(context);
+    check(`before ${name}`, context, paths);
+    for (const entry of [...entries.values()]) {
+      change(entry, entries);
+      check(`after ${name}`, context, paths);
+    }
+  }
+
+  const situations = [
+    () => check("live", ctx, index, seenPaths),
+    ...Object.entries(singleChanges).map(
+      ([name, change]) =>
+        () =>
+          checkSingleChange(name, change),
+    ),
+    checkReturningDrive,
+    checkLinkLeadingElsewhere,
+    () => checkLibraryOrder(true),
+    () => checkLibraryOrder(false),
+  ];
+  let next = 0;
+
+  function checkNext() {
+    situations[next]?.();
+    next = (next + 1) % situations.length;
+    if (next > 0) {
+      return;
+    }
     if (ctx.state.entries.size > 0) {
       checks += 1;
       writeFileSync(checksPath, String(checks));
@@ -205,7 +389,7 @@ function checkedStoragePaths(ctx: EngineContext) {
     seenNow = new Set();
   }
 
-  setInterval(checkTwice, 10).unref();
+  setInterval(checkNext, 10).unref();
   return {
     ...index,
     releaseJournal(id: string) {
