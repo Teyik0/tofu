@@ -111,7 +111,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Show the state of an in-app update after each step: the update button now follows the download and offers the restart, and a failed download is logged and shown in its tooltip.
 - Never write over a file that Tofu did not create. Selecting a file again, or starting a torrent, now stops with a message that names the file when another one took its place. Verifying the torrent accepts the file when its data matches; repairing the download replaces it.
 - Delete a `.torrent` file after adding it only when it is still the file that was read, and never when a torrent of the library uses it.
-- Administrators can only choose folders inside the storage locations when they track an AniList list. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
+- Administrators can only choose folders inside the storage locations. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
 
 ## [0.2.7] - 2026-10-19
 
