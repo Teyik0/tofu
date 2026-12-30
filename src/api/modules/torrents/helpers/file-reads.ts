@@ -90,6 +90,27 @@ function readableFile(entry: Entry, index: number) {
   return { file, path };
 }
 
+async function unwrittenFile(entry: Entry, index: number) {
+  const file = buildDetail(entry).files[index];
+  if (!file || file.priority === "skip") {
+    return;
+  }
+  if (entry.torrent?.ready && !(await entry.torrent.holdsFile(index))) {
+    return problem(409, { detail: "This file is still being prepared. Try again in a moment." });
+  }
+  const path = storagePath(entry.detail.savePath, file.path);
+  if (
+    entry.paused &&
+    file.progress === 1 &&
+    !entry.storageFiles.some((stored) => stored.path === file.path) &&
+    !(path instanceof ElysiaStatus || (await Bun.file(path).exists()))
+  ) {
+    return problem(409, {
+      detail: "This file is not in its folder yet. Resume this torrent to play it.",
+    });
+  }
+}
+
 const awaitRange = Effect.fnUntraced(function* (
   torrent: Torrent,
   missing: () => boolean,
@@ -223,9 +244,9 @@ export function fileReads(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    const selected = buildDetail(entry).files[index]?.priority !== "skip";
-    if (selected && entry.torrent?.ready && !(await entry.torrent.holdsFile(index))) {
-      return problem(409, { detail: "This file is still being prepared. Try again in a moment." });
+    const unwritten = await unwrittenFile(entry, index);
+    if (unwritten) {
+      return unwritten;
     }
     // Each Range request checks only its file; a difference runs the torrent's full inspection.
     if (!(entry.verifying || entry.moving) && (await requestedFileChanged(entry, index))) {
