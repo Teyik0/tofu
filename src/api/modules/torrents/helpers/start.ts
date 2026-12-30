@@ -16,9 +16,10 @@ import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
-import { flushedFile, storageFailure } from "./storage";
+import { engineCode, filesInUseMessage, flushedFile, storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
+  claimFiles,
   ownPartsPath,
   realFolder,
   recordedFile,
@@ -277,7 +278,8 @@ export function torrentStart(
       return;
     }
     const { detail } = entry;
-    detail.error = String(error);
+    detail.error =
+      engineCode(error) === "WouldBlock" ? filesInUseMessage(detail.savePath) : String(error);
     const log = createLogger({
       component: "torrent-engine",
       context: { savePath: detail.savePath, torrentId: detail.id },
@@ -354,6 +356,9 @@ export function torrentStart(
         return;
       }
       selectFiles(entry);
+    }
+    if (!checking) {
+      claimFiles(entry, (file) => file.priority !== "skip");
     }
     applyRuntimeOptions(entry);
     save(entry);

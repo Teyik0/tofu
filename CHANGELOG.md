@@ -65,7 +65,9 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Say that a skipped file must be selected before it can play. Playing it failed with an internal error, because its data does not go to the final file. The play button is hidden for these files, and a linked server shows their episodes as unavailable.
 - Move torrents that have unselected files. Tofu refused when a downloaded piece also covered part of an unselected file.
 - Stop reporting a file as missing just after it is selected, when its first bytes are still only in the engine's `.parts` file.
-- Download two torrents that have the same root folder. The second one stopped with `WouldBlock` when a file of the first one was unselected, because both used the same hidden `.parts` file. Each torrent now has its own, and an existing one is renamed with its pieces. An older version of Tofu does not find the renamed file and downloads those pieces again.
+- Download two torrents that have the same root folder. The second one stopped with `WouldBlock` when a file of the first one was unselected, because both used the same hidden `.parts` file. Each torrent now has its own, and an existing one is renamed with its pieces. A torrent that stopped this way starts again after the update. An older version of Tofu does not find the renamed file and downloads those pieces again.
+- Explain what to do when another program or torrent uses the files of a torrent. Verify, Repair and Locate failed with an internal error, and the torrent showed `WouldBlock`.
+- Download torrents whose file names start with an invisible byte order mark. Tofu reported their files as missing.
 - Renaming a torrent with unselected files keeps their shared pieces: the engine's `.parts` file takes the name the engine expects, so nothing is downloaded again and finished files are no longer reported as modified.
 - Moving or renaming a torrent no longer leaves the engine's hidden `.parts` file in the old folder: it follows the torrent and is never deleted, because it can hold the only copy of an unselected file's pieces. Unselecting a file during the download no longer blocks the move.
 - Never run a removal again after it failed. A deletion refused because its drive was unplugged came back at the next start and could delete the files of a torrent kept or added again since, and the app did not open while the drive was missing. Only a removal interrupted by a crash now completes at the next start, for the exact torrent it was for.
@@ -89,6 +91,8 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Update the zigtorrent SDK to `0.1.3`: a peer is no longer dropped when verifying and writing a piece to a slow disk takes longer than its timeout, and picking a system-reserved port on Windows no longer writes a stack trace to stderr.
 - Publish the result of background update checks to open windows, so the update button no longer spins indefinitely when the interface loads during the startup check.
 - Show the state of an in-app update after each step: the update button now follows the download and offers the restart, and a failed download is logged and shown in its tooltip.
+- Never write over a file that Tofu did not create. Selecting a file again, or starting a torrent, now stops with a message that names the file when another one took its place. Verifying the torrent accepts the file when its data matches; repairing the download replaces it.
+- Delete a `.torrent` file after adding it only when it is still the file that was read, and never when a torrent of the library uses it.
 
 ## [0.2.7] - 2026-10-19
 

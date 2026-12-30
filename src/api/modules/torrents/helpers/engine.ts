@@ -32,6 +32,7 @@ import { torrentQueue } from "./queue";
 import { reuseOperations } from "./reuse-operations";
 import { engineSettingsUpdate } from "./settings";
 import type { Settings } from "./settings-model";
+import { sourceFiles } from "./source-files";
 import { torrentStart } from "./start";
 import { storageInspection } from "./storage-inspection";
 import { storagePaths } from "./storage-paths";
@@ -95,7 +96,7 @@ function restoredEntry(
   const storageClaimed = stored.storageClaimed ?? detail.error === null;
   detail.destinationId ??= destinationId();
   detail.storageIssue ??= null;
-  if (detail.error?.includes("MissingPieceLayers")) {
+  if (detail.error?.includes("WouldBlock") || detail.error?.includes("MissingPieceLayers")) {
     detail.error = null;
   }
   detail.forceStart ??= false;
@@ -648,6 +649,7 @@ export async function openTorrentEngine(
     cancelTorrentFetch: network.cancelTorrentFetch,
     close,
     connectionDiagnostics: telemetry.connectionDiagnostics,
+    deleteSource: sourceFiles(ctx).deleteSource,
     detail: readDetail,
     editTags: controls.editTags,
     fetchTorrentFile: network.fetchTorrentFile,

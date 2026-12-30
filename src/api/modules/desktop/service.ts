@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events";
-import { unlink } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,6 +6,8 @@ import { Context, Effect, Layer, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import type { TorrentAddOptions } from "../torrents/helpers/entries";
+import type { ExactStats } from "../torrents/helpers/file-identity";
+import { exactStat } from "../torrents/helpers/file-identity";
 import { invalidMetainfo, parseMetainfo } from "../torrents/helpers/metainfo";
 import { TorrentClient } from "../torrents/service";
 
@@ -17,7 +18,7 @@ export class Openings extends Context.Service<Openings, Effect.Success<typeof ma
 interface StagedTorrent {
   opened: OpenedTorrent;
   source: string | Uint8Array;
-  sourcePath: string | null;
+  sourceFile: { path: string; read: ExactStats } | null;
 }
 
 /**
@@ -38,7 +39,7 @@ const make = Effect.gen(function* () {
   const serviceStage = Effect.fn("Openings.stage")(function* (input: string) {
     const url = new URL(input);
     let source: string | Uint8Array;
-    let sourcePath: string | null = null;
+    let sourceFile: StagedTorrent["sourceFile"] = null;
     if (url.protocol === "magnet:") {
       source = input;
     } else if (url.protocol === "file:") {
@@ -50,8 +51,9 @@ const make = Effect.gen(function* () {
       if (file.size > 8 * 1024 * 1024) {
         return problem(400, { detail: "The torrent file is too large" });
       }
+      const read = yield* Effect.promise(() => exactStat(path));
       source = new Uint8Array(yield* Effect.promise(() => file.arrayBuffer()));
-      sourcePath = path;
+      sourceFile = { path, read };
     } else {
       return problem(400, { detail: "Only magnet links and .torrent files can be opened" });
     }
@@ -68,7 +70,7 @@ const make = Effect.gen(function* () {
     }
     const state = engine.snapshot(null, false);
     const existing = state.torrents.find((torrent) => torrent.id === parsed.infoHash);
-    const folder = sourcePath === null ? null : resolve(dirname(sourcePath));
+    const folder = sourceFile === null ? null : resolve(dirname(sourceFile.path));
     const opened: OpenedTorrent = {
       destinationId:
         state.destinations.find((destination) => destination.downloadPath === folder)?.id ?? null,
@@ -79,7 +81,7 @@ const make = Effect.gen(function* () {
       length: parsed.length ?? null,
       name: [parsed.name].flat()[0] || parsed.infoHash,
     };
-    serviceStaged.set(opened.id, { opened, source, sourcePath });
+    serviceStaged.set(opened.id, { opened, source, sourceFile });
     events.emit("change");
     return opened;
   });
@@ -97,8 +99,8 @@ const make = Effect.gen(function* () {
     }
     serviceStaged.delete(id);
     events.emit("change");
-    const { sourcePath } = staged;
-    if (sourcePath === null) {
+    const { sourceFile } = staged;
+    if (sourceFile === null) {
       return result;
     }
     const destination = engine
@@ -107,7 +109,9 @@ const make = Effect.gen(function* () {
     if (!(destination?.deleteTorrentFileAfterAdd ?? engine.settings().deleteTorrentFileAfterAdd)) {
       return result;
     }
-    const removed = yield* Effect.result(Effect.tryPromise(() => unlink(sourcePath)));
+    const removed = yield* Effect.result(
+      Effect.tryPromise(() => engine.deleteSource(sourceFile.path, sourceFile.read)),
+    );
     if (Result.isFailure(removed)) {
       return problem(500, {
         detail: "Torrent added, but the original .torrent file could not be deleted",

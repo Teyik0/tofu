@@ -32,6 +32,7 @@ import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
+  claimFiles,
   missingPath,
   parentDirectories,
   recordedFiles,
@@ -548,6 +549,7 @@ export function torrentVerification(
     );
     entry.detail.savePath = root;
     entry.storageRoot = rootIdentity;
+    entry.openedFiles = undefined;
     entry.storageFiles = [];
     entry.readOnly = false;
     durableTransaction(db, (tx) => {
@@ -568,6 +570,7 @@ export function torrentVerification(
     const previous = {
       files: entry.storageFiles,
       identity: entry.storageRoot,
+      openedFiles: entry.openedFiles,
       root: entry.detail.savePath,
     };
     await using cleanup = new AsyncDisposableStack();
@@ -578,6 +581,7 @@ export function torrentVerification(
       if (!progress.journal.committed) {
         entry.detail.savePath = previous.root;
         entry.storageRoot = previous.identity;
+        entry.openedFiles = previous.openedFiles;
         entry.storageFiles = previous.files;
         entry.readOnly = true;
       }
@@ -625,6 +629,7 @@ export function torrentVerification(
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
+      claimFiles(entry, (file) => file.priority !== "skip");
       entry.detail.storageIssue = null;
       entry.detail.error = null;
     });
@@ -686,6 +691,7 @@ export function torrentVerification(
   function locationPoint(entry: Entry) {
     const { detail } = entry;
     const claim = {
+      openedFiles: entry.openedFiles,
       completion: entry.completion,
       finalRoot: entry.finalRoot,
       readOnly: entry.readOnly,
@@ -740,6 +746,7 @@ export function torrentVerification(
     entry.finalRoot = null;
     entry.detail.savePath = path;
     entry.storageRoot = root;
+    entry.openedFiles = undefined;
     entry.storageFiles = [];
     entry.storageClaimed = true;
     entry.validateRetained = false;

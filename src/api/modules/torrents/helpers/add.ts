@@ -438,6 +438,7 @@ export function torrentAdd(
       filePaths: {},
       finalRoot: target.finalRoot,
       metadata: parsed.info ? Buffer.from(source as Uint8Array).toString("base64") : null,
+      openedFiles: claimExisting ? undefined : [],
       operation: Promise.resolve(),
       paused: options.paused,
       readOnly: options.reuseRoot !== undefined,
