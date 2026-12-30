@@ -216,6 +216,7 @@ export function torrentControls(
           return problem(409, { detail: foreignFileMessage(file.path) });
         }
         claimFiles(entry, ({ index: ticked }) => ticked === index);
+        entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);
       }
       file.priority = priority;
       selectFiles(entry);
