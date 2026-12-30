@@ -1,5 +1,6 @@
 import type { PluginState } from "../../plugins/model";
 import type { TorrentChanges } from "./library-changes";
+import { missingPieceLayersMessage } from "./metainfo";
 import type { DashboardState, TorrentDetail, TorrentSummary } from "./types";
 
 // Absolute POSIX or Windows paths embedded in engine messages.
@@ -30,7 +31,9 @@ export function libraryTorrent(torrent: Omit<TorrentSummary, "folderIds">) {
     downloaded: torrent.downloaded,
     downloadLimit: torrent.downloadLimit,
     downloadSpeed: torrent.downloadSpeed,
-    error: redactPaths(torrent.error),
+    error: redactPaths(
+      torrent.error ?? (torrent.missingPieceLayers ? missingPieceLayersMessage : null),
+    ),
     eta: torrent.eta,
     fileCount: torrent.fileCount,
     firstLastPriority: torrent.firstLastPriority,

@@ -3,11 +3,12 @@ import { lstatSync } from "node:fs";
 import { Effect, Result } from "effect";
 import { ElysiaStatus } from "elysia";
 import { createLogger } from "evlog";
-import parseTorrent from "parse-torrent";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
+import type { Metainfo } from "./metainfo";
+import { parseMetainfo } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
 import type { TorrentTransport } from "./network";
 import type { TorrentPersistence } from "./persistence";
@@ -26,8 +27,6 @@ import {
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
-
-type ParsedTorrent = Awaited<ReturnType<typeof parseTorrent>>;
 
 const exactSourceLimit = 8 * 1024 * 1024;
 
@@ -114,7 +113,7 @@ const fetchExactSource = Effect.fn("TorrentStart.fetchExactSource")(function* (
         await reader?.cancel();
       }),
   );
-  const metadata = yield* Effect.tryPromise(() => parseTorrent(Buffer.concat(chunks)));
+  const metadata = yield* Effect.tryPromise(() => parseMetainfo(Buffer.concat(chunks)));
   if (metadata.infoHash !== infoHash) {
     return yield* Effect.fail(new Error("The exact-source metadata has a different info hash"));
   }
@@ -189,7 +188,7 @@ export function torrentStart(
   }
 
   /** Completes magnet metadata from up to three exact-source hints, in their advertised order. */
-  async function exactSourceMetadata(parsed: ParsedTorrent) {
+  async function exactSourceMetadata(parsed: Metainfo) {
     const connection = state.transport;
     if (parsed.infoBuffer || !parsed.xs || !connection) {
       return parsed;
@@ -502,9 +501,9 @@ export function torrentStart(
       entry.readOnly = true;
     }
     const parsed = await exactSourceMetadata(
-      await parseTorrent(entry.metadata ? Buffer.from(entry.metadata, "base64") : entry.source),
+      await parseMetainfo(entry.metadata ? Buffer.from(entry.metadata, "base64") : entry.source),
     );
-    parsed.peerAddresses = (await parseTorrent(entry.source)).peerAddresses;
+    parsed.peerAddresses = (await parseMetainfo(entry.source)).peerAddresses;
     parsed.announce = entry.detail.trackers.map((tracker) => tracker.url);
     // The expected bytes are read before the native client can report progress.
     const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));

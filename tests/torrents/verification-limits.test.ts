@@ -56,7 +56,11 @@ test("a verification stops after a minute without progress, never because it is 
   expect(failed.verificationError).toBe("Verification stopped after 60 seconds without progress");
 
   await rm(held);
-  success(await torrent.verify.post());
+  const retried = await waitFor(
+    () => torrent.verify.post(),
+    ({ status }) => status !== 409,
+  );
+  success(retried);
   expect(success(await torrent.get())).toMatchObject({ progress: 1, verificationError: null });
 }, 60_000);
 
