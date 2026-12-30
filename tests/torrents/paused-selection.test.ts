@@ -468,3 +468,28 @@ test.each(["before", "after"])(
   },
   90_000,
 );
+
+test("a file unticked while it was being placed can be ticked again later", async () => {
+  await using seed = await application();
+  await using season = await pausedSeason(seed, {
+    entry: "tests/helpers/servers/held-selection-server.ts",
+  });
+  const held = join(season.directory, "state", "held-selection");
+  await season.prioritize(1, "normal");
+  await Bun.write(held, "");
+  success(await season.torrent().resume.post());
+  await waitFor(
+    () => existsSync(season.path(1)),
+    (created) => created,
+  );
+  await season.prioritize(1, "skip");
+  await rm(held);
+  await season.pause();
+  await season.prioritize(1, "normal");
+  success(await season.torrent().resume.post());
+  await waitFor(
+    () => season.exact(1),
+    (exact) => exact,
+  );
+  expect(await season.detail()).toMatchObject({ error: null, storageIssue: null });
+}, 90_000);
