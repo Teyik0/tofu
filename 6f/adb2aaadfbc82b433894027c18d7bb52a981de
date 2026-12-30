@@ -1,0 +1,16 @@
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 1-37
+unfixed.py
+  h_a2cbd1b0e3ae6e 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fadb2aaadfbc82b433894027c18d7bb52a981de",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
