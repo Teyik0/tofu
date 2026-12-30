@@ -17,7 +17,7 @@ import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
-import { flushedFile, storageFailure } from "./storage";
+import { flushedFile, reopenedDate, storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
   ownsPartsFile,
@@ -383,10 +383,11 @@ export function torrentStart(
           initial: initial.get(file.path),
           recorded: identities.get(file.path),
         });
+        const flushedAt = verified ? await reopenedDate(path) : null;
         identities.set(file.path, {
           complete: true,
           ...fileIdentity(stored),
-          mtimeMs: stored.mtimeMs,
+          mtimeMs: flushedAt ?? stored.mtimeMs,
           path: file.path,
           size: stored.size,
           ...(verified ? { verified } : {}),

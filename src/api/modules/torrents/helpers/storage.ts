@@ -44,13 +44,28 @@ export async function flushedFile(path: string) {
   const flushed = await Effect.runPromise(
     Effect.result(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => open(path, process.platform === "win32" ? "r+" : "r")),
+        Effect.tryPromise(() => open(path, "r+")).pipe(
+          Effect.catch(() => Effect.tryPromise(() => open(path, "r"))),
+        ),
         (file) => Effect.tryPromise(() => file.sync()),
         (file) => Effect.promise(() => file.close()),
       ),
     ),
   );
   return Result.isSuccess(flushed);
+}
+
+export async function reopenedDate(path: string) {
+  const stats = await Effect.runPromise(
+    Effect.result(
+      Effect.acquireUseRelease(
+        Effect.tryPromise(() => open(path, "r")),
+        (file) => Effect.tryPromise(() => file.stat()),
+        (file) => Effect.promise(() => file.close()),
+      ),
+    ),
+  );
+  return Result.isSuccess(stats) ? stats.success.mtimeMs : null;
 }
 
 export function verifiedFileBytes(torrent: Torrent, file: Torrent["files"][number]) {
