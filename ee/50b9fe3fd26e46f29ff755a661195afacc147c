@@ -1,0 +1,39 @@
+src/api/modules/torrents/helpers/storage.ts
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 47-49,58-68
+  s_f37e331b4d60b9::t_d5aa08e9cf0658 70
+  s_f37e331b4d60b9::t_be5630e31bd2cc 73,77-82
+  s_f37e331b4d60b9::t_e5ee4f965a1028 2
+  s_f37e331b4d60b9::t_f533247b6c569f 69,71-72,74-76,83-84
+src/api/modules/torrents/helpers/start.ts
+  s_f37e331b4d60b9::t_e5ee4f965a1028 19-25
+  s_f37e331b4d60b9::t_be5630e31bd2cc 70,79-81,83-84,401,411
+CHANGELOG.md
+  s_f37e331b4d60b9::t_e5ee4f965a1028 60
+tests/helpers/servers/share-dates.ts
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 1-3,5,7,16-17,30-35,37-40
+  s_f37e331b4d60b9::t_f533247b6c569f 4,6,8-15,18-29,36
+tests/helpers/servers/share-dates-server.ts
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 1-9
+tests/lifecycle/restart-seeding.test.ts
+  s_f37e331b4d60b9::t_f533247b6c569f 2,171-186
+  s_f37e331b4d60b9::t_b8109dfeaaca3f 3,161-170,187-201
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_f37e331b4d60b9::t_be5630e31bd2cc 21-22,595-596,598,600,603-612,614,616
+  s_f37e331b4d60b9::t_e5ee4f965a1028 23,148,151-152,154-155,159,202-204,594,597,599,601-602,613,615,617-620,631-632
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee50b9fe3fd26e46f29ff755a661195afacc147c",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}
