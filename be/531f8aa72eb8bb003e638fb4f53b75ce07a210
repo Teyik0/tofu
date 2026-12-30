@@ -1,0 +1,34 @@
+src/api/modules/qbittorrent-import/model.ts
+  s_54826580f867cf::t_1a5ee0ea206fe0 28,60,62-64,67
+tests/library/qbittorrent-import-start.test.ts
+  s_54826580f867cf::t_63740d284deb32 83,99,115,122,124-125,127,165-168,179-183,185-186
+src/api/modules/qbittorrent-import/helpers/plan.ts
+  s_54826580f867cf::t_1a5ee0ea206fe0 21,186,210-212,229
+src/api/modules/qbittorrent-import/helpers/resume.ts
+  s_54826580f867cf::t_1a5ee0ea206fe0 113-116
+src/api/modules/qbittorrent-import/service.ts
+  s_54826580f867cf::t_1a5ee0ea206fe0 15,100-103,105,113-124,136,187,189,192,195,199,203-221,244,246-247,251,276,279,309-310
+src/pages/settings/downloads/-qbittorrent-import.tsx
+  s_54826580f867cf::t_63740d284deb32 38-42,50-53,62,65-66,74,76-77,641-651
+  s_54826580f867cf::t_04d7baa782ce69 280
+  s_54826580f867cf::t_1a5ee0ea206fe0 3,11,226-229,313,438,483-493,521-577,583,606,623-629,637,657,671,693,701-711,713-718
+  s_54826580f867cf::t_cb04205b572725 281,453,600,610,664-666
+tests/library/qbittorrent-import.test.ts
+  s_54826580f867cf::t_17af3e2eb50227 138-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "be531f8aa72eb8bb003e638fb4f53b75ce07a210",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}
