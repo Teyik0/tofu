@@ -1,0 +1,54 @@
+src/api/modules/torrents/helpers/entries.ts
+  s_a0bba9a6ed8763::t_0e3476b736d19b 56,78
+src/api/modules/torrents/helpers/verification.ts
+  s_a0bba9a6ed8763::t_0e3476b736d19b 553,575,587,698,754
+src/api/modules/torrents/helpers/persistence.ts
+  s_a0bba9a6ed8763::t_0e3476b736d19b 98
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_a0bba9a6ed8763::t_aa08db1cf36529 137
+  s_a0bba9a6ed8763::t_9f14ef7a083d97 141
+src/api/modules/torrents/helpers/native.ts
+  s_a0bba9a6ed8763::t_6e255e5bb8d077 1336
+  s_a0bba9a6ed8763::t_12eb59dd9be998 8
+  s_a0bba9a6ed8763::t_aa08db1cf36529 687,1330
+  s_a0bba9a6ed8763::t_0e3476b736d19b 55,685-686,703,819,821,825-831,846-848,986,1134,1308,1315-1329,1331-1335,1337-1341
+  s_a0bba9a6ed8763::t_0804fb7aff116c 1342
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_d27332c6a0d4d0 66
+src/api/modules/torrents/helpers/start.ts
+  s_a0bba9a6ed8763::t_0e3476b736d19b 499,531-533,535-537,542
+  s_a0bba9a6ed8763::t_aa08db1cf36529 70
+  s_a0bba9a6ed8763::t_356a8434831644 558
+src/api/modules/torrents/helpers/transfers.ts
+  s_a0bba9a6ed8763::t_0e3476b736d19b 65
+tests/torrents/paused-selection.test.ts
+  s_a0bba9a6ed8763::t_f2949727e3252d 174,304
+  s_a0bba9a6ed8763::t_1264de66192603 1-9,11-58,63-71,74-89,97-135,137-139
+  s_a0bba9a6ed8763::t_9fb357f2f3d9db 10,140,166-173,175-206,208-209,211-244,246-253,255,271,277,283-286,290-297,303,305-362
+  s_a0bba9a6ed8763::t_9d68b29e42c890 207,210
+  s_a0bba9a6ed8763::t_9f14ef7a083d97 141-165,276
+  s_a0bba9a6ed8763::t_c2d87274e39a48 59-62,72-73,90-96,136,245,254,256-270,272-275,282,298-300
+  s_a0bba9a6ed8763::t_d27332c6a0d4d0 278-281,301-302
+  s_a0bba9a6ed8763::t_4856ec0ebd1eb7 287-289
+  s_a0bba9a6ed8763::t_4ac849b71a0521 363-364
+tests/helpers/storage.ts
+  s_a0bba9a6ed8763::t_1264de66192603 161-175
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_a0bba9a6ed8763::t_f441c8ac721f35 152,156-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4289e3532c0acadb60ece5c4fe38a3feca69ec3d",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
