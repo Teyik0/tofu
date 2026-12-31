@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, rename } from "node:fs/promises";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -37,6 +37,8 @@ test("removal preserves data unless explicitly requested and never deletes unrel
   // The engine's hidden parts file goes with the data.
   expect(await readdir(app.downloadPath)).toEqual(["notes.txt"]);
 });
+
+const heldServer = "tests/helpers/servers/held-selection-server.ts";
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Client = Awaited<ReturnType<Application["start"]>>["client"];
@@ -94,6 +96,25 @@ test.each([
   },
   60_000,
 );
+
+test("a file edited after a pause at the end of its download is not deleted", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: heldServer });
+  const held = join(app.directory, "state", "held-selection");
+  await Bun.write(held, "");
+  const { client } = await app.start();
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(client, source);
+  const torrent = client.torrents({ id: source.id });
+  success(await torrent.pause.post());
+  await rm(held);
+  const path = join(app.downloadPath, source.filename);
+  const edited = new Uint8Array(source.bytes.length);
+  await Bun.write(path, edited);
+  success(await torrent.verify.post());
+  expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
+  expect(await Bun.file(path).bytes()).toEqual(edited);
+}, 60_000);
 
 test("a changed file that the user located again is deleted with its torrent", async () => {
   await using source = await peer();
