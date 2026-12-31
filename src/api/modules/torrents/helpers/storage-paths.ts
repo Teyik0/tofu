@@ -190,6 +190,11 @@ export function changedSince(entry: Entry, { path }: Pick<FileStats, "path">) {
   return recorded?.complete === true && unchangedRecord(entry, recorded) === false;
 }
 
+export function recordedAbsent(entry: Entry, { path }: Pick<FileStats, "path">) {
+  const recorded = recordedFiles(entry).get(path);
+  return recorded?.complete === true && unchangedRecord(entry, recorded) === null;
+}
+
 export function keepsRecord(entry: Entry, { path }: Pick<FileStats, "path">) {
   const recorded = recordedFiles(entry).get(path);
   return Boolean(

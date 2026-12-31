@@ -33,6 +33,7 @@ import {
   keepsRecord,
   ownPartsPath,
   realFolder,
+  recordedAbsent,
   recordedFile,
   recordedFiles,
   storagePath,
@@ -102,6 +103,33 @@ function finishedIdentity(
 
 function beingPlaced({ placed, reselected }: Entry, torrent: Torrent, file: FileStats) {
   return torrent.selecting && (placed?.[file.index] === false || reselected?.has(file.path));
+}
+
+const lostData = (entry: Entry, file: FileStats) =>
+  file.priority === "skip"
+    ? changedSince(entry, file) || recordedAbsent(entry, file)
+    : file.downloaded === 0;
+
+function expectedBytes(entry: Entry, { files = [], pieceLength = 0 }: Metainfo) {
+  const spans = entry.detail.files.map((file) => {
+    const start = files[file.index]?.offset ?? 0;
+    return { end: start + file.length, file, start };
+  });
+  const lost = spans.filter(({ file }) => lostData(entry, file));
+  return new Map(
+    spans.map(({ end, file, start }) => {
+      const pieces = new Set(
+        [start, end - 1].map((position) => Math.floor(position / pieceLength) * pieceLength),
+      );
+      const shared = [...pieces].filter((piece) =>
+        lost.some((other) => other.start < piece + pieceLength && other.end > piece),
+      );
+      const bytes = shared.map(
+        (piece) => Math.min(end, piece + pieceLength) - Math.max(start, piece),
+      );
+      return [file.path, (file.downloaded ?? 0) - bytes.reduce((sum, count) => sum + count, 0)];
+    }),
+  );
 }
 
 async function finishedFiles(entry: Entry, files: FileStats[]) {
@@ -677,7 +705,7 @@ export function torrentStart(
     parsed.peerAddresses = (await parseMetainfo(entry.source)).peerAddresses;
     parsed.announce = entry.detail.trackers.map((tracker) => tracker.url);
     // The expected bytes are read before the native client can report progress.
-    const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
+    const expected = expectedBytes(entry, parsed);
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
     entry.oldPartsFile = await adoptPartsFile(entry);
     const inParts =

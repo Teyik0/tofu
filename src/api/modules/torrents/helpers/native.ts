@@ -5,7 +5,14 @@ import { isIP } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 
-import type { Alert, Engine, FilePolicySnapshot, IpFilterRule, SdkError } from "@zigtorrent/sdk";
+import type {
+  Alert,
+  Engine,
+  FilePolicySnapshot,
+  IpFilterRule,
+  SdkError,
+  TorrentStatus,
+} from "@zigtorrent/sdk";
 import { alert_mask } from "@zigtorrent/sdk";
 import { Cause, Effect, Exit, Result } from "effect";
 import { toMagnetURI } from "parse-torrent";

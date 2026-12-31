@@ -45,6 +45,8 @@ import type { StoragePaths } from "./storage-paths";
 import {
   claimFiles,
   currentRecord,
+  enginePartsFiles,
+  foreignFile,
   missingPath,
   parentDirectories,
   recordedFiles,
@@ -248,20 +250,35 @@ export function torrentVerification(
     changed("state");
   }
 
+  async function provableRecords(entry: Entry) {
+    const { files, id, savePath } = entry.detail;
+    const paths = files.map(({ path }) => path);
+    const parts = await enginePartsFiles(savePath, id, paths);
+    return parts.length > 0
+      ? []
+      : unselectedRecords(entry).map(({ record }) => currentRecord(entry, record));
+  }
+
   function checkedRecords(
     entry: Entry,
     recorded: StoredFileIdentity[],
-    unselected: Map<string, StoredFileIdentity>,
+    unselected: StoredFileIdentity[],
   ) {
     const records = recordedFiles(entry);
-    const finished = new Set(
-      entry.detail.files.filter(({ progress }) => progress === 1).map(({ path }) => path),
+    const finished = new Map(
+      entry.detail.files
+        .filter(({ progress }) => progress === 1)
+        .map((file) => [file.path, file] as const),
     );
     for (const file of recorded) {
-      const { path } = file;
-      const checked = finished.has(path) ? unselected.get(path) : undefined;
-      if (checked || !records.has(path) || (file.complete && !finished.has(path))) {
-        records.set(path, checked ?? file);
+      if (!records.has(file.path) || (file.complete && !finished.has(file.path))) {
+        records.set(file.path, file);
+      }
+    }
+    for (const identity of unselected) {
+      const file = finished.get(identity.path);
+      if (file && !foreignFile(entry, file)) {
+        records.set(file.path, identity);
       }
     }
     return [...records.values()];
@@ -273,9 +290,7 @@ export function torrentVerification(
     const proven = provenBytes(entry);
     await inspectStorage(entry);
     const recorded = entry.storageFiles;
-    const unselected = new Map(
-      unselectedRecords(entry).map(({ record }) => [record.path, currentRecord(entry, record)]),
-    );
+    const unselected = await provableRecords(entry);
     const verified = await verifyData(entry);
     if (verified instanceof ElysiaStatus) {
       if (entry.verifying?.signal.aborted) {

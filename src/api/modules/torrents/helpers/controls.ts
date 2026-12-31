@@ -32,6 +32,7 @@ import {
   foreignSelection,
   hasOwnFolder,
   parentDirectories,
+  recordedAbsent,
   recordedFiles,
   sameFileKeys,
   storagePath,
@@ -226,32 +227,55 @@ export function torrentControls(
     return { ok: true };
   }
 
+  async function downloadAgain(entry: Entry, file: FileStats) {
+    const running = entry.torrent !== null;
+    await stop(entry);
+    file.downloaded = 0;
+    file.progress = 0;
+    if (running && !entry.paused) {
+      await startTorrent(entry);
+    }
+  }
+
+  function tickProblem(entry: Entry, file: FileStats) {
+    if (foreignFile(entry, file)) {
+      return problem(409, { detail: foreignFileMessage(file.path) });
+    }
+    return changedSince(entry, file)
+      ? problem(409, { detail: changedFileMessage(file.path) })
+      : null;
+  }
+
   async function setFilePriority(id: string, index: number, priority: FilePriority) {
     const entry = get(id);
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    const prioritized = await serial(entry, () => {
+    const prioritized = await serial(entry, async () => {
       const file = buildDetail(entry).files[index];
       if (!file) {
         return problem(404, { detail: "File not found" });
       }
       recordOpened(entry);
-      if (file.priority === "skip" && priority !== "skip") {
-        if (foreignFile(entry, file)) {
-          return problem(409, { detail: foreignFileMessage(file.path) });
-        }
-        if (changedSince(entry, file)) {
-          return problem(409, { detail: changedFileMessage(file.path) });
-        }
-        claimFiles(entry, ({ index: ticked }) => ticked === index);
+      const ticked = file.priority === "skip" && priority !== "skip";
+      const refused = ticked ? tickProblem(entry, file) : null;
+      if (refused) {
+        return refused;
+      }
+      const lost = ticked && recordedAbsent(entry, file);
+      if (ticked) {
+        claimFiles(entry, (claimed) => claimed.index === index);
         entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);
       }
       if ((file.priority === "skip") !== (priority === "skip")) {
         entry.reselected = new Map(entry.reselected).set(file.path, Date.now());
       }
       file.priority = priority;
-      selectFiles(entry);
+      if (lost) {
+        await downloadAgain(entry, file);
+      } else {
+        selectFiles(entry);
+      }
     });
     if (prioritized instanceof ElysiaStatus) {
       return prioritized;

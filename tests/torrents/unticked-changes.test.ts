@@ -8,7 +8,7 @@ import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
 import { damageFile } from "../helpers/storage";
 
-const size = 262_144;
+const size = 262_144 + 5000;
 const second = "Episode 2.mkv";
 const episodes = { "Episode 1.mkv": Buffer.alloc(size, 5), [second]: Buffer.alloc(size, 6) };
 const foreign = {
@@ -46,6 +46,7 @@ async function untickedPack(seed: Application, app: Application, restarted: bool
     await server.stop();
     await meanwhile();
     server = await app.start();
+    await season.connect(server.client);
     expect(await settled()).toMatchObject({ error: null, status: "seeding" });
   };
   success(await server.client.torrents.file.post({ file: season.file, paused: "false" }));
@@ -61,7 +62,10 @@ async function untickedPack(seed: Application, app: Application, restarted: bool
   return {
     connect: async () => await season.connect(server.client),
     detail,
+    first: join(app.downloadPath, "Season", "Episode 1.mkv"),
     path: join(app.downloadPath, "Season", second),
+    pause: async () => success(await torrent().pause.post()),
+    resume: async () => success(await torrent().resume.post()),
     move: async () => {
       const downloadPath = join(app.directory, "Moved");
       success(
@@ -134,6 +138,7 @@ test.each(refusals)(
     await pack.connect();
     await waitFor(pack.detail, ({ progress, status }) => progress === 1 && status === "seeding");
     expect(episodes[second]?.equals(await bytesOf(pack.path))).toBe(true);
+    expect(episodes["Episode 1.mkv"].equals(await bytesOf(pack.first))).toBe(true);
   },
   120_000,
 );
@@ -211,3 +216,17 @@ test.each(["edited", "redated", "unchanged"])(
   },
   90_000,
 );
+
+test("an unticked file moved away while the torrent is paused is downloaded again when it is ticked", async () => {
+  await using seed = await application();
+  await using app = await application();
+  const pack = await untickedPack(seed, app, true);
+  await pack.pause();
+  await pack.moveAway();
+  success(await pack.tick());
+  await pack.resume();
+  await pack.connect();
+  await waitFor(pack.detail, ({ progress, status }) => progress === 1 && status === "seeding");
+  expect(episodes[second]?.equals(await bytesOf(pack.path))).toBe(true);
+  expect(episodes["Episode 1.mkv"].equals(await bytesOf(pack.first))).toBe(true);
+}, 90_000);

@@ -8,6 +8,7 @@ import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { requestPiece } from "../helpers/piece-request";
 import { waitFor } from "../helpers/poll";
+import { seededSeason } from "../helpers/season";
 import {
   damageFile,
   damageSilently,
@@ -163,23 +164,39 @@ test("data that was never recorded as verified is read again before it is seeded
   expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
 });
 
-test("the files of a checked torrent keep their verified mark", async () => {
-  await using source = await peer(4 * pieceLength);
+test("a file keeps its verified mark when Verify also reads many unselected files", async () => {
+  const names = Array.from({ length: 41 }, (_, index) => `Episode ${100 + index}.mkv`);
+  await using seed = await application();
+  const source = await seededSeason(
+    seed,
+    Object.fromEntries(names.map((name) => [name, randomBytes(4 * pieceLength)])),
+  );
   await using app = await application();
-  await downloaded(app, source);
-  const server = await app.start();
-  await reaches(server, source.id, "seeding");
-  const torrent = server.client.torrents({ id: source.id });
-  for (let round = 0; round < 5; round += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: Each check starts after the marks of the one before.
-    success(await torrent.verify.post());
-    const marks = await waitFor(
-      () => verifiedRecords(app.directory, source.id),
-      (records) => records.length > 0 && records.every(Boolean),
-      8000,
-    );
-    expect(marks).toEqual([true]);
+  const { client } = await app.start();
+  success(await client.torrents.file.post({ file: source.file, paused: "true" }));
+  const torrent = client.torrents({ id: source.id });
+  const others = names.slice(1);
+  for (const index of others.keys()) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each selection follows the one before.
+    success(await torrent.files({ index: `${index + 1}` }).put({ priority: "skip" }));
   }
+  const folder = join(app.downloadPath, "Season");
+  success(await torrent.resume.post());
+  await source.connect(client);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ status }) => status === "seeding",
+  );
+  await recorded(app.directory, source.id);
+  await Promise.all(
+    others.map((name) => Bun.write(join(folder, name), randomBytes(4 * pieceLength))),
+  );
+  success(await torrent.verify.post());
+  await waitFor(
+    () => verifiedRecords(app.directory, source.id),
+    (marks) => marks.length === 1 && marks.every(Boolean),
+    8000,
+  );
 }, 60_000);
 
 test("a completed file changed while Tofu was closed is reported and not seeded", async () => {
