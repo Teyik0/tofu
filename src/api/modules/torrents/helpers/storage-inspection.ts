@@ -20,6 +20,7 @@ import { missingPieceLayersMessage, parseMetainfo } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
+import { currentFiles } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import {
   engineCode,
@@ -229,6 +230,23 @@ async function observedIdentity(
   };
 }
 
+async function recordBeforeCheck(
+  file: StoredFileIdentity,
+  before: StoredFileIdentity | undefined,
+  savePath: string,
+) {
+  if (!(file.complete && before)) {
+    return file;
+  }
+  const kept = sameNumber(before, file) && before.size === file.size;
+  if (kept && before.mtimeMs === file.mtimeMs) {
+    return file;
+  }
+  return kept && (await onNetworkShare(savePath))
+    ? { ...file, verified: false }
+    : { ...before, complete: true };
+}
+
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
 export function storageInspection(
   ctx: EngineContext,
@@ -393,7 +411,11 @@ export function storageInspection(
   }
 
   /** Hashes the checking torrent, then records the identity of every verified file. */
-  const awaitVerification = Effect.fnUntraced(function* (entry: Entry, torrent: Torrent) {
+  const awaitVerification = Effect.fnUntraced(function* (
+    entry: Entry,
+    torrent: Torrent,
+    before: Map<string, StoredFileIdentity>,
+  ) {
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => verificationOutcome(torrent, entry.verifying?.signal, progressOfEveryCheck),
@@ -444,6 +466,12 @@ export function storageInspection(
         detail: entry.detail.storageIssue?.message ?? "Unable to verify storage",
       });
     }
+    const { savePath } = entry.detail;
+    entry.storageFiles = yield* Effect.tryPromise(() =>
+      Promise.all(
+        entry.storageFiles.map((file) => recordBeforeCheck(file, before.get(file.path), savePath)),
+      ),
+    );
     entry.detail.verificationError = null;
   });
 
@@ -488,6 +516,7 @@ export function storageInspection(
       return interruptedProblem();
     }
     const client = startableClient();
+    const before = currentFiles(entry);
     if (client) {
       await attachTorrent(entry, client, { checking: true, inTurn: false });
     }
@@ -501,7 +530,7 @@ export function storageInspection(
     }
     // A native verification failure stops the torrent and records its error before propagating.
     const verified = await Effect.runPromise(
-      awaitVerification(entry, torrent).pipe(
+      awaitVerification(entry, torrent, before).pipe(
         Effect.tapError((cause) =>
           Effect.promise(async () => {
             await stop(entry);

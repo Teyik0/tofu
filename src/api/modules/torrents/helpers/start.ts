@@ -47,7 +47,7 @@ import type { FileStats } from "./types";
 const exactSourceLimit = 8 * 1024 * 1024;
 const closedFileKeptMs = 1500;
 
-function currentFiles(entry: Entry) {
+export function currentFiles(entry: Entry) {
   const recorded = recordedFiles(entry);
   const files = Effect.runSync(
     Effect.result(
@@ -103,6 +103,18 @@ function finishedIdentity(
 
 function beingPlaced({ placed, reselected }: Entry, torrent: Torrent, file: FileStats) {
   return torrent.selecting && (placed?.[file.index] === false || reselected?.has(file.path));
+}
+
+function forgetChanged(
+  entry: Entry,
+  found: FinishedFile[],
+  identities: Map<string, StoredFileIdentity>,
+) {
+  for (const { file, path } of found) {
+    if (changedSince(entry, file)) {
+      identities.delete(path);
+    }
+  }
 }
 
 async function finishedFiles(entry: Entry, files: FileStats[]) {
@@ -556,8 +568,13 @@ export function torrentStart(
               });
               await checkEnded(entry);
               return await serial(entry, () => {
-                const replaced = missingOnly && entry.torrent !== torrent;
-                return replaced ? undefined : recordSettled(entry, identities, finished.at);
+                if (missingOnly && entry.torrent !== torrent) {
+                  return;
+                }
+                if (torrent.received === 0) {
+                  forgetChanged(entry, found, identities);
+                }
+                return recordSettled(entry, identities, finished.at);
               });
             },
           }),

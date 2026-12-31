@@ -1,5 +1,5 @@
 import { mock } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import * as sdk from "@zigtorrent/sdk";
@@ -7,6 +7,7 @@ import * as sdk from "@zigtorrent/sdk";
 import { instance } from "../../../src/api/lib/instance";
 
 const vanishing = join(instance.dataDir, "vanishing-file");
+const edited = join(instance.dataDir, "edited-file");
 const createEngine = sdk.create_engine;
 mock.module("@zigtorrent/sdk", () => ({
   ...sdk,
@@ -24,6 +25,11 @@ mock.module("@zigtorrent/sdk", () => ({
           if (status.data?.is_finished && existsSync(vanishing)) {
             rmSync(readFileSync(vanishing, "utf8"));
             rmSync(vanishing);
+          }
+          if (status.data?.is_finished && existsSync(edited)) {
+            const path = readFileSync(edited, "utf8");
+            writeFileSync(path, Buffer.alloc(statSync(path).size));
+            rmSync(edited);
           }
           return status;
         },

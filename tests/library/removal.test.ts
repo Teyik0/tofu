@@ -138,6 +138,26 @@ test("a changed file is not deleted while Verify still runs", async () => {
   expect(await Bun.file(path).bytes()).toEqual(edited);
 }, 60_000);
 
+test("a file changed after Verify read it is not deleted", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: "tests/helpers/servers/vanishing-file-server.ts" });
+  const { client } = await app.start();
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(client, source);
+  const torrent = client.torrents({ id: source.id });
+  success(await torrent.pause.post());
+  await Bun.sleep(2000);
+  const path = join(app.downloadPath, source.filename);
+  const marker = join(app.directory, "state", "edited-file");
+  await Bun.write(marker, path);
+  success(await torrent.verify.post());
+  expect(await Bun.file(marker).exists()).toBe(false);
+  expect((await torrent.delete({ deleteFiles: true })).status).toBe(409);
+  await Bun.sleep(2000);
+  expect((await torrent.delete({ deleteFiles: true })).status).toBe(409);
+  expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(source.bytes.length));
+}, 60_000);
+
 test("a changed file that the user located again is deleted with its torrent", async () => {
   await using source = await peer();
   await using app = await application();
