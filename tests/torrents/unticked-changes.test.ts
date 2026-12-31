@@ -187,6 +187,25 @@ test.each(["verify", "repair"] as const)(
   90_000,
 );
 
+test.each(["verify", "repair"] as const)(
+  "%s names a longer unticked file and works again once it is moved away",
+  async (check) => {
+    await using seed = await application();
+    await using app = await application();
+    const pack = await untickedPack(seed, app, true);
+    await changeFile(pack.path, "larger over");
+    const before = await bytesOf(pack.path);
+    const refused = await pack[check]();
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.error?.value)).toContain(`${second} is longer than this torrent`);
+    expect(before.equals(await bytesOf(pack.path))).toBe(true);
+    await pack.moveAway();
+    success(await pack[check]());
+    expect(await pack.detail()).toMatchObject({ storageIssue: null });
+  },
+  90_000,
+);
+
 test("an unticked file whose date alone changed can be ticked after Verify", async () => {
   await using seed = await application();
   await using app = await application();

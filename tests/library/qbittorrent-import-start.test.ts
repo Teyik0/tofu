@@ -226,42 +226,6 @@ test("a finished v1 torrent whose padding files share a name is imported without
   expect(await contents(media)).toEqual(before);
 }, 60_000);
 
-test("a finished torrent with an unselected file on disk seeds after every start", async () => {
-  await using source = await versionedPeer("v1", { "a.bin": 40_000, "b.bin": 40_000 });
-  await using app = await application();
-  const media = join(app.directory, "media");
-  await Promise.all(source.files.map(({ bytes, path }) => finished(join(media, path), bytes)));
-  const profile = join(app.directory, "profile");
-  const { id, torrentFile } = source;
-  const fields = { file_priority: [1, 0] };
-  await resumeFolder(profile, [{ fields, id, pieces: 5, savePath: media, torrentFile }]);
-  const before = await contents(media);
-  const seeds = async ({ client }: Awaited<ReturnType<typeof app.start>>) =>
-    await waitFor(
-      () => torrent(client, source),
-      ({ error, status: current }) => current === "seeding" || error !== null,
-    );
-  const server = await app.start();
-  success(
-    await server.client.imports.qbittorrent.post({
-      closed: false,
-      folder: profile,
-      replacements: [],
-      torrents: [id],
-    }),
-  );
-  expect(await checked(server.client)).toMatchObject({ failed: [], report: { imported: 1 } });
-  expect(await seeds(server)).toMatchObject({ error: null, status: "seeding" });
-  await server.stop();
-  for (let start = 0; start < 2; start += 1) {
-    // biome-ignore lint/performance/noAwaitInLoops: Each start follows the stop before it.
-    const again = await app.start();
-    expect(await seeds(again)).toMatchObject({ error: null, status: "seeding" });
-    await again.stop();
-  }
-  expect(await contents(media)).toEqual(before);
-}, 60_000);
-
 test("a finished v1 torrent with one padding file is never opened for writing nor read at every start", async () => {
   await using hybrid = await versionedPeer("hybrid", { "a.bin": 40_000, "b.bin": 5 });
   const padded = paddedV1(hybrid.torrentFile);

@@ -227,11 +227,21 @@ export function torrentControls(
     return { ok: true };
   }
 
-  async function downloadAgain(entry: Entry, file: FileStats) {
+  async function tickFile(entry: Entry, file: FileStats, priority: FilePriority) {
+    const lost = recordedAbsent(entry, file);
     const running = entry.torrent !== null;
+    claimFiles(entry, ({ index }) => index === file.index);
+    entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);
+    entry.reselected = new Map(entry.reselected).set(file.path, Date.now());
+    file.priority = priority;
+    if (!lost) {
+      selectFiles(entry);
+      return;
+    }
     await stop(entry);
-    file.downloaded = 0;
-    file.progress = 0;
+    entry.detail.files = entry.detail.files.map((current) =>
+      current.index === file.index ? { ...current, downloaded: 0, progress: 0 } : current,
+    );
     if (running && !entry.paused) {
       await startTorrent(entry);
     }
@@ -262,20 +272,15 @@ export function torrentControls(
       if (refused) {
         return refused;
       }
-      const lost = ticked && recordedAbsent(entry, file);
       if (ticked) {
-        claimFiles(entry, (claimed) => claimed.index === index);
-        entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);
+        await tickFile(entry, file, priority);
+        return;
       }
-      if ((file.priority === "skip") !== (priority === "skip")) {
+      if (priority === "skip" && file.priority !== "skip") {
         entry.reselected = new Map(entry.reselected).set(file.path, Date.now());
       }
       file.priority = priority;
-      if (lost) {
-        await downloadAgain(entry, file);
-      } else {
-        selectFiles(entry);
-      }
+      selectFiles(entry);
     });
     if (prioritized instanceof ElysiaStatus) {
       return prioritized;

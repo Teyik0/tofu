@@ -253,8 +253,8 @@ export function torrentVerification(
   async function provableRecords(entry: Entry) {
     const { files, id, savePath } = entry.detail;
     const paths = files.map(({ path }) => path);
-    const parts = await enginePartsFiles(savePath, id, paths);
-    return parts.length > 0
+    const partsFiles = await enginePartsFiles(savePath, id, paths);
+    return partsFiles.length > 0
       ? []
       : unselectedRecords(entry).map(({ record }) => currentRecord(entry, record));
   }
