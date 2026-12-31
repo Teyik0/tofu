@@ -17,7 +17,7 @@ import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
-import { flushedFile, onNetworkShare, reopenedDate, storageFailure } from "./storage";
+import { flushedFile, onNetworkShare, reopenedDate, settleDate, storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
   ownsPartsFile,
@@ -25,6 +25,7 @@ import {
   recordedFiles,
   storagePath,
   storedFile,
+  writesFinishedFile,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -386,13 +387,18 @@ export function torrentStart(
     save(entry);
   }
 
-  async function finishedFiles({ detail }: Entry) {
+  async function finishedFiles(entry: Entry) {
+    const { detail } = entry;
+    const recorded = recordedFiles(entry);
     const finished: FinishedFile[] = [];
     for (const file of detail.files.filter(({ progress }) => progress === 1)) {
       const path = storagePath(detail.savePath, file.path);
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = path instanceof ElysiaStatus ? null : await storedFile(path);
       if (stored) {
+        if (writesFinishedFile(entry, file, recorded.get(file.path))) {
+          await settleDate(String(path), stored);
+        }
         finished.push({ file, path: String(path), stored });
       }
     }

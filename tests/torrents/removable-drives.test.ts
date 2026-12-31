@@ -8,7 +8,9 @@ import { success } from "../helpers/assert";
 import { changeStored, storedTorrent } from "../helpers/double-claim";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { seededSeason } from "../helpers/season";
 import { fatFileSystems, smallVolume } from "../helpers/small-volume";
+import { damageFile } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 type Source = Awaited<ReturnType<typeof peer>>;
@@ -103,6 +105,56 @@ test.each(
     ]);
   },
   90_000,
+);
+
+test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
+  "a file downloaded over several seconds to a $fileSystem drive keeps its torrent seeding until it is edited",
+  async ({ fileSystem }) => {
+    await using source = await peer(4 * finishedLength, "Slow.mkv");
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    const { client } = await app.start();
+    const downloadPath = join(drive.path, "library");
+    await useFolder(client, downloadPath);
+    success(await client.settings.patch({ downloadLimit: finishedLength }));
+    await finish(client, [source]);
+    await Bun.sleep(25_000);
+    expect(success(await client.torrents({ id: source.id }).get())).toMatchObject(healthy);
+    await damageFile(join(downloadPath, source.filename), 1);
+    const edited = await waitFor(
+      async () => success(await client.torrents({ id: source.id }).get()),
+      ({ storageIssue }) => storageIssue !== null,
+      40_000,
+    );
+    expect(edited.storageIssue?.kind).toBe("modified-files");
+  },
+  120_000,
+);
+
+test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
+  "a pack on a $fileSystem drive downloads to the end when its first file is dated later",
+  async ({ fileSystem }) => {
+    await using seed = await application();
+    const source = await seededSeason(seed, {
+      "Episode 1.mkv": Buffer.alloc(6 * finishedLength, 1),
+      "Episode 2.mkv": Buffer.alloc(18 * finishedLength, 2),
+    });
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    const { client } = await app.start();
+    await useFolder(client, join(drive.path, "library"));
+    success(await client.settings.patch({ downloadLimit: finishedLength }));
+    success(await client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(client);
+    expect(
+      await waitFor(
+        async () => success(await client.torrents({ id: source.id }).get()),
+        ({ error, status }) => error !== null || status === "seeding",
+        60_000,
+      ),
+    ).toMatchObject(healthy);
+  },
+  120_000,
 );
 
 test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
