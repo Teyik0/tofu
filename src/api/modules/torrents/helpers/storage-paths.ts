@@ -90,15 +90,20 @@ export function closingFiles(entry: Entry) {
       return [];
     }
     const late = stored.mtimeMs !== file.mtimeMs;
-    return late && !(received && datedWhenClosed(stored)) ? [] : [{ file, late, path }];
+    return late && !(received && datedWhenClosed(stored)) ? [] : [{ file, path }];
   });
   return () => {
     const dated = new Map<StoredFileIdentity, Partial<StoredFileIdentity>>();
-    for (const { file, late, path } of closing) {
+    for (const { file, path } of closing) {
       const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
       const stored = Result.getOrUndefined(closed);
-      if (stored?.size === file.size && stored.birthtimeMs % 10 === 0 && sameNumber(stored, file)) {
-        dated.set(file, { mtimeMs: stored.mtimeMs, ...(late ? { verified: false } : {}) });
+      if (
+        stored?.size === file.size &&
+        stored.mtimeMs !== file.mtimeMs &&
+        stored.birthtimeMs % 10 === 0 &&
+        sameNumber(stored, file)
+      ) {
+        dated.set(file, { mtimeMs: stored.mtimeMs, verified: false });
       }
     }
     entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, ...dated.get(file) }));

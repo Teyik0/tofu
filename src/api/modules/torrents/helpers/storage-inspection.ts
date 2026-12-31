@@ -137,6 +137,7 @@ async function observedIdentity(
   const finished = file.progress === 1;
   const undated = finished && !before?.complete && (await onNetworkShare(path));
   const sharedAt = undated && flushed ? await reopenedDate(path) : null;
+  const moved = sharedAt !== null && sharedAt !== stored.mtimeMs;
   return {
     complete: finished && (flushed === true || !undated),
     ...fileIdentity(stored),
@@ -144,7 +145,7 @@ async function observedIdentity(
     mtimeMs: sharedAt ?? stored.mtimeMs,
     path: file.path,
     size: stored.size,
-    ...(before?.verified === undefined ? {} : { verified }),
+    ...(moved || before?.verified !== undefined ? { verified: verified && !moved } : {}),
   };
 }
 
