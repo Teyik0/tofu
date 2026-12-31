@@ -27,6 +27,7 @@ import {
   flushedFile,
   onNetworkShare,
   reopenedDate,
+  settleDate,
   storageFailure,
   storageFileChanged,
   storageRoot,
@@ -39,6 +40,7 @@ import {
   recordedFiles,
   storagePath,
   storedFile,
+  writesFinishedFile,
 } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { FileStats, TorrentDetail } from "./types";
@@ -199,8 +201,16 @@ async function recordBeforeLateShareDate(
 async function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
-  { before, flushed, path }: { before?: StoredFileIdentity; flushed?: boolean; path: string },
+  {
+    before,
+    flushed,
+    path,
+    written,
+  }: { before?: StoredFileIdentity; flushed?: boolean; path: string; written: boolean },
 ): Promise<StoredFileIdentity> {
+  if (written) {
+    await settleDate(path, stored);
+  }
   const verified = before?.verified === true && recordedFile(before, path);
   const finished = file.progress === 1;
   const undated = finished && !before?.complete && (await onNetworkShare(path));
@@ -254,7 +264,12 @@ export function storageInspection(
         modified.push(file.path);
       }
       observed.push(
-        await observedIdentity(file, stored, { before, flushed: dated?.has(file.path), path }),
+        await observedIdentity(file, stored, {
+          before,
+          flushed: dated?.has(file.path),
+          path,
+          written: writesFinishedFile(entry, file, before),
+        }),
       );
     }
     await recordFileIssues(entry, { missing, modified, observed });

@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, open, realpath, statfs } from "node:fs/promises";
+import { access, open, realpath, statfs, utimes } from "node:fs/promises";
 
 import { Effect, Result } from "effect";
 import { HTTPError } from "elysia";
@@ -72,6 +72,18 @@ export async function reopenedDate(path: string) {
     ),
   );
   return Result.isSuccess(stats) ? stats.success.mtimeMs : null;
+}
+
+const fatDateStep = 10;
+
+export async function settleDate(path: string, { atime, birthtimeMs, mtime, mtimeMs }: ExactStats) {
+  if (
+    process.platform === "darwin" &&
+    birthtimeMs % fatDateStep === 0 &&
+    mtimeMs % fatDateStep === 0
+  ) {
+    await Effect.runPromise(Effect.ignore(Effect.tryPromise(() => utimes(path, atime, mtime))));
+  }
 }
 
 const smbVolumes = new Set([0xff_53_4d_42n, 0xfe_53_4d_42n]);

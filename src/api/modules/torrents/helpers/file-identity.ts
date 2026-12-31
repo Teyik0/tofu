@@ -83,7 +83,7 @@ export function keepsNumber(path: string, { ino }: FileNumber) {
   if (process.platform === "linux") {
     return !fatVolumes.has(statfsSync(path).type);
   }
-  return process.platform !== "darwin" || ino < temporaryNumbers;
+  return process.platform !== "darwin" || (ino >= 0 && ino < temporaryNumbers);
 }
 
 export function withCurrentNumber<Recorded extends RecordedIdentity>(

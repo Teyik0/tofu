@@ -309,8 +309,12 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   const path = join(downloadPath, source.filename);
   await damageFile(path, 1);
   await redate(path);
-  await Bun.sleep(20_000);
-  expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
+  const records = await waitFor(
+    () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+    ({ length: recordedCount }) => recordedCount > 0,
+    40_000,
+  );
+  expect(records).toEqual([false]);
   await server.stop();
   server = await app.start();
   const checked = await waitFor(

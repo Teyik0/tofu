@@ -22,6 +22,7 @@ import {
   flushedFile,
   onNetworkShare,
   reopenedDate,
+  settleDate,
   storageFailure,
 } from "./storage";
 import type { StoragePaths } from "./storage-paths";
@@ -33,6 +34,7 @@ import {
   recordedFiles,
   storagePath,
   storedFile,
+  writesFinishedFile,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -99,13 +101,18 @@ function beingPlaced({ placed, reselected }: Entry, torrent: Torrent, file: File
   return torrent.selecting && (placed?.[file.index] === false || reselected?.has(file.path));
 }
 
-async function finishedFiles({ detail }: Entry, files: FileStats[]) {
+async function finishedFiles(entry: Entry, files: FileStats[]) {
+  const { detail } = entry;
+  const recorded = recordedFiles(entry);
   const finished: FinishedFile[] = [];
   for (const file of files) {
     const path = storagePath(detail.savePath, file.path);
     // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
     const stored = path instanceof ElysiaStatus ? null : await storedFile(path);
     if (stored) {
+      if (writesFinishedFile(entry, file, recorded.get(file.path))) {
+        await settleDate(String(path), stored);
+      }
       finished.push({ file, path: String(path), stored });
     }
   }

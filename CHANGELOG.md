@@ -50,6 +50,11 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Keep downloads on a network share (SMB) running on Linux. The share changes the date of a file shortly after it is written, and Tofu stopped the torrent as "modified or truncated", at once, after a restart or in the middle of a pack. When the share dates a file again after a **Pause** or a quit, Tofu reads it once more and continues.
+- Keep **Pause**, **Resume**, **Remove** and quitting quick while the end of a download is still being written to a slow drive or network share. They could be refused after about ten seconds. A move, Verify, Repair and Locate wait up to a minute for it, and the automatic move to the final folder begins once it is written. Data that Tofu could not confirm this way is read once more at the next start.
+- Keep downloads on an exFAT drive running on macOS. The system moves the date of a finished file about ten seconds later, and Tofu stopped the torrent as "modified or truncated".
+- Continue torrents on a USB stick or memory card formatted as FAT32 or exFAT. After a restart or after the drive was unplugged, Tofu took their files for other files and stopped with "Downloaded files were modified or truncated". A file that really changed or was replaced still stops its torrent. When the replaced file is on an exFAT drive under Linux, use Locate on the same folder first, then Repair. On Windows, a download that 0.6.4 or an earlier version saved on such a drive stops once more after the update: run Verify on it.
+- Move a pack to its final folder when a file is ticked just as the others finish. The move could be missed, so the pack stayed in the folder for incomplete downloads.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Repair a finished pack after one of its files was deleted. When Tofu had been restarted in between, **Repair** answered that the file was missing and did nothing. It now downloads that file again and leaves the others in place.
 - Say that there is not enough memory when a torrent cannot start for this reason, instead of `OutOfMemory`.

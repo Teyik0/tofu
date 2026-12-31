@@ -13,10 +13,11 @@ import { fatFileSystems, smallVolume } from "../helpers/small-volume";
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 
 const episodes = {
-  "Episode 1.mkv": Buffer.alloc(70_000, 5),
-  "Episode 2.mkv": Buffer.alloc(70_000, 6),
+  "Episode 1.mkv": Buffer.alloc(65_536, 5),
+  "Episode 2.mkv": Buffer.alloc(65_536, 6),
 };
 const second = "Episode 2.mkv";
+const fatDateStep = 2000;
 const begun = Buffer.alloc(30_000, 9);
 
 async function settled(client: Client, id: string) {
@@ -54,13 +55,16 @@ test.each(
     drive.connect();
     if (foreign) {
       await rm(path);
+      await Bun.sleep(fatDateStep);
       await Bun.write(path, begun);
       await drive.disconnect();
       drive.connect();
     }
 
     server = await app.start();
-    await (foreign ? Promise.resolve() : source.connect(server.client));
+    if (!foreign) {
+      await source.connect(server.client);
+    }
     const { error, status } = await settled(server.client, source.id);
     if (foreign) {
       expect(error).toContain("Tofu did not create the file");
