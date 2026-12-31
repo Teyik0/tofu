@@ -497,6 +497,13 @@ export function torrentStart(
     }
   }
 
+  async function checkEnded(entry: Entry) {
+    while (entry.verifying && !entry.verifying.signal.aborted && !state.closed) {
+      // biome-ignore lint/performance/noAwaitInLoops: The check refuses other work until it ends.
+      await Bun.sleep(100);
+    }
+  }
+
   function recordIdentities(
     entry: Entry,
     torrent: Torrent,
@@ -544,6 +551,7 @@ export function torrentStart(
                 finished: found.filter(({ file }) => !known.has(file.path)),
                 initial,
               });
+              await checkEnded(entry);
               return await serial(entry, () => {
                 const replaced = missingOnly && entry.torrent !== torrent;
                 return replaced ? undefined : recordSettled(entry, identities, finished.at);
@@ -552,12 +560,13 @@ export function torrentStart(
           }),
         ),
       );
-      if (Result.isFailure(settled)) {
+      const dropped = Result.isFailure(settled) ? settled.failure : settled.success;
+      if (dropped !== undefined && !state.closed && state.entries.get(detail.id) === entry) {
         const log = createLogger({
           component: "storage",
           context: { savePath: detail.savePath, torrentId: detail.id },
           dataDir: engineOptions.dataDir,
-          error: settled.failure,
+          error: dropped,
           operation: "completed-file-identity",
         });
         log.setLevel("error");

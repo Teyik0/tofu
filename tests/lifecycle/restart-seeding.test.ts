@@ -8,10 +8,12 @@ import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { requestPiece } from "../helpers/piece-request";
 import { waitFor } from "../helpers/poll";
+import { seededSeason } from "../helpers/season";
 import {
   damageFile,
   damageSilently,
   forgetVerification,
+  settledRecords,
   verifiedRecords,
 } from "../helpers/storage";
 
@@ -162,6 +164,41 @@ test("data that was never recorded as verified is read again before it is seeded
   expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
 });
 
+test("a file keeps its verified mark when Verify also reads many unselected files", async () => {
+  const names = Array.from({ length: 41 }, (_, index) => `Episode ${100 + index}.mkv`);
+  await using seed = await application();
+  const source = await seededSeason(
+    seed,
+    Object.fromEntries(names.map((name) => [name, randomBytes(4 * pieceLength)])),
+  );
+  await using app = await application();
+  const { client } = await app.start();
+  success(await client.torrents.file.post({ file: source.file, paused: "true" }));
+  const torrent = client.torrents({ id: source.id });
+  const others = names.slice(1);
+  for (const index of others.keys()) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each selection follows the one before.
+    success(await torrent.files({ index: `${index + 1}` }).put({ priority: "skip" }));
+  }
+  const folder = join(app.downloadPath, "Season");
+  success(await torrent.resume.post());
+  await source.connect(client);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ status }) => status === "seeding",
+  );
+  await recorded(app.directory, source.id);
+  await Promise.all(
+    others.map((name) => Bun.write(join(folder, name), randomBytes(4 * pieceLength))),
+  );
+  success(await torrent.verify.post());
+  await waitFor(
+    () => verifiedRecords(app.directory, source.id),
+    (marks) => marks.length === 1 && marks.every(Boolean),
+    8000,
+  );
+}, 60_000);
+
 test("a completed file changed while Tofu was closed is reported and not seeded", async () => {
   await using source = await peer(4 * pieceLength);
   await using app = await application();
@@ -204,12 +241,17 @@ test("incomplete shared data still fails its check after a restart", async () =>
 test("a finished file whose date changes when it reaches a network share keeps seeding", async () => {
   await using source = await peer(4 * pieceLength);
   await using app = await application({ entry: "tests/helpers/servers/share-dates-server.ts" });
-  await downloaded(app, source);
-  const server = await app.start();
+  let server = await app.start();
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await reaches(server, source.id, "seeding");
+  await settledRecords(app.directory, source.id);
+  await server.stop();
+  server = await app.start();
   expect(await reaches(server, source.id, "seeding")).toMatchObject({
     error: null,
     storageIssue: null,
   });
+  await recorded(app.directory, source.id);
 });
 
 test("a pack that arrives slowly on a network share downloads to the end", async () => {
