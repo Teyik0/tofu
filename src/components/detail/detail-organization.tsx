@@ -6,6 +6,7 @@ import { tagListInputSchema, torrentOrganizationSchema } from "../../api/modules
 import type { DetailActionsProps } from "../../hooks/use-detail-actions";
 import { api } from "../../lib/client";
 import { OptionSelect } from "../option-select";
+import { useSeedingConfirmation } from "../seeding-confirmation";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import {
@@ -40,6 +41,7 @@ export function DetailOrganization({ torrent, data, busy, act }: Omit<DetailActi
   const categoryId = useField(form, { path: ["categoryId"] });
   const autoManaged = useField(form, { path: ["autoManaged"] });
   const tagsField = useField(form, { path: ["tags"] });
+  const { confirmation, confirmSeeding } = useSeedingConfirmation();
   const save = useMutation(api.torrents({ id: torrent.id }).organization.put);
   return (
     <section className="py-1">
@@ -48,9 +50,14 @@ export function DetailOrganization({ torrent, data, busy, act }: Omit<DetailActi
         className="mt-4"
         of={form}
         onSubmit={async (input) => {
-          await act(torrent.id, () => save.mutateAsync(input));
+          const { categoryId: next } = input;
+          const change = { categoryId: next, change: "move" as const, ids: [torrent.id] };
+          if (next === torrent.categoryId || (await confirmSeeding(change))) {
+            await act(torrent.id, () => save.mutateAsync(input));
+          }
         }}
       >
+        {confirmation}
         <FieldSet disabled={busy}>
           <FieldLegend className="sr-only">Organization</FieldLegend>
           <FieldGroup>

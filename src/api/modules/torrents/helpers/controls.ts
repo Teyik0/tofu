@@ -480,7 +480,12 @@ export function torrentControls(
     changed("state");
   }
 
-  async function remove(id: string, deleteFiles: boolean, operationKey?: string) {
+  async function remove(
+    id: string,
+    deleteFiles: boolean,
+    operationKey?: string,
+    wanted?: () => boolean,
+  ) {
     if (state.reuseTransition) {
       return problem(409, { detail: "Wait for shared data verification to finish" });
     }
@@ -511,6 +516,9 @@ export function torrentControls(
       async () => {
         if (deleteFiles && entry.hold) {
           return heldProblem();
+        }
+        if (wanted && !wanted()) {
+          return problem(409, { detail: "This torrent changed before its removal" });
         }
         await stop(entry);
         if (deleteFiles) {
@@ -575,3 +583,5 @@ export function torrentControls(
     updateOptions,
   };
 }
+
+export type TorrentControls = ReturnType<typeof torrentControls>;

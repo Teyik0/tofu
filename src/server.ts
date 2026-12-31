@@ -11,6 +11,7 @@ import { config } from "../evlog.config";
 import { apiPlugin } from "./api";
 import { instance } from "./api/lib/instance";
 import { services, servicesRuntime } from "./api/lib/services-runtime";
+import { Access } from "./api/modules/access/services/access";
 import { AniList } from "./api/modules/anilist/service";
 import { AniListNotifications } from "./api/modules/anilist/services/notifications";
 import { ReleaseAutomation } from "./api/modules/automation/services/release-automation";
@@ -165,6 +166,24 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
     });
   })
   .onStart(() => {
+    const runtime = getApplicationRuntime(app);
+    Context.get(services, TorrentClient).startRemovalNotices((removals) => {
+      Effect.runFork(
+        Effect.ignore(Effect.tryPromise(() => invalidateSync(sync, "/api/seeding/removals"))),
+      );
+      const [first] = removals;
+      if (first && runtime.kind === "desktop") {
+        notify(runtime.desktop, "seeding-limits", {
+          body:
+            removals.length === 1
+              ? `${first.name} · files kept in ${first.folder}`
+              : `${removals.length} torrents · files kept. See Settings → Downloads.`,
+          title: "Removed from the list by a seeding limit",
+        });
+      }
+    });
+  })
+  .onStart(() => {
     Context.get(services, TorrentCompletions).events.on("webhook", () => {
       Effect.runFork(
         Effect.ignore(Effect.tryPromise(() => invalidateSync(sync, "/api/completion-webhook"))),
@@ -196,6 +215,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
   })
   .onStart(async () => {
     if (instance.container) {
+      Context.get(services, Access).invitations.inviteOwner({ starting: true });
       await Effect.runPromise(Context.get(services, Updates).start(sync));
     }
   })
@@ -204,7 +224,7 @@ const app = new Elysia({ name: "tofu", normalize: false, allowUnsafeValidationDe
     Context.get(services, TorrentCompletions).events.removeAllListeners("completed");
   })
   .onStop(() => servicesRuntime.dispose())
-  .guard({ noStore: true })
+  .guard({ noFrame: true, noStore: true })
   .use(
     await furin({
       logger: {

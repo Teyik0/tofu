@@ -12,6 +12,7 @@ import {
   settingsSchema,
 } from "../../../api/modules/torrents/helpers/settings-model";
 import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
+import { TrackerSeeding } from "../../../components/tracker-seeding";
 import { TransferSettings } from "../../../components/transfer-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import {
@@ -115,7 +116,7 @@ function DownloadSettings({
     (torrent) => torrent.status === "checking" || torrent.status === "moving",
   );
   return (
-    <div aria-busy={busy}>
+    <div aria-busy={busy} className="[&_[data-slot=field-set]>[data-slot=field-description]]:px-5">
       <SettingsGroup legend="Storage">
         <Field className={pathRowClass}>
           <FieldContent>
@@ -274,6 +275,7 @@ function DownloadSettings({
         ])}
         settings={host.settings}
       />
+      <TrackerSeeding save={saveSettings} settings={host.settings} />
       {owner ? <QbittorrentImport /> : null}
       {error !== null && (
         <Alert variant="destructive">

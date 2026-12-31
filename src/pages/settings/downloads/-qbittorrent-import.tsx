@@ -25,6 +25,7 @@ import {
 import { Input } from "../../../components/ui/input";
 import { Progress, ProgressLabel, ProgressValue } from "../../../components/ui/progress";
 import { useAsyncAction } from "../../../hooks/use-async-action";
+import { copyText } from "../../../lib/browser";
 import { torrentCount } from "../../../lib/bulk-report";
 import { api } from "../../../lib/client";
 
@@ -563,7 +564,7 @@ function CopyMagnet({ magnet, name }: { magnet: string; name: string }) {
         disabled={busy}
         onClick={() =>
           action(async () => {
-            await navigator.clipboard.writeText(magnet);
+            await copyText(magnet);
             setCopied(true);
           })
         }

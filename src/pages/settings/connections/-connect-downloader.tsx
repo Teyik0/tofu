@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "../../../components/ui/dialog";
 import { Label } from "../../../components/ui/label";
+import { copyText } from "../../../lib/browser";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 import type { ServerSession } from "../../../state/workspace";
@@ -78,16 +79,16 @@ function DownloaderDialog({
   const [copied, setCopied] = useState(false);
   const local = `http://${state.listening.hostname}:${state.listening.port}`;
   const addresses = [
-    { label: `Same computer as ${session.server.name}`, url: local },
+    ...(state.container ? [] : [{ label: `Same computer as ${session.server.name}`, url: local }]),
     ...serverAddresses(state),
   ];
-  const [address, setAddress] = useState(local);
+  const [address, setAddress] = useState(addresses[0]?.url ?? local);
   const { hostname, port, protocol } = new URL(address);
   const secure = protocol === "https:";
   const settings = credentials
     ? [
         ["Host", hostname],
-        ["Port", port || "443"],
+        ["Port", port || (secure ? "443" : "80")],
         ["Use SSL", secure ? "On" : "Off"],
         ["URL Base", "/transmission/"],
         ["Username", credentials.userName],
@@ -146,12 +147,20 @@ function DownloaderDialog({
               The password cannot be shown again after you close this window. It works until you
               revoke this connection.
             </p>
-            <p className={muted}>
-              <strong>From Docker or another computer:</strong> 127.0.0.1 does not reach Tofu there,
-              and host.docker.internal is refused. Turn on local network sharing above and choose
-              this server&apos;s network address with SSL. The application must trust Tofu&apos;s
-              certificate, or have certificate validation disabled for local addresses.
-            </p>
+            {state.container ? (
+              <p className={muted}>
+                <strong>From another container:</strong> on the same Docker network, use the name of
+                Tofu&apos;s container as the host and {state.listening.port} as the port.
+              </p>
+            ) : (
+              <p className={muted}>
+                <strong>From Docker or another computer:</strong> 127.0.0.1 does not reach Tofu
+                there, and host.docker.internal is refused. Turn on local network sharing above and
+                choose this server&apos;s network address with SSL. The application must trust
+                Tofu&apos;s certificate, or have certificate validation disabled for local
+                addresses.
+              </p>
+            )}
             <p className={muted}>
               <strong>Folders:</strong> the application must be able to open Tofu&apos;s download
               folder. If it sees that folder under another path, add a Remote Path Mapping in its
@@ -218,7 +227,7 @@ function DownloaderDialog({
               <Button
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(credentials.password);
+                    await copyText(credentials.password);
                     setError(null);
                     setCopied(true);
                   } catch {

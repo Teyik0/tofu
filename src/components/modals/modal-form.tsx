@@ -87,12 +87,16 @@ export type OperationProps<Kind extends FormModalKind["type"]> = Omit<ModalProps
 
 export function useModalSubmission(done: ModalProps["done"], close: () => void) {
   const { error, run, setError } = useAsyncAction("An error occurred");
-  const submit = (task: () => Promise<{ id: string | null; destinationId: string | null }>) => () =>
-    run(async () => {
-      const result = await task();
-      await done(result.id, result.destinationId);
-      close();
-    });
+  const submit =
+    (task: () => Promise<{ id: string | null; destinationId: string | null } | null>) => () =>
+      run(async () => {
+        const result = await task();
+        if (result === null) {
+          return;
+        }
+        await done(result.id, result.destinationId);
+        close();
+      });
   return { error, setError, submit };
 }
 

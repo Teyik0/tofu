@@ -17,6 +17,7 @@ import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
   FilePriority,
+  LimitRemoval,
   SpeedSample,
   TorrentCompletion,
   TorrentDetail,
@@ -65,6 +66,7 @@ export interface Entry {
   provenBytes?: (number | null)[];
   queued?: boolean;
   readOnly?: boolean;
+  removalRetryAt?: number;
   requested?: boolean;
   reuseOperationId?: string;
   source: string;
@@ -176,6 +178,7 @@ export interface EngineState {
   ready: boolean;
   received: number;
   recovery: Promise<void> | null;
+  removalListener: ((removals: LimitRemoval[]) => void) | null;
   /** The running shared data operation; it blocks other storage and network changes. */
   reuseTransition: {
     id: string;
@@ -238,6 +241,13 @@ export function trackerStats(url: string): TrackerStats {
     status: "waiting",
     url,
   };
+}
+
+export function downloadComplete({ detail, torrent }: Entry) {
+  return torrent?.ready
+    ? torrent.done
+    : detail.completedAt !== null &&
+        detail.files.every(({ priority, progress }) => priority === "skip" || progress === 1);
 }
 
 export function entryStatus(entry: Entry): TorrentDetail["status"] {
@@ -313,11 +323,11 @@ function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
   detail.seeds = torrent.peers.filter((peer) => peer.progress === 1).length;
 }
 
-function waitsToSeed({ detail, queued, torrent }: Entry) {
-  if (queued) {
-    return detail.completedAt !== null;
-  }
-  return torrent?.waiting === true && torrent.ready && torrent.done;
+function waitsToSeed(entry: Entry) {
+  const { queued, torrent } = entry;
+  return queued
+    ? downloadComplete(entry)
+    : torrent?.waiting === true && torrent.ready && torrent.done;
 }
 
 export function summarizeTorrent(entry: Entry): TorrentDetail {

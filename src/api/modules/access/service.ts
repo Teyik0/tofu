@@ -20,6 +20,7 @@ import {
 import { Database } from "../../lib/db";
 import {
   cookieName,
+  isLocalHost,
   isPublicRequest,
   LINK_PATHS,
   LOOPBACK_HOSTS,
@@ -31,17 +32,19 @@ import {
 } from "./helpers/admission";
 import { attemptLimiter, clientAddress } from "./helpers/attempts";
 import type { Grants } from "./helpers/grants";
-import { grantsOf, rank } from "./helpers/grants";
+import { deviceOf, grantsOf, rank } from "./helpers/grants";
+import { deviceGrants, isOwnerDevice } from "./helpers/owners";
 import type { SharingConfig } from "./helpers/persistence";
 import { decodePendingChange, decodeSharingConfig } from "./helpers/persistence";
 import { hash, randomToken } from "./helpers/tokens";
-import type { DeviceRole, SessionKind } from "./model";
+import type { SessionKind } from "./model";
 
 export class AccessControl extends Context.Service<AccessControl, Effect.Success<typeof make>>()(
   "tofu/access-control",
 ) {}
 
 const LOCAL_HOST_SUFFIX = /\.local$/iu;
+const GENERATED_CONTAINER_NAME = /^[\da-f]{12}$/u;
 
 const FORWARDED_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto"];
 const DAY = 86_400_000;
@@ -64,7 +67,7 @@ export type Invitation = typeof pairingInvitations.$inferSelect;
 export type Caller =
   | { kind: "owner"; origin: string; principal: "local-window" }
   | {
-      kind: "device";
+      kind: "device" | "owner";
       device: Device;
       origin: string;
       principal: `device:${string}`;
@@ -160,9 +163,18 @@ const make = Effect.gen(function* () {
     return { previous, release: turn.resolve };
   }
   function servicePolicy() {
+    if (instance.container) {
+      return {
+        enabled: true,
+        forwarding: instance.publicOrigin !== null,
+        proxiedOrigins: instance.publicOrigin ? [instance.publicOrigin] : [],
+        trustedProxies: [],
+      };
+    }
     const { lan, proxy, tailscale } = serviceSharing;
     return {
       enabled: lan.enabled || proxy.enabled || tailscale.enabled,
+      forwarding: true,
       proxiedOrigins: [
         ...(lan.enabled ? serviceLanOrigins() : []),
         ...(tailscale.enabled && tailscale.origin ? [tailscale.origin] : []),
@@ -261,15 +273,45 @@ const make = Effect.gen(function* () {
     if (
       policy.enabled &&
       peerAddress &&
-      (LOOPBACK_PEER.test(peerAddress) || policy.trustedProxies.includes(peerAddress))
+      (instance.container ||
+        LOOPBACK_PEER.test(peerAddress) ||
+        policy.trustedProxies.includes(peerAddress))
     ) {
-      const host = request.headers.get("x-forwarded-host") ?? url.host;
+      const forwarded = policy.forwarding ? request.headers.get("x-forwarded-host") : null;
+      const host = forwarded ?? url.host;
       const match = policy.proxiedOrigins.find((origin) => new URL(origin).host === host);
       if (match) {
         return new URL(match).origin;
       }
     }
     return url.origin;
+  }
+
+  function serviceHostRefusal(url: URL) {
+    if (
+      !instance.container ||
+      isLocalHost(url.hostname) ||
+      servicePolicy().proxiedOrigins.some((origin) => new URL(origin).host === url.host)
+    ) {
+      return;
+    }
+    return new Response(
+      "Tofu does not know this address. Open it by IP address, or set TOFU_PUBLIC_URL to the address you use.",
+      { status: 403 },
+    );
+  }
+
+  function serviceCaller(
+    { device, session }: { device: Device; session: DeviceSession },
+    origin: string,
+  ): Caller {
+    return {
+      device,
+      kind: isOwnerDevice(device) ? "owner" : "device",
+      origin,
+      principal: `device:${device.id}`,
+      session,
+    };
   }
 
   function serviceAdmitRpc(request: Request, peerAddress: string | undefined) {
@@ -281,14 +323,14 @@ const make = Effect.gen(function* () {
       LOOPBACK_HOSTS.has(url.hostname) &&
       !FORWARDED_HEADERS.some((name) => request.headers.has(name));
     const origin = direct ? url.origin : serviceEffectiveOrigin(request, peerAddress);
-    if (!(direct || policy.proxiedOrigins.includes(origin))) {
+    if (!(direct || instance.container || policy.proxiedOrigins.includes(origin))) {
       return new Response("Connect through an enabled address of this server.", { status: 403 });
     }
     if (request.headers.has("origin") || request.headers.has("sec-fetch-site")) {
       return new Response("Browsers cannot use this endpoint.", { status: 403 });
     }
     const now = Date.now();
-    const client = clientAddress(request, peerAddress, policy.trustedProxies);
+    const client = clientAddress(request, peerAddress, policy);
     const credentials = basicCredentials(request);
     const authenticated = credentials ? serviceAuthenticate(credentials, ["rpc"]) : null;
     if (!authenticated) {
@@ -300,12 +342,7 @@ const make = Effect.gen(function* () {
       }
       return new Response("Wrong user name or password.", { status: 401 });
     }
-    callers.set(request, {
-      ...authenticated,
-      kind: "device",
-      origin,
-      principal: `device:${authenticated.device.id}`,
-    });
+    callers.set(request, serviceCaller(authenticated, origin));
   }
 
   // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: Keep the existing admission decisions ordered before authentication and authorization.
@@ -314,6 +351,10 @@ const make = Effect.gen(function* () {
     context: { desktopSession: boolean; desktopHost?: boolean; peerAddress: string | undefined },
   ): Response | undefined {
     const url = new URL(request.url);
+    const refused = serviceHostRefusal(url);
+    if (refused) {
+      return refused;
+    }
     if (url.pathname === RPC_PATH) {
       return serviceAdmitRpc(request, context.peerAddress);
     }
@@ -333,12 +374,7 @@ const make = Effect.gen(function* () {
       const mcp = MCP_PATHS.has(url.pathname);
       const assistant = direct && mcp && bearer ? serviceAuthenticate(bearer, ["mcp"]) : null;
       if (assistant) {
-        callers.set(request, {
-          ...assistant,
-          kind: "device",
-          origin: url.origin,
-          principal: `device:${assistant.device.id}`,
-        });
+        callers.set(request, serviceCaller(assistant, url.origin));
         return;
       }
       if (direct && !(mcp || context.desktopHost || instance.desktop)) {
@@ -403,13 +439,7 @@ const make = Effect.gen(function* () {
           { headers: { "content-type": "application/problem+json" }, status: 403 },
         );
       }
-      callers.set(request, {
-        device: authenticated.device,
-        kind: "device",
-        origin,
-        principal: `device:${authenticated.device.id}`,
-        session: authenticated.session,
-      });
+      callers.set(request, serviceCaller(authenticated, origin));
       return;
     }
     if (url.pathname === "/" || url.pathname === "/api/session") {
@@ -458,10 +488,11 @@ const make = Effect.gen(function* () {
         (request.headers.get("accept") ?? "").includes("text/html")) &&
       !url.pathname.startsWith("/api/");
     if (navigation) {
+      const entrance = instance.container ? "/pair" : "/signed-out";
       return new Response(null, {
         headers: {
           "cache-control": "no-store",
-          location: cookie ? "/signed-out?reason=expired" : "/signed-out",
+          location: cookie ? "/signed-out?reason=expired" : entrance,
         },
         status: 302,
       });
@@ -526,10 +557,10 @@ const make = Effect.gen(function* () {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let released = false;
     const readers =
-      caller.kind === "device"
+      "device" in caller
         ? (serviceSessionReaders.get(caller.session.id) ?? new Set<AbortController>())
         : null;
-    if (caller.kind === "device" && readers) {
+    if ("device" in caller && readers) {
       readers.add(controller);
       serviceSessionReaders.set(caller.session.id, readers);
       const expiry = () => {
@@ -557,7 +588,7 @@ const make = Effect.gen(function* () {
       released = true;
       clearTimeout(timer);
       request.signal.removeEventListener("abort", release);
-      if (caller.kind === "device" && readers) {
+      if ("device" in caller && readers) {
         readers.delete(controller);
         if (readers.size === 0 && serviceSessionReaders.get(caller.session.id) === readers) {
           serviceSessionReaders.delete(caller.session.id);
@@ -573,7 +604,7 @@ const make = Effect.gen(function* () {
       signal: AbortSignal.any([
         request.signal,
         controller.signal,
-        ...(caller.kind === "device" ? [serviceDeviceSignal(caller.device.id)] : []),
+        ...("device" in caller ? [serviceDeviceSignal(caller.device.id)] : []),
       ]),
     };
   }
@@ -625,7 +656,7 @@ const make = Effect.gen(function* () {
     return password;
   }
   function serviceCreateSessionTransfer(caller: Exclude<Caller, { kind: "anonymous" }>) {
-    if (caller.kind !== "device" || caller.session.kind !== "browser") {
+    if (!("device" in caller && caller.session.kind === "browser")) {
       return problem(403, { detail: "Only a paired browser can transfer its session" });
     }
     const now = Date.now();
@@ -655,6 +686,13 @@ const make = Effect.gen(function* () {
         .run();
     });
     return { expiresAt, secret };
+  }
+  function serviceConnected(request: Request, origin: string) {
+    const cookie = readCookie(
+      request.headers.get("cookie"),
+      cookieName(serviceIdentity().serverId, origin.startsWith("https:")),
+    );
+    return cookie !== undefined && serviceAuthenticate(cookie, ["browser", "window"]) !== null;
   }
   function serviceRedeemSessionTransfer(secret: string, origin: string) {
     const now = Date.now();
@@ -705,11 +743,24 @@ const make = Effect.gen(function* () {
   ) {
     const identity = serviceIdentity();
     const owner = caller.kind === "owner";
-    const role: DeviceRole | "owner" = owner ? "owner" : caller.device.role;
+    const device = deviceOf(caller);
+    const { canDeleteFiles, role }: Grants = device
+      ? deviceGrants(device)
+      : { canDeleteFiles: true, role: "owner" };
     const level = rank(role);
     return {
-      caller: owner
+      caller: device
         ? {
+            authorizationVersion: `${device.id}:${device.grantVersion}`,
+            canDeleteFiles,
+            deviceKind: device.kind,
+            id: device.id,
+            kind: "device" as const,
+            label: device.label,
+            profileId: owner ? "owner" : device.profileId,
+            role,
+          }
+        : {
             authorizationVersion: "owner",
             canDeleteFiles: true,
             deviceKind: null,
@@ -718,20 +769,10 @@ const make = Effect.gen(function* () {
             label: "This computer",
             profileId: "owner",
             role,
-          }
-        : {
-            authorizationVersion: `${caller.device.id}:${caller.device.grantVersion}`,
-            canDeleteFiles: caller.device.canDeleteFiles,
-            deviceKind: caller.device.kind,
-            id: caller.device.id,
-            kind: "device" as const,
-            label: caller.device.label,
-            profileId: caller.device.profileId,
-            role,
           },
       capabilities: {
         administer: level >= 3,
-        deleteFiles: owner || caller.device.canDeleteFiles,
+        deleteFiles: canDeleteFiles,
         hostNative: owner && host.native,
         manage: level >= 2,
         owner,
@@ -741,13 +782,13 @@ const make = Effect.gen(function* () {
     };
   }
   function serviceCreateWindowSession(caller: Caller) {
-    if (!(caller.kind === "device" && caller.session.kind === "native")) {
+    if (!("device" in caller && caller.session.kind === "native")) {
       return problem(403, { detail: "Only the Tofu desktop app can open windows" });
     }
     return serviceIssueSession(caller.device.id, "window");
   }
   function serviceSignOut(caller: Caller) {
-    if (caller.kind !== "device") {
+    if (!("device" in caller)) {
       return problem(409, { detail: "This computer's own window cannot sign out" });
     }
     if (caller.session.kind !== "window") {
@@ -760,19 +801,23 @@ const make = Effect.gen(function* () {
     serviceSessionReaders.delete(caller.session.id);
     return { signedOut: true as const };
   }
-  function serviceCurrentGrants(caller: Exclude<Caller, { kind: "anonymous" }>): Grants | null {
-    if (caller.kind === "owner") {
-      return grantsOf(caller);
-    }
-    if (!servicePolicy().enabled && caller.session.kind !== "mcp") {
-      return null;
-    }
+  function serviceCurrent(caller: Extract<Caller, { device: Device }>) {
     const device = db
       .select()
       .from(authorizedDevices)
       .where(and(eq(authorizedDevices.id, caller.device.id), isNull(authorizedDevices.revokedAt)))
       .get();
-    return device ? { canDeleteFiles: device.canDeleteFiles, role: device.role } : null;
+    return device ? { ...caller, device } : null;
+  }
+  function serviceCurrentGrants(caller: Exclude<Caller, { kind: "anonymous" }>): Grants | null {
+    if (!("device" in caller)) {
+      return grantsOf(caller);
+    }
+    if (!servicePolicy().enabled && caller.session.kind !== "mcp") {
+      return null;
+    }
+    const current = serviceCurrent(caller);
+    return current ? deviceGrants(current.device) : null;
   }
   function serviceRevoke(id: string) {
     const now = Date.now();
@@ -826,7 +871,10 @@ const make = Effect.gen(function* () {
       createdAt: now,
       identityEpoch: 1,
       key: "server",
-      name: hostname().replace(LOCAL_HOST_SUFFIX, "") || "Tofu server",
+      name:
+        hostname()
+          .replace(LOCAL_HOST_SUFFIX, "")
+          .replace(instance.container ? GENERATED_CONTAINER_NAME : "", "") || "Tofu server",
       serverId: crypto.randomUUID(),
     })
     .onConflictDoNothing()
@@ -872,8 +920,10 @@ const make = Effect.gen(function* () {
     adoptOwnerBrowser: serviceAdoptOwnerBrowser,
     callerReader: serviceCallerReader,
     closed: serviceClosed,
+    connected: serviceConnected,
     createSessionTransfer: serviceCreateSessionTransfer,
     createWindowSession: serviceCreateWindowSession,
+    current: serviceCurrent,
     currentGrants: serviceCurrentGrants,
     descriptor: serviceDescriptor,
     deviceSignal: serviceDeviceSignal,

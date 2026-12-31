@@ -37,6 +37,46 @@ Download an installer from [Releases](https://github.com/Teyik0/Tofu/releases) (
 - **Windows**: extract the whole ZIP, then run `Tofu-Setup.exe`.
 - **Linux**: extract the `.tar.gz` and run `./installer`.
 
+## 🐳 Docker
+
+The image is not published yet. Build it from this repository:
+
+```yaml
+services:
+  tofu:
+    build: https://github.com/Teyik0/Tofu.git
+    container_name: tofu
+    environment:
+      PUID: 1000 # the user and group that own your files
+      PGID: 1000
+      TZ: Europe/Paris
+    ports:
+      - 3031:3031
+      - 6881:6881
+      - 6881:6881/udp
+    restart: unless-stopped
+    volumes:
+      - ./config:/config
+      - ./data:/data # one mount for downloads and media, so files move without a copy
+```
+
+**First connection.** `docker logs tofu` shows a code. Open `http://<address of this machine>:3031/pair` and enter it: this browser becomes an owner. The code works once, for one hour. Five wrong tries that begin with its first three characters end it, other wrong codes do not count; restart the container for a new one. Everyone else needs an invitation from **Settings → Connections**, which also lists every owner and lets one owner remove another. When no owner is left, the log shows a new code.
+
+| Variable          | Effect                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `PUID`, `PGID`    | Account that runs Tofu, 1000 by default. `PUID=0` runs it as root: avoid it                                                               |
+| `UMASK`           | Permissions of new files, `022` by default                                                                                                |
+| `TOFU_PUBLIC_URL` | The address people use when it is a domain name, such as `https://tofu.example.com`                                                       |
+| `TOFU_PAIR=1`     | Prints another owner code at **each** start, for a lost browser. Remove it once you are connected: anyone who reads the log could connect |
+
+**Addresses.** Tofu answers at any IP address, at names without a dot (`nas`) and at names ending in `.local`, `.lan`, `.home.arpa` or `.internal`. It refuses every other name until `TOFU_PUBLIC_URL` names it, because a website could otherwise point its own name at your server. Behind a reverse proxy, set `TOFU_PUBLIC_URL`; the headers of a proxy are ignored without it. Tofu limits wrong codes per visitor. It knows visitors apart only when the proxy reaches it over loopback (`network_mode: host`); behind a proxy in another container, or two proxies in a row, everybody counts as one visitor. The printed code and invitation links keep working when that limit is reached.
+
+**Plain HTTP** is readable by anyone on the same network, sessions included, and browsers refuse the built-in player there: copy a playback link into another player instead. Cookies are shared by every port of an address, so another service on the same machine receives them. Use HTTPS through a reverse proxy when you do not trust the network or those services, and always over the internet.
+
+**An owner controls the container.** Owners choose any folder Tofu can write to, seed files from it, delete them, and make Tofu send requests to other machines on your network. Mount only what Tofu needs, never the Docker socket, and give owner access only to people you trust with those files. Administrators can only choose folders inside the storage locations, and cannot change the webhook address, but they can also make Tofu send requests, by adding a Transmission server. Restoring an old copy of `./config` brings back the owners of that time, even those removed since: check **Settings → Connections** afterwards.
+
+Sonarr and Radarr connect from **Settings → Connections → Connect Sonarr or Radarr**, always with the password created there.
+
 ## 🧩 Plugins
 
 Optional and disabled by default; enable them from **Plugins** in the sidebar.

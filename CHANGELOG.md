@@ -6,6 +6,8 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Added
 
+- Run Tofu in Docker from a web browser, over plain HTTP too. The container prints a one-time code that makes the first browser an owner; Settings → Connections lists the owners and lets one remove another, and a new code is printed when none is left. A container answers only at IP addresses, local names and the address in `TOFU_PUBLIC_URL`. `GET /health` answers `ok` without a session. The image is not published yet.
+- Set seeding limits per tracker, in Settings → Downloads, and per tab, in the tab's settings. Each limit comes from the torrent, then its tracker, then its tab, then the general settings, and the torrent's details say which one applies. A limit can now also remove the torrent from the list instead of pausing it; its files always stay. Before a change that reaches existing torrents, such as a new limit, a moved torrent or a deleted tab, Tofu says how many stop or leave the list. Removed torrents are listed in Settings → Downloads with the limit and the folder of their files. A torrent in error, being checked or moved, or whose files another torrent uses is never removed, nor is a torrent added by Sonarr or Radarr.
 - Move your library from qBittorrent, with Settings → Downloads → Import from qBittorrent (owner only). Tofu reads qBittorrent's saved torrents, shows what will happen to each one, and imports the ones you choose with their categories, tags, limits, renamed files, trackers and upload totals. qBittorrent's own data and your downloaded files are never changed, moved or deleted. Finished torrents seed at once and are checked in the background; the others are checked first and stay paused until one button resumes those that were running. An unfinished torrent in qBittorrent's folder for incomplete downloads moves to its final folder once it is finished, when qBittorrent recorded that folder. An import can be stopped and continued later. qBittorrent must be closed. A torrent that has only a BitTorrent v2 hash, or an unfinished one with padding files, is refused with the reason, and qBittorrent's global settings and RSS rules are not read.
 - Use Tofu as the download client of Sonarr and Radarr, which reach it as a Transmission client. Settings → Connections → Connect Sonarr or Radarr creates a user name and password for each application; without one the endpoint admits nobody. These applications see and change only the torrents added through this endpoint, a download is reported complete only once its files are verified and in their final folder, and the seed limits of the indexer apply before the application removes it.
 - Offer opt-in anonymous usage data: one daily report with the version, system and error counts, previewed in Settings → General. Nothing is sent before the owner accepts.
@@ -43,9 +45,12 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Update the player engine to `libvlc-wasm@0.2.1`, which bounds its HTTP cache, and remove Tofu's patch. Tofu now stops the engine worker itself when a player waiting for missing data does not close within 500 ms.
 - Require Bun 1.5.0 for development, CI and release builds. The desktop app keeps the Bun runtime that Electrobun 2.0.8 embeds.
 - Rework the light theme: neutral surfaces, a white workspace without the green tint and glow, a clearer green and orange, visible row hover, and measured text colors at a contrast of 4.5:1 or more. Library folder icons are gray in both themes instead of sharing the upload color.
+- Keep the database readable only by the account that runs Tofu, and refuse to show Tofu's pages inside another website.
+- Show who added each device, assistant and downloader in Settings → Connections.
 
 ### Fixed
 
+- Download a file that you select after a torrent reached its seeding limit. Tofu still took the torrent for complete, so resuming it paused it again at once.
 - Choosing a file again after you deselected it while Tofu was still creating it no longer fails with "Tofu did not create the file that is already at…".
 - Checking many torrents with shared files at once no longer marks healthy ones as "missing or invalid". A check that the engine drops before it begins is started again instead of being read as a result.
 - Libraries with more torrents than the engine can hold (4,096) no longer show an error on the ones left over. Downloads come first; finished torrents above the limit show "Waiting to seed" and start when another torrent is paused or removed.
@@ -110,6 +115,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Show the state of an in-app update after each step: the update button now follows the download and offers the restart, and a failed download is logged and shown in its tooltip.
 - Never write over a file that Tofu did not create. Selecting a file again, or starting a torrent, now stops with a message that names the file when another one took its place. Verifying the torrent accepts the file when its data matches; repairing the download replaces it.
 - Delete a `.torrent` file after adding it only when it is still the file that was read, and never when a torrent of the library uses it.
+- Administrators can only choose folders inside the storage locations. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
 
 ## [0.2.7] - 2026-10-19
 

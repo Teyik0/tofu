@@ -19,6 +19,10 @@ export const route = defineRoute("/(login)/signed-out/")
     mode: "ssr",
     query: t.Object({ reason: t.Optional(t.String()) }, { additionalProperties: false }),
   })
+  .loader(async () => {
+    const { instance } = await import("../../../api/lib/instance");
+    return { container: instance.container };
+  })
   .head(() => ({
     meta: [
       { title: "Signed out — Tofu" },
@@ -26,7 +30,7 @@ export const route = defineRoute("/(login)/signed-out/")
       { content: "no-referrer", name: "referrer" },
     ],
   }))
-  .page(({ query }) => {
+  .page(({ container, query }) => {
     const [checking, setChecking] = useState(true);
     const [unavailable, setUnavailable] = useState(false);
     const bootstrap = useCallback((element: HTMLDivElement | null) => {
@@ -80,6 +84,9 @@ export const route = defineRoute("/(login)/signed-out/")
               : "This browser has no active session at this address."}{" "}
             Downloads on the server continue. If your session cannot be restored, ask its owner for
             a new invitation.
+            {container
+              ? " Without any owner left, the container prints a new code in its log."
+              : null}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

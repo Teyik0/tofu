@@ -31,13 +31,21 @@ case "$PUID$PGID" in
     exit 1
     ;;
 esac
+if [ "${#PUID}" -gt 9 ] || [ "${#PGID}" -gt 9 ]; then
+  echo "PUID and PGID must have 9 digits or fewer" >&2
+  exit 1
+fi
 
 # Folders mounted below /config belong to someone else, even on the same disk: skip every mount point.
 own_config() (
   set --
   while read -r _ _ _ _ target _; do
     case "$target" in
-      /config/*) set -- "$@" -path "$(printf '%b' "$target")" -prune -o ;;
+      /config/*)
+        # find reads the path as a pattern, so the characters of a pattern are escaped.
+        path=$(printf '%b' "$target" | sed 's/[][*?\\]/\\&/g')
+        set -- "$@" -path "$path" -prune -o
+        ;;
     esac
   done </proc/self/mountinfo
   find /config "$@" \( ! -user "$PUID" -o ! -group "$PGID" \) -exec chown -h "$PUID:$PGID" {} +

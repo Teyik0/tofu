@@ -111,7 +111,7 @@ function DestinationThreadActions({
   open: (modal: ModalKind) => void;
 }) {
   const router = useRouter();
-  const deleteDestination = useDeleteDestination(activeDestination);
+  const { confirmation, deleteDestination } = useDeleteDestination(activeDestination);
   const { busy, error, action } = useAsyncAction("Unable to delete the tab");
   const remove = (event: MouseEvent<HTMLButtonElement>) => {
     if (!event.shiftKey) {
@@ -119,12 +119,10 @@ function DestinationThreadActions({
       return;
     }
     action(async () => {
-      await showDestination(
-        router,
-        serverId,
-        await deleteDestination(destination.id),
-        activeDestination,
-      );
+      const deleted = await deleteDestination(destination.id);
+      if (deleted) {
+        await showDestination(router, serverId, deleted.next, activeDestination);
+      }
     });
   };
   return (
@@ -164,6 +162,7 @@ function DestinationThreadActions({
           </Tooltip>
         ) : null}
       </div>
+      {confirmation}
       {error !== null && (
         <p className="text-destructive text-xs" role="alert">
           {error}

@@ -151,7 +151,12 @@ test("global and per-torrent seeding limits pause without deleting data and pers
   const restored = success(await server.client.torrents({ id: source.id }).get());
   expect(restored.status).toBe("paused");
   expect(restored.seedLimitReached).toBe("inactive");
-  expect(restored.seeding).toEqual({ inactiveMinutes: 0.02, minutes: -1, ratio: -1 });
+  expect(restored.seeding).toEqual({
+    action: null,
+    inactiveMinutes: 0.02,
+    minutes: -1,
+    ratio: -1,
+  });
   expectBytes(
     await server.client.torrents({ id: source.id }).files({ index: "0" }).content.get(),
     source.bytes,

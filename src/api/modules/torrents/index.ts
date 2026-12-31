@@ -5,7 +5,7 @@ import { Effect } from "effect";
 import { Elysia, ElysiaStatus, form, problem } from "elysia";
 
 import { sync } from "../../../sync";
-import { rank } from "../access/helpers/grants";
+import { deviceOf, rank } from "../access/helpers/grants";
 import { hash } from "../access/helpers/tokens";
 import { accessPlugin } from "../access/plugin";
 import type { Caller } from "../access/service";
@@ -29,6 +29,7 @@ import {
   renameTorrentSchema,
   reuseSourceSchema,
   reuseTorrentSchema,
+  seedingPreviewSchema,
   torrentCreationSchema,
   torrentOptionsSchema,
   torrentOrganizationSchema,
@@ -42,7 +43,7 @@ import { seedGeneratedTorrent } from "./services/creation";
 type Member = Exclude<Caller, { kind: "anonymous" }>;
 
 function mediaKey(caller: Caller) {
-  return caller.kind === "device" ? caller.device.id : "owner";
+  return deviceOf(caller)?.id ?? "owner";
 }
 
 /** Host paths, native background mode and deleting source files are changed by the owner only. */
@@ -199,7 +200,7 @@ export const torrentPlugin = new Elysia({
     if (detail instanceof ElysiaStatus) {
       return detail;
     }
-    return hostDetail(detail);
+    return hostDetail(detail, torrents.seedingGoal(detail));
   })
   .post(
     "/torrents",
@@ -350,6 +351,12 @@ export const torrentPlugin = new Elysia({
     { administration: true, body: addPeerSchema },
     ({ torrents, params, body }) => torrents.addPeer(params.id, body.peer),
   )
+  .post(
+    "/seeding/preview",
+    { body: seedingPreviewSchema, management: true },
+    ({ torrents, body }) => torrents.previewSeeding(body),
+  )
+  .get("/seeding/removals", { administration: true }, ({ torrents }) => torrents.recentRemovals())
   .post(
     "/bulk",
     { body: bulkActionSchema, management: true },

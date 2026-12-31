@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
+import { copyText } from "../../../lib/browser";
 import type { ConnectionsState } from "./index";
 
 export const header =
@@ -73,6 +74,9 @@ export function TextField({
  * Loopback is never offered. Each address is a separate browser origin that pairs separately.
  */
 export function serverAddresses(state: ConnectionsState) {
+  if (state.container) {
+    return state.addresses.map((url) => ({ label: "This server", url }));
+  }
   const { lan, proxy, tailscale } = state.config;
   return [
     ...(lan.enabled ? state.addresses.map((url) => ({ label: "Local network HTTPS", url })) : []),
@@ -109,7 +113,9 @@ export function ServerAddresses({ state }: { state: ConnectionsState }) {
                     ? "Clipboard unavailable. Select and copy the address above."
                     : address.label === "Local network HTTPS"
                       ? "Works on devices on this network that trust this server's certificate authority."
-                      : "Reachability depends on the connecting device. Not verified on other devices yet."}
+                      : address.label === "This server"
+                        ? "Devices that can reach this address can connect with an invitation."
+                        : "Reachability depends on the connecting device. Not verified on other devices yet."}
               </p>
             </div>
             <ActionTooltip>
@@ -117,7 +123,7 @@ export function ServerAddresses({ state }: { state: ConnectionsState }) {
                 aria-label={`Copy ${address.label} address`}
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(address.url);
+                    await copyText(address.url);
                     setCopied(address.url);
                   } catch {
                     setCopied(null);

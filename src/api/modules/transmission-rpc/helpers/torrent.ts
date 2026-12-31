@@ -1,5 +1,5 @@
+import type { SeedingGoal } from "../../torrents/helpers/policy";
 import { localName } from "../../torrents/helpers/projection";
-import type { Settings } from "../../torrents/helpers/settings-model";
 import type { TorrentDetail } from "../../torrents/helpers/types";
 
 export const STATUS = {
@@ -94,10 +94,10 @@ function state(torrent: RpcTorrentSource) {
   return { complete: status !== STATUS.checkWait, error: "", status };
 }
 
-function seedLimits(torrent: RpcTorrentSource, defaults: Settings["seeding"], stopped: boolean) {
+function seedLimits(torrent: RpcTorrentSource, goal: SeedingGoal, stopped: boolean) {
   const { seeding, seedLimitReached } = torrent;
-  const ratio = seeding.ratio ?? defaults.ratio;
-  const minutes = seeding.minutes ?? defaults.minutes;
+  const ratio = goal.ratio.value;
+  const minutes = goal.minutes.value;
   const ownLimits = seeding.ratio !== null || seeding.minutes !== null;
   const inactive = seedLimitReached === "inactive" && !ownLimits;
   const reached =
@@ -121,7 +121,7 @@ function seedLimits(torrent: RpcTorrentSource, defaults: Settings["seeding"], st
   };
 }
 
-export function rpcTorrent(torrent: RpcTorrentSource, defaults: Settings["seeding"]) {
+export function rpcTorrent(torrent: RpcTorrentSource, goal: SeedingGoal) {
   const { complete, error, status } = state(torrent);
   const downloaded = torrent.downloaded ?? 0;
   const left = torrent.files.reduce(
@@ -144,6 +144,6 @@ export function rpcTorrent(torrent: RpcTorrentSource, defaults: Settings["seedin
     status,
     totalSize: torrent.length,
     uploadedEver: torrent.payloadUploaded,
-    ...seedLimits(torrent, defaults, complete && status === STATUS.stopped),
+    ...seedLimits(torrent, goal, complete && status === STATUS.stopped),
   };
 }

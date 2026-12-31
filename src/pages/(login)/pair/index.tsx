@@ -3,13 +3,13 @@ import { defineRoute } from "@teyik0/furin";
 import { useCallback, useRef, useState } from "react";
 import * as v from "valibot";
 
-import type { DeviceRole } from "../../../api/modules/access/model";
 import { pairSchema } from "../../../api/modules/access/model";
 import { Alert, AlertDescription, AlertTitle } from "../../../components/ui/alert";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
+import { randomId } from "../../../lib/browser";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
@@ -17,7 +17,13 @@ export const route = defineRoute("/(login)/pair/")
   .config({ mode: "ssr" })
   .loader(async () => {
     const { instance } = await import("../../../api/lib/instance");
-    return { scheme: instance.profile === "release" ? "tofu" : "tofu-dev" };
+    return {
+      codeSource: instance.container
+        ? "Enter the code printed in this container's log, or an invitation code you received."
+        : "Enter the invitation code you received.",
+      container: instance.container,
+      scheme: instance.profile === "release" ? "tofu" : "tofu-dev",
+    };
   })
   .head(() => ({
     meta: [
@@ -26,7 +32,7 @@ export const route = defineRoute("/(login)/pair/")
       { content: "no-referrer", name: "referrer" },
     ],
   }))
-  .page(({ scheme }) => {
+  .page(({ codeSource, container, scheme }) => {
     const form = useForm({
       initialInput: { code: "", label: "", secret: undefined },
       schema: v.pipe(
@@ -83,7 +89,7 @@ export const route = defineRoute("/(login)/pair/")
               stored.until > Date.now();
             const value = fragment.get("i") || (restored ? String(stored?.secret) : undefined);
             invitation.current = {
-              nonce: crypto.randomUUID().replaceAll("-", ""),
+              nonce: randomId().replaceAll("-", ""),
               secret: value,
               until:
                 restored && stored?.secret === value
@@ -176,7 +182,7 @@ export const route = defineRoute("/(login)/pair/")
     if (preview) {
       intro = `You've been invited to connect to ${preview.server.name}.`;
     } else if (ready && !secret) {
-      intro = "Enter the invitation code you received.";
+      intro = codeSource;
     }
     return (
       <div className="flex flex-col gap-6" ref={bootstrap}>
@@ -308,17 +314,30 @@ export const route = defineRoute("/(login)/pair/")
             ) : null}
           </FieldGroup>
         </Form>
-        <p className="text-muted-foreground text-xs">
-          This invitation works once. Choose where you want to use it. Your playback does not update
-          the owner's AniList account.
-        </p>
+        <Conditions container={container} />
       </div>
     );
   });
 
+function Conditions({ container }: { container: boolean }) {
+  return (
+    <p className="text-muted-foreground text-xs">
+      {container ? (
+        <>
+          The code that makes this browser an owner is in the output of <code>docker logs</code>. It
+          works once, for one hour; restart the container for a new one. An invitation also works
+          once, and its playback does not update the owner&apos;s AniList account.
+        </>
+      ) : (
+        "This invitation works once. Choose where you want to use it. Your playback does not update the owner's AniList account."
+      )}
+    </p>
+  );
+}
+
 type Preview = Extract<
   NonNullable<Awaited<ReturnType<typeof api.auth.pair.post>>["data"]>,
-  { role: DeviceRole }
+  { role: unknown }
 >;
 
 const browsers: [string, string][] = [
@@ -346,6 +365,11 @@ const roles = {
     allowed: ["Browse the library and play videos", "Add, pause and resume downloads"],
     denied: "No server settings or device management",
     label: "Management access",
+  },
+  owner: {
+    allowed: ["Everything on this server, including its folders and files"],
+    denied: "Give owner access only to people you trust with them",
+    label: "Owner access",
   },
   playback: {
     allowed: ["Browse the library and play videos", "Save progress in your own profile"],

@@ -4,6 +4,7 @@ import type {
   AutomationRule,
   AutomationState,
 } from "../api/modules/automation/model";
+import { randomId } from "./browser";
 import type { api } from "./client";
 
 function ruleStatus(draft: AutomationDraft, state: AutomationState): AutomationRule["status"] {
@@ -20,7 +21,7 @@ function ruleStatus(draft: AutomationDraft, state: AutomationState): AutomationR
 export function createAutomationMutations(client: typeof api) {
   return {
     createRule: (draft: AutomationDraft) => {
-      const id = `pending:${crypto.randomUUID()}`;
+      const id = `pending:${randomId()}`;
       const createdAt = Date.now();
       return client.automations.post(draft, {
         optimistic(cache) {

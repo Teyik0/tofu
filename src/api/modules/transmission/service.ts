@@ -166,6 +166,21 @@ function addParameters(input: TransmissionAddInput) {
   return parameters;
 }
 
+function refusedCredentials(
+  current: Row | undefined,
+  next: Row,
+  password: TransmissionServerInput["password"],
+) {
+  const moved = current?.origin !== next.origin || current.rpcPath !== next.rpcPath;
+  if (current?.password && password === undefined && moved) {
+    return problem(400, { detail: "Enter the password again when you change the address" });
+  }
+  if (next.username === null && next.password !== null) {
+    return problem(400, { detail: "Transmission credentials need a username" });
+  }
+  return null;
+}
+
 const make = Effect.gen(function* () {
   const db = yield* Database;
   const plugins = yield* Plugins;
@@ -225,8 +240,9 @@ const make = Effect.gen(function* () {
       username:
         input.username === undefined ? (existing?.username ?? null) : input.username || null,
     };
-    if (row.username === null && row.password !== null) {
-      return problem(400, { detail: "Transmission credentials need a username" });
+    const refused = refusedCredentials(existing, row, input.password);
+    if (refused) {
+      return refused;
     }
     yield* Effect.sync(() => {
       if (existing) {
