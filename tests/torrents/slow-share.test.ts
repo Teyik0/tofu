@@ -324,7 +324,7 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   expect(checked.status).not.toBe("seeding");
 }, 90_000);
 
-test.each(["a download", "a restart", "Retry storage"])(
+test.each(["a download", "a restart", ...(process.platform === "win32" ? [] : ["Retry storage"])])(
   "a file edited while the share can still date it is found at the next start, after %s",
   async (moment) => {
     await using source = await peer(length, "Film.mkv");

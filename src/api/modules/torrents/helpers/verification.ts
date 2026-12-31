@@ -25,7 +25,7 @@ import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
 const uncheckedFolderMessage =
-  "Tofu continues once this folder was checked to the end. If the check stopped, verify the files or locate them in another folder.";
+  "Tofu continues once this folder has been checked to the end. If the check stopped, verify the files or locate them in another folder.";
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
