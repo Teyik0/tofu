@@ -78,6 +78,7 @@ export interface Entry {
   queued?: boolean;
   readOnly?: boolean;
   recording?: Promise<void>;
+  recordingAt?: number;
   removalRetryAt?: number;
   requested?: boolean;
   reselected?: Map<string, number>;

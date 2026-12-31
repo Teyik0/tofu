@@ -14,6 +14,10 @@ import type { TorrentPersistence } from "./persistence";
 import { claimFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
 
+export const recordingTimeout = 60_000;
+export const recordingMessage =
+  "The downloaded files are still being written to their drive. Try again later.";
+
 /** Per-torrent operation queue and the native transfer primitives every operation shares. */
 export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersistence) {
   const { options: engineOptions, state } = ctx;
@@ -143,6 +147,17 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       }
     }
     return result;
+  }
+
+  async function recordingProblem(entries: Entry[]) {
+    const recorded = await Promise.race([
+      Promise.all(entries.map(({ recording }) => recording)),
+      state.closing.promise,
+      Bun.sleep(recordingTimeout),
+    ]);
+    if (!recorded) {
+      return problem(409, { detail: recordingMessage });
+    }
   }
 
   function heldProblem() {
@@ -322,6 +337,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     interruptVerifications,
     markStorageIssue,
     recordOpened,
+    recordingProblem,
     selectFiles,
     serial,
     settleJournal,

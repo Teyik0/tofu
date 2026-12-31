@@ -65,7 +65,8 @@ export function torrentVerification(
   const { reconcileQueue } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed, subscribeChanges } = parts.telemetry;
-  const { cancelRanges, heldProblem, serial, settleJournal, stop } = parts.transfers;
+  const { cancelRanges, heldProblem, recordingProblem, serial, settleJournal, stop } =
+    parts.transfers;
 
   function assertVerification(entry: Entry) {
     if (entry.verifying || entryStatus(entry) === "checking") {
@@ -155,7 +156,7 @@ export function torrentVerification(
   }
 
   async function checkedOperation<Result>(entry: Entry, action: () => Promise<Result>) {
-    const denied = assertVerification(entry);
+    const denied = (await recordingProblem([entry])) ?? assertVerification(entry);
     if (denied instanceof ElysiaStatus) {
       return denied;
     }
@@ -298,7 +299,9 @@ export function torrentVerification(
     while (!state.closed) {
       const entry = awaitingVerification
         .values()
-        .find((item) => !checksBlocked(item) && entryStatus(item) !== "checking");
+        .find(
+          (item) => !(checksBlocked(item) || item.recording) && entryStatus(item) !== "checking",
+        );
       if (!entry) {
         break;
       }

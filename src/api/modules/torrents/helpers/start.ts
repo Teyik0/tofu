@@ -180,7 +180,7 @@ export function torrentStart(
   const { options: engineOptions, state } = ctx;
   const { checkpoint, save } = parts.persistence;
   const { adoptPartsFile, storageReservations } = parts.paths;
-  const { queueTelemetry } = parts.telemetry;
+  const { changed, queueTelemetry } = parts.telemetry;
   const { applyRuntimeOptions, blockStorage, markStorageIssue, recordOpened, selectFiles, serial } =
     parts.transfers;
 
@@ -493,6 +493,10 @@ export function torrentStart(
         if (entry.recording === current) {
           entry.finished = undefined;
           entry.recording = undefined;
+          entry.recordingAt = undefined;
+          if (entry.awaitingVerification) {
+            changed("state");
+          }
         }
       });
       await Promise.allSettled([finished.files, recording, entry.flushing]);
@@ -502,7 +506,7 @@ export function torrentStart(
           Effect.tryPromise({
             catch: (error) => error,
             try: async () => {
-              const known = missingOnly ? recordedFiles(entry) : new Map();
+              const known = new Set(missingOnly ? recordedFiles(entry).keys() : []);
               const found = await finished.files;
               const identities = await settledFiles(entry, torrent, {
                 finished: found.filter(({ file }) => !known.has(file.path)),
@@ -530,6 +534,7 @@ export function torrentStart(
     };
     const current = record();
     entry.recording = current;
+    entry.recordingAt ??= finished.at;
   }
 
   function completeTorrent(
