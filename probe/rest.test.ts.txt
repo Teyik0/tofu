@@ -1,0 +1,81 @@
+import { test } from "bun:test";
+import { existsSync, lstatSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { application } from "../helpers/app";
+import { success } from "../helpers/assert";
+import { openDatabase } from "../helpers/database";
+import { peer } from "../helpers/peer";
+
+const mb = 1024 * 1024;
+const fs = process.env.PROBE_FS ?? "";
+const size = Number(process.env.PROBE_SIZE ?? "64") * mb;
+const at = `/mnt/probe/${fs}`;
+const names = ["1.mkv", "2.mkv", "3.mkv"];
+const code = process.env.PROBE_CODE;
+const cases = Array.from({ length: Number(process.env.PROBE_ROUNDS ?? "8") }, () => ({ how: "rest" }));
+
+for (const [index, { how }] of cases.entries()) test(`${index} ${how}`, async () => {
+  const label = `${fs} | ${code} | ${index}`;
+  const folder = join(at, `close-${index}`);
+  await using clean = new AsyncDisposableStack();
+  clean.defer(() => rmSync(folder, { force: true, recursive: true }));
+  const part = randomBytes(size);
+  await using source = await peer(undefined, "Season", { files: Object.fromEntries(names.map((name) => [name, part])) });
+  await using app = await application();
+  const server = await app.start();
+  const trace = `/tmp/trace-${index}`;
+  if (code === "trace") {
+    const pid = Bun.spawnSync(["pgrep", "-n", "-f", "src/server.ts"]).stdout.toString().trim();
+    Bun.spawn(["sudo", "strace", "-f", "-y", "-ttt", "-T", "-e", "trace=openat,close,fsync,fdatasync,ftruncate,utimensat,sync_file_range", "-o", trace, "-p", pid]);
+    await Bun.sleep(1500);
+  }
+  const { id } = source;
+  const say = (text: string) => console.log(`PROBE ${label} | ${Date.now()} | ${text}`);
+  const get = async () => success(await server.client.torrents({ id }).get());
+  const shared = () => names.map((name) => { const path = join(folder, "Season", name); return existsSync(path) ? lstatSync(path).mtimeMs : 0; });
+  const stored = () => {
+    using db = openDatabase(app.directory);
+    const row = db.query("SELECT json_extract(value, '$.storageFiles') AS files FROM torrents WHERE id = ?").get(id) as { files: string } | null;
+    return JSON.parse(row?.files ?? "[]") as { complete: boolean; mtimeMs: number; path: string; verified?: boolean }[];
+  };
+  const dates = (why: string) => {
+    const now = shared();
+    const files = stored();
+    say(`${why}: ${names.map((name, position) => { const file = files.find(({ path }) => path.endsWith(name)); return `${name} recorded ${file?.mtimeMs ?? "none"} ${file?.complete ? "complete" : "open"} ${file?.verified ? "verified" : ""} share ${now[position]}${file && file.mtimeMs !== now[position] ? " DIFFERENT" : ""}`; }).join(" ; ")}`);
+  };
+  const _changes = async (ms: number) => {
+    const from = Date.now();
+    let last = "";
+    while (Date.now() - from < ms) {
+      const now = shared().join(" ");
+      if (now !== last) { say(`share dates +${Date.now() - from} ms: ${now}`); last = now; }
+      await Bun.sleep(25);
+    }
+  };
+  success(await server.client.destinations({ id: "default" }).put({ downloadPath: folder, name: "Probe" }));
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  const limit = Date.now() + 240_000;
+  while (Date.now() < limit && (await get()).files.filter(({ progress }) => progress === 1).length < 3) await Bun.sleep(25);
+  say("finished");
+  const ended = Date.now();
+  let last = "";
+  let stopped = false;
+  while (Date.now() - ended < 35_000) {
+    const now = JSON.stringify(stored().map(({ complete, mtimeMs, verified }) => [mtimeMs, complete, verified]));
+    if (now !== last) { last = now; say(`record changed +${Date.now() - ended} ms: ${now}`); }
+    const { storageIssue } = await get();
+    if (storageIssue && !stopped) { stopped = true; say(`STOP +${Date.now() - ended} ms`); dates("at the stop"); }
+    await Bun.sleep(250);
+  }
+  dates("at the end");
+  const t = await get();
+  say(`VERDICT ${t.storageIssue || t.error ? "STOPPED" : "CONTINUES"} ${t.status} ${JSON.stringify(t.storageIssue)}`);
+  if (code === "trace") {
+    Bun.spawnSync(["sudo", "pkill", "-INT", "strace"]);
+    await Bun.sleep(500);
+    const lines = Bun.spawnSync(["sudo", "cat", trace]).stdout.toString().split("\n").filter((line) => /\.mkv/.test(line));
+    for (const line of lines.slice(-60)) say(`TRACE ${line}`);
+  }
+  await server.stop();
+}, 420_000);

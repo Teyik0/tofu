@@ -1,0 +1,77 @@
+name: Dates after a close
+on:
+  push:
+    branches: ["verify/share-close"]
+permissions:
+  contents: read
+jobs:
+  share:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: smb-slow, port: 1449, rate: "31457280", size: "200", code: final-a, rounds: "10" }
+          - { name: smb-slow, port: 1449, rate: "31457280", size: "200", code: final-b, rounds: "10" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Linux packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2 samba cifs-utils qemu-system-x86 qemu-utils cloud-image-utils strace
+          sudo apt-get install -y linux-modules-extra-$(uname -r) || true
+          sudo modprobe cifs
+          cp probe/*.sh probe/drives.ps1 .; cp probe/rest.test.ts.txt tests/torrents/rest.test.ts; cp probe/app.ts.txt tests/helpers/app.ts
+          sed -i 's/piece_length_bytes: 16_384/piece_length_bytes: 1_048_576/' tests/helpers/peer.ts
+          grep -c 1_048_576 tests/helpers/peer.ts
+      - run: bun install --frozen-lockfile && bun run setup
+      - if: matrix.code == 'new' || matrix.code == 'wait' || matrix.code == 'trace'
+        run: git checkout 433346ea -- src && git status --short src
+      - if: matrix.code == 'skip'
+        run: |
+          git checkout 433346ea -- src
+          python3 - <<'PY'
+          p = "src/api/modules/torrents/helpers/storage-inspection.ts"
+          s = open(p).read()
+          a = "() => inspectStorage(entry, savePath === entry.detail.savePath ? dated : undefined),"
+          assert s.count(a) == 1
+          open(p, "w").write(s.replace(a, "async () => entry.recording ? undefined : await inspectStorage(entry, savePath === entry.detail.savePath ? dated : undefined),"))
+          PY
+          git diff --stat HEAD -- src
+      - if: matrix.code == '064'
+        run: git checkout e30228bf -- src && git status --short src
+      - if: matrix.code == 'before'
+        run: git checkout c0e1d189~1 -- src && git status --short src
+      - if: matrix.code == 'wait' || matrix.code == 'both'
+        run: |
+          f=src/api/modules/torrents/helpers/start.ts
+          sed -i 's/? await reopenedDate(path) : null;/? (await Bun.sleep(1500), await reopenedDate(path)) : null;/' $f
+          grep -c "Bun.sleep(1500)" $f
+      - run: bun run check || true
+      - name: Server
+        shell: bash
+        run: |
+          sudo chmod 666 /dev/kvm
+          bash nas.sh ${{ matrix.name }} ${{ matrix.port }} 0 ${{ matrix.rate }}
+      - name: Tofu
+        shell: bash
+        env:
+          PROBE_FS: ${{ matrix.name }}
+          PROBE_SIZE: ${{ matrix.size }}
+          PROBE_CODE: ${{ matrix.code }}
+          PROBE_ROUNDS: ${{ matrix.rounds }}
+        run: |
+          bash drives.sh ${{ matrix.name }} mount
+          bun test --max-concurrency 1 --timeout 420000 tests/torrents/rest.test.ts 2>&1 || true
