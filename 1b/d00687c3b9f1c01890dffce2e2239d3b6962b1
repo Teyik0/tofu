@@ -1,0 +1,55 @@
+tests/lifecycle/quit.test.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 1-60
+src/api/modules/desktop/helpers/associations.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 55-59,62-64
+src/pages/thread/$serverId/$threadId/-remote-thread.tsx
+  s_54826580f867cf::t_006c2ed4f86bf6 18
+tests/helpers/servers/desktop-server.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 1-12
+tests/library/qbittorrent-import-start.test.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 2,21,229-278
+  s_54826580f867cf::t_32e5c9bf546e45 279-280
+src/pages/settings/route.tsx
+  s_54826580f867cf::t_006c2ed4f86bf6 67
+furin.config.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 46-48
+src/desktop.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 60-87,153-156,158-181
+src/pages/settings/index.tsx
+  s_54826580f867cf::t_006c2ed4f86bf6 102,140,169-184
+src/components/app.tsx
+  s_54826580f867cf::t_006c2ed4f86bf6 53
+src/hooks/use-settings-action.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 14,22,65-67
+  s_54826580f867cf::t_96655d0a6167d4 68
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 681
+  s_54826580f867cf::t_a85567e60127ee 682-685
+src/pages/-error.tsx
+  s_54826580f867cf::t_006c2ed4f86bf6 8
+CHANGELOG.md
+  s_54826580f867cf::t_006c2ed4f86bf6 50,59-60,107
+src/pages/anilist/route.tsx
+  s_54826580f867cf::t_006c2ed4f86bf6 133
+src/api/modules/desktop/index.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 12,17,75-77,136-146
+  s_54826580f867cf::t_dd339e257c75f1 147-148
+tests/torrents/unselected-file.test.ts
+  s_54826580f867cf::t_006c2ed4f86bf6 1-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1bd00687c3b9f1c01890dffce2e2239d3b6962b1",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
