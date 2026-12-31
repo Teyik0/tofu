@@ -60,6 +60,9 @@ const missingDataMessage =
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
+const uncheckedMessage = (name: string) =>
+  `Tofu cannot check this torrent yet: ${name} is not selected and is absent, and other files have a second hard link. Put that file back, or select it and try again: Tofu then downloads it and gives this torrent its own copy of the files.`;
+
 const repairableIssues = new Set(["missing-files", "modified-files"]);
 
 /** Hash verification, repair through a private copy of shared data, and relocation. */
@@ -717,37 +720,59 @@ export function torrentVerification(
     return result.success;
   }
 
-  async function lostFiles({ detail, metadata, storageRoot: expected }: Entry) {
-    const lost = await Effect.runPromise(
+  async function incompleteFiles({ detail, metadata, storageRoot: expected }: Entry) {
+    const observed = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise(async () => {
           await storageRoot(detail.savePath, expected);
           const parsed = await parseMetainfo(Buffer.from(metadata ?? "", "base64"));
-          return detail.files.filter(({ index, length, path, priority }) => {
-            const stored = lstatSync(join(detail.savePath, path), { throwIfNoEntry: false });
-            return (
-              priority !== "skip" && !hasPadding(parsed, index) && (stored?.size ?? -1) < length
-            );
-          });
+          const files = detail.files
+            .filter(({ index }) => !hasPadding(parsed, index))
+            .map((file) => ({
+              file,
+              size: lstatSync(join(detail.savePath, file.path), { throwIfNoEntry: false })?.size,
+            }));
+          return {
+            absent: files.find(({ file, size }) => file.priority === "skip" && size === undefined),
+            lost: files
+              .filter(({ file, size }) => file.priority !== "skip" && (size ?? -1) < file.length)
+              .map(({ file }) => file),
+          };
         }),
       ),
     );
-    return Result.isSuccess(lost) ? lost.success : [];
+    return Result.isSuccess(observed) ? observed.success : { absent: undefined, lost: [] };
+  }
+
+  async function sharedDamage(entry: Entry) {
+    const { storageIssue } = entry.detail;
+    const { absent, lost } = await incompleteFiles(entry);
+    if (lost.length > 0) {
+      return lost;
+    }
+    if (absent) {
+      const message = uncheckedMessage(absent.file.name);
+      if (storageIssue) {
+        await blockStorage(entry, { ...storageIssue, message });
+      }
+      return problem(409, { detail: message });
+    }
+    const verified = await verifyData(entry);
+    return verified instanceof ElysiaStatus ? verified : unfinishedSelection(entry);
   }
 
   async function repairShared(entry: Entry) {
     const { storageIssue } = entry.detail;
     entry.readOnly = true;
     await stop(entry);
-    const lost = await lostFiles(entry);
-    if (lost.length === 0) {
-      const verified = await verifyData(entry);
-      if (verified instanceof ElysiaStatus || verifiedSelection(entry)) {
-        return verified;
-      }
+    const damaged = await sharedDamage(entry);
+    if (damaged instanceof ElysiaStatus) {
+      return damaged;
+    }
+    if (damaged.length === 0) {
+      return;
     }
     if (storageIssue && !repairableIssues.has(storageIssue.kind)) {
-      const damaged = lost.length > 0 ? lost : unfinishedSelection(entry);
       const issue = damagedIssue(entry, damaged);
       await blockStorage(entry, issue);
       return problem(409, { detail: issue.message });

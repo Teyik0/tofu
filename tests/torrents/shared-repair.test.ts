@@ -135,11 +135,54 @@ test("Retry storage never copies a hard-linked pack whose unselected file is abs
   );
 
   await shared.torrent().repair.post();
+  await shared.torrent().repair.post();
   expect(await shared.savePath()).toBe(app.downloadPath);
   expect(await shared.privateFolders()).toEqual([]);
   expect(await shared.facts()).toEqual(before);
   expect((await lstat(join(shared.folder, "Episode 1.mkv"))).nlink).toBe(2);
 }, 60_000);
+
+test("Repair names the absent unselected file that prevents it, and works once that file is selected", async () => {
+  await using seed = await application();
+  await using app = await application();
+  const shared = await linkedPack(seed, app, "Notes.nfo");
+  await damageFile(join(shared.folder, "Episode 2.mkv"), 500_000);
+  await waitFor(
+    shared.detail,
+    ({ storageIssue }) => storageIssue?.kind === "modified-files",
+    30_000,
+  );
+  const before = await shared.facts();
+
+  const refused = await shared.torrent().repair.post();
+  expect(refused).toMatchObject({
+    error: { value: { detail: expect.stringContaining("Notes.nfo is not selected") } },
+    status: 409,
+  });
+  const blocked = await shared.detail();
+  expect(blocked.storageIssue?.kind).toBe("modified-files");
+  expect(blocked.error).toContain("Notes.nfo is not selected");
+  expect(await shared.privateFolders()).toEqual([]);
+
+  const { index } = blocked.files.find(({ name }) => name === "Notes.nfo") ?? {};
+  success(
+    await shared
+      .torrent()
+      .files({ index: `${index}` })
+      .put({ priority: "normal" }),
+  );
+  success(await shared.torrent().repair.post());
+  await shared.connect();
+  await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
+  const savePath = await shared.savePath();
+  const intact = await Promise.all(
+    Object.entries(pack).map(async ([name, bytes]) =>
+      bytes.equals(await readFile(join(savePath, "Season", name))),
+    ),
+  );
+  expect(intact).toEqual([true, true, true]);
+  expect(await shared.facts()).toEqual(before);
+}, 90_000);
 
 test("Retry storage reports damaged shared data and only Repair separates it", async () => {
   await using seed = await application();
