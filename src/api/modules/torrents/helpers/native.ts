@@ -1341,7 +1341,7 @@ export class NativeTorrent extends EventEmitter {
   }
 
   setPriorities(priorities: FilePriority[], firstLast: boolean) {
-    this.reopened ||= this.files.some(
+    const reopened = this.files.some(
       ({ downloaded, index, length, priority }) =>
         priority === 0 && priorities[index] !== "skip" && downloaded < length,
     );
@@ -1353,6 +1353,7 @@ export class NativeTorrent extends EventEmitter {
     if (this.handle === null || this.destroyed || this.seeding || !this.admitted) {
       return;
     }
+    this.reopened ||= reopened;
     this.client.command("file priorities", this.selectFiles(this.handle));
   }
 

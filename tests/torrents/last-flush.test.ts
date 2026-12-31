@@ -6,6 +6,7 @@ import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { reuseTorrent } from "../helpers/reuse-torrent";
 import { verifiedRecords } from "../helpers/storage";
 
 type Application = Awaited<ReturnType<typeof application>>;
@@ -75,7 +76,7 @@ test.each([
     });
     await waitFor(
       () => verifiedRecords(app.directory, id),
-      (files) => files.length === 3 && files.every(Boolean),
+      (files) => files.length === 3,
       60_000,
     );
     expect(await detailOf(server.client, id)).toMatchObject({
@@ -87,6 +88,11 @@ test.each([
     server = await app.start();
     await seeds(server.client, id);
     expect(await detailOf(server.client, id)).toMatchObject({ error: null, storageIssue: null });
+    await waitFor(
+      () => verifiedRecords(app.directory, id),
+      (files) => files.length === 3 && files.every(Boolean),
+      60_000,
+    );
   },
   120_000,
 );
@@ -178,3 +184,36 @@ test("a torrent removed by its seeding limit during the last flush finds its fil
   await seeds(client, source.id);
   expect(await detailOf(client, source.id)).toMatchObject({ error: null, storageIssue: null });
 }, 60_000);
+
+test("a flush that never ends does not hold the sharing of another torrent's files", async () => {
+  await using stuck = await peer(length, "Stuck.mkv");
+  await using film = await peer(length, "Film.mkv");
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  for (const { id, magnet } of [film, stuck]) {
+    // biome-ignore lint/performance/noAwaitInLoops: The stuck flush begins once the film is there.
+    success(await client.torrents.post({ paused: false, source: magnet }));
+    await seeds(client, id);
+  }
+  await waitFor(
+    () => verifiedRecords(app.directory, film.id),
+    (files) => files.length === 1,
+    30_000,
+  );
+  await flushesStart(app, (paths) => paths.some((path) => path.endsWith("Stuck.mkv")));
+  const target = await reuseTorrent(app.directory, [{ bytes: film.bytes, path: "Same film.mkv" }]);
+  const input = {
+    destinationId: "default",
+    files: [{ index: 0, sourcePath: film.filename }],
+    operationId: crypto.randomUUID(),
+    paused: false,
+    sourceId: film.id,
+    torrent: target.torrent,
+  };
+  await answersIn(20_000, async () => {
+    expect(success(await client.torrents.reuse.post(input)).id).toBe(target.id);
+  });
+  await answersIn(2000, async () => {
+    expect(success(await client.torrents.reuse.post(input)).id).toBe(target.id);
+  });
+}, 120_000);
