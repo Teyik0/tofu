@@ -150,11 +150,21 @@ async function dispatch(event: unknown) {
 }
 
 ApplicationMenu.on("application-menu-clicked", dispatch);
+const windows = process.platform === "win32";
+const icon = windows
+  ? { packaged: "tray-icon.ico", source: "favicon.ico" }
+  : { packaged: "tray-icon.png", source: "icon.png" };
 const image = development
-  ? join(development.root, "public", mac ? "tray-template.png" : "icon.png")
-  : join(dirname(Bun.main), mac ? "tray-template.png" : "tray-icon.png");
-const tray = new Tray({ height: 18, image, template: mac, width: 18 });
-if (process.platform === "win32") {
+  ? join(development.root, "public", mac ? "tray-template.png" : icon.source)
+  : join(dirname(Bun.main), mac ? "tray-template.png" : icon.packaged);
+const tray = new Tray({
+  height: 18,
+  image,
+  template: mac,
+  title: windows ? identity.name : "",
+  width: 18,
+});
+if (windows) {
   tray.on("tray-clicked", () => {
     const desktop = getDesktopHost();
     if (desktop?.snapshot().phase !== "ready") {

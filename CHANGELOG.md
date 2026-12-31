@@ -51,7 +51,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
-- Open Tofu with a click on its icon in the Windows system tray. The icon showed a menu whose commands did nothing.
+- Open Tofu with a click on its icon in the Windows system tray. The icon was a gray square without a name, and the commands of its menu did nothing.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Repair a finished pack after one of its files was deleted. When Tofu had been restarted in between, **Repair** answered that the file was missing and did nothing. It now downloads that file again and leaves the others in place.
 - Say that there is not enough memory when a torrent cannot start for this reason, instead of `OutOfMemory`.
