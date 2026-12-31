@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_f37e331b4d60b9::t_7a01e535837c03 39
+furin.config.ts
+  s_f37e331b4d60b9::t_c403c092dd2038 46-48
+src/desktop.ts
+  s_f37e331b4d60b9::t_927f2adbf68d88 153-156,158-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2c1377a0eba3967a1bacfd4cadcd917b0bed4763",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
