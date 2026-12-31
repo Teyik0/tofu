@@ -163,6 +163,25 @@ test("data that was never recorded as verified is read again before it is seeded
   expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
 });
 
+test("the files of a checked torrent keep their verified mark", async () => {
+  await using source = await peer(4 * pieceLength);
+  await using app = await application();
+  await downloaded(app, source);
+  const server = await app.start();
+  await reaches(server, source.id, "seeding");
+  const torrent = server.client.torrents({ id: source.id });
+  for (let round = 0; round < 5; round += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each check starts after the marks of the one before.
+    success(await torrent.verify.post());
+    const marks = await waitFor(
+      () => verifiedRecords(app.directory, source.id),
+      (records) => records.length > 0 && records.every(Boolean),
+      8000,
+    );
+    expect(marks).toEqual([true]);
+  }
+}, 60_000);
+
 test("a completed file changed while Tofu was closed is reported and not seeded", async () => {
   await using source = await peer(4 * pieceLength);
   await using app = await application();
