@@ -73,7 +73,8 @@ async function expectKeptPieces(client: Client, torrent: Season, received: numbe
   await torrent.connect(client);
   const ticked = await waitFor(
     async () => await detailOf(client, torrent),
-    ({ error, files }) => error !== null || files[1]?.progress === 1,
+    ({ error, files, received: total }) =>
+      error !== null || (files[1]?.progress === 1 && total >= 2 * size),
   );
   expect(ticked.error).toBeNull();
   expect(received).toBeGreaterThan(size);
