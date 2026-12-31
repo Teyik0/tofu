@@ -304,7 +304,14 @@ export function torrentStart(
     if (entry.readOnly && damagedData.has(engineCode(error))) {
       const selected = detail.files.filter((file) => file.priority !== "skip");
       const unfinished = selected.filter((file) => file.progress !== 1);
-      markStorageIssue(entry, damagedIssue(detail, unfinished.length ? unfinished : selected));
+      const issue = damagedIssue(detail, unfinished.length ? unfinished : selected);
+      if (unfinished.length) {
+        detail.storageIssue = issue;
+        detail.error = issue.message;
+        save(entry);
+      } else {
+        markStorageIssue(entry, issue);
+      }
       return;
     }
     const issue = storageFailure(
