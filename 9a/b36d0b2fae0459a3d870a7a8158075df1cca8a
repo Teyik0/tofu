@@ -1,0 +1,23 @@
+.github/workflows/date.yml
+  s_a0bba9a6ed8763::t_05977d104e7553 1,4,8,11-13,19-23
+tests/torrents/shared-repair.test.ts
+  s_a0bba9a6ed8763::t_5f9eac641158e7 112,119,194,208
+verify/date.ts
+  s_a0bba9a6ed8763::t_0cac1e8b3466a6 1-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9ab36d0b2fae0459a3d870a7a8158075df1cca8a",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
