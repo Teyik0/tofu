@@ -6,8 +6,17 @@ import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
 
-test("Quit in Settings answers, then closes the app, and never for another device", async () => {
-  await using app = await application({ entry: "tests/helpers/servers/desktop-server.ts" });
+const entry = "tests/helpers/servers/desktop-server.ts";
+
+test("Quit in Settings answers, then closes the app", async () => {
+  await using app = await application({ entry });
+  const { child, client } = await app.start();
+  expect(success(await client.desktop.quit.post())).toEqual({ ok: true });
+  expect(await child.exited).toBe(0);
+});
+
+test("another device cannot close the app", async () => {
+  await using app = await application({ entry });
   const { child, client, url } = await app.start();
   const invitation = success(
     await client.access.invitations.post({
@@ -17,12 +26,13 @@ test("Quit in Settings answers, then closes the app, and never for another devic
       role: "administration",
     }),
   );
-  const sharing = await client.connections.put({
-    enabled: true,
-    proxyOrigin: "https://tofu.example.test",
-    transport: "proxy",
-  });
-  success(sharing);
+  success(
+    await client.connections.put({
+      enabled: true,
+      proxyOrigin: "https://tofu.example.test",
+      transport: "proxy",
+    }),
+  );
   const paired = await client.auth.pair.post(
     {
       kind: "browser",
@@ -39,12 +49,6 @@ test("Quit in Settings answers, then closes the app, and never for another devic
   expect((await laptop.desktop.quit.post()).status).toBe(403);
   await Bun.sleep(1000);
   expect(child.exitCode).toBeNull();
-
-  const owner = treaty<Api>(url, {
-    headers: { cookie: sessionCookie(sharing.response), origin: url },
-  }).api;
-  expect(success(await owner.desktop.quit.post())).toEqual({ ok: true });
-  expect(await child.exited).toBe(0);
 });
 
 test("a server without the desktop app cannot be closed from Settings", async () => {
