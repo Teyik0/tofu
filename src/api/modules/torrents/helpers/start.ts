@@ -248,6 +248,7 @@ export function torrentStart(
       return;
     }
     const collision = torrent.repeatedPadding ? repeatedPaddingMessage : checked.success;
+    detail.length = torrent.length;
     // Reserve the metadata paths before another torrent becomes ready.
     const savedFiles = new Map(detail.files.map((file) => [canonicalPath(file.path), file]));
     detail.files = torrent.files.map((file, index) => ({
