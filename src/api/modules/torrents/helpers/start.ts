@@ -446,17 +446,19 @@ export function torrentStart(
       });
       checked.push({ ...found, verified });
     }
-    const shared = checked.length > 0 && (await onNetworkShare(entry.detail.savePath));
+    const late =
+      checked.length > 0 && torrent.received > 0 && (await onNetworkShare(entry.detail.savePath));
     const until = Date.now() + closedFileKeptMs;
-    while (shared && entry.torrent === torrent && !state.closed && Date.now() < until) {
+    while (late && entry.torrent === torrent && !state.closed && Date.now() < until) {
       // biome-ignore lint/performance/noAwaitInLoops: A Pause or a quit ends this wait at once.
       await Bun.sleep(100);
     }
     for (const { verified, ...found } of checked) {
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
-      const reopened = shared && verified ? await reopenedDate(found.path) : null;
+      const reopened = late && verified ? await reopenedDate(found.path) : null;
       const redated = entry.torrent === torrent ? reopened : null;
-      settled.set(found.path, finishedIdentity(found, { redated, verified }));
+      const moved = redated !== null && redated !== found.stored.mtimeMs;
+      settled.set(found.path, finishedIdentity(found, { redated, verified: verified && !moved }));
     }
     return settled;
   }

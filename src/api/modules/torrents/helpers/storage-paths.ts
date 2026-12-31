@@ -226,18 +226,20 @@ export function closingFiles(entry: Entry) {
     return Result.isSuccess(recorded) && recorded.success ? [{ file, path }] : [];
   });
   return () => {
-    const dates = new Map<StoredFileIdentity, number>();
+    const dated = new Map<StoredFileIdentity, Partial<StoredFileIdentity>>();
     for (const { file, path } of closing) {
       const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
-      const stored = Result.isSuccess(closed) ? closed.success : undefined;
-      if (stored?.size === file.size && stored.birthtimeMs % 10 === 0 && sameNumber(stored, file)) {
-        dates.set(file, stored.mtimeMs);
+      const stored = Result.getOrUndefined(closed);
+      if (
+        stored?.size === file.size &&
+        stored.mtimeMs !== file.mtimeMs &&
+        stored.birthtimeMs % 10 === 0 &&
+        sameNumber(stored, file)
+      ) {
+        dated.set(file, { mtimeMs: stored.mtimeMs, verified: false });
       }
     }
-    entry.storageFiles = entry.storageFiles.map((file) => ({
-      ...file,
-      mtimeMs: dates.get(file) ?? file.mtimeMs,
-    }));
+    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, ...dated.get(file) }));
   };
 }
 

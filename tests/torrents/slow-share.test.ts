@@ -8,7 +8,7 @@ import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
-import { damageFile, damageSilently, verifiedRecords } from "../helpers/storage";
+import { damageFile, damageSilently, settledRecords, verifiedRecords } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 type Source = Awaited<ReturnType<typeof peer>>;
@@ -130,7 +130,7 @@ test("a date that the server sets after a Pause costs one full read, and never h
   await finishes(server.client, kept);
   for (const { filename, id } of [changed, kept]) {
     // biome-ignore lint/performance/noAwaitInLoops: Each torrent is paused once it is recorded.
-    await recorded(app.directory, id);
+    await settledRecords(app.directory, id);
     success(await server.client.torrents({ id }).pause.post());
     await redate(join(app.downloadPath, filename));
   }
@@ -163,6 +163,9 @@ test("a date that the server sets just after a Resume does not stop the torrent,
   const { client } = await app.start();
   const torrent = client.torrents({ id: source.id });
   await finishes(client, source);
+  await settledRecords(app.directory, source.id);
+  success(await torrent.pause.post());
+  success(await torrent.resume.post());
   await recorded(app.directory, source.id);
   success(await torrent.pause.post());
   success(await torrent.resume.post());
@@ -195,7 +198,7 @@ test("a date that the server sets just after the end stops nothing, and never vo
       ({ status }) => status === "seeding",
       40_000,
     );
-    await recorded(app.directory, id);
+    await settledRecords(app.directory, id);
     await (id === changed.id ? damageFile(path, 1) : Promise.resolve());
     await redate(path);
   }
@@ -243,10 +246,11 @@ test("a finished file of a pack that changes with a late date is never recorded 
   await seeds(server.client, source);
   await waitFor(
     () => Promise.resolve(verifiedRecords(app.directory, source.id)),
-    (files) => files[1] === true,
+    (files) => files.length === 2,
     30_000,
   );
-  expect(verifiedRecords(app.directory, source.id)).toEqual([false, true]);
+  await settledRecords(app.directory, source.id);
+  expect(verifiedRecords(app.directory, source.id)[0]).toBe(false);
   await server.stop();
   server = await app.start();
   const checked = await waitFor(
@@ -323,6 +327,56 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   );
   expect(checked.status).not.toBe("seeding");
 }, 90_000);
+
+test.each(
+  ["a download", "a restart", "Retry storage"].filter(
+    (moment) => process.platform !== "win32" || moment !== "Retry storage",
+  ),
+)(
+  "a file edited while the share can still date it is found at the next start, after %s",
+  async (moment) => {
+    await using source = await peer(length, "Film.mkv");
+    await using app = await application({ entry });
+    let server = await app.start();
+    const state = async () => success(await server.client.torrents({ id: source.id }).get());
+    const path = join(app.downloadPath, source.filename);
+    await finishes(server.client, source);
+    if (moment === "a download") {
+      const flushes = Bun.file(join(app.directory, "state", "ended-flushes"));
+      await waitFor(
+        async () => ((await flushes.exists()) ? await flushes.text() : ""),
+        (paths) => paths.includes(source.filename),
+      );
+    } else {
+      await settledRecords(app.directory, source.id);
+    }
+    if (moment === "a restart") {
+      await server.stop();
+      server = await app.start();
+    }
+    if (moment === "Retry storage") {
+      const away = join(app.directory, "away");
+      await rename(app.downloadPath, away);
+      await waitFor(state, ({ storageIssue }) => storageIssue !== null, 40_000);
+      await rename(away, app.downloadPath);
+      success(await server.client.torrents({ id: source.id }).repair.post());
+    }
+    await seeds(server.client, source);
+    await damageFile(path, 1);
+    await redate(path);
+    await Bun.sleep(20_000);
+    const trusted = verifiedRecords(app.directory, source.id)[0] === true;
+    expect(trusted && (await state()).storageIssue === null).toBe(false);
+    await server.stop();
+    server = await app.start();
+    const checked = await waitFor(
+      state,
+      ({ error, status }) => error !== null || status === "seeding",
+    );
+    expect(checked.status).not.toBe("seeding");
+  },
+  120_000,
+);
 
 test("a torrent removed during the last flush finds its kept files when it is added again", async () => {
   await using changed = await peer(length, "Changed.mkv");

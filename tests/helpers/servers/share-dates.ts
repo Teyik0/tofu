@@ -1,17 +1,17 @@
 import { mock } from "bun:test";
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import * as files from "node:fs/promises";
 import { join } from "node:path";
 
 import { instance } from "../../../src/api/lib/instance";
 
 const { lstat, open, statfs, utimes } = files;
-const datedByShare = new Set<bigint | number>();
 const seen = new Set<bigint | number>();
 
 async function dateByShare(path: string, number: bigint | number) {
-  if (!(datedByShare.has(number) || path.includes("NormalDisk"))) {
-    datedByShare.add(number);
+  const dated = join(instance.dataDir, `dated-${number}`);
+  if (!(existsSync(dated) || path.includes("NormalDisk"))) {
+    writeFileSync(dated, "");
     const seconds = Math.floor(Date.now() / 1000);
     await Promise.allSettled([utimes(path, seconds, seconds)]);
   }
@@ -45,6 +45,7 @@ mock.module("node:fs/promises", () => ({
       await Bun.sleep(5000);
       await sync.call(file);
       await dateByShare(path, (await file.stat()).ino);
+      appendFileSync(join(instance.dataDir, "ended-flushes"), `${path}\n`);
     };
     return file;
   },
