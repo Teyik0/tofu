@@ -130,4 +130,4 @@ export const route = defineRoute("/anilist")
   });
 
 const libraryClass =
-  "@container/anilist relative h-svh min-h-0 overflow-auto bg-background md:h-[calc(100svh-16px)] text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";
+  "@container/anilist relative h-svh min-h-0 overflow-auto bg-background md:h-[calc(100svh-18px)] text-foreground [--anilist-accent-foreground:var(--primary-foreground)] [--anilist-accent:var(--primary)]";
