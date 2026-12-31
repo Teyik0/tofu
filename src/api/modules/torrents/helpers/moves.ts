@@ -45,6 +45,7 @@ import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths, StorageReservations } from "./storage-paths";
 import {
   claimFiles,
+  currentRecord,
   enginePartsFiles,
   enginePartsPath,
   entryPartsPath,
@@ -60,6 +61,7 @@ import {
   sharesFiles,
   storagePath,
   storedFile,
+  unselectedRecords,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -1476,6 +1478,7 @@ export function torrentMoves(
     organizationUpdate: object | undefined,
   ) {
     const owned = entry.detail.files.map((file) => !foreignFile(entry, file));
+    const unselected = unselectedRecords(entry);
     entry.detail.savePath = downloadPath;
     const renamed = options?.rename;
     if (renamed) {
@@ -1493,7 +1496,10 @@ export function torrentMoves(
       entry.detail.moveError = null;
       entry.finalRoot = null;
     }
-    entry.storageFiles = [];
+    entry.storageFiles = unselected.map(({ file, record, unchanged }) => {
+      const moved = { ...record, path: renamed?.localPaths.get(file.path) ?? file.path };
+      return unchanged ? currentRecord(entry, moved) : moved;
+    });
     claimFiles(entry, (file) => owned[file.index] === true);
     entry.validateRetained = false;
   }

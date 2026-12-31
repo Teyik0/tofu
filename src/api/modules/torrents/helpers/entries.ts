@@ -53,7 +53,6 @@ export interface FinishedFile {
 
 export interface Entry {
   awaitingVerification?: boolean;
-  checkedVersions?: Map<string, string | undefined>;
   checkOrder?: number;
   completion: CompletionState;
   datedAt?: number;

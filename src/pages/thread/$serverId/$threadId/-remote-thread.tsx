@@ -15,7 +15,7 @@ import { RemoteTorrentDetail } from "./-torrent-detail";
 
 // Same column as the local library: fixed height, its own scroll areas.
 const mainClass =
-  "@container/main flex h-svh min-h-0 min-w-0 flex-none flex-col gap-3 overflow-hidden px-5 py-0 max-md:px-3 md:h-[calc(100svh-16px)]";
+  "@container/main flex h-svh min-h-0 min-w-0 flex-none flex-col gap-3 overflow-hidden px-5 py-0 max-md:px-3 md:h-[calc(100svh-18px)]";
 
 interface RemoteThreadProps {
   requested: string | undefined;

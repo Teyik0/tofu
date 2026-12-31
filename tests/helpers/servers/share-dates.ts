@@ -45,6 +45,7 @@ mock.module("node:fs/promises", () => ({
       await Bun.sleep(5000);
       await sync.call(file);
       await dateByShare(path, (await file.stat()).ino);
+      appendFileSync(join(instance.dataDir, "ended-flushes"), `${path}\n`);
     };
     return file;
   },

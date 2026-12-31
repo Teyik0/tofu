@@ -18,12 +18,12 @@ import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import type { TorrentStart } from "./start";
 import { watchTrackers } from "./stats";
-import { onNetworkShare, storageRoot } from "./storage";
+import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
 import {
   changedFileMessage,
-  changedUnchecked,
+  changedSince,
   claimFiles,
   deletionEvidence,
   enginePartsFiles,
@@ -38,17 +38,30 @@ import {
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
-import type { FilePriority } from "./types";
+import type { FilePriority, FileStats } from "./types";
 
-function deletionDoubt(path: string, evidence: FileEvidence, other: Entry | undefined) {
+function changeAdvice({ storageIssue }: Entry["detail"], { priority }: FileStats) {
+  if (storageIssue) {
+    return "Repair the download to replace it, or remove the torrent and keep its files.";
+  }
+  return priority === "skip"
+    ? "Move it to another folder, or remove the torrent and keep its files."
+    : "Verify the torrent and try again, or remove it and keep its files.";
+}
+
+function deletionDoubt(
+  detail: Entry["detail"],
+  file: FileStats,
+  { evidence, other }: { evidence: FileEvidence; other: Entry | undefined },
+) {
   if (other) {
-    return `The file ${path} may belong to another torrent: ${torrentLabel(other.detail)}. Remove that torrent and keep its files, or remove this one and keep its files.`;
+    return `The file ${file.path} may belong to another torrent: ${torrentLabel(other.detail)}. Remove that torrent and keep its files, or remove this one and keep its files.`;
   }
   if (evidence === "unreadable") {
-    return `The file ${path} cannot be read. Restore access to it, or remove the torrent and keep its files.`;
+    return `The file ${file.path} cannot be read. Restore access to it, or remove the torrent and keep its files.`;
   }
   return evidence === "changed"
-    ? `The file ${path} changed since this torrent used it. Verify the torrent and try again, or remove it and keep its files.`
+    ? `The file ${file.path} changed since this torrent used it. ${changeAdvice(detail, file)}`
     : null;
 }
 
@@ -218,7 +231,7 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    const prioritized = await serial(entry, async () => {
+    const prioritized = await serial(entry, () => {
       const file = buildDetail(entry).files[index];
       if (!file) {
         return problem(404, { detail: "File not found" });
@@ -228,7 +241,7 @@ export function torrentControls(
         if (foreignFile(entry, file)) {
           return problem(409, { detail: foreignFileMessage(file.path) });
         }
-        if (changedUnchecked(entry, file) && !(await onNetworkShare(entry.detail.savePath))) {
+        if (changedSince(entry, file)) {
           return problem(409, { detail: changedFileMessage(file.path) });
         }
         claimFiles(entry, ({ index: ticked }) => ticked === index);
@@ -399,7 +412,7 @@ export function torrentControls(
       const keys = keysOf(key);
       const kept = keys.some((held) => shared.has(held));
       const other = keys.map((held) => shared.unconfirmed(held)).find((held) => held);
-      const doubt = kept ? null : deletionDoubt(file.path, evidence, other);
+      const doubt = kept ? null : deletionDoubt(entry.detail, file, { evidence, other });
       if (doubt) {
         return problem(409, { detail: doubt });
       }

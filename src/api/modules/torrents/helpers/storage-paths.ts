@@ -29,6 +29,7 @@ import {
   exactLstat,
   exactLstatSync,
   exactStats,
+  fileIdentity,
   identityKey,
   keepsNumber,
   sameIdentity,
@@ -172,29 +173,50 @@ export function foreignFile(entry: Entry, file: FileStats) {
   );
 }
 
+function unchangedRecord(entry: Entry, recorded: StoredFileIdentity) {
+  const path = storagePath(entry.detail.savePath, recorded.path);
+  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+  if (!stored || path instanceof ElysiaStatus) {
+    return null;
+  }
+  const created = recorded.birthtimeMs ?? stored.birthtimeMs;
+  return (
+    created === stored.birthtimeMs && recordedFile(withCurrentNumber(recorded, stored, path), path)
+  );
+}
+
 export function changedSince(entry: Entry, { path }: Pick<FileStats, "path">) {
   const recorded = recordedFiles(entry).get(path);
-  const current = storagePath(entry.detail.savePath, path);
-  const stored = current instanceof ElysiaStatus ? undefined : exactLstatSync(current);
-  if (!(recorded?.complete && stored) || current instanceof ElysiaStatus) {
-    return false;
+  return recorded?.complete === true && unchangedRecord(entry, recorded) === false;
+}
+
+export function keepsRecord(entry: Entry, { path }: Pick<FileStats, "path">) {
+  const recorded = recordedFiles(entry).get(path);
+  return Boolean(
+    recorded?.complete && recorded.verified !== false && unchangedRecord(entry, recorded),
+  );
+}
+
+export function currentRecord(entry: Entry, recorded: StoredFileIdentity): StoredFileIdentity {
+  const path = storagePath(entry.detail.savePath, recorded.path);
+  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+  if (!stored) {
+    return recorded;
   }
-  return !recordedFile(withCurrentNumber(recorded, stored, current), current);
+  const { birthtimeMs, mtimeMs, size } = stored;
+  return { ...recorded, exactIno: undefined, ...fileIdentity(stored), birthtimeMs, mtimeMs, size };
 }
 
-export function diskVersion({ detail }: Entry, path: string) {
-  const current = storagePath(detail.savePath, path);
-  const stored = current instanceof ElysiaStatus ? undefined : exactLstatSync(current);
-  return stored && `${identityKey(stored)}:${stored.mtimeMs}:${stored.size}`;
-}
-
-export function changedUnchecked(entry: Entry, file: FileStats) {
-  const checked = entry.checkedVersions?.get(file.path);
-  return changedSince(entry, file) && !(checked && checked === diskVersion(entry, file.path));
+export function unselectedRecords(entry: Entry) {
+  const recorded = recordedFiles(entry);
+  return entry.detail.files.flatMap((file) => {
+    const record = file.priority === "skip" ? recorded.get(file.path) : undefined;
+    return record?.complete ? [{ file, record, unchanged: !changedSince(entry, file) }] : [];
+  });
 }
 
 export function changedFileMessage(path: string) {
-  return `The file ${path} changed while it was not selected. Verify the torrent, then select the file again to download it.`;
+  return `The file ${path} changed while it was not selected, so Tofu did not touch it. Move it to another folder, then select it again to download it. If only its date changed, verify the torrent first.`;
 }
 
 export function foreignFileMessage(path: string) {
@@ -237,18 +259,20 @@ export function closingFiles(entry: Entry) {
     return Result.isSuccess(recorded) && recorded.success ? [{ file, path }] : [];
   });
   return () => {
-    const dates = new Map<StoredFileIdentity, number>();
+    const dated = new Map<StoredFileIdentity, Partial<StoredFileIdentity>>();
     for (const { file, path } of closing) {
       const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
-      const stored = Result.isSuccess(closed) ? closed.success : undefined;
-      if (stored?.size === file.size && stored.birthtimeMs % 10 === 0 && sameNumber(stored, file)) {
-        dates.set(file, stored.mtimeMs);
+      const stored = Result.getOrUndefined(closed);
+      if (
+        stored?.size === file.size &&
+        stored.mtimeMs !== file.mtimeMs &&
+        stored.birthtimeMs % 10 === 0 &&
+        sameNumber(stored, file)
+      ) {
+        dated.set(file, { mtimeMs: stored.mtimeMs, verified: false });
       }
     }
-    entry.storageFiles = entry.storageFiles.map((file) => ({
-      ...file,
-      mtimeMs: dates.get(file) ?? file.mtimeMs,
-    }));
+    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, ...dated.get(file) }));
   };
 }
 

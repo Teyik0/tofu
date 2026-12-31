@@ -47,6 +47,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Rework the light theme: neutral surfaces, a white workspace without the green tint and glow, a clearer green and orange, visible row hover, and measured text colors at a contrast of 4.5:1 or more. Library folder icons are gray in both themes instead of sharing the upload color.
 - Keep the database readable only by the account that runs Tofu, and refuse to show Tofu's pages inside another website.
 - Show who added each device, assistant and downloader in Settings → Connections.
+- Remove the menu bar under the window title on Windows. Its commands are in the sidebar and in Settings. **Quit Tofu** is now in **Settings → General** on every system. On Linux, **Settings → General → Set Tofu as default** now also covers magnet links.
 
 ### Fixed
 
@@ -55,6 +56,8 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Keep downloads on a FAT32 or exFAT drive running on macOS. The system moves the date of a finished file about ten seconds later, and Tofu stopped the torrent as "modified or truncated".
 - Continue torrents on a USB stick or memory card formatted as FAT32 or exFAT. After a restart or after the drive was unplugged, Tofu took their files for other files and stopped with "Downloaded files were modified or truncated". A file that really changed or was replaced still stops its torrent. When the replaced file is on an exFAT drive under Linux, use Locate on the same folder first, then Repair. On Windows, a download that 0.6.4 or an earlier version saved on such a drive stops once more after the update: run Verify on it.
 - Move a pack to its final folder when a file is ticked just as the others finish. The move could be missed, so the pack stayed in the folder for incomplete downloads.
+- Open Tofu with a click on its icon in the Windows system tray. The icon was a gray square without a name, and the commands of its menu did nothing.
+- Remove the useless scrollbar along the right edge of the window on Windows and Linux. Pages were two pixels taller than the window.
 - On macOS, Repair works again for shared files above 150 KB. A torrent left in "Unfinished file operation" by an earlier attempt recovers when Tofu starts, or with Retry storage. Retry storage now only checks files that have a second hard link: it no longer copies them or removes their link. Repair download still separates them, but only once a selected file is missing or damaged. When an unselected file is absent, the check cannot tell damage from missing data; Tofu then names that file and changes nothing.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Repair a finished pack after one of its files was deleted. When Tofu had been restarted in between, **Repair** answered that the file was missing and did nothing. It now downloads that file again and leaves the others in place.
@@ -101,6 +104,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Download torrents whose file names start with an invisible byte order mark. Tofu reported their files as missing.
 - Renaming a torrent with unselected files keeps their shared pieces: the engine's `.parts` file takes the name the engine expects, so nothing is downloaded again and finished files are no longer reported as modified.
 - Moving or renaming a torrent no longer leaves the engine's hidden `.parts` file in the old folder: it follows the torrent and is never deleted, because it can hold the only copy of an unselected file's pieces. Unselecting a file during the download no longer blocks the move.
+- Seed a finished pack again after a restart when a small file of it, such as a subtitle or `.nfo`, was not selected. Tofu looked for that file and showed "Storage unavailable". A torrent that an earlier version already stopped this way needs **Retry storage** once.
 - Never run a removal again after it failed. A deletion refused because its drive was unplugged came back at the next start and could delete the files of a torrent kept or added again since, and the app did not open while the drive was missing. Only a removal interrupted by a crash now completes at the next start, for the exact torrent it was for.
 - Settle a torrent's interrupted move before it moves again. When the target drive is away and the original is intact, the torrent goes on with its original, and Tofu only removes its own copies once the drive returns. Every copy and the database are flushed to the drive before a move or a separation of shared data deletes an original, and after a crash the copy is compared with the original first, in the background while the app is open.
 - Check the space for every file to copy before a move writes its first byte, also within one drive without hard links.

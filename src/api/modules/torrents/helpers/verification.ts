@@ -38,20 +38,20 @@ import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuseFile } from "./reuse";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
-  changedSince,
   claimFiles,
-  diskVersion,
+  currentRecord,
   missingPath,
   parentDirectories,
   recordedFiles,
   sharesFiles,
   storagePath,
   storedFile,
+  unselectedRecords,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -248,12 +248,34 @@ export function torrentVerification(
     changed("state");
   }
 
+  function checkedRecords(
+    entry: Entry,
+    recorded: StoredFileIdentity[],
+    unselected: Map<string, StoredFileIdentity>,
+  ) {
+    const records = recordedFiles(entry);
+    const finished = new Set(
+      entry.detail.files.filter(({ progress }) => progress === 1).map(({ path }) => path),
+    );
+    for (const file of recorded) {
+      const { path } = file;
+      const checked = finished.has(path) ? unselected.get(path) : undefined;
+      if (checked || !records.has(path) || (file.complete && !finished.has(path))) {
+        records.set(path, checked ?? file);
+      }
+    }
+    return [...records.values()];
+  }
+
   async function verifyFiles(entry: Entry) {
     const { verificationError } = entry.detail;
     entry.detail.verificationError = null;
     const proven = provenBytes(entry);
     await inspectStorage(entry);
     const recorded = entry.storageFiles;
+    const unselected = new Map(
+      unselectedRecords(entry).map(({ record }) => [record.path, currentRecord(entry, record)]),
+    );
     const verified = await verifyData(entry);
     if (verified instanceof ElysiaStatus) {
       if (entry.verifying?.signal.aborted) {
@@ -263,13 +285,7 @@ export function torrentVerification(
       }
       return verified;
     }
-    const observed = recordedFiles(entry);
-    entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
-    entry.checkedVersions = new Map(
-      entry.detail.files
-        .filter((file) => file.priority === "skip" && changedSince(entry, file))
-        .map(({ path }) => [path, diskVersion(entry, path)]),
-    );
+    entry.storageFiles = checkedRecords(entry, recorded, unselected);
     const invalid = entry.detail.files.filter(
       (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),
     );

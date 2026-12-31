@@ -235,3 +235,25 @@ test("a finished file deleted next to a parts file is reported as missing", asyn
     "Season/Episode 1.mkv",
   ]);
 }, 60_000);
+
+test("a finished file deleted before Tofu could record it is reported as missing", async () => {
+  await using seed = await application();
+  const season = await seededSeason(seed, pack);
+  await using app = await application({ entry: "tests/helpers/servers/vanishing-file-server.ts" });
+  const { client } = await app.start();
+  const detail = async () => success(await client.torrents({ id: season.id }).get());
+  const path = join(app.downloadPath, "Season", "Episode 1.mkv");
+  await Bun.write(join(app.directory, "state", "vanishing-file"), path);
+  success(await client.torrents.file.post({ file: season.file, paused: "true" }));
+  success(
+    await waitFor(
+      async () =>
+        await client.torrents({ id: season.id }).files({ index: "2" }).put({ priority: "skip" }),
+      ({ status }) => status !== 409,
+    ),
+  );
+  success(await client.torrents({ id: season.id }).resume.post({}));
+  await season.connect(client);
+  const missing = await waitFor(detail, ({ storageIssue }) => storageIssue !== null, 40_000);
+  expect(missing.storageIssue).toMatchObject({ kind: "missing-files" });
+}, 60_000);

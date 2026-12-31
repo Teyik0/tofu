@@ -74,7 +74,7 @@ test.each([
   },
 ])(
   "a file $state while the app was closed is not deleted, and repairing the download still works",
-  async ({ change, state }) => {
+  async ({ change }) => {
     await using source = await peer();
     await using app = await application();
     const changed = change(source.bytes);
@@ -82,10 +82,10 @@ test.each([
     expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
     expect(await Bun.file(path).bytes()).toEqual(changed);
     success(await torrent.verify.post());
-    if (state === "replaced") {
-      expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
-      expect(await Bun.file(path).bytes()).toEqual(changed);
-    }
+    const refused = await torrent.delete({ deleteFiles: true });
+    expect(refused.error).toMatchObject(changedSince);
+    expect(JSON.stringify(refused.error?.value)).toContain("Repair the download to replace it");
+    expect(await Bun.file(path).bytes()).toEqual(changed);
     expect(success(await torrent.get()).storageIssue?.kind).toBe("modified-files");
     success(await torrent.repair.post());
     success(await torrent.resume.post());
@@ -113,6 +113,28 @@ test("a file edited after a pause at the end of its download is not deleted", as
   await Bun.write(path, edited);
   success(await torrent.verify.post());
   expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
+  expect(await Bun.file(path).bytes()).toEqual(edited);
+}, 60_000);
+
+test("a changed file is not deleted while Verify still runs", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: "tests/helpers/servers/held-check-server.ts" });
+  const { client } = await app.start();
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(client, source);
+  const torrent = client.torrents({ id: source.id });
+  const path = join(app.downloadPath, source.filename);
+  const edited = new Uint8Array(source.bytes.length);
+  success(await torrent.pause.post());
+  await Bun.write(path, edited);
+  await Bun.write(join(app.directory, "state", "held-check"), "");
+  const verify = torrent.verify.post();
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ status }) => status === "checking",
+  );
+  expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
+  await verify;
   expect(await Bun.file(path).bytes()).toEqual(edited);
 }, 60_000);
 

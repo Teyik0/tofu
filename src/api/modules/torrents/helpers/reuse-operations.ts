@@ -642,27 +642,36 @@ export function reuseOperations(
     return problem(409, { detail: message });
   }
 
-  async function startReuse(input: ReuseTorrentInput) {
-    const id = `reuse:${input.operationId}`;
-    const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify(input)).digest("hex");
-    const unrecorded = await recordingProblem([...state.entries.values()]);
-    if (unrecorded) {
-      return unrecorded;
-    }
-    const previous = previousReuse(id, fingerprint);
-    if (previous) {
-      return previous;
-    }
-    if (
-      state.reuseTransition ||
+  function reuseBlocked() {
+    return state.reuseTransition ||
       state.networkOperation ||
       state.destinationOperation ||
       state.recovery ||
       state.closed
-    ) {
-      return problem(409, {
-        detail: "Wait for the current storage or network operation to finish",
-      });
+      ? problem(409, { detail: "Wait for the current storage or network operation to finish" })
+      : null;
+  }
+
+  async function recordedSources(input: ReuseTorrentInput) {
+    const planned = await reusePlan(input);
+    if (planned instanceof ElysiaStatus) {
+      return planned;
+    }
+    const owners = sourceOwners(planned.identities);
+    return owners instanceof ElysiaStatus ? owners : await recordingProblem(owners);
+  }
+
+  async function startReuse(input: ReuseTorrentInput) {
+    const id = `reuse:${input.operationId}`;
+    const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify(input)).digest("hex");
+    const refused =
+      previousReuse(id, fingerprint) ??
+      reuseBlocked() ??
+      (await recordedSources(input)) ??
+      previousReuse(id, fingerprint) ??
+      reuseBlocked();
+    if (refused) {
+      return refused;
     }
     const completed = Promise.withResolvers<void>();
     const transition = {
