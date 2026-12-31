@@ -1,0 +1,26 @@
+tests/torrents/returning-drives.test.ts
+  s_c46f991b0b0eb6::t_c1f809b2135ea1 157,165,205-212
+tests/helpers/servers/slow-checks-server.ts
+  s_c46f991b0b0eb6::t_c1f809b2135ea1 67-74
+tests/torrents/locate-check.test.ts
+  s_c46f991b0b0eb6::t_1fbaf563e22b50 5,8,85-89
+  s_c46f991b0b0eb6::t_88c81c6a0a9ac4 90
+probe/remount-probe.test.ts
+  s_c46f991b0b0eb6::t_6b6498d5abc69e 6,85-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c326bb0a78746f4d558211546b4d5f522ead16a",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
