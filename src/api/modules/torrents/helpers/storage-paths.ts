@@ -30,6 +30,7 @@ import {
   exactLstatSync,
   exactStats,
   identityKey,
+  keepsNumber,
   sameIdentity,
   sameNumber,
 } from "./file-identity";
@@ -123,6 +124,7 @@ function diskFile({ detail }: Entry, file: FileStats) {
   const stored = exactLstatSync(path);
   return stored
     ? {
+        createdAt: stored.birthtimeMs,
         mark: `${stored.exactIno ?? stored.ino}:${stored.birthtimeMs}`,
         path,
         size: stored.size,
@@ -141,13 +143,24 @@ export function claimFiles(entry: Entry, claimed: (file: FileStats) => boolean) 
   });
 }
 
+function openedFile(
+  opened: string | null | undefined,
+  { createdAt, mark, path }: { createdAt: number; mark: string; path: string },
+) {
+  const [number, created] = opened?.split(":") ?? [];
+  if (created !== String(createdAt)) {
+    return false;
+  }
+  return keepsNumber(path, { ino: Number(number) }) ? opened === mark : createdAt > 0;
+}
+
 export function foreignFile(entry: Entry, file: FileStats) {
   const stored = Effect.runSync(Effect.result(Effect.try(() => diskFile(entry, file))));
   return (
     Result.isSuccess(stored) &&
     stored.success !== null &&
     stored.success.size > 0 &&
-    stored.success.mark !== entry.openedFiles?.[file.index] &&
+    !openedFile(entry.openedFiles?.[file.index], stored.success) &&
     !recordedFile(recordedFiles(entry).get(file.path), stored.success.path)
   );
 }
@@ -180,6 +193,31 @@ export function sharesFiles({ detail }: Entry) {
 
 export function hasOwnFolder({ id, savePath }: Entry["detail"]) {
   return basename(savePath) === id;
+}
+
+export function closingFiles(entry: Entry) {
+  const closing = entry.storageFiles.flatMap((file) => {
+    if (!file.complete || file.mtimeMs % 10 !== 0) {
+      return [];
+    }
+    const path = resolvePath(entry.detail.savePath, file.path);
+    const recorded = Effect.runSync(Effect.result(Effect.try(() => recordedFile(file, path))));
+    return Result.isSuccess(recorded) && recorded.success ? [{ file, path }] : [];
+  });
+  return () => {
+    const dates = new Map<StoredFileIdentity, number>();
+    for (const { file, path } of closing) {
+      const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
+      const stored = Result.isSuccess(closed) ? closed.success : undefined;
+      if (stored?.size === file.size && stored.birthtimeMs % 10 === 0 && sameNumber(stored, file)) {
+        dates.set(file, stored.mtimeMs);
+      }
+    }
+    entry.storageFiles = entry.storageFiles.map((file) => ({
+      ...file,
+      mtimeMs: dates.get(file) ?? file.mtimeMs,
+    }));
+  };
 }
 
 /** The parent directories of each path below the root, deepest first. */

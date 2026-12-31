@@ -5,7 +5,13 @@ import { Effect, Result } from "effect";
 import { HTTPError } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
-import { exactStat, fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import {
+  exactStat,
+  fileIdentity,
+  sameIdentity,
+  sameNumber,
+  withCurrentNumber,
+} from "./file-identity";
 import type { ExactStats, FileIdentity } from "./file-identity";
 import type { NativeTorrent as Torrent } from "./native";
 import type { FileStats, TorrentStorageIssue } from "./types";
@@ -157,7 +163,7 @@ export async function storageRoot(path: string, expected: StorageIdentity | null
   // by its creation time (identities recorded before it was stored accept the inode match).
   const renumbered =
     expected !== null &&
-    sameNumber(root, expected) &&
+    sameNumber(root, withCurrentNumber(expected, root, path)) &&
     (expected.birthtimeMs === undefined || expected.birthtimeMs === root.birthtimeMs) &&
     expected.canonicalPath !== undefined &&
     expected.canonicalPath === (await realpath(path));

@@ -9,7 +9,13 @@ import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, savedProgress, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
-import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import {
+  fileIdentity,
+  keepsNumber,
+  sameIdentity,
+  sameNumber,
+  withCurrentNumber,
+} from "./file-identity";
 import { missingPieceLayersMessage, parseMetainfo } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
@@ -146,11 +152,42 @@ function holdsData(
   return file.priority !== "skip" && !beingWritten && Boolean(file.downloaded || before);
 }
 
-async function recordBeforeLateShareDate(
-  entry: Entry,
-  recorded: StoredFileIdentity | undefined,
+const sameContent = (before: StoredFileIdentity, stored: ExactStats) =>
+  before.size === stored.size && before.mtimeMs === stored.mtimeMs;
+
+function grownFile(
+  before: StoredFileIdentity,
   { path, stored }: { path: string; stored: ExactStats },
 ) {
+  return (
+    !before.complete &&
+    before.size <= stored.size &&
+    Boolean(before.birthtimeMs) &&
+    before.birthtimeMs === stored.birthtimeMs &&
+    !keepsNumber(path, stored)
+  );
+}
+
+function retainedIdentity(
+  recorded: StoredFileIdentity,
+  { path, stored }: { path: string; stored: ExactStats },
+): StoredFileIdentity | null {
+  const before = withCurrentNumber(recorded, stored, path);
+  const unchanged = sameContent(before, stored) || grownFile(before, { path, stored });
+  if (!(stored.isFile() && sameNumber(stored, before) && unchanged)) {
+    return null;
+  }
+  const { birthtimeMs, mtimeMs, size } = stored;
+  const proven = Boolean(before.birthtimeMs) || keepsNumber(path, stored);
+  return { ...before, birthtimeMs, mtimeMs, size, verified: proven ? before.verified : undefined };
+}
+
+async function recordBeforeLateShareDate(
+  entry: Entry,
+  file: StoredFileIdentity | undefined,
+  { path, stored }: { path: string; stored: ExactStats },
+) {
+  const recorded = file && withCurrentNumber(file, stored, path);
   const dated =
     recorded?.complete &&
     recorded.mtimeMs !== stored.mtimeMs &&
@@ -458,33 +495,31 @@ export function storageInspection(
 
   /** The identities of retained files on a remounted volume, or false when any differs. */
   async function retainedFiles(entry: Entry, root: StorageIdentity) {
-    const files = entry.detail.files.filter((file) => file.priority !== "skip");
-    const identities = new Map(entry.storageFiles.map((file) => [file.path, file]));
-    if (!files.length) {
-      return false;
-    }
+    const identities = recordedFiles(entry);
     const expected = new Map<string, number>();
-    for (const file of files) {
-      const before = identities.get(file.path);
+    for (const file of entry.detail.files) {
+      const recorded = identities.get(file.path);
+      if (!holdsData(entry, file, recorded)) {
+        continue;
+      }
       const path = storagePath(entry.detail.savePath, file.path);
       if (path instanceof ElysiaStatus) {
         return path;
       }
       // biome-ignore lint/performance/noAwaitInLoops: Validate each file before rebinding storage.
       const stored = await storedFile(path);
+      const retained = recorded && stored && retainedIdentity(recorded, { path, stored });
       if (
-        !(before && stored?.isFile()) ||
+        !retained ||
         stored.dev !== root.dev ||
-        !sameNumber(stored, before) ||
-        stored.size !== before.size ||
-        stored.mtimeMs !== before.mtimeMs ||
-        (file.downloaded === null && !before.complete)
+        (file.downloaded === null && !retained.complete)
       ) {
         return false;
       }
-      expected.set(file.path, file.downloaded ?? (before.complete ? file.length : 0));
+      identities.set(file.path, retained);
+      expected.set(file.path, file.downloaded ?? (retained.complete ? file.length : 0));
     }
-    return expected;
+    return expected.size > 0 && { expected, identities };
   }
 
   function liftStorageIssue({ detail, validateRetained }: Entry, expected: Map<string, number>) {
@@ -503,8 +538,8 @@ export function storageInspection(
     const previous = entry.storageRoot;
     if (
       !previous ||
-      previous.dev === root.dev ||
-      !sameNumber(previous, root) ||
+      sameIdentity(previous, root) ||
+      (keepsNumber(entry.detail.savePath, previous) && !sameNumber(previous, root)) ||
       !previous.canonicalPath ||
       previous.canonicalPath !== root.canonicalPath ||
       !entry.metadata ||
@@ -512,16 +547,19 @@ export function storageInspection(
     ) {
       return false;
     }
-    const expected = await retainedFiles(entry, root);
-    if (expected === false || expected instanceof ElysiaStatus) {
-      return expected;
+    const retained = await retainedFiles(entry, root);
+    if (retained === false || retained instanceof ElysiaStatus) {
+      return retained;
     }
     await stop(entry);
     const { detail } = entry;
     entry.storageRoot = root;
-    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, dev: root.dev }));
+    entry.storageFiles = [...retained.identities.values()].map((file) => ({
+      ...file,
+      dev: root.dev,
+    }));
     if (detail.storageIssue) {
-      liftStorageIssue(entry, expected);
+      liftStorageIssue(entry, retained.expected);
     }
     save(entry);
     logOperation("info", {

@@ -11,7 +11,7 @@ import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
 import type { NativeTorrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
-import { claimFiles } from "./storage-paths";
+import { claimFiles, closingFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
 
 export const recordingTimeout = 60_000;
@@ -87,11 +87,13 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     entry.torrent = null;
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
+      const redate = closingFiles(entry);
       await new Promise<void>((resolve, reject) =>
         client.remove(torrent.infoHash, { destroyStore: false }, (error) =>
           error ? reject(error) : resolve(),
         ),
       );
+      redate();
     }
     if (writing) {
       claimOpened(entry, torrent);
