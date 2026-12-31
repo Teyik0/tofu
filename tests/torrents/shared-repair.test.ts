@@ -7,7 +7,7 @@ import { success } from "../helpers/assert";
 import { interruptedDetach, journalStatuses, markShared } from "../helpers/journal-recovery";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
-import { damageFile } from "../helpers/storage";
+import { damageFile, verifiedRecords } from "../helpers/storage";
 
 const pack = {
   "Episode 1.mkv": Buffer.alloc(1_053_576, 1),
@@ -40,6 +40,10 @@ async function linkedPack(seed: Application, app: Application, skipped?: string)
   await waitFor(detail, ({ status }) => status === "seeding");
   const folder = join(app.downloadPath, "Season");
   const names = Object.keys(pack).filter((name) => name !== skipped);
+  await waitFor(
+    () => verifiedRecords(app.directory, season.id),
+    (files) => files.length === names.length && files.every(Boolean),
+  );
   const library = names.map((name) => join(app.directory, name));
   await Promise.all(names.map((name) => link(join(folder, name), join(app.directory, name))));
   const facts = () =>
@@ -109,12 +113,14 @@ test("Retry storage checks an intact hard-linked pack without copying it", async
   await shared.restart();
   await waitFor(shared.detail, ({ status }) => status === "seeding");
   const away = join(app.directory, "away");
+  success(await shared.torrent().pause.post());
   await rename(app.downloadPath, away);
   expect((await shared.torrent().verify.post()).status).toBe(409);
   expect((await shared.detail()).storageIssue?.kind).toBe("storage-unavailable");
   await rename(away, app.downloadPath);
 
   success(await shared.torrent().repair.post());
+  success(await shared.torrent().resume.post());
   const retried = await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
   expect(retried).toMatchObject({ error: null, progress: 1, storageIssue: null });
   expect(await shared.savePath()).toBe(app.downloadPath);
@@ -189,6 +195,7 @@ test("Retry storage reports damaged shared data and only Repair separates it", a
   await using app = await application();
   const shared = await linkedPack(seed, app);
   const away = join(app.directory, "away");
+  success(await shared.torrent().pause.post());
   await rename(app.downloadPath, away);
   expect((await shared.torrent().verify.post()).status).toBe(409);
   await damageFile(join(away, "Season", "Episode 2.mkv"), 500_000);
@@ -202,6 +209,7 @@ test("Retry storage reports damaged shared data and only Repair separates it", a
   expect((await lstat(join(shared.folder, "Episode 1.mkv"))).nlink).toBe(2);
 
   success(await shared.torrent().repair.post());
+  success(await shared.torrent().resume.post());
   await shared.connect();
   await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
   const repaired = join(await shared.savePath(), "Season", "Episode 2.mkv");
