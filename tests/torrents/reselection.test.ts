@@ -207,7 +207,10 @@ test.each([
     await waitFor(download.modified, (time) => time !== before);
     await waitFor(download.written, (written) => written);
     await (ending === "killed" ? download.kill() : download.stop());
-    expect(download.records()).toEqual([]);
+    expect(download.records()).toEqual(
+      ending === "killed" ? [] : [expect.objectContaining({ complete: true, size })],
+    );
+    expect(download.records()).not.toMatchObject([{ verified: true }]);
     if (changed) {
       await Bun.write(download.path, Buffer.alloc(size, 9));
       await download.disconnect();

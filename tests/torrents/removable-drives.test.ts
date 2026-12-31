@@ -157,6 +157,51 @@ test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
   120_000,
 );
 
+test.each(
+  fatFileSystems.flatMap((fileSystem) => [
+    { ending: "Pause", fileSystem },
+    { ending: "a restart", fileSystem },
+  ]),
+)(
+  "a pack on a $fileSystem drive continues after $ending right after its first file finished",
+  async ({ ending, fileSystem }) => {
+    await using seed = await application();
+    const source = await seededSeason(seed, {
+      "Episode 1.mkv": Buffer.alloc(6 * finishedLength, 1),
+      "Episode 2.mkv": Buffer.alloc(18 * finishedLength, 2),
+    });
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    const torrent = () => server.client.torrents({ id: source.id });
+    await useFolder(server.client, join(drive.path, "library"));
+    success(await server.client.settings.patch({ downloadLimit: finishedLength }));
+    success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(server.client);
+    await waitFor(
+      async () => success(await torrent().get()),
+      ({ files }) => files.some(({ progress }) => progress === 1),
+      60_000,
+    );
+    if (ending === "Pause") {
+      success(await torrent().pause.post());
+    } else {
+      await server.stop();
+    }
+    expect(recordsOf(app.directory, source.id)).toMatchObject([{ complete: true }]);
+    await Bun.sleep(20_000);
+    if (ending === "Pause") {
+      success(await torrent().resume.post());
+    } else {
+      server = await app.start();
+    }
+    success(await server.client.settings.patch({ downloadLimit: 0 }));
+    await source.connect(server.client);
+    expect(await settled(server.client, source.id)).toMatchObject(healthy);
+  },
+  120_000,
+);
+
 test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
   "a paused download continues when its $fileSystem drive was unplugged and returns",
   async ({ fileSystem }) => {
