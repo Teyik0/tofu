@@ -3,6 +3,7 @@ import { problem } from "elysia";
 
 import type { DatabaseInstance as Database } from "../../../lib/db";
 import type { Destination } from "../../destinations/model";
+import type { ExactStats } from "./file-identity";
 import type {
   NativeClient,
   NativeTorrent as Torrent,
@@ -15,6 +16,7 @@ import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
+  FileStats,
   SpeedSample,
   TorrentDetail,
   TorrentStorageIssue,
@@ -27,10 +29,17 @@ interface OperationHold {
   storageIssue: TorrentStorageIssue | null;
 }
 
+export interface FinishedFile {
+  file: FileStats;
+  path: string;
+  stored: ExactStats;
+}
+
 export interface Entry {
   datedAt?: number;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
+  finished?: Promise<FinishedFile[]>;
   flushing?: Promise<unknown>;
   hold?: OperationHold;
   metadata: string | null;

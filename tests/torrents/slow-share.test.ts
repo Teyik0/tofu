@@ -320,6 +320,34 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   expect(checked.status).not.toBe("seeding");
 }, 90_000);
 
+test("a torrent removed during the last flush finds its kept files when it is added again", async () => {
+  await using changed = await peer(length, "Changed.mkv");
+  await using kept = await peer(length, "Kept.mkv");
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  const downloadPath = join(app.directory, "NormalDisk");
+  success(await client.destinations({ id: "default" }).put({ downloadPath, name: "NormalDisk" }));
+  for (const source of [changed, kept]) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each torrent is removed as soon as it is complete.
+    await finishes(client, source);
+    await answersIn(4000, async () =>
+      success(await client.torrents({ id: source.id }).delete({ deleteFiles: false })),
+    );
+  }
+  const edited = join(downloadPath, changed.filename);
+  await damageFile(edited, 1);
+  await redate(edited);
+  const before = await Bun.file(edited).bytes();
+  await finishes(client, kept);
+  success(await client.torrents.post({ paused: false, source: changed.magnet }));
+  const refused = await waitFor(
+    async () => success(await client.torrents({ id: changed.id }).get()),
+    ({ error, status }) => error !== null || status === "seeding",
+  );
+  expect(refused.error).toContain("A file already exists");
+  expect(await Bun.file(edited).bytes()).toEqual(before);
+}, 60_000);
+
 test("a file replaced during the last flush is not renamed", async () => {
   await using source = await peer(length, "Film.mkv");
   await using app = await application({ entry });
