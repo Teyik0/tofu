@@ -47,6 +47,8 @@ const missingDataMessage =
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
+const recordingTurnKept = 5000;
+
 /** Hash verification, repair through a private copy of shared data, and relocation. */
 export function torrentVerification(
   ctx: EngineContext,
@@ -89,6 +91,10 @@ export function torrentVerification(
       entry.moving === true ||
       entry.hold !== undefined
     );
+  }
+
+  function recordsSlowly({ recording, recordingAt }: Entry) {
+    return recording !== undefined && Date.now() - (recordingAt ?? 0) > recordingTurnKept;
   }
 
   function addAwaiting(entry: Entry) {
@@ -300,12 +306,17 @@ export function torrentVerification(
       const entry = awaitingVerification
         .values()
         .find(
-          (item) => !(checksBlocked(item) || item.recording) && entryStatus(item) !== "checking",
+          (item) =>
+            !(checksBlocked(item) || recordsSlowly(item)) && entryStatus(item) !== "checking",
         );
       if (!entry) {
         break;
       }
-      // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps the drive reading one file in order.
+      if (entry.recording) {
+        // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps the drive reading one file in order.
+        await Promise.race([entry.recording, state.closing.promise, Bun.sleep(1000)]);
+        continue;
+      }
       await verifyAwaitingEntry(entry);
     }
     verifyingAwaited = false;
