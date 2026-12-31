@@ -1,0 +1,29 @@
+tests/library/qbittorrent-import-start.test.ts
+  s_f37e331b4d60b9::t_5de4e60b87f8b8 21,229-278
+  s_54826580f867cf::t_7eba52b2395bb5 2
+  s_f37e331b4d60b9::t_ce9e98f0932860 279-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3345eb6951b43a32a2d7ba2488c7a882e88f2e52",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
