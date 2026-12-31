@@ -13,6 +13,7 @@ import {
   ownedFiles,
   storedMetadata,
   storeMetadata,
+  verifiedRecords,
 } from "../helpers/storage";
 
 type Server = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>;
@@ -243,6 +244,7 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
     status: "metadata",
     storageIssue: null,
   });
+  expect(ownedFiles(app.directory, source.id)).toEqual(owned);
   const verified = await torrent.verify.post();
   expect(verified.status).toBe(409);
   expect(verified.error?.value).toMatchObject({ detail: missingLayers });
@@ -254,7 +256,9 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
   );
   expect(success(await torrent.get())).toMatchObject({ files: seeded.files, progress: 1 });
   await server.stop();
-  expect(ownedFiles(app.directory, source.id)).toEqual(owned);
+  expect(ownedFiles(app.directory, source.id)).toEqual(
+    owned && { ...owned, files: owned.files.replaceAll(',"verified":true', "") },
+  );
   await expectFiles(app.downloadPath, source.files);
 
   server = await app.start();
@@ -263,6 +267,11 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
     ({ status }) => status === 200,
   );
   await seeds(server, source.id);
+  await waitFor(
+    () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+    (marks) => marks.length === source.files.length && marks.every(Boolean),
+    30_000,
+  );
   await server.stop();
   expect(storedMetadata(app.directory, source.id).indexOf(layers)).toBeGreaterThan(0);
   await expectFiles(app.downloadPath, source.files);
