@@ -22,6 +22,7 @@ import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import {
+  datedWhenClosed,
   flushedFile,
   onNetworkShare,
   reopenedDate,
@@ -105,7 +106,7 @@ function grownFile(
   );
 }
 
-async function recordBeforeLateShareDate(
+async function recordBeforeLateDate(
   entry: Entry,
   file: StoredFileIdentity | undefined,
   { path, stored }: { path: string; stored: ExactStats },
@@ -114,8 +115,8 @@ async function recordBeforeLateShareDate(
   const dated =
     recorded?.complete &&
     recorded.mtimeMs !== stored.mtimeMs &&
-    (!entry.torrent || entry.datedAt !== undefined) &&
-    (await onNetworkShare(path));
+    ((recorded.verified !== false && Boolean(entry.torrent?.received) && datedWhenClosed(stored)) ||
+      ((!entry.torrent || entry.datedAt !== undefined) && (await onNetworkShare(path))));
   return dated ? { ...recorded, complete: false, verified: false } : recorded;
 }
 
@@ -180,7 +181,7 @@ export function storageInspection(
         }
         continue;
       }
-      const before = await recordBeforeLateShareDate(entry, recorded, { path, stored });
+      const before = await recordBeforeLateDate(entry, recorded, { path, stored });
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }

@@ -75,16 +75,18 @@ export async function reopenedDate(path: string) {
 }
 
 const fatDateStep = 10;
+const fatDates = ({ birthtimeMs, mtimeMs }: ExactStats) =>
+  birthtimeMs % fatDateStep === 0 && mtimeMs % fatDateStep === 0;
 
-export async function settleDate(path: string, { atime, birthtimeMs, mtime, mtimeMs }: ExactStats) {
-  if (
-    process.platform === "darwin" &&
-    birthtimeMs % fatDateStep === 0 &&
-    mtimeMs % fatDateStep === 0
-  ) {
+export async function settleDate(path: string, stored: ExactStats) {
+  if (process.platform === "darwin" && fatDates(stored)) {
+    const { atime, mtime } = stored;
     await Effect.runPromise(Effect.ignore(Effect.tryPromise(() => utimes(path, atime, mtime))));
   }
 }
+
+export const datedWhenClosed = (stored: ExactStats) =>
+  process.platform === "win32" && fatDates(stored);
 
 const smbVolumes = new Set([0xff_53_4d_42n, 0xfe_53_4d_42n]);
 
