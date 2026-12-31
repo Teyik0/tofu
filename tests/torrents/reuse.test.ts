@@ -299,6 +299,23 @@ test("a shared copy refused for one source torrent leaves the others as they wer
   );
   success(await client.torrents.file.post({ file: incomplete.file, paused: "true" }));
   await Bun.write(join(app.downloadPath, incomplete.name), incomplete.bytes);
+  const { id } = success(await client.state.get()).torrents.find(
+    ({ name }) => name === incomplete.name,
+  ) ?? { id: "" };
+  const unfinished = async () => {
+    const { error, progress, sharedData, status, storageIssue } = success(
+      await client.torrents({ id }).get(),
+    );
+    return { error, progress, sharedData, status, storageIssue };
+  };
+  const before = await unfinished();
+  expect(before).toEqual({
+    error: null,
+    progress: 0,
+    sharedData: false,
+    status: "paused",
+    storageIssue: null,
+  });
   const target = await reuseTorrent(app.directory, [
     { bytes: source.bytes, path: "a.bin" },
     { bytes: incomplete.bytes, path: "b.bin" },
@@ -324,6 +341,15 @@ test("a shared copy refused for one source torrent leaves the others as they wer
     status: 409,
     value: { detail: expect.stringContaining("incomplete or damaged torrent") },
   });
+  const direct = await client.torrents.reuse.preview.post({
+    sourceId: id,
+    torrent: target.torrent,
+  });
+  expect(direct.error).toMatchObject({
+    status: 409,
+    value: { detail: expect.stringContaining("Complete and verify the source torrent") },
+  });
+  expect(await unfinished()).toEqual(before);
   expect(success(await client.torrents({ id: source.id }).get())).toMatchObject({
     sharedData: false,
     status: "seeding",
