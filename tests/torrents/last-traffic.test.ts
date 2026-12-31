@@ -79,3 +79,14 @@ test("a download paused right after its last block counts everything it received
   await rm(heldRefresh(app));
   expect((await detailOf(client, torrent.id)).received).toBe(2 * size);
 }, 60_000);
+
+test("a torrent pauses soon when the engine does not answer", async () => {
+  await using seed = await application({ entry: "tests/helpers/servers/silent-engine-server.ts" });
+  const { disconnect, id, server } = await seededSeason(seed, episodes());
+  await seeding(server.client, id);
+  await Bun.write(join(seed.directory, "state", "silent-engine"), "");
+  const from = performance.now();
+  await disconnect();
+  expect(performance.now() - from).toBeLessThan(3000);
+  expect(await detailOf(server.client, id)).toMatchObject({ error: null, status: "paused" });
+}, 60_000);
