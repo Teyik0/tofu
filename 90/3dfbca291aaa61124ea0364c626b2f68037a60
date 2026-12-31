@@ -1,0 +1,21 @@
+tests/torrents/returning-drives.test.ts
+  s_c46f991b0b0eb6::t_2902c52d46f12a 11,170
+.github/workflows/verify-remount.yml
+  s_c46f991b0b0eb6::t_2902c52d46f12a 49-51,60-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "903dfbca291aaa61124ea0364c626b2f68037a60",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
