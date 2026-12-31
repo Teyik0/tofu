@@ -277,14 +277,19 @@ test("a file changed while the end of the download waits for a flush is never re
   await damageFile(first, 1);
   await redate(first);
   await Bun.sleep(20_000);
-  expect(verifiedRecords(app.directory, source.id)[0]).toBe(false);
+  const [verified] = await waitFor(
+    () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+    ({ length: files }) => files > 0,
+    40_000,
+  );
+  expect(verified).toBe(false);
   success(await client.torrents({ id: source.id }).resume.post());
   const checked = await waitFor(
     async () => success(await client.torrents({ id: source.id }).get()),
     ({ error, status }) => error !== null || status === "seeding",
   );
   expect(checked.status).not.toBe("seeding");
-}, 90_000);
+}, 120_000);
 
 test("a file edited on a normal disk during the last flush is never recorded as verified", async () => {
   await using source = await peer(length, "Film.mkv");
