@@ -1,0 +1,139 @@
+src/api/modules/torrents/helpers/moves.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 47,55,65,330,1481-1487,1505-1508,1727,1729,1734-1740,1742-1748,1751-1762
+tests/torrents/unselected-file.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-99
+src/api/modules/torrents/helpers/storage.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 2,9-15,46,54-56,65-106,202
+tests/helpers/servers/share-dates.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-57
+tests/torrents/reuse.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 146-148
+src/api/modules/torrents/helpers/engine.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 211,281,432-436
+src/api/modules/torrents/helpers/verification.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 41,46,48-49,53,57,62-63,87-88,113-116,182,211-221,249-280,284-285,288,298,303,313-315,371-374,378-382
+src/pages/anilist/route.tsx
+  s_a0bba9a6ed8763::t_8deac10f097033 133
+tests/helpers/servers/silent-engine-server.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-36
+tests/torrents/last-traffic.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-92
+tests/torrents/padding.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 73,78
+tests/torrents/reselection.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 2,27,60,85,210-213
+src/pages/thread/$serverId/$threadId/-remote-thread.tsx
+  s_a0bba9a6ed8763::t_8deac10f097033 18
+src/pages/settings/route.tsx
+  s_a0bba9a6ed8763::t_8deac10f097033 67
+src/api/modules/torrents/helpers/entries.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 6,21,48-53,58,62-63,80-81,84,163
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 32,34,37,39-41,43,55-56,61-65,76-88,91,136-145,152,166-195,197-206,208-209,213-360,367,374,392-417
+  s_a0bba9a6ed8763::t_5b83e5d7a78ddc 418
+src/api/modules/torrents/helpers/transfers.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 14,17-20,90,96,101-103,157-167,345
+src/pages/settings/index.tsx
+  s_a0bba9a6ed8763::t_8deac10f097033 102,140,169-184
+tests/lifecycle/quit.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-60
+tests/torrents/last-flush.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-219
+src/api/modules/desktop/index.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 12,17,75-77,136-146
+  s_a0bba9a6ed8763::t_3bbd8026f2b43f 147-148
+src/api/modules/torrents/helpers/controls.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 19,25-27,36,43,45-58,60,63,66,85,96,231-259,265,271-281,445,455,457,468-470,475-480,547-557,592-594,602-603
+src/api/modules/torrents/helpers/network-session.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 21,190-192,196-198
+src/api/modules/torrents/helpers/native.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 8-15,17,127,621,641-645,694,702,786,1106,1145,1240,1245,1254-1289,1344-1347,1356,1366-1370
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_8deac10f097033 50,54-63,87,111,137-138
+src/api/modules/torrents/helpers/file-identity.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 2,17-22,78-105
+tests/helpers/season.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 7,17-18,38-44,49
+src/api/modules/torrents/helpers/start.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 2,9,11,25-27,32,34-35,37,41-42,45-46,50,54,56,72,76,86-150,158,223,338,474,477-510,513-515,517-519,522-529,533-544,547-554,557,559-569,571-572,574-630,647,699,708-712,734-747,757,760-766,774-776,815-820,825
+tests/torrents/removable-drives.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-421
+tests/helpers/servers/desktop-server.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-12
+tests/helpers/storage.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 9,177-183
+  s_a0bba9a6ed8763::t_7292db1abaf177 184
+src/api/modules/desktop/helpers/associations.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 55-59,62-64
+tests/torrents/recovery.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 238-259
+tests/helpers/servers/held-check.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 10,14-16
+src/api/modules/torrents/helpers/completion.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 14,138,169,193-204,235-236,242-243
+tests/helpers/servers/held-recording-server.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-10
+tests/helpers/peer.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 17
+tests/helpers/servers/vanishing-file-server.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-46
+tests/torrents/slow-share.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-497
+furin.config.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 46-48
+src/pages/-error.tsx
+  s_a0bba9a6ed8763::t_8deac10f097033 8
+src/api/modules/torrents/helpers/interrupted-files.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 404-406,434
+tests/helpers/small-volume.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 46-60,75,85
+tests/library/removal.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 3,41-42,77,85-88,100-159
+  s_a0bba9a6ed8763::t_d725a1ebae4084 160
+tests/helpers/servers/share-dates-server.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-9
+tests/torrents/drive-ownership.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-112
+tests/torrents/unticked-changes.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-251
+src/components/app.tsx
+  s_a0bba9a6ed8763::t_8deac10f097033 53
+tests/torrents/lost-neighbours.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-143
+tests/torrents/waiting-checks.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 139-144,146-148
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 12-18,23,26,29-32,42,45-46,141-142,145,148,161-205,208-224,226-229,231,233-234,237,241-258,269-275,279-282,284,286-288,298,303,307-315,326-328,346-349,425-429,462,480-498,504,506,544-545,547,559,578,580-584,591,593,595,599-600,602,621-622,630-632,637-640,642,655-656,683,698,709,743-783,789-794,799,804-823
+tests/helpers/servers/edited-share-server.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 1-2
+tests/library/qbittorrent-import-start.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 2,21,229-327
+  s_a0bba9a6ed8763::t_54a34d723493b1 328-329
+src/desktop.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 60-87,153-156,158-181
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 98,645-646,651-674
+src/hooks/use-settings-action.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 14,22,65-67
+  s_a0bba9a6ed8763::t_1aa4220f5dac90 68
+tests/helpers/servers/held-selection.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 10,45-47,53
+tests/lifecycle/restart-seeding.test.ts
+  s_a0bba9a6ed8763::t_8deac10f097033 2-3,11,16,104-145,167-201,240-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3ae57ed4df5128776ffce00d59fe4e81e1e550b6",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
