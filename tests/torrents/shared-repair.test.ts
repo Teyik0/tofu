@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { chmod, copyFile, link, lstat, readdir, readFile, rename, rm } from "node:fs/promises";
+import {
+  chmod,
+  copyFile,
+  link,
+  lstat,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  truncate,
+  utimes,
+} from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -67,6 +78,7 @@ async function linkedPack(seed: Application, app: Application, skipped?: string)
       server = await app.start();
     },
     savePath: async () => success(await torrent().host.get()).savePath,
+    settings: { patch: (body: { downloadLimit: number }) => server.client.settings.patch(body) },
     torrent,
   };
 }
@@ -274,6 +286,114 @@ test.skipIf(process.platform === "win32")(
     await chmod(shared.folder, 0o755);
     success(await shared.torrent().repair.post());
     await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
+    expect(await shared.privateFolders()).toEqual([]);
+    expect(await shared.facts()).toEqual(before);
+  },
+  60_000,
+);
+
+const unverified = ({ files }: { files: { name: string; progress: number | null }[] }) =>
+  files.filter(({ progress }) => progress !== 1).map(({ name }) => name);
+
+const damages = {
+  absent: { change: rm, kind: "missing-files" },
+  "as short as the download left it": {
+    change: async () => undefined,
+    kind: "modified-files",
+  },
+  "damaged at its full size": {
+    change: async (path: string) => {
+      await truncate(path, 100_000);
+      await truncate(path, pack["Episode 2.mkv"].length);
+    },
+    kind: "modified-files",
+  },
+  "too short": { change: (path: string) => truncate(path, 100_000), kind: "modified-files" },
+} as const;
+
+test.each(
+  (
+    ["absent", "as short as the download left it", "damaged at its full size", "too short"] as const
+  ).flatMap((state) => [
+    { restarted: false, state },
+    { restarted: true, state },
+  ]),
+)(
+  "a hard-linked pack with an unfinished file that is $state asks for Repair, after a restart: $restarted",
+  async ({ restarted, state }) => {
+    await using seed = await application();
+    await using app = await application();
+    const { change, kind } = damages[state];
+    const shared = await linkedPack(seed, app, "Episode 2.mkv");
+    const unfinished = join(shared.folder, "Episode 2.mkv");
+    const episode = async () =>
+      (await shared.detail()).files.find(({ name }) => name === "Episode 2.mkv");
+    success(await shared.settings.patch({ downloadLimit: 128 * 1024 }));
+    success(
+      await shared
+        .torrent()
+        .files({ index: `${(await episode())?.index}` })
+        .put({ priority: "normal" }),
+    );
+    await shared.connect();
+    await waitFor(episode, (file) => (file?.downloaded ?? 0) > 200_000, 30_000);
+    success(await shared.torrent().pause.post());
+    const copy = join(app.directory, "Episode 2.mkv");
+    await link(unfinished, copy);
+    await (restarted ? shared.restart(() => change(unfinished)) : change(unfinished));
+    const before = await shared.facts();
+    const partial = await readFile(copy);
+
+    await shared.torrent().resume.post();
+    const stopped = await waitFor(shared.detail, ({ error }) => error !== null, 30_000);
+    expect(stopped.storageIssue?.kind).toBe(kind);
+    expect(unverified(stopped)).toEqual(["Episode 2.mkv"]);
+
+    success(await shared.torrent().verify.post());
+    await shared.torrent().resume.post();
+    await Bun.sleep(2000);
+    const verified = await shared.detail();
+    expect(verified.storageIssue?.kind).toBe(kind);
+    expect(verified.status).toBe(stopped.status);
+    expect(await shared.privateFolders()).toEqual([]);
+
+    success(await shared.settings.patch({ downloadLimit: -1 }));
+    success(await shared.torrent().repair.post());
+    success(await shared.torrent().resume.post());
+    await shared.connect();
+    await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
+    const savePath = await shared.savePath();
+    const intact = await Promise.all(
+      Object.entries(pack).map(async ([name, bytes]) =>
+        bytes.equals(await readFile(join(savePath, "Season", name))),
+      ),
+    );
+    expect(intact).toEqual([true, true, true]);
+    expect(await shared.facts()).toEqual(before);
+    expect(partial.equals(await readFile(copy))).toBe(true);
+  },
+  90_000,
+);
+
+test.each([
+  { action: "Verify", restarted: false },
+  { action: "Verify", restarted: true },
+  { action: "Repair", restarted: false },
+  { action: "Repair", restarted: true },
+] as const)(
+  "a hard-linked file with only another date seeds again after $action, without a copy, after a restart: $restarted",
+  async ({ action, restarted }) => {
+    await using seed = await application();
+    await using app = await application();
+    const shared = await linkedPack(seed, app);
+    const touch = () => utimes(join(shared.folder, "Episode 2.mkv"), new Date(0), new Date(0));
+    await (restarted ? shared.restart(touch) : touch());
+    const before = await shared.facts();
+    await waitFor(shared.detail, ({ storageIssue }) => storageIssue !== null, 30_000);
+    success(await (action === "Verify" ? shared.torrent().verify : shared.torrent().repair).post());
+    success(await shared.torrent().resume.post());
+    const checked = await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
+    expect(checked).toMatchObject({ error: null, progress: 1, storageIssue: null });
     expect(await shared.privateFolders()).toEqual([]);
     expect(await shared.facts()).toEqual(before);
   },

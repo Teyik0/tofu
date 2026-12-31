@@ -1,5 +1,6 @@
-import { constants } from "node:fs";
+import { constants, existsSync } from "node:fs";
 import { access, open, realpath } from "node:fs/promises";
+import { join } from "node:path";
 
 import { Effect, Result } from "effect";
 import { HTTPError } from "elysia";
@@ -8,7 +9,7 @@ import { logOperation } from "../../../lib/logger.plugin";
 import { exactStat, fileIdentity, sameIdentity, sameNumber } from "./file-identity";
 import type { ExactStats, FileIdentity } from "./file-identity";
 import type { NativeTorrent as Torrent } from "./native";
-import type { FileStats, TorrentStorageIssue } from "./types";
+import type { FileStats, TorrentDetail, TorrentStorageIssue } from "./types";
 
 export interface StorageIdentity extends FileIdentity {
   /** Creation time of the root folder; distinguishes another volume that reuses its inode. */
@@ -114,6 +115,21 @@ export function storageFailure(
     description = message;
   }
   return { detectedAt: Date.now(), kind, message: description, paths };
+}
+
+export function damagedIssue(
+  { savePath }: TorrentDetail,
+  damaged: TorrentDetail["files"],
+): TorrentStorageIssue {
+  const missing = damaged.some(({ path }) => !existsSync(join(savePath, path)));
+  return {
+    detectedAt: Date.now(),
+    kind: missing ? "missing-files" : "modified-files",
+    message: missing
+      ? "Downloaded files are missing or modified. Restore them or repair the download."
+      : "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
+    paths: damaged.map((file) => file.path),
+  };
 }
 
 export function engineCode(failure: unknown) {

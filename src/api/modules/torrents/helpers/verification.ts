@@ -39,7 +39,7 @@ import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuseFile } from "./reuse";
 import type { StorageIdentity } from "./storage";
-import { storageFailure, storageRoot } from "./storage";
+import { damagedIssue, storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
@@ -53,12 +53,6 @@ import {
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
-import type { TorrentDetail, TorrentStorageIssue } from "./types";
-
-const missingDataMessage =
-  "Downloaded files are missing or modified. Restore them or repair the download.";
-const modifiedDataMessage =
-  "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
 const uncheckedMessage = (name: string) =>
   `Tofu cannot check this torrent yet: ${name} is not selected and is absent, and other files have a second hard link. Put that file back, or select it and try again: Tofu then downloads it and gives this torrent its own copy of the files.`;
@@ -197,16 +191,6 @@ export function torrentVerification(
     return unfinishedSelection(entry).length === 0;
   }
 
-  function damagedIssue({ detail }: Entry, damaged: TorrentDetail["files"]): TorrentStorageIssue {
-    const missing = damaged.some(({ path }) => !existsSync(join(detail.savePath, path)));
-    return {
-      detectedAt: Date.now(),
-      kind: missing ? "missing-files" : "modified-files",
-      message: missing ? missingDataMessage : modifiedDataMessage,
-      paths: damaged.map((file) => file.path),
-    };
-  }
-
   function provenBytes(entry: Entry) {
     const { files, storageIssue } = buildDetail(entry);
     return (storageIssue && entry.provenBytes) || files.map((file) => file.downloaded);
@@ -263,7 +247,7 @@ export function torrentVerification(
       entry.provenBytes = proven;
     }
     if (invalid.length && !entry.detail.storageIssue) {
-      entry.detail.storageIssue = damagedIssue(entry, invalid);
+      entry.detail.storageIssue = damagedIssue(entry.detail, invalid);
       entry.detail.error = entry.detail.storageIssue.message;
     }
     if (keptSelection(entry, proven)) {
@@ -275,6 +259,11 @@ export function torrentVerification(
         entry.completion = "pending";
       }
       entry.imported = entry.imported.running ? { checked: true, running: true } : undefined;
+    }
+    const unfinished = unfinishedSelection(entry);
+    if (entry.readOnly && !entry.detail.storageIssue && unfinished.length) {
+      entry.detail.storageIssue = damagedIssue(entry.detail, unfinished);
+      entry.detail.error = entry.detail.storageIssue.message;
     }
   }
 
@@ -773,7 +762,7 @@ export function torrentVerification(
       return;
     }
     if (storageIssue && !repairableIssues.has(storageIssue.kind)) {
-      const issue = damagedIssue(entry, damaged);
+      const issue = damagedIssue(entry.detail, damaged);
       await blockStorage(entry, issue);
       return problem(409, { detail: issue.message });
     }
