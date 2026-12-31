@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
@@ -82,6 +83,72 @@ test("a download completes once across rechecks, locates, restarts, upgrades and
   await Bun.sleep(2500);
   expect(receiver.state.deliveries).toHaveLength(1);
 });
+
+test("verifying a finished torrent repeats nothing that the end of its download did", async () => {
+  await using source = await peer();
+  await using receiver = webhookReceiver();
+  await using app = await application();
+  const { client } = await app.start();
+  const torrent = client.torrents({ id: source.id });
+  const limits = { inactiveMinutes: -1, ratio: -1 };
+  success(await client["completion-webhook"].put({ url: receiver.url }));
+  success(
+    await client.settings.patch({
+      incompletePath: join(app.directory, "incomplete"),
+      seeding: { ...limits, action: "remove", minutes: 60 },
+    }),
+  );
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const outcome = async () => {
+    const { completedAt, seedLimitReached } = success(await torrent.get());
+    const { finalPath, savePath } = success(await torrent.host.get());
+    const { ino, mtimeMs } = await stat(join(app.downloadPath, source.filename));
+    const removals = success(await client.seeding.removals.get());
+    const { deliveries } = receiver.state;
+    return {
+      completedAt,
+      deliveries,
+      finalPath,
+      ino,
+      mtimeMs,
+      removals,
+      savePath,
+      seedLimitReached,
+    };
+  };
+  await waitFor(
+    async () => success(await torrent.get()).seedSeconds,
+    (seconds) => receiver.state.deliveries.length > 0 && seconds >= 2,
+  );
+  const finished = structuredClone(await outcome());
+  expect(finished).toMatchObject({
+    completedAt: expect.any(Number),
+    deliveries: [expect.anything()],
+    finalPath: null,
+    removals: [],
+    savePath: app.downloadPath,
+  });
+  const { seedSeconds } = success(await torrent.get());
+  success(await torrent.verify.post());
+  await seeding(client, source.id);
+  success(await torrent.verify.post());
+  expect((await seeding(client, source.id)).seedSeconds).toBeGreaterThanOrEqual(seedSeconds);
+  await Bun.sleep(2500);
+  expect(await outcome()).toEqual(finished);
+
+  success(await client.settings.patch({ seeding: { ...limits, action: "pause", minutes: 0 } }));
+  const limited = await waitFor(
+    async () => success(await torrent.get()),
+    ({ seedLimitReached, status }) => status === "paused" && seedLimitReached !== null,
+  );
+  success(await torrent.verify.post());
+  await Bun.sleep(2500);
+  expect(success(await torrent.get())).toMatchObject({
+    seedSeconds: limited.seedSeconds,
+    status: "paused",
+  });
+  expect(await outcome()).toEqual({ ...finished, seedLimitReached: limited.seedLimitReached });
+}, 60_000);
 
 test("an unfinished download blocked during the upgrade still announces its completion", async () => {
   await using source = await peer();
