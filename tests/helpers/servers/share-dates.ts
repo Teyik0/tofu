@@ -22,6 +22,11 @@ mock.module("node:fs/promises", () => ({
   async lstat(...args: Parameters<typeof lstat>) {
     const stored = await lstat(...args);
     const path = String(args[0]);
+    while (path.includes("Stuck") && existsSync(join(instance.dataDir, "held-reads"))) {
+      writeFileSync(join(instance.dataDir, "waiting-reads"), path);
+      // biome-ignore lint/performance/noAwaitInLoops: The test decides when a stuck read ends.
+      await Bun.sleep(100);
+    }
     if (stored.isFile() && stored.blocks > 0 && !seen.has(stored.ino)) {
       seen.add(stored.ino);
       setTimeout(() => void dateByShare(path, stored.ino), 3000);

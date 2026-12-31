@@ -209,14 +209,21 @@ async function observedIdentity(
     before,
     flushed,
     path,
+    unchecked,
     written,
-  }: { before?: StoredFileIdentity; flushed?: boolean; path: string; written: boolean },
+  }: {
+    before?: StoredFileIdentity;
+    flushed?: boolean;
+    path: string;
+    unchecked: boolean;
+    written: boolean;
+  },
 ): Promise<StoredFileIdentity> {
   if (written) {
     await settleDate(path, stored);
   }
   const verified = before?.verified === true && recordedFile(before, path);
-  const finished = file.progress === 1;
+  const finished = file.progress === 1 && !unchecked;
   const undated = finished && !before?.complete && (await onNetworkShare(path));
   const sharedAt = undated && flushed ? await reopenedDate(path) : null;
   const moved = sharedAt !== null && sharedAt !== stored.mtimeMs;
@@ -274,6 +281,7 @@ export function storageInspection(
       unselectedRecords(entry).map(({ record }) => [record.path, [record]]),
     );
     const observed: StoredFileIdentity[] = [];
+    const starting = entry.torrent?.ready === false;
     for (const file of detail.files) {
       const recorded = previous.get(file.path);
       if (!holdsData(entry, file, recorded)) {
@@ -301,6 +309,7 @@ export function storageInspection(
           before,
           flushed: dated?.has(file.path),
           path,
+          unchecked: starting && recorded?.complete === false,
           written: writesFinishedFile(entry, file, before),
         }),
       );
