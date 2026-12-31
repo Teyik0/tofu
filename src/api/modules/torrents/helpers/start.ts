@@ -37,6 +37,7 @@ import {
   realFolder,
   recordedFile,
   recordedFiles,
+  reopenRecords,
   sameFileState,
   storagePath,
   storedFile,
@@ -753,6 +754,9 @@ export function torrentStart(
       entry.detail.files.every(
         ({ index, path }) => files.get(path)?.verified === true || hasPadding(parsed, index),
       );
+    if (!checking) {
+      reopenRecords(entry, ({ index }) => (shared[index] ?? 0) > 0);
+    }
     const padded = entry.detail.files.some(({ index }) => hasPadding(parsed, index));
     const asSeed = checking && complete && (padded || entry.imported?.checked === false);
     const added = await Effect.runPromise(

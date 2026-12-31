@@ -294,6 +294,20 @@ export function bytesSharedWithLost(entry: Entry, parsed: Metainfo, kept: Readon
   );
 }
 
+export function reopenRecords(entry: Entry, written: (file: FileStats) => boolean) {
+  const files = new Map(entry.detail.files.map((file) => [file.path, file]));
+  entry.storageFiles = entry.storageFiles.map((record) => {
+    const file = files.get(record.path);
+    return record.complete &&
+      file !== undefined &&
+      file.priority !== "skip" &&
+      written(file) &&
+      unchangedRecord(entry, record)
+      ? { ...record, complete: false }
+      : record;
+  });
+}
+
 export function changedFileMessage(path: string) {
   return `The file ${path} changed while it was not selected, so Tofu did not touch it. Move it to another folder, then select it again to download it. If only its date changed, verify the torrent first.`;
 }

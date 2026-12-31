@@ -50,6 +50,7 @@ import {
   missingPath,
   parentDirectories,
   recordedFiles,
+  reopenRecords,
   sharesFiles,
   storagePath,
   storedFile,
@@ -324,6 +325,9 @@ export function torrentVerification(
     if (keptSelection(entry, proven)) {
       entry.detail.storageIssue = null;
       entry.detail.error = null;
+    }
+    if (!entry.detail.storageIssue) {
+      reopenRecords(entry, ({ progress }) => progress !== 1);
     }
     if (entry.imported && !entry.detail.storageIssue) {
       if (!verifiedSelection(entry)) {
