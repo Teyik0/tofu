@@ -678,8 +678,9 @@ export function torrentStart(
     const complete =
       entry.detail.files.length > 0 &&
       entry.detail.files.every(
-        ({ path, priority, progress }) =>
-          progress === 1 && (priority !== "skip" || files.get(path)?.verified === true),
+        ({ index, path, priority, progress }) =>
+          progress === 1 &&
+          (priority !== "skip" || files.get(path)?.verified === true || hasPadding(parsed, index)),
       ) &&
       !inParts;
     const trusted =

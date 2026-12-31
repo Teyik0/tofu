@@ -11,6 +11,7 @@ type SettingsCommand =
   | { type: "update"; settings: NonNullable<Parameters<typeof api.settings.patch>[0]> }
   | { type: "browse"; moveFiles: boolean }
   | { type: "background" }
+  | { type: "quit" }
   | { type: "open-logs" }
   | { type: "default-torrent-app" };
 
@@ -18,6 +19,7 @@ export function useSettingsAction() {
   const updateSettings = useMutation(api.settings.patch);
   const setDefaultTorrentApp = useMutation(api.desktop.associations.torrent.post);
   const runInBackground = useMutation(api.desktop.background.post);
+  const quit = useMutation(api.desktop.quit.post);
   const chooseDirectory = useMutation(api.directory.post);
   const [feedback, setFeedback] = useState<string | null>(null);
   const refresh = useRefresh();
@@ -59,6 +61,10 @@ export function useSettingsAction() {
           }
           case "background":
             await runInBackground.mutateAsync();
+            return null;
+          case "quit":
+            await quit.mutateAsync();
+            setFeedback("Tofu is closing…");
             return null;
           case "browse": {
             const result = await chooseDirectory.mutateAsync();
