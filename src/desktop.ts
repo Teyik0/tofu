@@ -154,5 +154,18 @@ const image = development
   ? join(development.root, "public", mac ? "tray-template.png" : "icon.png")
   : join(dirname(Bun.main), mac ? "tray-template.png" : "tray-icon.png");
 const tray = new Tray({ height: 18, image, template: mac, width: 18 });
-tray.setMenu(items);
-tray.on("tray-clicked", dispatch);
+if (process.platform === "win32") {
+  tray.on("tray-clicked", () => {
+    const desktop = getDesktopHost();
+    if (desktop?.snapshot().phase !== "ready") {
+      return;
+    }
+    if (desktop.window?.isMinimized()) {
+      desktop.window.unminimize();
+    }
+    dispatch({ data: { action: "open" } });
+  });
+} else {
+  tray.setMenu(items);
+  tray.on("tray-clicked", dispatch);
+}

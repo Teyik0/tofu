@@ -47,10 +47,11 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Rework the light theme: neutral surfaces, a white workspace without the green tint and glow, a clearer green and orange, visible row hover, and measured text colors at a contrast of 4.5:1 or more. Library folder icons are gray in both themes instead of sharing the upload color.
 - Keep the database readable only by the account that runs Tofu, and refuse to show Tofu's pages inside another website.
 - Show who added each device, assistant and downloader in Settings → Connections.
-- Remove the menu bar under the window title on Windows and Linux. Its commands are in the tray menu and in Settings. On Linux, **Settings → General → Set Tofu as default** now also covers magnet links.
+- Remove the menu bar under the window title on Windows. Its commands are in the sidebar and in Settings. **Quit Tofu** is now in **Settings → General** on every system. On Linux, **Settings → General → Set Tofu as default** now also covers magnet links.
 
 ### Fixed
 
+- Open Tofu with a click on its icon in the Windows system tray. The icon showed a menu whose commands did nothing.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Repair a finished pack after one of its files was deleted. When Tofu had been restarted in between, **Repair** answered that the file was missing and did nothing. It now downloads that file again and leaves the others in place.
 - Say that there is not enough memory when a torrent cannot start for this reason, instead of `OutOfMemory`.

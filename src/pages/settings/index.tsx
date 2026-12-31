@@ -137,7 +137,7 @@ function GeneralSettings({
               />
             </SettingsRow>
             <SettingsRow
-              description="Keep transfers and automations running when you close the window. Use the system tray icon to reopen Tofu. Quit Tofu stops the server."
+              description="Keep transfers and automations running when you close the window. Use the Tofu icon in the system tray, or start Tofu again, to reopen it. To stop everything, use Quit Tofu below."
               htmlFor="run-in-background"
               label="Run in background"
             >
@@ -166,6 +166,22 @@ function GeneralSettings({
                 </Button>
               </SettingsRow>
             ) : null}
+            <SettingsRow
+              description="Stop all transfers and the server, then close Tofu. Your torrents are kept for the next start."
+              descriptionId="quit-tofu-description"
+              htmlFor="quit-tofu"
+              label="Quit"
+            >
+              <Button
+                aria-describedby="quit-tofu-description"
+                disabled={busy}
+                id="quit-tofu"
+                onClick={() => startTransition(() => dispatchAction({ type: "quit" }))}
+                variant="outline"
+              >
+                Quit Tofu
+              </Button>
+            </SettingsRow>
           </>
         ) : (
           <SettingsRow
