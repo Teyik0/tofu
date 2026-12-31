@@ -1,0 +1,19 @@
+tests/torrents/returning-drives.test.ts
+  s_c46f991b0b0eb6::t_c7e85ff800c4b1 151,155,165,167,173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "83f3dbb7fa989a106ad8cff2ec0ad34f61b966dd",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
