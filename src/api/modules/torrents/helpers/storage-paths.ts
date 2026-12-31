@@ -268,6 +268,26 @@ export function unselectedRecords(entry: Entry) {
   });
 }
 
+export async function recordUnseenFiles(entry: Entry) {
+  const { detail, placed, storageClaimed } = entry;
+  const recorded = recordedFiles(entry);
+  const unseen = detail.files.filter(
+    ({ index, path, priority, progress }) =>
+      progress === 1 && priority !== "skip" && placed?.[index] !== false && !recorded.has(path),
+  );
+  for (const file of storageClaimed ? unseen : []) {
+    const path = storagePath(detail.savePath, file.path);
+    // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+    const stored = path instanceof ElysiaStatus ? null : await presentFile(path);
+    if (stored?.isFile() && !foreignFile(entry, file, recorded)) {
+      const { birthtimeMs, mtimeMs, size } = stored;
+      const identity = { ...fileIdentity(stored), birthtimeMs, mtimeMs, path: file.path, size };
+      recorded.set(file.path, { ...identity, complete: true });
+    }
+  }
+  entry.storageFiles = [...recorded.values()];
+}
+
 export async function unselectedOnDisk(entry: Entry) {
   const present: {
     current: StoredFileIdentity;

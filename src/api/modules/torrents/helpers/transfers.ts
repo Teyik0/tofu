@@ -11,7 +11,7 @@ import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
 import type { NativeTorrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
-import { claimFiles, closingFiles } from "./storage-paths";
+import { claimFiles, closingFiles, recordUnseenFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
 
 export const recordingTimeout = 60_000;
@@ -98,6 +98,9 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     if (writing) {
       claimOpened(entry, torrent);
     }
+    await Effect.runPromise(
+      Effect.ignore(Effect.tryPromise(async () => await recordUnseenFiles(entry))),
+    );
   }
 
   function busyProblem(entry: Entry) {
