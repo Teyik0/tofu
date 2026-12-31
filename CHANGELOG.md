@@ -36,7 +36,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
-- Open Tofu with a click on its icon in the Windows system tray. The icon showed a menu whose commands did nothing.
+- Open Tofu with a click on its icon in the Windows system tray. The icon was a gray square without a name, and the commands of its menu did nothing.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Download a file that you select after a torrent reached its seeding limit. Tofu still took the torrent for complete, so resuming it paused it again at once.
 - Checking many torrents with shared files at once no longer marks healthy ones as "missing or invalid". A check that the engine drops before it begins is started again instead of being read as a result.
