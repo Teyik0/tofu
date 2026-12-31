@@ -1,0 +1,43 @@
+name: exFAT dates
+on: { push: { branches: [ci/parts-win] } }
+permissions: { contents: read }
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, name: nexta, ref: b872f7a0bfd9f16131755335b32e66f94dc49bc2, files: "tests/torrents/recovery.test.ts", only: "deleted next to a parts" }
+          - { os: windows-2025, name: nextb, ref: b872f7a0bfd9f16131755335b32e66f94dc49bc2, files: "tests/torrents/recovery.test.ts", only: "deleted next to a parts" }
+          - { os: windows-2025, name: nextc, ref: b872f7a0bfd9f16131755335b32e66f94dc49bc2, files: "tests/torrents/recovery.test.ts", only: "deleted next to a parts" }
+          - { os: windows-2025, name: fixa, ref: 78046c56a42c175745a549ac04dedbc2d093a704, files: "tests/torrents/recovery.test.ts", only: "deleted next to a parts" }
+          - { os: windows-2025, name: fixb, ref: 78046c56a42c175745a549ac04dedbc2d093a704, files: "tests/torrents/recovery.test.ts", only: "deleted next to a parts" }
+          - { os: windows-2025, name: fixc, ref: 78046c56a42c175745a549ac04dedbc2d093a704, files: "tests/torrents/recovery.test.ts", only: "deleted next to a parts" }
+          - { os: windows-2025, name: resela, ref: 78046c56a42c175745a549ac04dedbc2d093a704, files: "tests/torrents/reselection.test.ts", only: "storage checks during" }
+          - { os: windows-2025, name: reselb, ref: 78046c56a42c175745a549ac04dedbc2d093a704, files: "tests/torrents/reselection.test.ts", only: "storage checks during" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - run: |
+          git checkout -q "${{ matrix.ref }}"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update > /dev/null && sudo apt-get install -y exfatprogs dosfstools libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2 > /dev/null
+      - run: bun install --frozen-lockfile > /dev/null 2>&1; bun run setup > /dev/null 2>&1; bun run build > build.log 2>&1 || tail -40 build.log
+      - env: { NAME: "${{ matrix.name }}", REF: "${{ matrix.ref }}", FILES: "${{ matrix.files }}" }
+        run: |
+          set +e
+          bunx tsc --noEmit | head | sed "s#^#LOOP $NAME tsc #"
+          for n in $(seq 1 20); do
+            bun test --isolate --max-concurrency 1 --timeout 90000 $FILES -t "${{ matrix.only }}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^\((pass|fail)|^error|test.ts:[0-9]+" | cut -c1-2500 | sed "s#^#LOOP $NAME $n #"
+          done
