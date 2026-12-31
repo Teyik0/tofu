@@ -24,6 +24,8 @@ import { missingPath, parentDirectories, storagePath, storedFile } from "./stora
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
+const uncheckedFolderMessage =
+  "The check of this folder did not finish. Verify the files, or locate them in another folder.";
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
@@ -507,6 +509,14 @@ export function torrentVerification(
       entry.storageRoot = root;
       entry.storageFiles = [];
       entry.storageClaimed = true;
+      entry.provenBytes = proven;
+      entry.detail.storageIssue = {
+        detectedAt: Date.now(),
+        kind: "modified-files",
+        message: uncheckedFolderMessage,
+        paths: entry.detail.files.map((file) => file.path),
+      };
+      entry.detail.error = uncheckedFolderMessage;
       const verified = await verifyData(entry);
       if (verified instanceof ElysiaStatus) {
         return verified;
@@ -515,7 +525,6 @@ export function torrentVerification(
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {
-        entry.provenBytes = proven;
         entry.detail.storageIssue = {
           detectedAt: Date.now(),
           kind: "modified-files",
