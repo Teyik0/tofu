@@ -76,7 +76,7 @@ test.each([
     });
     await waitFor(
       () => verifiedRecords(app.directory, id),
-      (files) => files.length === 3 && files.every(Boolean),
+      (files) => files.length === 3,
       60_000,
     );
     expect(await detailOf(server.client, id)).toMatchObject({
@@ -88,6 +88,11 @@ test.each([
     server = await app.start();
     await seeds(server.client, id);
     expect(await detailOf(server.client, id)).toMatchObject({ error: null, storageIssue: null });
+    await waitFor(
+      () => verifiedRecords(app.directory, id),
+      (files) => files.length === 3 && files.every(Boolean),
+      60_000,
+    );
   },
   120_000,
 );
