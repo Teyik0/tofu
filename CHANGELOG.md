@@ -32,10 +32,11 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Update the player engine to `libvlc-wasm@0.2.1`, which bounds its HTTP cache, and remove Tofu's patch. Tofu now stops the engine worker itself when a player waiting for missing data does not close within 500 ms.
 - Require Bun 1.5.0 for development, CI and release builds. The desktop app keeps the Bun runtime that Electrobun 2.0.8 embeds.
 - Rework the light theme: neutral surfaces, a white workspace without the green tint and glow, a clearer green and orange, visible row hover, and measured text colors at a contrast of 4.5:1 or more. Library folder icons are gray in both themes instead of sharing the upload color.
-- Remove the menu bar under the window title on Windows. Its commands are in the tray menu and in Settings. On Linux, **Settings → General → Set Tofu as default** now also covers magnet links.
+- Remove the menu bar under the window title on Windows. Its commands are in the sidebar and in Settings. **Quit Tofu** is now in **Settings → General** on every system. On Linux, **Settings → General → Set Tofu as default** now also covers magnet links.
 
 ### Fixed
 
+- Open Tofu with a click on its icon in the Windows system tray. The icon showed a menu whose commands did nothing.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Download a file that you select after a torrent reached its seeding limit. Tofu still took the torrent for complete, so resuming it paused it again at once.
 - Checking many torrents with shared files at once no longer marks healthy ones as "missing or invalid". A check that the engine drops before it begins is started again instead of being read as a result.
