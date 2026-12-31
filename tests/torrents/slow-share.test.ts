@@ -233,7 +233,7 @@ test("a finished file of a pack that changes with a late date is never recorded 
     (paths) => paths.includes("1.mkv"),
     40_000,
   );
-  await Bun.sleep(6500);
+  await Bun.sleep(8000);
   const first = join(app.downloadPath, "Season", "1.mkv");
   await damageFile(first, 1);
   await redate(first);

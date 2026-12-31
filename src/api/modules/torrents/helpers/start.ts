@@ -95,6 +95,10 @@ function finishedIdentity(
   };
 }
 
+function beingPlaced({ placed, reselected }: Entry, torrent: Torrent, file: FileStats) {
+  return torrent.selecting && (placed?.[file.index] === false || reselected?.has(file.path));
+}
+
 async function finishedFiles({ detail }: Entry, files: FileStats[]) {
   const finished: FinishedFile[] = [];
   for (const file of files) {
@@ -490,8 +494,9 @@ export function torrentStart(
     const { detail, recording } = entry;
     const recorded = recordedFiles(entry);
     const files = detail.files.filter(
-      ({ path, progress }) =>
-        progress === 1 && (recorded.has(path) ? !missingOnly : !torrent.selecting),
+      (file) =>
+        file.progress === 1 &&
+        (recorded.has(file.path) ? !missingOnly : !beingPlaced(entry, torrent, file)),
     );
     if (missingOnly && files.length === 0) {
       return;

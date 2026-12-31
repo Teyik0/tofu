@@ -401,8 +401,9 @@ async function finishWithoutStagedCopy(
   if (!source) {
     return;
   }
-  const intact = await originalIntact(file, source, signal);
-  const linked = file.sha256 !== undefined || sameFile(target, source);
+  const oneFile = sameFile(target, source);
+  const intact = oneFile || (await originalIntact(file, source, signal));
+  const linked = file.sha256 !== undefined || oneFile;
   if (target && linked && (await copyIntact(file, file.target, target, signal))) {
     if (!intact) {
       return changedOriginal(file, settlement);
@@ -430,7 +431,7 @@ async function deleteOriginal(
   settlement: Settlement,
 ): Promise<Unsettled | undefined> {
   const { signal } = settlement;
-  if (!(await originalIntact(file, source, signal))) {
+  if (!(sameFile(source, staged) || (await originalIntact(file, source, signal)))) {
     return changedOriginal(file, settlement);
   }
   const compared =

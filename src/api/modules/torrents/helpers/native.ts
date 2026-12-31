@@ -781,6 +781,7 @@ export class NativeTorrent extends EventEmitter {
   private trackersDue = true;
   private pendingSelections = 0;
   placing = false;
+  private reopened = false;
   accepted = new Set<number>();
   placed: boolean[] | undefined;
   moved = false;
@@ -1126,7 +1127,7 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     const { engine } = this.client;
-    const { placing } = this;
+    const { placing, reopened } = this;
     this.due = false;
     const status = await engine.torrent_status(handle);
     if (status.error || this.handle !== handle || this.destroyed) {
@@ -1283,7 +1284,7 @@ export class NativeTorrent extends EventEmitter {
       this.emit("verified");
     }
     // The engine reports a finished selection only after its physical flush.
-    const finished = this.ready && current.is_finished && !(this.masked || placing);
+    const finished = this.ready && current.is_finished && !(this.masked || placing || reopened);
     if (finished && !this.done) {
       this.done = true;
       this.emit("done");
@@ -1346,6 +1347,10 @@ export class NativeTorrent extends EventEmitter {
   }
 
   setPriorities(priorities: FilePriority[], firstLast: boolean) {
+    this.reopened ||= this.files.some(
+      ({ downloaded, index, length, priority }) =>
+        priority === 0 && priorities[index] !== "skip" && downloaded < length,
+    );
     this.priorities = priorities.map((priority) => priorityValues[priority]);
     for (const file of this.files) {
       file.priority = this.priorities[file.index] ?? file.priority;
@@ -1363,6 +1368,11 @@ export class NativeTorrent extends EventEmitter {
 
   private async selectFiles(handle: number) {
     const settled = await this.settlePriorities(handle);
+    if (this.reopened && !this.selecting) {
+      this.reopened = false;
+      this.done = false;
+      this.due = true;
+    }
     if (settled.error && this.current(handle)) {
       this.accepted.clear();
       if (this.placing) {
