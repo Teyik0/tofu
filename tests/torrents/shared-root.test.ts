@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { openDatabase } from "../helpers/database";
+import { versionedPeer } from "../helpers/hybrid-peer";
 import { controlMoves, interruptedDefaultMove, moveServer } from "../helpers/interrupted-move";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
@@ -405,4 +406,43 @@ test("files that another program uses are refused with what to do", async () => 
   success(await locate());
   success(await other.torrents({ id: torrent.id }).resume.post());
   expect(await settled(other, torrent)).toMatchObject(seeding);
+}, 60_000);
+
+test("a paused torrent is removed with its old parts file", async () => {
+  await using seed = await application();
+  const torrent = await seededSeason(seed, episodes(1, 121));
+  await using app = await application();
+  const { season } = await withOldPartsFile(app, torrent, true);
+  const { client } = await app.start();
+  success(await client.torrents({ id: torrent.id }).delete({ deleteFiles: true }));
+  expect(existsSync(season)).toBe(false);
+}, 60_000);
+
+test("a hybrid torrent with an unselected file starts, restarts and completes", async () => {
+  await using source = await versionedPeer("hybrid", { "a.bin": size, "b.bin": size });
+  const { address, id } = source;
+  const torrent: Season = {
+    connect: async (client) =>
+      void success(await client.torrents({ id }).peers.post({ peer: address })),
+    file: source.file,
+    id,
+  };
+  await using app = await application();
+  const shared = join(app.downloadPath, "Shared");
+  let server = await app.start();
+  await download(server.client, torrent, true);
+  await server.stop();
+  server = await app.start();
+  expect(await settled(server.client, torrent)).toMatchObject(seeding);
+  expect(await readdir(shared)).toEqual(["a.bin"]);
+  await prioritize(server.client, torrent, "normal");
+  await torrent.connect(server.client);
+  await waitFor(
+    async () => await detailOf(server.client, torrent),
+    ({ files }) => files.every(({ progress }) => progress === 1),
+  );
+  for (const { bytes, path } of source.files) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each file is compared on its own.
+    expect(Buffer.compare(await contentOf(join(app.downloadPath, path)), bytes)).toBe(0);
+  }
 }, 60_000);

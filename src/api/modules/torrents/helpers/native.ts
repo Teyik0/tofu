@@ -154,6 +154,9 @@ const errnoCodes: Record<string, string> = {
   PermissionDenied: "EPERM",
   ReadOnlyFileSystem: "EROFS",
 };
+const engineMessages: Record<string, string> = {
+  OutOfMemory: "Not enough memory. Pause another torrent and try again.",
+};
 const encryptionPolicies = {
   disabled: "disabled",
   preferred: "enabled",
@@ -162,7 +165,8 @@ const encryptionPolicies = {
 // Storage failures keep their errno names so Tofu classifies them like filesystem errors.
 function engineError(error: SdkError | string) {
   const name = typeof error === "string" ? error : error.code;
-  const message = typeof error === "string" ? error : error.message || error.code;
+  const reported = typeof error === "string" ? error : error.message || error.code;
+  const message = engineMessages[name] ?? reported;
   const code = errnoCodes[name];
   return Object.assign(
     new Error(code ? `${code}: ${message}` : message, { cause: { code: name } }),
