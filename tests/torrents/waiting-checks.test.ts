@@ -136,11 +136,16 @@ test("a waiting check outlasts the check that a running torrent makes at its sta
     status: "checking",
   });
   await start.release();
-  await waitFor(
-    () => torrent(server, first),
-    ({ awaitingVerification, status }) => !awaitingVerification && status === "checking",
+  const turns = await waitFor(
+    () => Promise.all([first, second].map((source) => torrent(server, source))),
+    (torrents) =>
+      torrents.some(
+        ({ awaitingVerification, status }) => !awaitingVerification && status === "checking",
+      ) && torrents.some(({ status }) => status === "seeding"),
   );
-  expect(await waits(server, [second])).toEqual([true]);
+  expect(turns.find(({ status }) => status === "seeding")).toMatchObject({
+    awaitingVerification: true,
+  });
   await check.release();
   const seeding = await waitFor(
     () => Promise.all([first, second].map((source) => torrent(server, source))),
