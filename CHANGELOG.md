@@ -53,6 +53,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 - Open Tofu with a click on its icon in the Windows system tray. The icon was a gray square without a name, and the commands of its menu did nothing.
 - Remove the useless scrollbar along the right edge of the window on Windows and Linux. Pages were two pixels taller than the window.
+- On macOS, Repair works again for shared files above 150 KB. A torrent left in "Unfinished file operation" by an earlier attempt recovers when Tofu starts, or with Retry storage. Retry storage now only checks files that have a second hard link: it no longer copies them or removes their link. Repair download still separates them, but only once a selected file is missing or damaged. When an unselected file is absent, the check cannot tell damage from missing data; Tofu then names that file and changes nothing.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.
 - Repair a finished pack after one of its files was deleted. When Tofu had been restarted in between, **Repair** answered that the file was missing and did nothing. It now downloads that file again and leaves the others in place.
 - Say that there is not enough memory when a torrent cannot start for this reason, instead of `OutOfMemory`.
