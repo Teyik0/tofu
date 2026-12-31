@@ -32,6 +32,7 @@ import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
 
 const exactSourceLimit = 8 * 1024 * 1024;
+const closedFileKeptMs = 1500;
 
 function currentFiles(entry: Entry) {
   const recorded = recordedFiles(entry);
@@ -398,13 +399,24 @@ export function torrentStart(
   ) {
     const recorded = recordedFiles(entry);
     const settled = new Map<string, StoredFileIdentity>();
-    for (const { file, path, stored } of finished) {
+    const checked: ((typeof finished)[number] & { verified: boolean })[] = [];
+    for (const found of finished) {
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
-      const verified = await verifiedFile(torrent, path, {
-        initial: initial.get(file.path),
-        recorded: recorded.get(file.path),
+      const verified = await verifiedFile(torrent, found.path, {
+        initial: initial.get(found.file.path),
+        recorded: recorded.get(found.file.path),
       });
-      const redated = verified && (await onNetworkShare(path)) ? await reopenedDate(path) : null;
+      checked.push({ ...found, verified });
+    }
+    const shared = await onNetworkShare(entry.detail.savePath);
+    const until = Date.now() + closedFileKeptMs;
+    while (shared && entry.torrent === torrent && !state.closed && Date.now() < until) {
+      // biome-ignore lint/performance/noAwaitInLoops: A Pause or a quit ends this wait at once.
+      await Bun.sleep(100);
+    }
+    for (const { file, path, stored, verified } of checked) {
+      // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+      const redated = shared && verified ? await reopenedDate(path) : null;
       settled.set(path, {
         complete: true,
         ...fileIdentity(stored),
