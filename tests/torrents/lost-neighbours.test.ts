@@ -14,8 +14,8 @@ const episodes = Object.fromEntries(
 );
 const storageCheck = 12_000;
 
-test.each(["restart", "resume", "verify"] as const)(
-  "a pack that waits for the second of two lost shared pieces keeps running (%s)",
+test.each(["restart", "resume", "verify", "repair"] as const)(
+  "a pack that waits for the second of two lost shared pieces keeps running, and is then removed (%s)",
   async (check) => {
     await using seed = await application();
     await using partial = await application();
@@ -46,6 +46,7 @@ test.each(["restart", "resume", "verify"] as const)(
     success(await torrent.files({ index: "0" }).put({ priority: "skip" }));
     success(await torrent.files({ index: "2" }).put({ priority: "skip" }));
     await Bun.sleep(storageCheck);
+    const path = join(app.downloadPath, "Season", names[1]);
     const lose = async () =>
       await Promise.all(
         [names[0], names[2]].map((name) => rm(join(app.downloadPath, "Season", name))),
@@ -58,6 +59,14 @@ test.each(["restart", "resume", "verify"] as const)(
       success(await torrent.pause.post());
       await lose();
       success(await torrent.resume.post());
+    } else if (check === "repair") {
+      const damaged = Buffer.from(await Bun.file(path).bytes());
+      damaged[0] = 0;
+      damaged[size - 1] = 0;
+      await Bun.write(path, damaged);
+      success(await torrent.verify.post());
+      expect((await detail()).storageIssue?.kind).toBe("modified-files");
+      success(await torrent.repair.post());
     } else {
       await lose();
       success(await torrent.verify.post());
@@ -75,8 +84,9 @@ test.each(["restart", "resume", "verify"] as const)(
     expect(await detail()).toMatchObject({ error: null, storageIssue: null });
     await season.connect(server.client);
     await waitFor(detail, ({ files, status }) => files[1]?.progress === 1 && status === "seeding");
-    const kept = await Bun.file(join(app.downloadPath, "Season", names[1])).bytes();
-    expect(episodes[names[1]]?.equals(kept)).toBe(true);
+    expect(episodes[names[1]]?.equals(await Bun.file(path).bytes())).toBe(true);
+    success(await server.client.torrents({ id: season.id }).delete({ deleteFiles: true }));
+    expect(await Bun.file(path).exists()).toBe(false);
   },
   120_000,
 );

@@ -40,6 +40,7 @@ import type { ExactStats } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { hasPadding } from "./metainfo";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
+import { datedLate, onNetworkShare } from "./storage";
 import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
@@ -232,6 +233,31 @@ export function movedRecord(entry: Entry, recorded: StoredFileIdentity) {
   const path = storagePath(entry.detail.savePath, recorded.path);
   const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
   return stored ? currentRecord(recorded, stored) : recorded;
+}
+
+async function recordWithLateDate(entry: Entry, record: StoredFileIdentity) {
+  const path = storagePath(entry.detail.savePath, record.path);
+  if (!record.complete || path instanceof ElysiaStatus) {
+    return record;
+  }
+  const stored = await presentFile(path);
+  if (!(stored && datedLate(record, stored))) {
+    return record;
+  }
+  const dated = { ...record, mtimeMs: stored.mtimeMs, verified: false };
+  return matchesRecord(dated, stored, path) ? dated : record;
+}
+
+export async function acceptLateShareDates(entry: Entry) {
+  if (!(await onNetworkShare(entry.detail.savePath))) {
+    return;
+  }
+  const records: StoredFileIdentity[] = [];
+  for (const record of entry.storageFiles) {
+    // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+    records.push(await recordWithLateDate(entry, record));
+  }
+  entry.storageFiles = records;
 }
 
 export function unselectedRecords(entry: Entry) {

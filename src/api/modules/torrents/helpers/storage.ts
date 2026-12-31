@@ -86,6 +86,14 @@ export async function settleDate(path: string, { atime, birthtimeMs, mtime, mtim
   }
 }
 
+const lateDateMs = 600_000;
+
+export const datedLate = (
+  recorded: Pick<StoredFileIdentity, "mtimeMs">,
+  stored: Pick<StoredFileIdentity, "mtimeMs">,
+) =>
+  recorded.mtimeMs !== stored.mtimeMs && Math.abs(stored.mtimeMs - recorded.mtimeMs) < lateDateMs;
+
 const smbVolumes = new Set([0xff_53_4d_42n, 0xfe_53_4d_42n]);
 
 export async function onNetworkShare(path: string) {

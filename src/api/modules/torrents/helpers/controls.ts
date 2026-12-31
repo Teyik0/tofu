@@ -22,6 +22,7 @@ import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
 import {
+  acceptLateShareDates,
   changedFileMessage,
   changedSince,
   claimFiles,
@@ -464,6 +465,9 @@ export function torrentControls(
           "The original storage is unavailable. Reconnect it before deleting files, or remove the torrent while keeping its data.",
       });
     }
+    await Effect.runPromise(
+      Effect.ignore(Effect.tryPromise(async () => await acceptLateShareDates(entry))),
+    );
     const shared = storageReservations(new Set([entry]));
     if (shared instanceof ElysiaStatus) {
       return shared;

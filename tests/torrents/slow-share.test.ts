@@ -454,3 +454,44 @@ test("a file deleted during the last flush is reported as missing", async () => 
   );
   expect(missing.storageIssue?.kind).toBe("missing-files");
 }, 90_000);
+
+test("Remove with files accepts a date that the server sets after a Pause, not one of an hour later", async () => {
+  await using changed = await peer(length, "Changed.mkv");
+  await using kept = await peer(length, "Kept.mkv");
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  await finishes(client, changed);
+  await finishes(client, kept);
+  await settledRecords(app.directory, changed.id);
+  await settledRecords(app.directory, kept.id);
+  success(await client.torrents({ id: changed.id }).pause.post());
+  success(await client.torrents({ id: kept.id }).pause.post());
+  await redate(join(app.downloadPath, kept.filename));
+  success(await client.torrents({ id: kept.id }).delete({ deleteFiles: true }));
+  expect(existsSync(join(app.downloadPath, kept.filename))).toBe(false);
+  const later = new Date(Date.now() + 3_600_000);
+  await utimes(join(app.downloadPath, changed.filename), later, later);
+  const refused = await client.torrents({ id: changed.id }).delete({ deleteFiles: true });
+  expect(refused.status).toBe(409);
+  expect(existsSync(join(app.downloadPath, changed.filename))).toBe(true);
+}, 60_000);
+
+test("a file of an older download that is edited on a share during Verify is not deleted", async () => {
+  await using source = await peer(length, "Film.mkv");
+  await using app = await application({ entry: "tests/helpers/servers/edited-share-server.ts" });
+  const { client } = await app.start();
+  await finishes(client, source);
+  await settledRecords(app.directory, source.id);
+  const torrent = client.torrents({ id: source.id });
+  success(await torrent.pause.post());
+  const path = join(app.downloadPath, source.filename);
+  const earlier = new Date(Date.now() - 3_600_000);
+  await utimes(path, earlier, earlier);
+  success(await torrent.verify.post());
+  const marker = join(app.directory, "state", "edited-file");
+  await Bun.write(marker, path);
+  success(await torrent.verify.post());
+  expect(existsSync(marker)).toBe(false);
+  expect((await torrent.delete({ deleteFiles: true })).status).toBe(409);
+  expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(length));
+}, 60_000);

@@ -23,6 +23,7 @@ import type { TorrentStart } from "./start";
 import { currentFiles } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import {
+  datedLate,
   engineCode,
   filesInUseMessage,
   flushedFile,
@@ -195,7 +196,7 @@ async function recordBeforeLateShareDate(
   const recorded = file && withCurrentNumber(file, stored, path);
   const dated =
     recorded?.complete &&
-    recorded.mtimeMs !== stored.mtimeMs &&
+    datedLate(recorded, stored) &&
     (!entry.torrent || entry.datedAt !== undefined) &&
     (await onNetworkShare(path));
   return dated ? { ...recorded, complete: false, verified: false } : recorded;
@@ -232,17 +233,18 @@ async function observedIdentity(
 
 async function recordBeforeCheck(
   file: StoredFileIdentity,
-  before: StoredFileIdentity | undefined,
+  { before, recorded }: Partial<Record<"before" | "recorded", StoredFileIdentity>>,
   savePath: string,
 ) {
-  if (!(file.complete && before)) {
+  if (!before) {
     return file;
   }
   const kept = sameNumber(before, file) && before.size === file.size;
   if (kept && before.mtimeMs === file.mtimeMs) {
-    return file;
+    const known = recorded?.complete === true && recorded.mtimeMs === file.mtimeMs;
+    return { ...file, complete: file.complete || known };
   }
-  return kept && (await onNetworkShare(savePath))
+  return kept && datedLate(before, file) && (await onNetworkShare(savePath))
     ? { ...file, verified: false }
     : { ...before, complete: true };
 }
@@ -414,7 +416,7 @@ export function storageInspection(
   const awaitVerification = Effect.fnUntraced(function* (
     entry: Entry,
     torrent: Torrent,
-    before: Map<string, StoredFileIdentity>,
+    known: Record<"before" | "recorded", Map<string, StoredFileIdentity>>,
   ) {
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
@@ -466,10 +468,23 @@ export function storageInspection(
         detail: entry.detail.storageIssue?.message ?? "Unable to verify storage",
       });
     }
-    const { savePath } = entry.detail;
+    const { files, savePath } = entry.detail;
+    const finished = new Set(
+      files
+        .filter(({ priority, progress }) => priority !== "skip" && progress === 1)
+        .map(({ path }) => path),
+    );
     entry.storageFiles = yield* Effect.tryPromise(() =>
       Promise.all(
-        entry.storageFiles.map((file) => recordBeforeCheck(file, before.get(file.path), savePath)),
+        entry.storageFiles.map((file) =>
+          finished.has(file.path)
+            ? recordBeforeCheck(
+                file,
+                { before: known.before.get(file.path), recorded: known.recorded.get(file.path) },
+                savePath,
+              )
+            : file,
+        ),
       ),
     );
     entry.detail.verificationError = null;
@@ -518,6 +533,7 @@ export function storageInspection(
     }
     const client = startableClient();
     const before = currentFiles(entry);
+    const recorded = recordedFiles(entry);
     if (client) {
       await attachTorrent(entry, client, { checking: true, files: before, inTurn: false });
     }
@@ -531,7 +547,7 @@ export function storageInspection(
     }
     // A native verification failure stops the torrent and records its error before propagating.
     const verified = await Effect.runPromise(
-      awaitVerification(entry, torrent, before).pipe(
+      awaitVerification(entry, torrent, { before, recorded }).pipe(
         Effect.tapError((cause) =>
           Effect.promise(async () => {
             await stop(entry);
