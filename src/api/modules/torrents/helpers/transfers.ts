@@ -46,10 +46,10 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
     buildDetail(entry);
     entry.unwatch?.();
+    const redate = closingFiles(entry);
     entry.torrent = null;
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
-      const redate = closingFiles(entry);
       await new Promise<void>((resolve, reject) =>
         client.remove(torrent.infoHash, { destroyStore: false }, (error) =>
           error ? reject(error) : resolve(),

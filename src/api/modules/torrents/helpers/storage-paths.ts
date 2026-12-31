@@ -8,6 +8,7 @@ import { ElysiaStatus, problem } from "elysia";
 import type { EngineContext, Entry } from "./entries";
 import { exactLstat, exactLstatSync, exactStats, sameIdentity, sameNumber } from "./file-identity";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
+import { datedWhenClosed } from "./storage";
 import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
@@ -77,27 +78,30 @@ export function storagePath(savePath: string, filePath: string) {
 }
 
 export function closingFiles(entry: Entry) {
+  const received = Boolean(entry.torrent?.received);
   const closing = entry.storageFiles.flatMap((file) => {
     if (!file.complete || file.mtimeMs % 10 !== 0) {
       return [];
     }
     const path = resolvePath(entry.detail.savePath, file.path);
-    const recorded = Effect.runSync(Effect.result(Effect.try(() => recordedFile(file, path))));
-    return Result.isSuccess(recorded) && recorded.success ? [{ file, path }] : [];
+    const found = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
+    const stored = Result.getOrUndefined(found);
+    if (stored?.size !== file.size || !sameNumber(stored, file)) {
+      return [];
+    }
+    const late = stored.mtimeMs !== file.mtimeMs;
+    return late && !(received && datedWhenClosed(stored)) ? [] : [{ file, late, path }];
   });
   return () => {
-    const dates = new Map<StoredFileIdentity, number>();
-    for (const { file, path } of closing) {
+    const dated = new Map<StoredFileIdentity, Partial<StoredFileIdentity>>();
+    for (const { file, late, path } of closing) {
       const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
-      const stored = Result.isSuccess(closed) ? closed.success : undefined;
+      const stored = Result.getOrUndefined(closed);
       if (stored?.size === file.size && stored.birthtimeMs % 10 === 0 && sameNumber(stored, file)) {
-        dates.set(file, stored.mtimeMs);
+        dated.set(file, { mtimeMs: stored.mtimeMs, ...(late ? { verified: false } : {}) });
       }
     }
-    entry.storageFiles = entry.storageFiles.map((file) => ({
-      ...file,
-      mtimeMs: dates.get(file) ?? file.mtimeMs,
-    }));
+    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, ...dated.get(file) }));
   };
 }
 
