@@ -9,11 +9,12 @@ import { Elysia, ElysiaStatus, problem, sse } from "elysia";
 import { config } from "../../../../evlog.config";
 import { sync } from "../../../sync";
 import { instance } from "../../lib/instance";
+import { logOperation } from "../../lib/logger.plugin";
 import { accessPlugin } from "../access/plugin";
 import { acceptOpenedTorrentSchema } from "../torrents/model";
 import { torrentServicePlugin } from "../torrents/plugin";
 import { updatesServicePlugin } from "../updates/plugin";
-import { setDefaultTorrentFileApp } from "./helpers/associations";
+import { setDefaultTorrentApp, setDefaultTorrentFileApp } from "./helpers/associations";
 import { openingsServicePlugin } from "./plugin";
 
 export const desktopPlugin = new Elysia({
@@ -71,7 +72,9 @@ export const desktopPlugin = new Elysia({
     torrentOpenings.dismiss(params.id),
   )
   .post("/desktop/associations/torrent", ({ desktop }) =>
-    setDefaultTorrentFileApp(instance.profile, desktop),
+    process.platform === "linux"
+      ? setDefaultTorrentApp(instance.profile, desktop)
+      : setDefaultTorrentFileApp(instance.profile, desktop),
   )
   .post("/directory", async ({ desktop, torrents }) => {
     const [path] = await desktop.native.openFileDialog({
@@ -128,6 +131,19 @@ export const desktopPlugin = new Elysia({
       return problem(503, { detail: "The menu bar icon is unavailable; the window stays open" });
     }
     await desktop.window.close();
+    return { ok: true };
+  })
+  .post("/desktop/quit", ({ desktop }) => {
+    Effect.runFork(
+      Effect.tryPromise(() => desktop.quit()).pipe(
+        Effect.delay("250 millis"),
+        Effect.catch((error) =>
+          Effect.sync(() =>
+            logOperation("error", { component: "desktop", error, operation: "quit" }),
+          ),
+        ),
+      ),
+    );
     return { ok: true };
   })
   .post("/updates/open-download", async ({ desktop, updates }) => {

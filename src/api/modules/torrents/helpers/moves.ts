@@ -44,6 +44,7 @@ import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths, StorageReservations } from "./storage-paths";
 import {
+  changedSince,
   claimFiles,
   enginePartsFiles,
   enginePartsPath,
@@ -51,6 +52,7 @@ import {
   foreignFile,
   hasOwnFolder,
   missingPath,
+  movedRecord,
   movesPartsFile,
   ownPartsPath,
   parentDirectories,
@@ -60,6 +62,7 @@ import {
   sharesFiles,
   storagePath,
   storedFile,
+  unselectedRecords,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -324,7 +327,7 @@ export function torrentMoves(
   const { reconcileQueue, startAdmitted } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
-  const { cancelRanges, serial, settleJournal, stop } = parts.transfers;
+  const { cancelRanges, recordingProblem, serial, settleJournal, stop } = parts.transfers;
   const unavailableMoves = new Map<string, string>();
 
   function finalFolder(entry: Entry) {
@@ -1475,7 +1478,13 @@ export function torrentMoves(
     options: MoveOptions | undefined,
     organizationUpdate: object | undefined,
   ) {
-    const owned = entry.detail.files.map((file) => !foreignFile(entry, file));
+    const records = recordedFiles(entry);
+    const owned = entry.detail.files.map((file) => !foreignFile(entry, file, records));
+    const unselected = unselectedRecords(entry).map(({ file, record }) => ({
+      file,
+      record,
+      unchanged: !changedSince(entry, record),
+    }));
     entry.detail.savePath = downloadPath;
     const renamed = options?.rename;
     if (renamed) {
@@ -1493,7 +1502,10 @@ export function torrentMoves(
       entry.detail.moveError = null;
       entry.finalRoot = null;
     }
-    entry.storageFiles = [];
+    entry.storageFiles = unselected.map(({ file, record, unchanged }) => {
+      const moved = { ...record, path: renamed?.localPaths.get(file.path) ?? file.path };
+      return unchanged ? movedRecord(entry, moved) : moved;
+    });
     claimFiles(entry, (file) => owned[file.index] === true);
     entry.validateRetained = false;
   }
@@ -1712,22 +1724,42 @@ export function torrentMoves(
     }
   });
 
-  async function moveDestination(destination: Destination, options?: MoveOptions) {
-    const { id, downloadPath } = destination;
+  async function affectedEntries({ downloadPath, id }: Destination, options?: MoveOptions) {
     const relocated = options?.rename !== undefined || options?.completion !== undefined;
-    const affected = (options?.entries ?? [...state.entries.values()]).filter(
+    const candidates = (options?.entries ?? [...state.entries.values()]).filter(
       (entry) =>
         (options !== undefined || entry.detail.destinationId === id) &&
         (relocated || finalFolder(entry) !== downloadPath),
     );
-    const entries = affected.filter((entry) => relocated || entry.detail.finalPath === null);
-    const waiting = affected.filter((entry) => !entries.includes(entry));
+    const unrecorded = options?.completion ? undefined : await recordingProblem(candidates);
+    if (unrecorded) {
+      return unrecorded;
+    }
+    const present = candidates.filter((entry) => state.entries.get(entry.detail.id) === entry);
+    if (options?.updateDestination === false && present.length < candidates.length) {
+      return problem(404, { detail: "Torrent not found" });
+    }
+    const entries = present.filter((entry) => relocated || entry.detail.finalPath === null);
+    return { entries, waiting: present.filter((entry) => !entries.includes(entry)) };
+  }
+
+  async function moveDestination(destination: Destination, options?: MoveOptions) {
+    const { id } = destination;
+    await using cleanup = new AsyncDisposableStack();
+    if (!options?.completion) {
+      state.movingDestinations.add(id);
+      cleanup.defer(() => {
+        state.movingDestinations.delete(id);
+      });
+    }
+    const affected = await affectedEntries(destination, options);
+    if (affected instanceof ElysiaStatus) {
+      return affected;
+    }
+    const { entries, waiting } = affected;
     const invalid = (await settlePendingMoves(entries)) ?? validateMove(entries, options);
     if (invalid) {
       return invalid;
-    }
-    if (!options?.completion) {
-      state.movingDestinations.add(id);
     }
     for (const entry of entries) {
       entry.moving = true;
@@ -1742,12 +1774,8 @@ export function torrentMoves(
       running: [],
       staging: null,
     };
-    await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await diskSpace();
-    });
-    cleanup.defer(() => {
-      state.movingDestinations.delete(id);
     });
     cleanup.defer(async () => {
       for (const entry of entries) {

@@ -1,5 +1,5 @@
 import type { BigIntStats, Stats } from "node:fs";
-import { lstatSync } from "node:fs";
+import { lstatSync, statfsSync } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import { lstat, stat } from "node:fs/promises";
 
@@ -13,6 +13,12 @@ export interface FileIdentity extends FileNumber {
 }
 
 export type ExactStats = Stats & { exactIno?: string };
+
+export interface RecordedIdentity extends FileIdentity {
+  birthtimeMs?: number;
+  mtimeMs?: number;
+  size?: number;
+}
 
 const rounded = ({ ino }: FileNumber) => !Number.isSafeInteger(ino);
 
@@ -68,4 +74,32 @@ export function sameIdentity(one: FileIdentity, other: FileIdentity) {
 
 export function identityKey(file: FileIdentity) {
   return `${file.dev}:${file.exactIno ?? file.ino}`;
+}
+
+const fatVolumes = new Set([0x4d_44, 0x20_11_ba_b0]);
+const temporaryNumbers = 2 ** 63;
+
+export function keepsNumber(path: string, { ino }: FileNumber) {
+  if (process.platform === "linux") {
+    return !fatVolumes.has(statfsSync(path).type);
+  }
+  return process.platform !== "darwin" || (ino >= 0 && ino < temporaryNumbers);
+}
+
+export function withCurrentNumber<Recorded extends RecordedIdentity>(
+  recorded: Recorded,
+  stored: RecordedIdentity,
+  path: string,
+): Recorded {
+  const unchanged = recorded.birthtimeMs
+    ? recorded.birthtimeMs === stored.birthtimeMs
+    : recorded.mtimeMs !== undefined &&
+      recorded.mtimeMs === stored.mtimeMs &&
+      recorded.size === stored.size;
+  const numbered = sameNumber(recorded, stored) && (unchanged || !recorded.birthtimeMs);
+  if (numbered || keepsNumber(path, recorded)) {
+    return recorded;
+  }
+  const current = unchanged ? fileNumber(stored) : { ino: Number.NaN };
+  return { ...recorded, exactIno: undefined, ...current };
 }

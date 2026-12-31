@@ -43,7 +43,21 @@ export const smallVolumeSupported =
     Bun.which("mkfs.ext4") !== null &&
     Bun.spawnSync(["sudo", "-n", "true"]).exitCode === 0);
 
-export async function smallVolume({ hardLinks } = { hardLinks: true }) {
+export const fatFileSystems: ("exFAT" | "FAT")[] =
+  smallVolumeSupported && hardLinklessVolumeSupported
+    ? [
+        "FAT",
+        ...(process.platform === "darwin" || Bun.which("mkfs.exfat") ? (["exFAT"] as const) : []),
+      ]
+    : [];
+
+export async function smallVolume(
+  {
+    fileSystem = process.platform === "darwin" ? "exFAT" : "FAT",
+    hardLinks,
+  }: { fileSystem?: "exFAT" | "FAT"; hardLinks: boolean } = { hardLinks: true },
+) {
+  const unlinked = fileSystem === "FAT" ? "MS-DOS" : "ExFAT";
   const directory = await mkdtemp(join(tmpdir(), "tofu-drive-"));
   const image = join(directory, "drive.dmg");
   const path = join(directory, "drive");
@@ -58,7 +72,7 @@ export async function smallVolume({ hardLinks } = { hardLinks: true }) {
       "-size",
       "16m",
       "-fs",
-      hardLinks ? "HFS+" : "ExFAT",
+      hardLinks ? "HFS+" : unlinked,
       "-volname",
       "TofuDrive",
       image,
@@ -68,7 +82,7 @@ export async function smallVolume({ hardLinks } = { hardLinks: true }) {
     if (hardLinks) {
       run("mkfs.ext4", "-q", "-m", "0", "-O", "^has_journal", image);
     } else {
-      run("mkfs.vfat", image);
+      run(fileSystem === "FAT" ? "mkfs.vfat" : "mkfs.exfat", image);
     }
   }
   function connect() {

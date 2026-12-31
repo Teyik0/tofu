@@ -7,6 +7,7 @@ import * as sdk from "@zigtorrent/sdk";
 import { instance } from "../../../src/api/lib/instance";
 
 const held = join(instance.dataDir, "held-selection");
+const answers = join(instance.dataDir, "held-answers");
 const createEngine = sdk.create_engine;
 const refusal = (call: string) => {
   const refused = join(instance.dataDir, `refused-${call}`);
@@ -41,14 +42,15 @@ mock.module("@zigtorrent/sdk", () => ({
         async file_policy(handle: number) {
           const policy = await engine.file_policy(handle);
           const applying = policy.data?.pending || policy.data?.applying;
-          if (existsSync(held)) {
-            appendFileSync(held, applying ? "." : "!");
+          const holding = existsSync(held);
+          if (holding) {
+            appendFileSync(answers, applying ? "." : "!");
           }
           const refused = applying ? null : refusal("file_policy");
           if (refused) {
             return refused;
           }
-          return policy.data && existsSync(held)
+          return policy.data && holding
             ? { data: { ...policy.data, pending: true }, error: null }
             : policy;
         },

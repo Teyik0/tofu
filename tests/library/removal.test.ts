@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, rename } from "node:fs/promises";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -38,6 +38,8 @@ test("removal preserves data unless explicitly requested and never deletes unrel
   expect(await readdir(app.downloadPath)).toEqual(["notes.txt"]);
 });
 
+const heldServer = "tests/helpers/servers/held-selection-server.ts";
+
 type Application = Awaited<ReturnType<typeof application>>;
 type Client = Awaited<ReturnType<Application["start"]>>["client"];
 type Peer = Awaited<ReturnType<typeof peer>>;
@@ -72,7 +74,7 @@ test.each([
   },
 ])(
   "a file $state while the app was closed is not deleted, and repairing the download still works",
-  async ({ change, state }) => {
+  async ({ change }) => {
     await using source = await peer();
     await using app = await application();
     const changed = change(source.bytes);
@@ -80,10 +82,10 @@ test.each([
     expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
     expect(await Bun.file(path).bytes()).toEqual(changed);
     success(await torrent.verify.post());
-    if (state === "replaced") {
-      expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
-      expect(await Bun.file(path).bytes()).toEqual(changed);
-    }
+    const refused = await torrent.delete({ deleteFiles: true });
+    expect(refused.error).toMatchObject(changedSince);
+    expect(JSON.stringify(refused.error?.value)).toContain("Repair the download to replace it");
+    expect(await Bun.file(path).bytes()).toEqual(changed);
     expect(success(await torrent.get()).storageIssue?.kind).toBe("modified-files");
     success(await torrent.repair.post());
     success(await torrent.resume.post());
@@ -94,6 +96,67 @@ test.each([
   },
   60_000,
 );
+
+test("a file edited after a pause at the end of its download is not deleted", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: heldServer });
+  const held = join(app.directory, "state", "held-selection");
+  await Bun.write(held, "");
+  const { client } = await app.start();
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(client, source);
+  const torrent = client.torrents({ id: source.id });
+  success(await torrent.pause.post());
+  await rm(held);
+  const path = join(app.downloadPath, source.filename);
+  const edited = new Uint8Array(source.bytes.length);
+  await Bun.write(path, edited);
+  success(await torrent.verify.post());
+  expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
+  expect(await Bun.file(path).bytes()).toEqual(edited);
+}, 60_000);
+
+test("a changed file is not deleted while Verify still runs", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: "tests/helpers/servers/held-check-server.ts" });
+  const { client } = await app.start();
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(client, source);
+  const torrent = client.torrents({ id: source.id });
+  const path = join(app.downloadPath, source.filename);
+  const edited = new Uint8Array(source.bytes.length);
+  success(await torrent.pause.post());
+  await Bun.write(path, edited);
+  await Bun.write(join(app.directory, "state", "held-check"), "");
+  const verify = torrent.verify.post();
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ status }) => status === "checking",
+  );
+  expect((await torrent.delete({ deleteFiles: true })).error).toMatchObject(changedSince);
+  await verify;
+  expect(await Bun.file(path).bytes()).toEqual(edited);
+}, 60_000);
+
+test("a file changed after Verify read it is not deleted", async () => {
+  await using source = await peer();
+  await using app = await application({ entry: "tests/helpers/servers/vanishing-file-server.ts" });
+  const { client } = await app.start();
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await seeding(client, source);
+  const torrent = client.torrents({ id: source.id });
+  success(await torrent.pause.post());
+  await Bun.sleep(2000);
+  const path = join(app.downloadPath, source.filename);
+  const marker = join(app.directory, "state", "edited-file");
+  await Bun.write(marker, path);
+  success(await torrent.verify.post());
+  expect(await Bun.file(marker).exists()).toBe(false);
+  expect((await torrent.delete({ deleteFiles: true })).status).toBe(409);
+  await Bun.sleep(2000);
+  expect((await torrent.delete({ deleteFiles: true })).status).toBe(409);
+  expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(source.bytes.length));
+}, 60_000);
 
 test("a changed file that the user located again is deleted with its torrent", async () => {
   await using source = await peer();

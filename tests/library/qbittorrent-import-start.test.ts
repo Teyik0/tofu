@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdir, rm } from "node:fs/promises";
+import { chmod, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -18,6 +18,7 @@ import {
   saved,
   sources,
 } from "../helpers/qbittorrent";
+import { damageSilently, verifiedRecords } from "../helpers/storage";
 import { webhookReceiver } from "../helpers/webhook-receiver";
 
 const engineProgress = /\.zigtorrent-[\da-f]+\.parts$/u;
@@ -223,6 +224,107 @@ test("a finished v1 torrent whose padding files share a name is imported without
   server = await app.start();
   await seeds();
   expect(await contents(media)).toEqual(before);
+}, 60_000);
+
+test.each(["on disk", "foreign", "absent"])(
+  "a finished torrent with an unselected file (%s) is imported and seeds after a restart",
+  async (state) => {
+    await using source = await versionedPeer("v1", { "a.bin": 40_000, "b.bin": 40_000 });
+    await using app = await application();
+    const media = join(app.directory, "media");
+    const [own, other] = source.files.map(({ bytes, path }) => ({
+      bytes: Buffer.from(bytes),
+      path: join(media, path),
+    }));
+    const unselected = state === "foreign" ? Buffer.alloc(40_000, 9) : other?.bytes;
+    await finished(own?.path ?? "", own?.bytes ?? Buffer.alloc(0));
+    if (state !== "absent") {
+      await finished(other?.path ?? "", unselected ?? Buffer.alloc(0));
+    }
+    const before = await contents(media);
+    const profile = join(app.directory, "profile");
+    const { id, torrentFile } = source;
+    const fields = { file_priority: [1, 0] };
+    await resumeFolder(profile, [{ fields, id, pieces: 5, savePath: media, torrentFile }]);
+    let server = await app.start();
+    success(
+      await server.client.imports.qbittorrent.post({
+        closed: false,
+        folder: profile,
+        replacements: [],
+        torrents: [id],
+      }),
+    );
+    expect(await checked(server.client)).toMatchObject({ failed: [], report: { imported: 1 } });
+    success(await server.client.torrents({ id }).resume.post());
+    success(await server.client.torrents({ id }).peers.post({ peer: source.address }));
+    const seeds = async () =>
+      await waitFor(
+        () => torrent(server.client, source),
+        ({ error, status: current }) => current === "seeding" || error !== null,
+      );
+    expect(await seeds()).toMatchObject({ error: null, status: "seeding" });
+    await server.stop();
+    server = await app.start();
+    expect(await seeds()).toMatchObject({ error: null, status: "seeding" });
+    const kept = (await contents(media)).filter(({ name }) => !name.endsWith(".parts"));
+    expect(kept.map(({ hash, name }) => [name, hash])).toEqual(
+      before.map(({ hash, name }) => [name, hash]),
+    );
+  },
+  60_000,
+);
+
+test("a finished v1 torrent with one padding file is never opened for writing nor read at every start", async () => {
+  await using hybrid = await versionedPeer("hybrid", { "a.bin": 40_000, "b.bin": 5 });
+  const padded = paddedV1(hybrid.torrentFile);
+  await using app = await application();
+  const media = join(app.directory, "media");
+  const modes = async (mode: number) =>
+    await Promise.all(hybrid.files.map(({ path }) => chmod(join(media, path), mode)));
+  await Promise.all(hybrid.files.map(({ bytes, path }) => finished(join(media, path), bytes)));
+  await modes(0o444);
+  const profile = join(app.directory, "profile");
+  await resumeFolder(profile, [{ ...padded, pieces: 4, savePath: media }]);
+  let server = await app.start();
+  const before = await contents(media);
+  success(
+    await server.client.imports.qbittorrent.post({
+      closed: false,
+      folder: profile,
+      replacements: [],
+      torrents: [padded.id],
+    }),
+  );
+  expect(await checked(server.client)).toMatchObject({ failed: [], report: { imported: 1 } });
+  const settled = async () =>
+    await waitFor(
+      () => torrent(server.client, padded),
+      ({ error, status: current }) => current === "seeding" || error !== null,
+    );
+  const seeding = await settled();
+  expect(seeding).toMatchObject({ error: null, status: "seeding" });
+  expect(seeding.files).toHaveLength(3);
+  expect(await contents(media)).toEqual(before);
+  await server.stop();
+  await modes(0o644);
+  server = await app.start();
+  expect(await settled()).toMatchObject({ error: null, status: "seeding" });
+  await waitFor(
+    () => Promise.resolve(verifiedRecords(app.directory, padded.id)),
+    (records) => records.length === 2 && records.every(Boolean),
+  );
+  expect(await contents(media)).toEqual(before);
+  await server.stop();
+
+  await damageSilently(app.directory, padded.id, {
+    path: join(media, "Shared", "a.bin"),
+    position: 1,
+  });
+  const damaged = await contents(media);
+  server = await app.start();
+  expect(await settled()).toMatchObject({ error: null, status: "seeding" });
+  expect(await contents(media)).toEqual(damaged);
 }, 60_000);
 
 test("an unfinished torrent leaves the incomplete folder of qBittorrent once it is finished", async () => {

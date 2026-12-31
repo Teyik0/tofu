@@ -29,11 +29,18 @@ import {
   exactLstat,
   exactLstatSync,
   exactStats,
+  fileIdentity,
   identityKey,
+  keepsNumber,
   sameIdentity,
   sameNumber,
+  withCurrentNumber,
 } from "./file-identity";
+import type { ExactStats } from "./file-identity";
+import type { Metainfo } from "./metainfo";
+import { hasPadding } from "./metainfo";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
+import { datedLate, onNetworkShare } from "./storage";
 import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
@@ -45,13 +52,17 @@ export function missingPath(cause: unknown) {
   return errorCode(cause) === "ENOENT";
 }
 
-/** The file's identity, or null when it does not exist; other filesystem failures propagate. */
-export async function storedFile(path: string) {
-  const stored = await Effect.runPromise(
+export async function presentFile(path: string) {
+  return await Effect.runPromise(
     Effect.tryPromise({ catch: (cause) => cause, try: () => exactLstat(path) }).pipe(
       Effect.catchIf(missingPath, () => Effect.succeed(null)),
     ),
   );
+}
+
+/** The file's identity, or null when it does not exist; other filesystem failures propagate. */
+export async function storedFile(path: string) {
+  const stored = await presentFile(path);
   if (stored?.isFile()) {
     await access(path, constants.R_OK);
   }
@@ -62,15 +73,22 @@ export function recordedFiles({ storageFiles }: Entry) {
   return new Map(storageFiles.map((file) => [file.path, file]));
 }
 
+export const writesFinishedFile = (
+  { readOnly, torrent }: Entry,
+  { progress }: FileStats,
+  before: StoredFileIdentity | undefined,
+) => progress === 1 && !before?.complete && !readOnly && Boolean(torrent?.received);
+
+type FoundFile = Pick<StoredFileIdentity, "birthtimeMs" | "exactIno" | "ino" | "mtimeMs" | "size">;
+
+export const sameFileState = (stored: FoundFile, recorded: StoredFileIdentity) =>
+  sameNumber(stored, recorded) &&
+  stored.size === recorded.size &&
+  stored.mtimeMs === recorded.mtimeMs;
+
 export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
   const stored = recorded && exactLstatSync(path);
-  return (
-    stored !== undefined &&
-    recorded !== undefined &&
-    sameNumber(stored, recorded) &&
-    stored.size === recorded.size &&
-    stored.mtimeMs === recorded.mtimeMs
-  );
+  return stored !== undefined && recorded !== undefined && sameFileState(stored, recorded);
 }
 
 function replacedFile(recorded: StoredFileIdentity | undefined, path: string, length: number) {
@@ -115,19 +133,23 @@ export function storagePath(savePath: string, filePath: string) {
   return path;
 }
 
+function describedFile(path: string, stored: ExactStats) {
+  return {
+    createdAt: stored.birthtimeMs,
+    mark: `${stored.exactIno ?? stored.ino}:${stored.birthtimeMs}`,
+    path,
+    size: stored.size,
+    stored,
+  };
+}
+
 function diskFile({ detail }: Entry, file: FileStats) {
   const path = storagePath(detail.savePath, file.path);
   if (path instanceof ElysiaStatus) {
     return null;
   }
   const stored = exactLstatSync(path);
-  return stored
-    ? {
-        mark: `${stored.exactIno ?? stored.ino}:${stored.birthtimeMs}`,
-        path,
-        size: stored.size,
-      }
-    : null;
+  return stored ? describedFile(path, stored) : null;
 }
 
 export function claimFiles(entry: Entry, claimed: (file: FileStats) => boolean) {
@@ -141,15 +163,199 @@ export function claimFiles(entry: Entry, claimed: (file: FileStats) => boolean) 
   });
 }
 
-export function foreignFile(entry: Entry, file: FileStats) {
-  const stored = Effect.runSync(Effect.result(Effect.try(() => diskFile(entry, file))));
+function openedFile(
+  opened: string | null | undefined,
+  { createdAt, mark, path }: { createdAt: number; mark: string; path: string },
+) {
+  const [number, created] = opened?.split(":") ?? [];
+  if (created !== String(createdAt)) {
+    return false;
+  }
+  return keepsNumber(path, { ino: Number(number) }) ? opened === mark : createdAt > 0;
+}
+
+type DiskFile = NonNullable<ReturnType<typeof diskFile>>;
+
+export function foreignData(
+  entry: Entry,
+  file: FileStats,
+  { found, recorded }: { found: DiskFile; recorded: StoredFileIdentity | undefined },
+) {
   return (
-    Result.isSuccess(stored) &&
-    stored.success !== null &&
-    stored.success.size > 0 &&
-    stored.success.mark !== entry.openedFiles?.[file.index] &&
-    !recordedFile(recordedFiles(entry).get(file.path), stored.success.path)
+    found.size > 0 &&
+    !openedFile(entry.openedFiles?.[file.index], found) &&
+    !(recorded && sameFileState(found.stored, recorded))
   );
+}
+
+export function foreignFile(
+  entry: Entry,
+  file: FileStats,
+  records?: ReadonlyMap<string, StoredFileIdentity>,
+) {
+  const stored = Effect.runSync(Effect.result(Effect.try(() => diskFile(entry, file))));
+  if (Result.isFailure(stored) || stored.success === null) {
+    return false;
+  }
+  const recorded = (records ?? recordedFiles(entry)).get(file.path);
+  return foreignData(entry, file, { found: stored.success, recorded });
+}
+
+export function matchesRecord(recorded: StoredFileIdentity, stored: FoundFile, path: string) {
+  const created = recorded.birthtimeMs ?? stored.birthtimeMs;
+  const found = { ...stored, dev: recorded.dev };
+  return (
+    created === stored.birthtimeMs &&
+    sameFileState(stored, withCurrentNumber(recorded, found, path))
+  );
+}
+
+function unchangedRecord(entry: Entry, recorded: StoredFileIdentity) {
+  const path = storagePath(entry.detail.savePath, recorded.path);
+  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+  return stored && !(path instanceof ElysiaStatus) ? matchesRecord(recorded, stored, path) : null;
+}
+
+export function changedSince(entry: Entry, recorded: StoredFileIdentity | undefined) {
+  return recorded?.complete === true && unchangedRecord(entry, recorded) === false;
+}
+
+export function recordedAbsent(entry: Entry, recorded: StoredFileIdentity | undefined) {
+  return recorded?.complete === true && unchangedRecord(entry, recorded) === null;
+}
+
+function currentRecord(recorded: StoredFileIdentity, stored: ExactStats): StoredFileIdentity {
+  const { birthtimeMs, mtimeMs, size } = stored;
+  return { ...recorded, exactIno: undefined, ...fileIdentity(stored), birthtimeMs, mtimeMs, size };
+}
+
+export function movedRecord(entry: Entry, recorded: StoredFileIdentity) {
+  const path = storagePath(entry.detail.savePath, recorded.path);
+  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+  return stored ? currentRecord(recorded, stored) : recorded;
+}
+
+async function recordWithLateDate(entry: Entry, record: StoredFileIdentity) {
+  const path = storagePath(entry.detail.savePath, record.path);
+  if (!record.complete || path instanceof ElysiaStatus) {
+    return record;
+  }
+  const stored = await presentFile(path);
+  if (!(stored && datedLate(record, stored))) {
+    return record;
+  }
+  const dated = { ...record, mtimeMs: stored.mtimeMs, verified: false };
+  return matchesRecord(dated, stored, path) ? dated : record;
+}
+
+export async function acceptLateShareDates(entry: Entry) {
+  if (!(await onNetworkShare(entry.detail.savePath))) {
+    return;
+  }
+  const records: StoredFileIdentity[] = [];
+  for (const record of entry.storageFiles) {
+    // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+    records.push(await recordWithLateDate(entry, record));
+  }
+  entry.storageFiles = records;
+}
+
+export function unselectedRecords(entry: Entry) {
+  const recorded = recordedFiles(entry);
+  return entry.detail.files.flatMap((file) => {
+    const record = file.priority === "skip" ? recorded.get(file.path) : undefined;
+    return record?.complete ? [{ file, record }] : [];
+  });
+}
+
+export async function recordUnseenFiles(entry: Entry) {
+  const { detail, placed, storageClaimed } = entry;
+  const recorded = recordedFiles(entry);
+  const unseen = detail.files.filter(
+    ({ index, path, priority, progress }) =>
+      progress === 1 && priority !== "skip" && placed?.[index] !== false && !recorded.has(path),
+  );
+  for (const file of storageClaimed ? unseen : []) {
+    const path = storagePath(detail.savePath, file.path);
+    // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+    const stored = path instanceof ElysiaStatus ? null : await presentFile(path);
+    if (stored?.isFile() && !foreignFile(entry, file, recorded)) {
+      const { birthtimeMs, mtimeMs, size } = stored;
+      const identity = { ...fileIdentity(stored), birthtimeMs, mtimeMs, path: file.path, size };
+      recorded.set(file.path, { ...identity, complete: true });
+    }
+  }
+  entry.storageFiles = [...recorded.values()];
+}
+
+export async function unselectedOnDisk(entry: Entry) {
+  const present: {
+    current: StoredFileIdentity;
+    file: FileStats;
+    found: DiskFile;
+    kept: boolean;
+  }[] = [];
+  for (const { file, record } of unselectedRecords(entry)) {
+    const path = storagePath(entry.detail.savePath, file.path);
+    // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+    const stored = path instanceof ElysiaStatus ? null : await presentFile(path);
+    if (stored && !(path instanceof ElysiaStatus)) {
+      present.push({
+        current: currentRecord(record, stored),
+        file,
+        found: describedFile(path, stored),
+        kept: matchesRecord(record, stored, path),
+      });
+    }
+  }
+  return present;
+}
+
+export function bytesSharedWithLost(entry: Entry, parsed: Metainfo, kept: ReadonlySet<string>) {
+  const { files = [], pieceLength = 0 } = parsed;
+  const recorded = recordedFiles(entry);
+  const spans = entry.detail.files.map((file) => {
+    const start = files[file.index]?.offset ?? 0;
+    const end = start + file.length;
+    const pieces = new Set(
+      [start, end - 1].map((position) => Math.floor(position / pieceLength) * pieceLength),
+    );
+    const known = recorded.get(file.path)?.complete === true;
+    const lost =
+      file.priority === "skip"
+        ? !kept.has(file.path) && (known || entry.imported !== undefined)
+        : file.downloaded === 0;
+    const holdsBytes = file.length > 0 && !hasPadding(parsed, file.index);
+    return { end, lost: lost && holdsBytes, pieces, start };
+  });
+  const lostFiles = new Map<number, number>();
+  for (const piece of spans.flatMap(({ lost, pieces }) => (lost ? [...pieces] : []))) {
+    lostFiles.set(piece, (lostFiles.get(piece) ?? 0) + 1);
+  }
+  return spans.map(({ end, lost, pieces, start }) =>
+    [...pieces]
+      .filter((piece) => (lostFiles.get(piece) ?? 0) > (lost ? 1 : 0))
+      .map((piece) => Math.min(end, piece + pieceLength) - Math.max(start, piece))
+      .reduce((sum, bytes) => sum + bytes, 0),
+  );
+}
+
+export function reopenRecords(entry: Entry, written: (file: FileStats) => boolean) {
+  const files = new Map(entry.detail.files.map((file) => [file.path, file]));
+  entry.storageFiles = entry.storageFiles.map((record) => {
+    const file = files.get(record.path);
+    return record.complete &&
+      file !== undefined &&
+      file.priority !== "skip" &&
+      written(file) &&
+      unchangedRecord(entry, record)
+      ? { ...record, complete: false }
+      : record;
+  });
+}
+
+export function changedFileMessage(path: string) {
+  return `The file ${path} changed while it was not selected, so Tofu did not touch it. Move it to another folder, then select it again to download it. If only its date changed, verify the torrent first.`;
 }
 
 export function foreignFileMessage(path: string) {
@@ -158,13 +364,14 @@ export function foreignFileMessage(path: string) {
 
 export function foreignSelection(entry: Entry) {
   const { openedFiles, placed, readOnly, storageClaimed, validateRetained } = entry;
+  const records = recordedFiles(entry);
   return !openedFiles || readOnly || !storageClaimed || validateRetained
     ? []
     : entry.detail.files.filter(
         (file) =>
           file.priority !== "skip" &&
           (file.progress !== 1 || placed?.[file.index] === false) &&
-          foreignFile(entry, file),
+          foreignFile(entry, file, records),
       );
 }
 
@@ -180,6 +387,33 @@ export function sharesFiles({ detail }: Entry) {
 
 export function hasOwnFolder({ id, savePath }: Entry["detail"]) {
   return basename(savePath) === id;
+}
+
+export function closingFiles(entry: Entry) {
+  const closing = entry.storageFiles.flatMap((file) => {
+    if (!file.complete || file.mtimeMs % 10 !== 0) {
+      return [];
+    }
+    const path = resolvePath(entry.detail.savePath, file.path);
+    const recorded = Effect.runSync(Effect.result(Effect.try(() => recordedFile(file, path))));
+    return Result.isSuccess(recorded) && recorded.success ? [{ file, path }] : [];
+  });
+  return () => {
+    const dated = new Map<StoredFileIdentity, Partial<StoredFileIdentity>>();
+    for (const { file, path } of closing) {
+      const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
+      const stored = Result.getOrUndefined(closed);
+      if (
+        stored?.size === file.size &&
+        stored.mtimeMs !== file.mtimeMs &&
+        stored.birthtimeMs % 10 === 0 &&
+        sameNumber(stored, file)
+      ) {
+        dated.set(file, { mtimeMs: stored.mtimeMs, verified: false });
+      }
+    }
+    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, ...dated.get(file) }));
+  };
 }
 
 /** The parent directories of each path below the root, deepest first. */
