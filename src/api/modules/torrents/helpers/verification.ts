@@ -45,16 +45,15 @@ import type { StoragePaths } from "./storage-paths";
 import {
   bytesSharedWithLost,
   claimFiles,
-  currentRecord,
   enginePartsFiles,
-  foreignFile,
+  foreignData,
   missingPath,
   parentDirectories,
   recordedFiles,
   sharesFiles,
   storagePath,
   storedFile,
-  unselectedRecords,
+  unselectedOnDisk,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -229,7 +228,9 @@ export function torrentVerification(
       return proven;
     }
     const parsed = await parseMetainfo(Buffer.from(entry.metadata, "base64"));
-    const shared = bytesSharedWithLost(entry, parsed);
+    const present = await unselectedOnDisk(entry);
+    const kept = new Set(present.flatMap((item) => (item.kept ? [item.file.path] : [])));
+    const shared = bytesSharedWithLost(entry, parsed, kept);
     return proven.map((bytes, index) => bytes && Math.max(0, bytes - (shared[index] ?? 0)));
   }
 
@@ -264,15 +265,13 @@ export function torrentVerification(
     const { files, id, savePath } = entry.detail;
     const paths = files.map(({ path }) => path);
     const partsFiles = await enginePartsFiles(savePath, id, paths);
-    return partsFiles.length > 0
-      ? []
-      : unselectedRecords(entry).map(({ record }) => currentRecord(entry, record));
+    return partsFiles.length > 0 ? [] : await unselectedOnDisk(entry);
   }
 
   function checkedRecords(
     entry: Entry,
     recorded: StoredFileIdentity[],
-    unselected: StoredFileIdentity[],
+    unselected: Awaited<ReturnType<typeof provableRecords>>,
   ) {
     const records = recordedFiles(entry);
     const finished = new Map(
@@ -285,10 +284,10 @@ export function torrentVerification(
         records.set(file.path, file);
       }
     }
-    for (const identity of unselected) {
-      const file = finished.get(identity.path);
-      if (file && !foreignFile(entry, file)) {
-        records.set(file.path, identity);
+    for (const { current, file, found } of unselected) {
+      const known = { found, recorded: records.get(file.path) };
+      if (finished.has(file.path) && !foreignData(entry, file, known)) {
+        records.set(file.path, current);
       }
     }
     return [...records.values()];

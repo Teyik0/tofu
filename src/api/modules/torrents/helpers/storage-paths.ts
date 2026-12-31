@@ -36,6 +36,7 @@ import {
   sameNumber,
   withCurrentNumber,
 } from "./file-identity";
+import type { ExactStats } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { hasPadding } from "./metainfo";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
@@ -50,13 +51,17 @@ export function missingPath(cause: unknown) {
   return errorCode(cause) === "ENOENT";
 }
 
-/** The file's identity, or null when it does not exist; other filesystem failures propagate. */
-export async function storedFile(path: string) {
-  const stored = await Effect.runPromise(
+export async function presentFile(path: string) {
+  return await Effect.runPromise(
     Effect.tryPromise({ catch: (cause) => cause, try: () => exactLstat(path) }).pipe(
       Effect.catchIf(missingPath, () => Effect.succeed(null)),
     ),
   );
+}
+
+/** The file's identity, or null when it does not exist; other filesystem failures propagate. */
+export async function storedFile(path: string) {
+  const stored = await presentFile(path);
   if (stored?.isFile()) {
     await access(path, constants.R_OK);
   }
@@ -73,15 +78,16 @@ export const writesFinishedFile = (
   before: StoredFileIdentity | undefined,
 ) => progress === 1 && !before?.complete && !readOnly && Boolean(torrent?.received);
 
+type FoundFile = Pick<StoredFileIdentity, "birthtimeMs" | "exactIno" | "ino" | "mtimeMs" | "size">;
+
+export const sameFileState = (stored: FoundFile, recorded: StoredFileIdentity) =>
+  sameNumber(stored, recorded) &&
+  stored.size === recorded.size &&
+  stored.mtimeMs === recorded.mtimeMs;
+
 export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
   const stored = recorded && exactLstatSync(path);
-  return (
-    stored !== undefined &&
-    recorded !== undefined &&
-    sameNumber(stored, recorded) &&
-    stored.size === recorded.size &&
-    stored.mtimeMs === recorded.mtimeMs
-  );
+  return stored !== undefined && recorded !== undefined && sameFileState(stored, recorded);
 }
 
 function replacedFile(recorded: StoredFileIdentity | undefined, path: string, length: number) {
@@ -126,20 +132,23 @@ export function storagePath(savePath: string, filePath: string) {
   return path;
 }
 
+function describedFile(path: string, stored: ExactStats) {
+  return {
+    createdAt: stored.birthtimeMs,
+    mark: `${stored.exactIno ?? stored.ino}:${stored.birthtimeMs}`,
+    path,
+    size: stored.size,
+    stored,
+  };
+}
+
 function diskFile({ detail }: Entry, file: FileStats) {
   const path = storagePath(detail.savePath, file.path);
   if (path instanceof ElysiaStatus) {
     return null;
   }
   const stored = exactLstatSync(path);
-  return stored
-    ? {
-        createdAt: stored.birthtimeMs,
-        mark: `${stored.exactIno ?? stored.ino}:${stored.birthtimeMs}`,
-        path,
-        size: stored.size,
-      }
-    : null;
+  return stored ? describedFile(path, stored) : null;
 }
 
 export function claimFiles(entry: Entry, claimed: (file: FileStats) => boolean) {
@@ -164,92 +173,125 @@ function openedFile(
   return keepsNumber(path, { ino: Number(number) }) ? opened === mark : createdAt > 0;
 }
 
-export function foreignFile(entry: Entry, file: FileStats) {
-  const stored = Effect.runSync(Effect.result(Effect.try(() => diskFile(entry, file))));
+type DiskFile = NonNullable<ReturnType<typeof diskFile>>;
+
+export function foreignData(
+  entry: Entry,
+  file: FileStats,
+  { found, recorded }: { found: DiskFile; recorded: StoredFileIdentity | undefined },
+) {
   return (
-    Result.isSuccess(stored) &&
-    stored.success !== null &&
-    stored.success.size > 0 &&
-    !openedFile(entry.openedFiles?.[file.index], stored.success) &&
-    !recordedFile(recordedFiles(entry).get(file.path), stored.success.path)
+    found.size > 0 &&
+    !openedFile(entry.openedFiles?.[file.index], found) &&
+    !(recorded && sameFileState(found.stored, recorded))
+  );
+}
+
+export function foreignFile(
+  entry: Entry,
+  file: FileStats,
+  records?: ReadonlyMap<string, StoredFileIdentity>,
+) {
+  const stored = Effect.runSync(Effect.result(Effect.try(() => diskFile(entry, file))));
+  if (Result.isFailure(stored) || stored.success === null) {
+    return false;
+  }
+  const recorded = (records ?? recordedFiles(entry)).get(file.path);
+  return foreignData(entry, file, { found: stored.success, recorded });
+}
+
+export function matchesRecord(recorded: StoredFileIdentity, stored: FoundFile, path: string) {
+  const created = recorded.birthtimeMs ?? stored.birthtimeMs;
+  const found = { ...stored, dev: recorded.dev };
+  return (
+    created === stored.birthtimeMs &&
+    sameFileState(stored, withCurrentNumber(recorded, found, path))
   );
 }
 
 function unchangedRecord(entry: Entry, recorded: StoredFileIdentity) {
   const path = storagePath(entry.detail.savePath, recorded.path);
   const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
-  if (!stored || path instanceof ElysiaStatus) {
-    return null;
-  }
-  const created = recorded.birthtimeMs ?? stored.birthtimeMs;
-  return (
-    created === stored.birthtimeMs && recordedFile(withCurrentNumber(recorded, stored, path), path)
-  );
+  return stored && !(path instanceof ElysiaStatus) ? matchesRecord(recorded, stored, path) : null;
 }
 
-export function changedSince(entry: Entry, { path }: Pick<FileStats, "path">) {
-  const recorded = recordedFiles(entry).get(path);
+export function changedSince(entry: Entry, recorded: StoredFileIdentity | undefined) {
   return recorded?.complete === true && unchangedRecord(entry, recorded) === false;
 }
 
-export function recordedAbsent(entry: Entry, { path }: Pick<FileStats, "path">) {
-  const recorded = recordedFiles(entry).get(path);
+export function recordedAbsent(entry: Entry, recorded: StoredFileIdentity | undefined) {
   return recorded?.complete === true && unchangedRecord(entry, recorded) === null;
 }
 
-export function keepsRecord(entry: Entry, { path }: Pick<FileStats, "path">) {
-  const recorded = recordedFiles(entry).get(path);
-  return Boolean(
-    recorded?.complete && recorded.verified !== false && unchangedRecord(entry, recorded),
-  );
-}
-
-function lostData(entry: Entry, file: FileStats) {
-  if (file.priority !== "skip") {
-    return file.downloaded === 0;
-  }
-  const recorded = recordedFiles(entry).get(file.path);
-  return recorded?.complete ? !unchangedRecord(entry, recorded) : entry.imported !== undefined;
-}
-
-export function bytesSharedWithLost(entry: Entry, parsed: Metainfo) {
-  const { files = [], pieceLength = 0 } = parsed;
-  const spans = entry.detail.files.map((file) => {
-    const start = files[file.index]?.offset ?? 0;
-    return { end: start + file.length, file, start };
-  });
-  const lost = spans.filter(({ file }) => !hasPadding(parsed, file.index) && lostData(entry, file));
-  return spans.map(({ end, file, start }) => {
-    const pieces = new Set(
-      [start, end - 1].map((position) => Math.floor(position / pieceLength) * pieceLength),
-    );
-    return [...pieces]
-      .filter((piece) =>
-        lost.some(
-          (other) => other.file !== file && other.start < piece + pieceLength && other.end > piece,
-        ),
-      )
-      .map((piece) => Math.min(end, piece + pieceLength) - Math.max(start, piece))
-      .reduce((sum, bytes) => sum + bytes, 0);
-  });
-}
-
-export function currentRecord(entry: Entry, recorded: StoredFileIdentity): StoredFileIdentity {
-  const path = storagePath(entry.detail.savePath, recorded.path);
-  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
-  if (!stored) {
-    return recorded;
-  }
+function currentRecord(recorded: StoredFileIdentity, stored: ExactStats): StoredFileIdentity {
   const { birthtimeMs, mtimeMs, size } = stored;
   return { ...recorded, exactIno: undefined, ...fileIdentity(stored), birthtimeMs, mtimeMs, size };
+}
+
+export function movedRecord(entry: Entry, recorded: StoredFileIdentity) {
+  const path = storagePath(entry.detail.savePath, recorded.path);
+  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+  return stored ? currentRecord(recorded, stored) : recorded;
 }
 
 export function unselectedRecords(entry: Entry) {
   const recorded = recordedFiles(entry);
   return entry.detail.files.flatMap((file) => {
     const record = file.priority === "skip" ? recorded.get(file.path) : undefined;
-    return record?.complete ? [{ file, record, unchanged: !changedSince(entry, file) }] : [];
+    return record?.complete ? [{ file, record }] : [];
   });
+}
+
+export async function unselectedOnDisk(entry: Entry) {
+  const present: {
+    current: StoredFileIdentity;
+    file: FileStats;
+    found: DiskFile;
+    kept: boolean;
+  }[] = [];
+  for (const { file, record } of unselectedRecords(entry)) {
+    const path = storagePath(entry.detail.savePath, file.path);
+    // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+    const stored = path instanceof ElysiaStatus ? null : await presentFile(path);
+    if (stored && !(path instanceof ElysiaStatus)) {
+      present.push({
+        current: currentRecord(record, stored),
+        file,
+        found: describedFile(path, stored),
+        kept: matchesRecord(record, stored, path),
+      });
+    }
+  }
+  return present;
+}
+
+export function bytesSharedWithLost(entry: Entry, parsed: Metainfo, kept: ReadonlySet<string>) {
+  const { files = [], pieceLength = 0 } = parsed;
+  const recorded = recordedFiles(entry);
+  const spans = entry.detail.files.map((file) => {
+    const start = files[file.index]?.offset ?? 0;
+    const end = start + file.length;
+    const pieces = new Set(
+      [start, end - 1].map((position) => Math.floor(position / pieceLength) * pieceLength),
+    );
+    const known = recorded.get(file.path)?.complete === true;
+    const lost =
+      file.priority === "skip"
+        ? !kept.has(file.path) && (known || entry.imported !== undefined)
+        : file.downloaded === 0;
+    const holdsBytes = file.length > 0 && !hasPadding(parsed, file.index);
+    return { end, lost: lost && holdsBytes, pieces, start };
+  });
+  const lostFiles = new Map<number, number>();
+  for (const piece of spans.flatMap(({ lost, pieces }) => (lost ? [...pieces] : []))) {
+    lostFiles.set(piece, (lostFiles.get(piece) ?? 0) + 1);
+  }
+  return spans.map(({ end, lost, pieces, start }) =>
+    [...pieces]
+      .filter((piece) => (lostFiles.get(piece) ?? 0) > (lost ? 1 : 0))
+      .map((piece) => Math.min(end, piece + pieceLength) - Math.max(start, piece))
+      .reduce((sum, bytes) => sum + bytes, 0),
+  );
 }
 
 export function changedFileMessage(path: string) {
@@ -262,13 +304,14 @@ export function foreignFileMessage(path: string) {
 
 export function foreignSelection(entry: Entry) {
   const { openedFiles, placed, readOnly, storageClaimed, validateRetained } = entry;
+  const records = recordedFiles(entry);
   return !openedFiles || readOnly || !storageClaimed || validateRetained
     ? []
     : entry.detail.files.filter(
         (file) =>
           file.priority !== "skip" &&
           (file.progress !== 1 || placed?.[file.index] === false) &&
-          foreignFile(entry, file),
+          foreignFile(entry, file, records),
       );
 }
 

@@ -44,14 +44,15 @@ import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths, StorageReservations } from "./storage-paths";
 import {
+  changedSince,
   claimFiles,
-  currentRecord,
   enginePartsFiles,
   enginePartsPath,
   entryPartsPath,
   foreignFile,
   hasOwnFolder,
   missingPath,
+  movedRecord,
   movesPartsFile,
   ownPartsPath,
   parentDirectories,
@@ -1477,8 +1478,13 @@ export function torrentMoves(
     options: MoveOptions | undefined,
     organizationUpdate: object | undefined,
   ) {
-    const owned = entry.detail.files.map((file) => !foreignFile(entry, file));
-    const unselected = unselectedRecords(entry);
+    const records = recordedFiles(entry);
+    const owned = entry.detail.files.map((file) => !foreignFile(entry, file, records));
+    const unselected = unselectedRecords(entry).map(({ file, record }) => ({
+      file,
+      record,
+      unchanged: !changedSince(entry, record),
+    }));
     entry.detail.savePath = downloadPath;
     const renamed = options?.rename;
     if (renamed) {
@@ -1498,7 +1504,7 @@ export function torrentMoves(
     }
     entry.storageFiles = unselected.map(({ file, record, unchanged }) => {
       const moved = { ...record, path: renamed?.localPaths.get(file.path) ?? file.path };
-      return unchanged ? currentRecord(entry, moved) : moved;
+      return unchanged ? movedRecord(entry, moved) : moved;
     });
     claimFiles(entry, (file) => owned[file.index] === true);
     entry.validateRetained = false;

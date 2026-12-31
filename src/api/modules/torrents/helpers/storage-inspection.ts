@@ -477,8 +477,9 @@ export function storageInspection(
 
   async function claimVerified(entry: Entry) {
     const matching = new Set<string>();
+    const records = recordedFiles(entry);
     const unknown = entry.detail.files.filter(
-      (file) => file.priority === "skip" && foreignFile(entry, file),
+      (file) => file.priority === "skip" && foreignFile(entry, file, records),
     );
     for (const file of unknown) {
       // biome-ignore lint/performance/noAwaitInLoops: One file is read at a time.
@@ -518,7 +519,7 @@ export function storageInspection(
     const client = startableClient();
     const before = currentFiles(entry);
     if (client) {
-      await attachTorrent(entry, client, { checking: true, inTurn: false });
+      await attachTorrent(entry, client, { checking: true, files: before, inTurn: false });
     }
     const { torrent } = entry;
     if (!torrent) {

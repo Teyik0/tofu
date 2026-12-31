@@ -228,7 +228,7 @@ export function torrentControls(
   }
 
   async function tickFile(entry: Entry, file: FileStats, priority: FilePriority) {
-    const lost = recordedAbsent(entry, file);
+    const lost = recordedAbsent(entry, recordedFiles(entry).get(file.path));
     const running = entry.torrent !== null;
     claimFiles(entry, ({ index }) => index === file.index);
     entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);
@@ -251,7 +251,7 @@ export function torrentControls(
     if (foreignFile(entry, file)) {
       return problem(409, { detail: foreignFileMessage(file.path) });
     }
-    return changedSince(entry, file)
+    return changedSince(entry, recordedFiles(entry).get(file.path))
       ? problem(409, { detail: changedFileMessage(file.path) })
       : null;
   }
