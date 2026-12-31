@@ -18,11 +18,41 @@ export const queueSchema = v.strictObject({
   maxSeeds: v.pipe(v.number(), v.integer(), v.minValue(-1), v.maxValue(10_000)),
 });
 
+const seedingAction = v.picklist(["pause", "remove"]);
+
 export const seedingLimitsSchema = v.strictObject({
+  action: v.optional(seedingAction, "pause"),
   inactiveMinutes: v.pipe(seedingLimit, v.maxValue(10_000_000)),
   minutes: v.pipe(seedingLimit, v.maxValue(10_000_000)),
   ratio: v.pipe(seedingLimit, v.maxValue(1_000_000)),
 });
+
+export const seedingRuleSchema = v.strictObject({
+  action: v.optional(v.nullable(seedingAction), null),
+  inactiveMinutes: v.nullable(seedingLimitsSchema.entries.inactiveMinutes),
+  minutes: v.nullable(seedingLimitsSchema.entries.minutes),
+  ratio: v.nullable(seedingLimitsSchema.entries.ratio),
+});
+
+export const trackerHostSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.toLowerCase(),
+  v.maxLength(253),
+  v.regex(
+    /^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)*$/u,
+    "Enter a host name only, such as tracker.example.org",
+  ),
+);
+
+export const trackerSeedingSchema = v.pipe(
+  v.array(v.strictObject({ host: trackerHostSchema, limits: seedingRuleSchema })),
+  v.maxLength(100),
+  v.check(
+    (rules) => new Set(rules.map(({ host }) => host)).size === rules.length,
+    "Each tracker can have one rule",
+  ),
+);
 
 const clockTime = v.pipe(v.string(), v.regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u));
 export const alternateSpeedSchema = v.strictObject({
@@ -53,6 +83,7 @@ export const settingsSchema = v.strictObject({
   seeding: v.optional(seedingLimitsSchema),
   seedingConnectionMode: v.optional(v.union([v.literal("balanced"), v.literal("incoming-only")])),
   theme: v.optional(v.union([v.literal("system"), v.literal("light"), v.literal("dark")])),
+  trackerSeeding: v.optional(trackerSeedingSchema),
   uploadLimit: v.pipe(integerInput, bandwidthLimit),
 });
 
@@ -92,8 +123,18 @@ export interface Settings {
   seeding: v.InferOutput<typeof seedingLimitsSchema>;
   seedingConnectionMode: SeedingConnectionMode;
   theme: ThemePreference;
+  trackerSeeding: v.InferOutput<typeof trackerSeedingSchema>;
   uploadLimit: number;
 }
+
+export type SeedingRule = v.InferOutput<typeof seedingRuleSchema>;
+
+export const unsetSeedingRule: SeedingRule = {
+  action: null,
+  inactiveMinutes: null,
+  minutes: null,
+  ratio: null,
+};
 
 export type SettingsInput = v.InferOutput<typeof settingsPatchSchema>;
 

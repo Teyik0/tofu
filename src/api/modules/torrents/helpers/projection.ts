@@ -1,6 +1,7 @@
 import type { PluginState } from "../../plugins/model";
 import type { TorrentChanges } from "./library-changes";
 import { missingPieceLayersMessage } from "./metainfo";
+import type { SeedingGoal } from "./policy";
 import type { DashboardState, TorrentDetail, TorrentSummary } from "./types";
 
 // Absolute POSIX or Windows paths embedded in engine messages.
@@ -97,7 +98,7 @@ export function libraryDetail(detail: TorrentDetail) {
   };
 }
 
-export function hostDetail(detail: TorrentDetail) {
+export function hostDetail(detail: TorrentDetail, seedingGoal: SeedingGoal) {
   return {
     files: detail.files.map((file) => ({ index: file.index, path: file.path })),
     finalPath: detail.finalPath,
@@ -106,6 +107,7 @@ export function hostDetail(detail: TorrentDetail) {
     moveError: detail.moveError,
     peerList: detail.peerList,
     savePath: detail.savePath,
+    seedingGoal,
     storageIssue: detail.storageIssue,
     trackers: detail.trackers,
   };

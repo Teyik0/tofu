@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import { Button } from "../../../components/ui/button";
+import { copyText } from "../../../lib/browser";
 import { api } from "../../../lib/client";
 import { errorMessage } from "../../../lib/errors";
 
@@ -176,7 +177,7 @@ export const route = defineRoute("/(login)/session-transfer/")
               <Button
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(handoff.url);
+                    await copyText(handoff.url);
                     setNotice("Transfer link copied. Paste it into Safari within one minute.");
                   } catch {
                     setError(

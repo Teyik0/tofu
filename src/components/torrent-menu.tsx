@@ -8,12 +8,14 @@ import type { LibraryTorrent } from "../api/modules/torrents/helpers/projection"
 import { useBulkAction } from "../hooks/use-bulk-action";
 import type { DetailActionsProps } from "../hooks/use-detail-actions";
 import type { useTorrentLibrary } from "../hooks/use-torrent-library";
+import { copyText } from "../lib/browser";
 import { torrentCount } from "../lib/bulk-report";
 import { api } from "../lib/client";
 import { sessionAtom } from "../state/workspace";
 import { ActionTooltip } from "./action-tooltip";
 import { repairLabel } from "./format";
 import { Icon } from "./icon";
+import { useSeedingConfirmation } from "./seeding-confirmation";
 import { Button } from "./ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "./ui/context-menu";
 import {
@@ -60,6 +62,7 @@ export function TorrentMenuItems({
   const queue = useMutation(endpoint.queue.post);
   const options = useMutation(endpoint.options.patch);
   const organize = useMutation(endpoint.organization.put);
+  const { seedingImpact } = useSeedingConfirmation();
   const verify = async () => {
     const refused = await runBulkAction({ action: "verify", ids: [torrent.id] }, [torrent]);
     if (refused) {
@@ -69,13 +72,18 @@ export function TorrentMenuItems({
   const stopped = torrent.status === "paused" || torrent.status === "error";
   const transfer = torrent.storageIssue ? repair : stopped ? resume : pause;
   const copyMagnet = async () => {
-    const magnet = async () => {
+    const read = async () => {
       const { data, error } = await endpoint.host.get();
       if (error) {
         throw error;
       }
-      return new Blob([data.magnet], { type: "text/plain" });
+      return data.magnet;
     };
+    if (!window.isSecureContext) {
+      await copyText(await read());
+      return;
+    }
+    const magnet = async () => new Blob([await read()], { type: "text/plain" });
     await navigator.clipboard.write([new ClipboardItem({ "text/plain": magnet() })]);
   };
   return (
@@ -118,13 +126,17 @@ export function TorrentMenuItems({
         <CategorySubmenu
           busy={busy}
           choose={(categoryId) =>
-            void act(torrent.id, () =>
-              organize.mutateAsync({
+            void act(torrent.id, async () => {
+              if (await seedingImpact({ categoryId, change: "move", ids: [torrent.id] })) {
+                open({ categoryId, torrents: [torrent], type: "category" });
+                return;
+              }
+              await organize.mutateAsync({
                 autoManaged: torrent.autoManaged,
                 categoryId,
                 tags: torrent.tags,
-              }),
-            )
+              });
+            })
           }
           destinations={destinations}
           selected={torrent.categoryId}

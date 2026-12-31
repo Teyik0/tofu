@@ -2,7 +2,12 @@ import * as v from "valibot";
 
 import { updateDestinationSchema } from "../destinations/model";
 import type { FileIdentity } from "./helpers/file-identity";
-import { seedingLimitsSchema } from "./helpers/settings-model";
+import {
+  seedingLimitsSchema,
+  seedingRuleSchema,
+  trackerHostSchema,
+  trackerSeedingSchema,
+} from "./helpers/settings-model";
 
 export const trackersSchema = v.strictObject({
   urls: v.pipe(v.array(v.pipe(v.string(), v.maxLength(2048))), v.maxLength(100)),
@@ -53,18 +58,12 @@ export const addPeerSchema = v.strictObject({
   peer: v.pipe(v.string(), v.minLength(1), v.maxLength(255)),
 });
 
-export const torrentSeedingSchema = v.strictObject({
-  inactiveMinutes: v.nullable(seedingLimitsSchema.entries.inactiveMinutes),
-  minutes: v.nullable(seedingLimitsSchema.entries.minutes),
-  ratio: v.nullable(seedingLimitsSchema.entries.ratio),
-});
-
 export const torrentOptionsSchema = v.partial(
   v.strictObject({
     downloadLimit: v.pipe(v.number(), v.integer(), v.minValue(-1)),
     firstLastPriority: v.boolean(),
     forceStart: v.boolean(),
-    seeding: torrentSeedingSchema,
+    seeding: seedingRuleSchema,
     strategy: v.picklist(["rarest", "sequential"]),
     superSeeding: v.boolean(),
     uploadLimit: v.pipe(v.number(), v.integer(), v.minValue(-1)),
@@ -102,6 +101,28 @@ const bulkIdsSchema = v.pipe(
   v.minLength(1),
   v.maxLength(10_000),
 );
+
+export const seedingPreviewSchema = v.variant("change", [
+  v.strictObject({
+    change: v.literal("settings"),
+    seeding: v.optional(seedingLimitsSchema),
+    trackerSeeding: v.optional(trackerSeedingSchema),
+  }),
+  v.strictObject({
+    change: v.literal("category"),
+    id: v.pipe(v.string(), v.maxLength(128)),
+    seeding: v.nullable(seedingRuleSchema),
+  }),
+  v.strictObject({
+    change: v.literal("delete-category"),
+    id: v.pipe(v.string(), v.maxLength(128)),
+  }),
+  v.strictObject({
+    categoryId: torrentOrganizationSchema.entries.categoryId,
+    change: v.literal("move"),
+    ids: bulkIdsSchema,
+  }),
+]);
 
 export const bulkActionSchema = v.variant("action", [
   v.strictObject({
@@ -173,6 +194,23 @@ export const addTorrentFormSchema = v.pipe(
     ["source"],
   ),
 );
+const ruleInput = v.pipe(
+  v.string(),
+  v.transform((value) => (value.trim() === "" ? null : Number(value))),
+);
+export const seedingRuleFormSchema = v.strictObject({
+  action: v.pipe(
+    v.picklist(["inherit", "pause", "remove"]),
+    v.transform((value) => (value === "inherit" ? null : value)),
+  ),
+  inactiveMinutes: v.pipe(ruleInput, seedingRuleSchema.entries.inactiveMinutes),
+  minutes: v.pipe(ruleInput, seedingRuleSchema.entries.minutes),
+  ratio: v.pipe(ruleInput, seedingRuleSchema.entries.ratio),
+});
+export const trackerRuleFormSchema = v.strictObject({
+  host: trackerHostSchema,
+  limits: seedingRuleFormSchema,
+});
 export const destinationFormSchema = v.pipe(
   v.strictObject({
     autoAddTorrentFiles: v.boolean(),
@@ -184,6 +222,7 @@ export const destinationFormSchema = v.pipe(
     name: updateDestinationSchema.entries.name,
     path: updateDestinationSchema.entries.downloadPath,
     pinned: v.boolean(),
+    seeding: seedingRuleFormSchema,
   }),
   v.forward(
     v.partialCheck(

@@ -5,6 +5,11 @@ export const httpPolicyPlugin = new Elysia({
   normalize: false,
   allowUnsafeValidationDetails: true,
 }).macro({
+  noFrame: {
+    transform({ set }) {
+      set.headers["x-frame-options"] = "DENY";
+    },
+  },
   noStore: {
     transform({ request, set }) {
       const { pathname } = new URL(request.url);

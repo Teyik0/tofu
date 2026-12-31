@@ -39,7 +39,7 @@ EXPOSE 3031 6881/tcp 6881/udp
 # SIGTERM makes the web server wait five seconds for a load balancer before it stops.
 STOPSIGNAL SIGINT
 HEALTHCHECK --interval=30s --timeout=10s --start-period=2m --start-interval=2s \
-  CMD ["bun", "-e", "const { ok } = await fetch(`http://127.0.0.1:${process.env.PORT}/.well-known/tofu`); process.exit(ok ? 0 : 1)"]
+  CMD ["bun", "-e", "const { ok } = await fetch(`http://127.0.0.1:${process.env.PORT}/health`); process.exit(ok ? 0 : 1)"]
 # A program started by Tofu can leave children behind; the init process collects them.
 ENTRYPOINT ["tini", "-s", "--", "tofu-entrypoint"]
 CMD ["bun", ".furin/build/bun/server.js"]

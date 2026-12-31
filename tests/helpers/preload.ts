@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { instance } from "../../src/api/lib/instance";
 import { providers } from "../../src/api/lib/providers";
+import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
 
 const [, , testPort, directory] = process.argv;
 if (!directory) {
@@ -16,6 +17,7 @@ Object.assign(instance, {
   logDirectory: join(directory, "state", "logs"),
   port: Number(testPort),
 });
+Object.assign(defaultTorrentNetwork, { dht: false, lsd: false, natPmp: false, natUpnp: false });
 
 // Loaded only by test subprocesses. Windows uses this file to request graceful shutdown.
 const shutdownPath = process.env.TOFU_TEST_SHUTDOWN;

@@ -9,6 +9,7 @@ import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
 import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
+import type { NativeTorrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import { claimFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
@@ -44,13 +45,15 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
-  function claimOpened(entry: Entry, opened: (index: number) => boolean = () => true) {
+  function claimOpened(entry: Entry, { accepted, placed }: NativeTorrent, placedOnly = false) {
     const { openedFiles, storageClaimed, validateRetained } = entry;
     if (storageClaimed && !validateRetained) {
-      claimFiles(
-        entry,
-        ({ index, priority }) => priority !== "skip" && !openedFiles?.[index] && opened(index),
-      );
+      claimFiles(entry, ({ index, priority }) => {
+        const opened = placedOnly
+          ? priority !== "skip" && placed?.[index] === true
+          : priority !== "skip" || accepted.has(index);
+        return opened && !openedFiles?.[index];
+      });
     }
   }
 
@@ -58,7 +61,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     const { torrent } = entry;
     const writing = torrent !== null && !torrent.paused && !torrent.verifying;
     if (writing) {
-      claimOpened(entry, (index) => !placedOnly || torrent.placed?.[index] === true);
+      claimOpened(entry, torrent, placedOnly);
     }
     return writing;
   }
@@ -87,7 +90,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       );
     }
     if (writing) {
-      claimOpened(entry);
+      claimOpened(entry, torrent);
     }
   }
 

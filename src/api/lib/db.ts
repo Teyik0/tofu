@@ -1,6 +1,6 @@
 import "@teyik0/furin/server-only";
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { chmod, mkdir, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { migrateSqliteSync } from "@teyik0/furin/sync/sqlite";
@@ -12,6 +12,7 @@ import { Context, Effect, Layer } from "effect";
 import { databasePath } from "../../../drizzle.config";
 import { furinSyncSchema } from "../../db/furin.schema";
 import { schema } from "../../db/schema";
+import { logOperation } from "./logger.plugin";
 
 export type DatabaseInstance = ReturnType<typeof drizzle>;
 export type DatabaseTransaction = Parameters<Parameters<DatabaseInstance["transaction"]>[0]>[0];
@@ -27,12 +28,26 @@ export function durableTransaction(
   db.transaction(commit);
 }
 
+const keepPrivate = Effect.tryPromise(async () => {
+  const created = await open(databasePath, "a", 0o600);
+  await created.close();
+  const files = ["", "-wal", "-shm"].map((suffix) => `${databasePath}${suffix}`);
+  await Promise.all(files.filter(existsSync).map((file) => chmod(file, 0o600)));
+});
+
 export class Database extends Context.Service<Database, DatabaseInstance>()("tofu/database") {}
 
 export const databaseLayer = Layer.effect(
   Database,
   Effect.gen(function* () {
     yield* Effect.tryPromise(() => mkdir(dirname(databasePath), { recursive: true }));
+    yield* keepPrivate.pipe(
+      Effect.catch((error) =>
+        Effect.sync(() =>
+          logOperation("warn", { component: "database", error, operation: "keep-private" }),
+        ),
+      ),
+    );
 
     const db = yield* Effect.acquireRelease(
       Effect.try(() => drizzle(databasePath)),

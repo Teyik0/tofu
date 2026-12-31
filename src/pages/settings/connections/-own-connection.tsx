@@ -18,23 +18,7 @@ const roleDescriptions = {
 
 /** What this device may do on the displayed server, and how to leave it. */
 export function OwnConnection({ session }: { session: ServerSession }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const { caller, server } = session;
-  const signOut = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const { error: failure } = await api.auth.logout.post();
-      if (failure) {
-        setError(errorMessage(failure, "Unable to sign out"));
-        return;
-      }
-      window.location.assign("/signed-out");
-    } finally {
-      setBusy(false);
-    }
-  };
   return (
     <div className="flex flex-col gap-6">
       <div className={list}>
@@ -76,23 +60,48 @@ export function OwnConnection({ session }: { session: ServerSession }) {
           apply to {server.name}. Your playback never changes the owner's AniList account.
         </AlertDescription>
       </Alert>
+      <LeaveConnection caller={caller} />
+    </div>
+  );
+}
+
+export function LeaveConnection({ caller }: Pick<ServerSession, "caller">) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const signOut = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { error: failure } = await api.auth.logout.post();
+      if (failure) {
+        setError(errorMessage(failure, "Unable to sign out"));
+        return;
+      }
+      window.location.assign("/signed-out");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (caller.kind !== "device") {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-6">
       {error ? (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      {caller.kind === "device" ? (
-        <div className={actions}>
-          {caller.deviceKind === "browser" ? (
-            <Button nativeButton={false} render={<a href="/session-transfer" />} variant="outline">
-              Move connection to another browser
-            </Button>
-          ) : null}
-          <Button disabled={busy} onClick={() => void signOut()} variant="outline">
-            {busy ? "Signing out…" : "Sign out"}
+      <div className={actions}>
+        {caller.deviceKind === "browser" ? (
+          <Button nativeButton={false} render={<a href="/session-transfer" />} variant="outline">
+            Move connection to another browser
           </Button>
-        </div>
-      ) : null}
+        ) : null}
+        <Button disabled={busy} onClick={() => void signOut()} variant="outline">
+          {busy ? "Signing out…" : "Sign out"}
+        </Button>
+      </div>
     </div>
   );
 }

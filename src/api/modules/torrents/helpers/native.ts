@@ -154,6 +154,9 @@ const errnoCodes: Record<string, string> = {
   PermissionDenied: "EPERM",
   ReadOnlyFileSystem: "EROFS",
 };
+const engineMessages: Record<string, string> = {
+  OutOfMemory: "Not enough memory. Pause another torrent and try again.",
+};
 const encryptionPolicies = {
   disabled: "disabled",
   preferred: "enabled",
@@ -162,7 +165,8 @@ const encryptionPolicies = {
 // Storage failures keep their errno names so Tofu classifies them like filesystem errors.
 function engineError(error: SdkError | string) {
   const name = typeof error === "string" ? error : error.code;
-  const message = typeof error === "string" ? error : error.message || error.code;
+  const reported = typeof error === "string" ? error : error.message || error.code;
+  const message = engineMessages[name] ?? reported;
   const code = errnoCodes[name];
   return Object.assign(
     new Error(code ? `${code}: ${message}` : message, { cause: { code: name } }),
@@ -518,11 +522,11 @@ export class NativeClient extends EventEmitter {
       this.torrents.delete(parsed.infoHash);
       throw releaseError;
     }
-    if (options.complete && options.inTurn && !this.canCheck(torrent)) {
-      this.waitingChecks.add(torrent);
-      return torrent;
-    }
     if (options.complete && !options.verify) {
+      if (!this.canCheck(torrent)) {
+        this.waitingChecks.add(torrent);
+        return torrent;
+      }
       this.checks.add(torrent);
     }
     const failure = await torrent.start();
@@ -537,15 +541,23 @@ export class NativeClient extends EventEmitter {
   endCheck(torrent: NativeTorrent) {
     this.waitingChecks.delete(torrent);
     this.checks.delete(torrent);
+    this.startChecks();
+  }
+
+  private startChecks() {
     if (this.destroyed) {
       return;
     }
-    for (const next of this.waitingChecks) {
-      if (this.checks.size >= checksMax) {
-        return;
-      }
-      if (this.canCheck(next)) {
-        this.checkNow(next);
+    for (const inTurn of [false, true]) {
+      for (const next of this.waitingChecks) {
+        if (this.checks.size >= checksMax) {
+          return;
+        }
+        if (Boolean(next.options.inTurn) === inTurn && this.canCheck(next)) {
+          this.waitingChecks.delete(next);
+          this.checks.add(next);
+          next.startLater();
+        }
       }
     }
   }
@@ -559,10 +571,10 @@ export class NativeClient extends EventEmitter {
     return this.waitingChecks.has(torrent);
   }
 
-  checkNow(torrent: NativeTorrent) {
-    if (this.waitingChecks.delete(torrent)) {
-      this.checks.add(torrent);
-      torrent.startLater();
+  checkFirst(torrent: NativeTorrent) {
+    if (this.waitingChecks.has(torrent)) {
+      torrent.options.inTurn = false;
+      this.startChecks();
     }
   }
 
@@ -769,6 +781,7 @@ export class NativeTorrent extends EventEmitter {
   private trackersDue = true;
   private pendingSelections = 0;
   placing = false;
+  accepted = new Set<number>();
   placed: boolean[] | undefined;
   moved = false;
 
@@ -1350,11 +1363,15 @@ export class NativeTorrent extends EventEmitter {
 
   private async selectFiles(handle: number) {
     const settled = await this.settlePriorities(handle);
-    if (settled.error && this.placing && this.current(handle)) {
-      this.fail(engineError(settled.error));
+    if (settled.error && this.current(handle)) {
+      this.accepted.clear();
+      if (this.placing) {
+        this.fail(engineError(settled.error));
+      }
     }
     if (settled.error === null && !this.selecting && this.current(handle)) {
       this.emit("selected");
+      this.accepted = new Set(this.placed?.flatMap((placed, index) => (placed ? [index] : [])));
     }
     return settled;
   }
@@ -1417,12 +1434,18 @@ export class NativeTorrent extends EventEmitter {
   private async applyPriorities(handle: number) {
     while (true) {
       // Read the current priorities on every attempt so a delayed change never overwrites a newer one.
+      const priorities = this.files.map((file) => this.priorities?.[file.index] ?? file.priority);
       // biome-ignore lint/performance/noAwaitInLoops: Each attempt waits for the previous change to settle.
-      const applied = await this.client.engine.set_file_priorities(
-        handle,
-        this.files.map((file) => this.priorities?.[file.index] ?? file.priority),
-        { first_last: this.firstLast },
-      );
+      const applied = await this.client.engine.set_file_priorities(handle, priorities, {
+        first_last: this.firstLast,
+      });
+      if (!applied.error) {
+        for (const [index, priority] of priorities.entries()) {
+          if (priority > 0) {
+            this.accepted.add(index);
+          }
+        }
+      }
       if (applied.error?.code !== "FilePolicyBusy" || !this.current(handle)) {
         return applied;
       }
@@ -1539,7 +1562,7 @@ export class NativeTorrent extends EventEmitter {
     }
     this.forced = forced;
     if (forced) {
-      this.client.checkNow(this);
+      this.client.checkFirst(this);
     }
     if (this.handle !== null && this.ready && !this.paused) {
       this.queue(this.handle);
@@ -1577,7 +1600,7 @@ export class NativeTorrent extends EventEmitter {
 
   resume() {
     this.paused = false;
-    this.client.checkNow(this);
+    this.client.checkFirst(this);
     if (this.handle === null) {
       return;
     }

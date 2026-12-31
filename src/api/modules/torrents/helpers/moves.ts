@@ -47,6 +47,7 @@ import {
   claimFiles,
   enginePartsFiles,
   enginePartsPath,
+  entryPartsPath,
   foreignFile,
   hasOwnFolder,
   missingPath,
@@ -479,6 +480,7 @@ export function torrentMoves(
           : input.incompletePath && resolvePath(input.incompletePath),
       name: input.name.trim(),
       pinned: input.pinned ?? previous?.pinned ?? false,
+      seeding: input.seeding === undefined ? (previous?.seeding ?? null) : input.seeding,
     };
   }
 
@@ -592,6 +594,16 @@ export function torrentMoves(
     });
   }
 
+  function destinationRemoval(id: string) {
+    const removed =
+      id === "default" ? [...state.destinations.keys()].find((key) => key !== "default") : id;
+    const successor = removed === undefined ? undefined : state.destinations.get(removed);
+    if (!(removed && successor)) {
+      return problem(409, { detail: "At least one tab is required" });
+    }
+    return { changes: reassignedEntries(id, removed), removed, successor };
+  }
+
   async function removeDestination(id: string) {
     if (state.reuseTransition) {
       return problem(409, { detail: "Wait for shared data verification to finish" });
@@ -604,13 +616,11 @@ export function torrentMoves(
     }
     // Torrents, rules and preferences fall back to the "default" ID, so deleting that tab moves
     // the next tab into the default slot and removes the next tab's former ID instead.
-    const removed =
-      id === "default" ? [...state.destinations.keys()].find((key) => key !== "default") : id;
-    const successor = removed === undefined ? undefined : state.destinations.get(removed);
-    if (!(removed && successor)) {
-      return problem(409, { detail: "At least one tab is required" });
+    const removal = destinationRemoval(id);
+    if (removal instanceof ElysiaStatus) {
+      return removal;
     }
-    const changes = reassignedEntries(id, removed);
+    const { changes, removed, successor } = removal;
     db.transaction((tx) => {
       for (const change of changes) {
         save({ ...change.entry, detail: change.detail }, tx);
@@ -1040,9 +1050,10 @@ export function torrentMoves(
     const { committed } = move.journal;
     const originalAway = inFolders(move.otherFolders, file.source);
     const { published, ...interrupted } = file;
+    const movedParts = committed && file.target === entryPartsPath(entry, entry.detail.savePath);
     const [result] = await Promise.allSettled([
       settleMovedFile(committed, move.justCommitted ? { ...interrupted, published } : interrupted, {
-        claimed,
+        claimed: (path) => !(movedParts && path === file.source) && claimed(path),
         keep: (path) => move.keptCopies.push(path),
         originalAway,
         signal: state.shutdown.signal,
@@ -1917,6 +1928,7 @@ export function torrentMoves(
     moveCompleted,
     prepareDestination,
     prepareIncompleteFolder,
+    destinationRemoval,
     removeDestination,
     rename,
     saveDestination,

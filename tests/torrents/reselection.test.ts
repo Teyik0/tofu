@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lstatSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -81,6 +81,7 @@ async function finishedDownload(seed: Awaited<ReturnType<typeof application>>, f
         (length) => length >= size,
       );
     },
+    written: () => readFileSync(held, "utf8").endsWith("!"),
   };
 }
 
@@ -203,6 +204,7 @@ test.each([
     await download.hold();
     await download.prioritize("normal");
     await waitFor(download.modified, (time) => time !== before);
+    await waitFor(download.written, (written) => written);
     await (ending === "killed" ? download.kill() : download.stop());
     expect(download.records()).toEqual([]);
     if (changed) {

@@ -6,9 +6,11 @@ import { createLogger } from "evlog";
 
 import { sync } from "../../../sync";
 import { httpPolicyPlugin } from "../../lib/http-policy";
+import { deviceOf } from "../access/helpers/grants";
 import { accessPlugin } from "../access/plugin";
 import { draft } from "../automation/model";
 import { automationServicePlugin, releaseAutomationPlugin } from "../automation/plugin";
+import { storageRootsServicePlugin } from "../destinations/plugin";
 import type { FeedRelease } from "../discovery/model";
 import type { AniListCatalogFilters } from "./helpers/catalog";
 import { catalogSchema } from "./helpers/catalog";
@@ -38,6 +40,7 @@ export const anilistPlugin = new Elysia({
   .use(anilistServicePlugin)
   .use(automationServicePlugin)
   .use(releaseAutomationPlugin)
+  .use(storageRootsServicePlugin)
   .use(furinSync(sync))
   .use(furinInvalidate())
   .use(accessPlugin)
@@ -263,27 +266,21 @@ export const anilistPlugin = new Elysia({
   )
   .post("/connect", ({ anilist, caller, invalidate }) => {
     invalidate(invalidateLibrary);
-    if (caller.kind === "device" && caller.device.kind !== "desktop") {
+    const device = deviceOf(caller);
+    if (device && device.kind !== "desktop") {
       return problem(409, {
         detail:
           "Start AniList authorization in a paired Tofu desktop app or the server's own desktop window",
       });
     }
-    return Effect.runPromise(
-      anilist.connect(caller.kind === "device" ? caller.device.id : undefined),
-    );
+    return Effect.runPromise(anilist.connect(device?.id));
   })
   .post(
     "/callback",
     { body: authorizationCallbackSchema },
     ({ anilist, body, caller, invalidate }) => {
       invalidate(invalidateLibrary);
-      return Effect.runPromise(
-        anilist.receiveAuthorizationUrl(
-          body.url,
-          caller.kind === "device" ? caller.device.id : undefined,
-        ),
-      );
+      return Effect.runPromise(anilist.receiveAuthorizationUrl(body.url, deviceOf(caller)?.id));
     },
   )
   .post(
@@ -291,12 +288,7 @@ export const anilistPlugin = new Elysia({
     { body: authorizationCallbackSchema },
     ({ anilist, body, caller, invalidate }) => {
       invalidate(invalidateLibrary);
-      return Effect.runPromise(
-        anilist.receiveAuthorizationUrl(
-          body.url,
-          caller.kind === "device" ? caller.device.id : undefined,
-        ),
-      );
+      return Effect.runPromise(anilist.receiveAuthorizationUrl(body.url, deviceOf(caller)?.id));
     },
   )
   .delete("/connect", {}, ({ anilist, invalidate }) => {
@@ -312,7 +304,18 @@ export const anilistPlugin = new Elysia({
     {
       body: subscriptionSchema,
     },
-    async ({ anilist, body, mutation, invalidate }) => {
+    async ({ anilist, body, caller, mutation, invalidate, storageRoots }) => {
+      if (caller.kind !== "owner" && body.organization?.mode === "per-anime") {
+        const { basePath, overrides } = body.organization;
+        const allowed = await Effect.runPromise(
+          Effect.forEach([basePath, ...overrides.map((item) => item.downloadPath)], (path) =>
+            storageRoots.contains(path).pipe(Effect.orElseSucceed(() => false)),
+          ),
+        );
+        if (!allowed.every(Boolean)) {
+          return problem(403, { detail: "Choose folders inside the server's storage locations" });
+        }
+      }
       invalidate({ path: "/", type: "layout" });
       const result = await mutation((tx) => anilist.writeSubscription(tx, body));
       anilist.refreshState();
