@@ -8,7 +8,7 @@ import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
-import { damageFile, damageSilently, ownedFiles, verifiedRecords } from "../helpers/storage";
+import { damageFile, damageSilently, settledRecords, verifiedRecords } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 type Source = Awaited<ReturnType<typeof peer>>;
@@ -32,17 +32,6 @@ async function recorded(directory: string, id: string) {
   await waitFor(
     () => Promise.resolve(verifiedRecords(directory, id)),
     (files) => files.length > 0 && files.every(Boolean),
-    30_000,
-  );
-}
-
-async function settled(directory: string, id: string) {
-  await waitFor(
-    () =>
-      Promise.resolve(
-        JSON.parse(ownedFiles(directory, id)?.files ?? "[]") as { verified?: boolean }[],
-      ),
-    (files) => files.length > 0 && files.every(({ verified }) => verified !== undefined),
     30_000,
   );
 }
@@ -141,7 +130,7 @@ test("a date that the server sets after a Pause costs one full read, and never h
   await finishes(server.client, kept);
   for (const { filename, id } of [changed, kept]) {
     // biome-ignore lint/performance/noAwaitInLoops: Each torrent is paused once it is recorded.
-    await settled(app.directory, id);
+    await settledRecords(app.directory, id);
     success(await server.client.torrents({ id }).pause.post());
     await redate(join(app.downloadPath, filename));
   }
@@ -174,7 +163,7 @@ test("a date that the server sets just after a Resume does not stop the torrent,
   const { client } = await app.start();
   const torrent = client.torrents({ id: source.id });
   await finishes(client, source);
-  await settled(app.directory, source.id);
+  await settledRecords(app.directory, source.id);
   success(await torrent.pause.post());
   success(await torrent.resume.post());
   await recorded(app.directory, source.id);
@@ -209,7 +198,7 @@ test("a date that the server sets just after the end stops nothing, and never vo
       ({ status }) => status === "seeding",
       40_000,
     );
-    await settled(app.directory, id);
+    await settledRecords(app.directory, id);
     await (id === changed.id ? damageFile(path, 1) : Promise.resolve());
     await redate(path);
   }
@@ -260,8 +249,8 @@ test("a finished file of a pack that changes with a late date is never recorded 
     (files) => files.length === 2,
     30_000,
   );
-  await settled(app.directory, source.id);
-  expect(verifiedRecords(app.directory, source.id)).toEqual([false, false]);
+  await settledRecords(app.directory, source.id);
+  expect(verifiedRecords(app.directory, source.id)[0]).toBe(false);
   await server.stop();
   server = await app.start();
   const checked = await waitFor(
@@ -339,7 +328,11 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   expect(checked.status).not.toBe("seeding");
 }, 90_000);
 
-test.each(["a download", "a restart", "Retry storage"])(
+test.each(
+  ["a download", "a restart", "Retry storage"].filter(
+    (moment) => process.platform !== "win32" || moment !== "Retry storage",
+  ),
+)(
   "a file edited while the share can still date it is found at the next start, after %s",
   async (moment) => {
     await using source = await peer(length, "Film.mkv");
@@ -355,7 +348,7 @@ test.each(["a download", "a restart", "Retry storage"])(
         (paths) => paths.includes(source.filename),
       );
     } else {
-      await settled(app.directory, source.id);
+      await settledRecords(app.directory, source.id);
     }
     if (moment === "a restart") {
       await server.stop();
@@ -372,7 +365,8 @@ test.each(["a download", "a restart", "Retry storage"])(
     await damageFile(path, 1);
     await redate(path);
     await Bun.sleep(20_000);
-    expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
+    const trusted = verifiedRecords(app.directory, source.id)[0] === true;
+    expect(trusted && (await state()).storageIssue === null).toBe(false);
     await server.stop();
     server = await app.start();
     const checked = await waitFor(

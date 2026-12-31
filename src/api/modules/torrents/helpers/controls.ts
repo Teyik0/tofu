@@ -422,9 +422,9 @@ export function torrentControls(
   }
 
   /** Deletes the torrent's files that no other torrent claims. */
-  async function deleteOwnedFiles(entry: Entry) {
+  async function ownedFiles(entry: Entry) {
     if (!entry.storageClaimed && entry.detail.pieces === 0) {
-      return;
+      return null;
     }
     const root = await Effect.runPromise(
       Effect.result(Effect.tryPromise(() => storageRoot(entry.detail.savePath, entry.storageRoot))),
@@ -439,8 +439,12 @@ export function torrentControls(
     if (shared instanceof ElysiaStatus) {
       return shared;
     }
-    const paths = deletableFiles(entry, shared);
-    if (paths instanceof ElysiaStatus) {
+    return deletableFiles(entry, shared);
+  }
+
+  async function deleteOwnedFiles(entry: Entry) {
+    const paths = await ownedFiles(entry);
+    if (!paths || paths instanceof ElysiaStatus) {
       return paths;
     }
     await Promise.all(
@@ -507,6 +511,17 @@ export function torrentControls(
     changed("state");
   }
 
+  async function removalProblem(entry: Entry, deleteFiles: boolean, wanted?: () => boolean) {
+    if (deleteFiles && entry.hold) {
+      return heldProblem();
+    }
+    if (wanted && !wanted()) {
+      return problem(409, { detail: "This torrent changed before its removal" });
+    }
+    const owned = deleteFiles ? await ownedFiles(entry) : null;
+    return owned instanceof ElysiaStatus ? owned : null;
+  }
+
   async function remove(
     id: string,
     deleteFiles: boolean,
@@ -541,11 +556,9 @@ export function torrentControls(
     const removed = await serial(
       entry,
       async () => {
-        if (deleteFiles && entry.hold) {
-          return heldProblem();
-        }
-        if (wanted && !wanted()) {
-          return problem(409, { detail: "This torrent changed before its removal" });
+        const refused = await removalProblem(entry, deleteFiles, wanted);
+        if (refused) {
+          return refused;
         }
         await stop(entry);
         if (deleteFiles) {

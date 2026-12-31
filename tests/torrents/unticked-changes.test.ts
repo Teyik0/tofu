@@ -62,6 +62,15 @@ async function untickedPack(seed: Application, app: Application, restarted: bool
     connect: async () => await season.connect(server.client),
     detail,
     path: join(app.downloadPath, "Season", second),
+    move: async () => {
+      const downloadPath = join(app.directory, "Moved");
+      success(
+        await server.client
+          .destinations({ id: "default" })
+          .put({ downloadPath, moveFiles: true, name: "Moved" }),
+      );
+      return join(downloadPath, "Season", second);
+    },
     moveAway: async () =>
       await rename(join(app.downloadPath, "Season", second), join(app.directory, "kept.mkv")),
     remove: async () => await torrent().delete({ deleteFiles: true }),
@@ -119,6 +128,7 @@ test.each(refusals)(
     expect(removed.status).toBe(409);
     expect(JSON.stringify(removed.error?.value)).toContain("changed since this torrent used it");
     expect(await kept()).toBe(true);
+    expect((await pack.detail()).status).toBe("seeding");
     await pack.moveAway();
     success(await pack.tick());
     await pack.connect();
@@ -184,3 +194,20 @@ test("an unticked file whose date alone changed can be ticked after Verify", asy
   expect(await pack.detail()).toMatchObject({ error: null, progress: 1 });
   expect(episodes[second]?.equals(await bytesOf(pack.path))).toBe(true);
 }, 90_000);
+
+test.each(["edited", "redated", "unchanged"])(
+  "an unticked file that is %s keeps its record when its torrent moves",
+  async (change) => {
+    await using seed = await application();
+    await using app = await application();
+    const pack = await untickedPack(seed, app, true);
+    if (change !== "unchanged") {
+      await changeFile(pack.path, change);
+    }
+    const before = await bytesOf(pack.path);
+    const moved = await pack.move();
+    expect((await pack.tick()).status).toBe(change === "unchanged" ? 200 : 409);
+    expect(before.equals(await bytesOf(moved))).toBe(true);
+  },
+  90_000,
+);

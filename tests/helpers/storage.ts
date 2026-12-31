@@ -6,6 +6,7 @@ import type {
   StoredFileIdentity,
 } from "../../src/api/modules/torrents/helpers/storage";
 import { openDatabase } from "./database";
+import { waitFor } from "./poll";
 
 export function changeStorageDevice(databasePath: string, id: string) {
   using db = new Database(databasePath);
@@ -172,4 +173,12 @@ export function savedPlacement(directory: string, id: string) {
     )
     .get(id);
   return JSON.parse(row?.placed ?? "null") as boolean[] | null;
+}
+
+export async function settledRecords(directory: string, id: string) {
+  await waitFor(
+    () => JSON.parse(ownedFiles(directory, id)?.files ?? "[]") as { verified?: boolean }[],
+    (files) => files.length > 0 && files.every(({ verified }) => verified !== undefined),
+    30_000,
+  );
 }

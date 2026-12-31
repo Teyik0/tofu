@@ -12,6 +12,7 @@ import {
   damageFile,
   damageSilently,
   forgetVerification,
+  settledRecords,
   verifiedRecords,
 } from "../helpers/storage";
 
@@ -204,12 +205,17 @@ test("incomplete shared data still fails its check after a restart", async () =>
 test("a finished file whose date changes when it reaches a network share keeps seeding", async () => {
   await using source = await peer(4 * pieceLength);
   await using app = await application({ entry: "tests/helpers/servers/share-dates-server.ts" });
-  await downloaded(app, source);
-  const server = await app.start();
+  let server = await app.start();
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await reaches(server, source.id, "seeding");
+  await settledRecords(app.directory, source.id);
+  await server.stop();
+  server = await app.start();
   expect(await reaches(server, source.id, "seeding")).toMatchObject({
     error: null,
     storageIssue: null,
   });
+  await recorded(app.directory, source.id);
 });
 
 test("a pack that arrives slowly on a network share downloads to the end", async () => {
