@@ -57,31 +57,34 @@ const items = [
   { action: "quit", label: "Quit Tofu", type: "normal" as const },
 ];
 
-ApplicationMenu.setApplicationMenu([
-  {
-    label: identity.name,
-    submenu: [
-      { label: `About ${identity.name}`, role: "about" },
-      ...(identity.channel === "stable"
-        ? [{ action: "associations", label: "Set as default torrent app" }]
-        : []),
-      { accelerator: "CmdOrCtrl+Shift+S", action: "servers", label: "Servers…" },
-      ...items.filter((item) => item.action !== "servers" && item.action !== "quit"),
-      { accelerator: "CmdOrCtrl+Q", action: "quit", label: "Quit Tofu" },
-    ],
-  },
-  {
-    label: "Edit",
-    submenu: [
-      { role: "undo" },
-      { role: "redo" },
-      { role: "cut" },
-      { role: "copy" },
-      { role: "paste" },
-      { role: "selectAll" },
-    ],
-  },
-]);
+const mac = process.platform === "darwin";
+if (mac) {
+  ApplicationMenu.setApplicationMenu([
+    {
+      label: identity.name,
+      submenu: [
+        { label: `About ${identity.name}`, role: "about" },
+        ...(identity.channel === "stable"
+          ? [{ action: "associations", label: "Set as default torrent app" }]
+          : []),
+        { accelerator: "CmdOrCtrl+Shift+S", action: "servers", label: "Servers…" },
+        ...items.filter((item) => item.action !== "servers" && item.action !== "quit"),
+        { accelerator: "CmdOrCtrl+Q", action: "quit", label: "Quit Tofu" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { role: "undo" },
+        { role: "redo" },
+        { role: "cut" },
+        { role: "copy" },
+        { role: "paste" },
+        { role: "selectAll" },
+      ],
+    },
+  ]);
+}
 
 // Native callbacks run outside HTTP and must observe their own failures.
 async function dispatch(event: unknown) {
@@ -147,10 +150,32 @@ async function dispatch(event: unknown) {
 }
 
 ApplicationMenu.on("application-menu-clicked", dispatch);
-const mac = process.platform === "darwin";
+const windows = process.platform === "win32";
+const icon = windows
+  ? { packaged: "tray-icon.ico", source: "favicon.ico" }
+  : { packaged: "tray-icon.png", source: "icon.png" };
 const image = development
-  ? join(development.root, "public", mac ? "tray-template.png" : "icon.png")
-  : join(dirname(Bun.main), mac ? "tray-template.png" : "tray-icon.png");
-const tray = new Tray({ height: 18, image, template: mac, width: 18 });
-tray.setMenu(items);
-tray.on("tray-clicked", dispatch);
+  ? join(development.root, "public", mac ? "tray-template.png" : icon.source)
+  : join(dirname(Bun.main), mac ? "tray-template.png" : icon.packaged);
+const tray = new Tray({
+  height: 18,
+  image,
+  template: mac,
+  title: windows ? identity.name : "",
+  width: 18,
+});
+if (windows) {
+  tray.on("tray-clicked", () => {
+    const desktop = getDesktopHost();
+    if (desktop?.snapshot().phase !== "ready") {
+      return;
+    }
+    if (desktop.window?.isMinimized()) {
+      desktop.window.unminimize();
+    }
+    dispatch({ data: { action: "open" } });
+  });
+} else {
+  tray.setMenu(items);
+  tray.on("tray-clicked", dispatch);
+}
