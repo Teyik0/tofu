@@ -1,0 +1,23 @@
+tests/lifecycle/restart-seeding.test.ts
+  s_54826580f867cf::t_27d4c6fd43bf83 102-143
+CHANGELOG.md
+  s_54826580f867cf::t_23e8b2993a1807 55
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_7e22b73aa40b5e 187-189,251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b3417c4032b6f4384550b659fe444be997d8f26a",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
