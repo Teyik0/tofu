@@ -47,6 +47,7 @@ import {
   claimFiles,
   enginePartsFiles,
   enginePartsPath,
+  entryPartsPath,
   foreignFile,
   hasOwnFolder,
   missingPath,
@@ -1049,9 +1050,10 @@ export function torrentMoves(
     const { committed } = move.journal;
     const originalAway = inFolders(move.otherFolders, file.source);
     const { published, ...interrupted } = file;
+    const movedParts = committed && file.target === entryPartsPath(entry, entry.detail.savePath);
     const [result] = await Promise.allSettled([
       settleMovedFile(committed, move.justCommitted ? { ...interrupted, published } : interrupted, {
-        claimed,
+        claimed: (path) => !(movedParts && path === file.source) && claimed(path),
         keep: (path) => move.keptCopies.push(path),
         originalAway,
         signal: state.shutdown.signal,
