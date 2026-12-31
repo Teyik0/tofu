@@ -1,0 +1,21 @@
+tests/torrents/drive-ownership.test.ts
+  s_54826580f867cf::t_265c961e84234c 16-17,20,58,65-67
+src/api/modules/torrents/helpers/file-identity.ts
+  s_54826580f867cf::t_2dfca3a945c174 86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff42140663c9cbfffb0598d9dd7c8dcf406df3f3",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
