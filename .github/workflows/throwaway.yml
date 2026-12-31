@@ -1,0 +1,43 @@
+name: exFAT dates
+on: { push: { branches: [ci/points] } }
+permissions: { contents: read }
+jobs:
+  start:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: linnew, ref: "61355a69cda8e219ff81a9983c2bc42176b6a564", src: "61355a69cda8e219ff81a9983c2bc42176b6a564", files: "tests/library/removal.test.ts tests/torrents/recovery.test.ts tests/torrents/last-flush.test.ts tests/torrents/slow-share.test.ts tests/torrents/unticked-changes.test.ts tests/torrents/unselected-file.test.ts tests/library/bulk.test.ts tests/lifecycle/restart-seeding.test.ts" }
+          - { os: ubuntu-24.04, name: linrest, ref: "61355a69cda8e219ff81a9983c2bc42176b6a564", src: "61355a69cda8e219ff81a9983c2bc42176b6a564", files: "tests/torrents/reselection.test.ts tests/torrents/paused-selection.test.ts tests/torrents/foreign-files.test.ts tests/torrents/verify-unfinished.test.ts tests/torrents/recovery-deletions.test.ts tests/torrents/verification-limits.test.ts tests/torrents/completion.test.ts tests/lifecycle/linked-checks.test.ts tests/lifecycle/quit.test.ts tests/torrents/shared-repair.test.ts tests/torrents/reuse.test.ts tests/torrents/readded.test.ts tests/torrents/waiting-checks.test.ts tests/torrents/last-traffic.test.ts tests/torrents/partial-moves.test.ts tests/torrents/interrupted-move.test.ts tests/torrents/incomplete-folder.test.ts tests/torrents/renames.test.ts tests/torrents/padding.test.ts tests/library/qbittorrent-import-start.test.ts tests/library/qbittorrent-import.test.ts tests/torrents/removable-drives.test.ts tests/torrents/drive-ownership.test.ts" }
+          - { os: windows-2025, name: winnew, ref: "61355a69cda8e219ff81a9983c2bc42176b6a564", src: "61355a69cda8e219ff81a9983c2bc42176b6a564", files: "tests/library/removal.test.ts tests/torrents/recovery.test.ts tests/torrents/last-flush.test.ts tests/torrents/slow-share.test.ts tests/torrents/unticked-changes.test.ts tests/torrents/unselected-file.test.ts tests/library/bulk.test.ts tests/lifecycle/restart-seeding.test.ts" }
+          - { os: windows-2025, name: winrest, ref: "61355a69cda8e219ff81a9983c2bc42176b6a564", src: "61355a69cda8e219ff81a9983c2bc42176b6a564", files: "tests/torrents/reselection.test.ts tests/torrents/paused-selection.test.ts tests/torrents/foreign-files.test.ts tests/torrents/verify-unfinished.test.ts tests/torrents/recovery-deletions.test.ts tests/torrents/verification-limits.test.ts tests/torrents/completion.test.ts tests/lifecycle/linked-checks.test.ts tests/lifecycle/quit.test.ts tests/torrents/shared-repair.test.ts tests/torrents/reuse.test.ts tests/torrents/readded.test.ts tests/torrents/waiting-checks.test.ts tests/torrents/last-traffic.test.ts tests/torrents/partial-moves.test.ts tests/torrents/interrupted-move.test.ts tests/torrents/incomplete-folder.test.ts tests/torrents/renames.test.ts tests/torrents/padding.test.ts tests/library/qbittorrent-import-start.test.ts tests/library/qbittorrent-import.test.ts tests/torrents/removable-drives.test.ts tests/torrents/drive-ownership.test.ts" }
+          - { os: ubuntu-24.04, name: linnext, ref: "61355a69cda8e219ff81a9983c2bc42176b6a564", src: "49287bb4", files: "tests/library/removal.test.ts tests/torrents/recovery.test.ts tests/torrents/last-flush.test.ts tests/torrents/slow-share.test.ts tests/torrents/unticked-changes.test.ts tests/torrents/unselected-file.test.ts tests/library/bulk.test.ts tests/lifecycle/restart-seeding.test.ts" }
+          - { os: ubuntu-24.04, name: linbefore, ref: "61355a69cda8e219ff81a9983c2bc42176b6a564", src: "4f63d3e4", files: "tests/library/removal.test.ts tests/torrents/recovery.test.ts tests/torrents/last-flush.test.ts tests/torrents/slow-share.test.ts tests/torrents/unticked-changes.test.ts tests/torrents/unselected-file.test.ts tests/library/bulk.test.ts tests/lifecycle/restart-seeding.test.ts" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - run: |
+          git checkout -q "${{ matrix.ref }}"
+          git checkout -q "${{ matrix.src }}" -- src
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update > /dev/null && sudo apt-get install -y exfatprogs dosfstools libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2 > /dev/null
+      - run: bun install --frozen-lockfile > /dev/null 2>&1; bun run setup > /dev/null 2>&1; bun run build > build.log 2>&1 || tail -40 build.log
+      - env: { NAME: "${{ matrix.name }}", REF: "${{ matrix.ref }}", FILES: "${{ matrix.files }}" }
+        run: |
+          set +e
+          [ "$NAME" = linrest ] && { bunx --bun ultracite check 2>&1 | grep -E " lint/|Found" | sed "s#^#LOOP lint #"; bun fmt --check 2>&1 | tail -2 | sed "s#^#LOOP fmt #"; }
+          bunx tsc --noEmit | head | sed "s#^#LOOP $NAME tsc #"
+          for f in $FILES; do [ -f $f ] || { echo "LOOP $NAME missing $f"; continue; };
+            bun test --isolate --max-concurrency 1 --timeout 90000 $f 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -aE "^\((pass|fail|skip)|^error|^Expected|^Received|\"error\": \"|^ *[0-9]+ (pass|fail|skip)" | cut -c1-260 | sed "s#^#LOOP $NAME $(basename $f .test.ts) #"
+          done
