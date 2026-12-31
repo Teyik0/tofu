@@ -6,6 +6,7 @@ import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { seededSeason } from "../helpers/season";
 import { changeBlockedStorageDevice } from "../helpers/storage";
 
 test.each([false, true])(
@@ -169,3 +170,68 @@ test.each([false, true])(
     );
   },
 );
+
+const pack = {
+  "Episode 1.mkv": Buffer.alloc(1_053_576, 1),
+  "Episode 2.mkv": Buffer.alloc(1_053_576, 2),
+  "Notes.nfo": Buffer.alloc(2000, 3),
+  "Season.mkv": Buffer.alloc(1_053_576, 4),
+};
+
+test.each(["Episode 2.mkv", "Notes.nfo"] as const)(
+  "%s deleted from a finished pack comes back with Repair after a restart",
+  async (deleted) => {
+    await using seed = await application();
+    const season = await seededSeason(seed, pack);
+    await using app = await application();
+    let server = await app.start();
+    const detail = async () => success(await server.client.torrents({ id: season.id }).get());
+    success(await server.client.torrents.file.post({ file: season.file, paused: "false" }));
+    await season.connect(server.client);
+    await waitFor(detail, ({ status }) => status === "seeding");
+    await rm(join(app.downloadPath, "Season", deleted));
+    await waitFor(detail, ({ storageIssue }) => storageIssue?.kind === "missing-files", 30_000);
+
+    await server.stop();
+    server = await app.start();
+    success(await server.client.torrents({ id: season.id }).repair.post({}));
+    success(await server.client.torrents({ id: season.id }).resume.post({}));
+    await season.connect(server.client);
+    const repaired = await waitFor(detail, ({ status }) => status === "seeding", 30_000);
+    expect(repaired).toMatchObject({ error: null, progress: 1, storageIssue: null });
+    const intact = await Promise.all(
+      Object.entries(pack).map(async ([name, bytes]) =>
+        bytes.equals(await Bun.file(join(app.downloadPath, "Season", name)).bytes()),
+      ),
+    );
+    expect(intact).toEqual([true, true, true, true]);
+  },
+  90_000,
+);
+
+test("a finished file deleted next to a parts file is reported as missing", async () => {
+  await using seed = await application();
+  const season = await seededSeason(seed, pack);
+  await using app = await application();
+  const { client } = await app.start();
+  const detail = async () => success(await client.torrents({ id: season.id }).get());
+  success(await client.torrents.file.post({ file: season.file, paused: "true" }));
+  success(
+    await waitFor(
+      async () =>
+        await client.torrents({ id: season.id }).files({ index: "2" }).put({ priority: "skip" }),
+      ({ status }) => status !== 409,
+    ),
+  );
+  success(await client.torrents({ id: season.id }).resume.post({}));
+  await season.connect(client);
+  await waitFor(detail, ({ status }) => status === "seeding");
+  const folder = join(app.downloadPath, "Season");
+  expect(await Bun.file(join(folder, `.zigtorrent-${season.id}.parts`)).exists()).toBe(true);
+  await rm(join(folder, "Episode 1.mkv"));
+  const missing = await waitFor(detail, ({ storageIssue }) => storageIssue !== null, 30_000);
+  expect(missing.storageIssue).toMatchObject({ kind: "missing-files" });
+  expect(success(await client.torrents({ id: season.id }).host.get()).storageIssue?.paths).toEqual([
+    "Season/Episode 1.mkv",
+  ]);
+}, 60_000);

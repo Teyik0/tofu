@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test";
+import { rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { openDatabase } from "../helpers/database";
+import { interruptedMove } from "../helpers/journal-recovery";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { swapFolders, twinFolders } from "../helpers/twin-folders";
+import { swapFolders, twinFiles, twinFolders } from "../helpers/twin-folders";
 
 type Server = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>;
 type Peer = Awaited<ReturnType<typeof peer>>;
@@ -171,6 +173,37 @@ test.skipIf(!windows)(
     expect(await Bun.file(join(recorded, source.filename)).exists()).toBe(false);
     expect(await Bun.file(join(stranger, other.filename)).exists()).toBe(true);
     expect(await settled(server, other.id)).toMatchObject({ error: null, status: "seeding" });
+  },
+  120_000,
+);
+
+test.skipIf(!windows).each([
+  { committed: false, name: "before its commit" },
+  { committed: true, name: "after its commit" },
+])(
+  "a move interrupted $name never takes another file for its own copy",
+  async ({ committed }) => {
+    await using source = await peer();
+    await using app = await application();
+    let server = await app.start();
+    await addStarted(server, source, app.directory, app.downloadPath);
+    expect((await download(server, source)).status).toBe("seeding");
+    await server.stop();
+    const [moved] = await interruptedMove(app.directory, [source.id], committed);
+    if (!moved) {
+      throw new Error("The move must relocate the torrent");
+    }
+    await Promise.all([rm(moved.staged), rm(moved.target)]);
+    const { recorded, stranger } = await twinFiles(app.directory);
+    await writeFile(recorded, source.bytes);
+    await writeFile(stranger, strangerText);
+    await rename(recorded, moved.staged);
+    await rename(stranger, moved.target);
+    server = await app.start();
+    await settled(server, source.id);
+    expect(await Bun.file(moved.target).exists()).toBe(true);
+    expect(await Bun.file(moved.target).text()).toBe(strangerText);
+    expect(await Bun.file(moved.source).bytes()).toEqual(new Uint8Array(source.bytes));
   },
   120_000,
 );
