@@ -1,0 +1,46 @@
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 213-228,230,233-243
+  s_a0bba9a6ed8763::t_e158903c2243a5 229
+  s_a0bba9a6ed8763::t_24ede7ec08026b 27,231-232
+src/api/modules/torrents/helpers/native.ts
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 1161,1166-1170,1249-1250
+  s_a0bba9a6ed8763::t_2e26d2d4cb0c64 1251
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_a0bba9a6ed8763::t_e158903c2243a5 212,219,233,315
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 234,357
+  s_a0bba9a6ed8763::t_24ede7ec08026b 38,42
+src/api/modules/torrents/helpers/start.ts
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 138,140,143,146-149,462,511,629-636,642-648,691,815
+  s_a0bba9a6ed8763::t_24ede7ec08026b 32,34,36
+  s_a0bba9a6ed8763::t_e158903c2243a5 637-641
+src/api/modules/torrents/helpers/entries.ts
+  s_a0bba9a6ed8763::t_e158903c2243a5 86
+tests/lifecycle/restart-seeding.test.ts
+  s_3c09a533af9ae0::t_150f4cf5b672e0 297-360,364-406
+  s_3c09a533af9ae0::t_91534362ec835e 16
+  s_3c09a533af9ae0::t_66a2b171405351 361-363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c8edd0159ea848716f0c60a2bee2097f5585cf18",
+  "prompts": {},
+  "sessions": {
+    "s_3c09a533af9ae0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d32191a46ffe5ZRDe4RGoLniHa",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
