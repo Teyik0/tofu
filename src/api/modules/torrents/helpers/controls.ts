@@ -226,6 +226,9 @@ export function torrentControls(
         claimFiles(entry, ({ index: ticked }) => ticked === index);
         entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);
       }
+      if ((file.priority === "skip") !== (priority === "skip")) {
+        entry.reselected = new Map(entry.reselected).set(file.path, Date.now());
+      }
       file.priority = priority;
       selectFiles(entry);
     });

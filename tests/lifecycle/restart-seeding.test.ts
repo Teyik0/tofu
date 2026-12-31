@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { link, utimes } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, link, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -157,3 +158,54 @@ test("incomplete shared data still fails its check after a restart", async () =>
   expect(failed.status).not.toBe("seeding");
   expect(failed.progress).toBeLessThan(1);
 });
+
+test("a finished file whose date changes when it reaches a network share keeps seeding", async () => {
+  await using source = await peer(4 * pieceLength);
+  await using app = await application({ entry: "tests/helpers/servers/share-dates-server.ts" });
+  await downloaded(app, source);
+  const server = await app.start();
+  expect(await reaches(server, source.id, "seeding")).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+});
+
+test("a pack that arrives slowly on a network share downloads to the end", async () => {
+  await using source = await peer(undefined, "Season", {
+    files: { "1.mkv": randomBytes(pieceLength), "2.mkv": randomBytes(3 * 1024 * 1024) },
+  });
+  await using app = await application({ entry: "tests/helpers/servers/share-dates-server.ts" });
+  const { client } = await app.start();
+  success(await client.settings.patch({ downloadLimit: 100 * 1024 }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const torrent = client.torrents({ id: source.id });
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ files }) => files.some(({ progress }) => progress === 1),
+    20_000,
+  );
+  const interruptedAt = Date.now();
+  success(await torrent.pause.post());
+  success(await torrent.resume.post());
+  expect(Date.now() - interruptedAt).toBeLessThan(4000);
+  const ended = await waitFor(
+    async () => success(await client.torrents({ id: source.id }).get()),
+    ({ status, storageIssue }) => status === "seeding" || storageIssue !== null,
+    60_000,
+  );
+  expect(ended).toMatchObject({ error: null, status: "seeding", storageIssue: null });
+}, 90_000);
+
+test.skipIf(process.platform === "win32")(
+  "a finished file that Tofu may only read is recorded as verified",
+  async () => {
+    await using source = await peer(4 * pieceLength);
+    await using app = await application();
+    const path = await downloaded(app, source);
+    forgetVerification(app.directory, source.id);
+    await chmod(path, 0o444);
+    const server = await app.start();
+    await reaches(server, source.id, "seeding");
+    await recorded(app.directory, source.id);
+  },
+);

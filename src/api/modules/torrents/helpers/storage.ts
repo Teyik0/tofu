@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, open, realpath } from "node:fs/promises";
+import { access, open, realpath, statfs } from "node:fs/promises";
 
 import { Effect, Result } from "effect";
 import { HTTPError } from "elysia";
@@ -44,13 +44,37 @@ export async function flushedFile(path: string) {
   const flushed = await Effect.runPromise(
     Effect.result(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => open(path, process.platform === "win32" ? "r+" : "r")),
+        Effect.tryPromise(() => open(path, "r+")).pipe(
+          Effect.catch(() => Effect.tryPromise(() => open(path, "r"))),
+        ),
         (file) => Effect.tryPromise(() => file.sync()),
         (file) => Effect.promise(() => file.close()),
       ),
     ),
   );
   return Result.isSuccess(flushed);
+}
+
+export async function reopenedDate(path: string) {
+  const stats = await Effect.runPromise(
+    Effect.result(
+      Effect.acquireUseRelease(
+        Effect.tryPromise(() => open(path, "r")),
+        (file) => Effect.tryPromise(() => file.stat()),
+        (file) => Effect.promise(() => file.close()),
+      ),
+    ),
+  );
+  return Result.isSuccess(stats) ? stats.success.mtimeMs : null;
+}
+
+const smbVolumes = new Set([0xff_53_4d_42n, 0xfe_53_4d_42n]);
+
+export async function onNetworkShare(path: string) {
+  const volume = await Effect.runPromise(
+    Effect.result(Effect.tryPromise(() => statfs(path, { bigint: true }))),
+  );
+  return Result.isSuccess(volume) && smbVolumes.has(volume.success.type);
 }
 
 export function verifiedFileBytes(torrent: Torrent, file: Torrent["files"][number]) {
