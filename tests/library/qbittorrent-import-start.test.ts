@@ -258,6 +258,7 @@ test("a finished v1 torrent with one padding file is never opened for writing no
   expect(seeding.files).toHaveLength(3);
   expect(await contents(media)).toEqual(before);
   await server.stop();
+  await modes(0o644);
   server = await app.start();
   expect(await settled()).toMatchObject({ error: null, status: "seeding" });
   await waitFor(
@@ -267,7 +268,6 @@ test("a finished v1 torrent with one padding file is never opened for writing no
   expect(await contents(media)).toEqual(before);
   await server.stop();
 
-  await modes(0o644);
   await damageSilently(app.directory, padded.id, {
     path: join(media, "Shared", "a.bin"),
     position: 1,
