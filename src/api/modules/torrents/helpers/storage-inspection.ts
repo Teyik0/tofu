@@ -135,13 +135,14 @@ async function matchesPiece({ detail, metadata, verifying }: Entry, { index }: F
 }
 
 async function onlyInPartsFile(
-  { files, id, savePath }: TorrentDetail,
+  { detail: { files, id, savePath }, placed }: Entry,
+  file: FileStats,
   before: StoredFileIdentity | undefined,
 ) {
-  if (before) {
+  if (before || (file.progress === 1 && placed?.[file.index])) {
     return false;
   }
-  const paths = files.map((file) => file.path);
+  const paths = files.map(({ path }) => path);
   return (await enginePartsFiles(savePath, id, paths)).length > 0;
 }
 
@@ -259,7 +260,7 @@ export function storageInspection(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (!stored) {
-        if (!(await onlyInPartsFile(detail, recorded))) {
+        if (!(await onlyInPartsFile(entry, file, recorded))) {
           missing.push(file.path);
         }
         continue;
