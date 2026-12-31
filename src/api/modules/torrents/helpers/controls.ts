@@ -18,10 +18,12 @@ import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import type { TorrentStart } from "./start";
 import { watchTrackers } from "./stats";
-import { storageRoot } from "./storage";
+import { onNetworkShare, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
 import {
+  changedFileMessage,
+  changedSince,
   claimFiles,
   deletionEvidence,
   enginePartsFiles,
@@ -216,7 +218,7 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    const prioritized = await serial(entry, () => {
+    const prioritized = await serial(entry, async () => {
       const file = buildDetail(entry).files[index];
       if (!file) {
         return problem(404, { detail: "File not found" });
@@ -225,6 +227,9 @@ export function torrentControls(
       if (file.priority === "skip" && priority !== "skip") {
         if (foreignFile(entry, file)) {
           return problem(409, { detail: foreignFileMessage(file.path) });
+        }
+        if (changedSince(entry, file) && !(await onNetworkShare(entry.detail.savePath))) {
+          return problem(409, { detail: changedFileMessage(file.path) });
         }
         claimFiles(entry, ({ index: ticked }) => ticked === index);
         entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);

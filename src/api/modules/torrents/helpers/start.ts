@@ -28,6 +28,7 @@ import {
 import type { StoragePaths } from "./storage-paths";
 import {
   claimFiles,
+  foreignFile,
   ownPartsPath,
   realFolder,
   recordedFile,
@@ -504,7 +505,12 @@ export function torrentStart(
     const files = detail.files.filter(
       (file) =>
         file.progress === 1 &&
-        (recorded.has(file.path) ? !missingOnly : !beingPlaced(entry, torrent, file)),
+        (recorded.has(file.path)
+          ? !missingOnly && file.priority !== "skip"
+          : !(
+              beingPlaced(entry, torrent, file) ||
+              (file.priority === "skip" && foreignFile(entry, file))
+            )),
     );
     if (missingOnly && files.length === 0) {
       return;
@@ -671,7 +677,10 @@ export function torrentStart(
     const files = currentFiles(entry);
     const complete =
       entry.detail.files.length > 0 &&
-      entry.detail.files.every((file) => file.progress === 1) &&
+      entry.detail.files.every(
+        ({ path, priority, progress }) =>
+          progress === 1 && (priority !== "skip" || files.get(path)?.verified === true),
+      ) &&
       !inParts;
     const trusted =
       complete &&

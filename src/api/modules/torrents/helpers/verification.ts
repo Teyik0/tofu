@@ -32,6 +32,7 @@ import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
+  changedSince,
   claimFiles,
   missingPath,
   parentDirectories,
@@ -235,6 +236,9 @@ export function torrentVerification(
     }
     const observed = recordedFiles(entry);
     entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
+    entry.storageFiles = entry.storageFiles.map((file) =>
+      changedSince(entry, file) ? { ...file, complete: false, verified: undefined } : file,
+    );
     const invalid = entry.detail.files.filter(
       (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),
     );

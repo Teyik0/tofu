@@ -33,6 +33,7 @@ import {
   keepsNumber,
   sameIdentity,
   sameNumber,
+  withCurrentNumber,
 } from "./file-identity";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import type { FileStats } from "./types";
@@ -169,6 +170,20 @@ export function foreignFile(entry: Entry, file: FileStats) {
     !openedFile(entry.openedFiles?.[file.index], stored.success) &&
     !recordedFile(recordedFiles(entry).get(file.path), stored.success.path)
   );
+}
+
+export function changedSince(entry: Entry, { path }: Pick<FileStats, "path">) {
+  const recorded = recordedFiles(entry).get(path);
+  const current = storagePath(entry.detail.savePath, path);
+  const stored = current instanceof ElysiaStatus ? undefined : exactLstatSync(current);
+  if (!(recorded?.complete && stored) || current instanceof ElysiaStatus) {
+    return false;
+  }
+  return !recordedFile(withCurrentNumber(recorded, stored, current), current);
+}
+
+export function changedFileMessage(path: string) {
+  return `The file ${path} changed while it was not selected. Verify the torrent, then select the file again to download it.`;
 }
 
 export function foreignFileMessage(path: string) {
