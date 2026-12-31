@@ -42,7 +42,7 @@ export function storageFileChanged(
     (before !== undefined &&
       (!sameIdentity(before, stored) ||
         stored.size < before.size ||
-        (before.complete && file.progress === 1 && before.mtimeMs !== stored.mtimeMs)))
+        (before.complete && before.mtimeMs !== stored.mtimeMs)))
   );
 }
 

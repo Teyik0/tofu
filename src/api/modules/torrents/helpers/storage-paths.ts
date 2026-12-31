@@ -29,12 +29,15 @@ import {
   exactLstat,
   exactLstatSync,
   exactStats,
+  fileIdentity,
   identityKey,
   keepsNumber,
   sameIdentity,
   sameNumber,
   withCurrentNumber,
 } from "./file-identity";
+import type { Metainfo } from "./metainfo";
+import { hasPadding } from "./metainfo";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import type { FileStats } from "./types";
 
@@ -172,18 +175,85 @@ export function foreignFile(entry: Entry, file: FileStats) {
   );
 }
 
+function unchangedRecord(entry: Entry, recorded: StoredFileIdentity) {
+  const path = storagePath(entry.detail.savePath, recorded.path);
+  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+  if (!stored || path instanceof ElysiaStatus) {
+    return null;
+  }
+  const created = recorded.birthtimeMs ?? stored.birthtimeMs;
+  return (
+    created === stored.birthtimeMs && recordedFile(withCurrentNumber(recorded, stored, path), path)
+  );
+}
+
 export function changedSince(entry: Entry, { path }: Pick<FileStats, "path">) {
   const recorded = recordedFiles(entry).get(path);
-  const current = storagePath(entry.detail.savePath, path);
-  const stored = current instanceof ElysiaStatus ? undefined : exactLstatSync(current);
-  if (!(recorded?.complete && stored) || current instanceof ElysiaStatus) {
-    return false;
+  return recorded?.complete === true && unchangedRecord(entry, recorded) === false;
+}
+
+export function recordedAbsent(entry: Entry, { path }: Pick<FileStats, "path">) {
+  const recorded = recordedFiles(entry).get(path);
+  return recorded?.complete === true && unchangedRecord(entry, recorded) === null;
+}
+
+export function keepsRecord(entry: Entry, { path }: Pick<FileStats, "path">) {
+  const recorded = recordedFiles(entry).get(path);
+  return Boolean(
+    recorded?.complete && recorded.verified !== false && unchangedRecord(entry, recorded),
+  );
+}
+
+function lostData(entry: Entry, file: FileStats) {
+  if (file.priority !== "skip") {
+    return file.downloaded === 0;
   }
-  return !recordedFile(withCurrentNumber(recorded, stored, current), current);
+  const recorded = recordedFiles(entry).get(file.path);
+  return recorded?.complete === true && !unchangedRecord(entry, recorded);
+}
+
+export function bytesSharedWithLost(entry: Entry, parsed: Metainfo) {
+  const { files = [], pieceLength = 0 } = parsed;
+  const spans = entry.detail.files.map((file) => {
+    const start = files[file.index]?.offset ?? 0;
+    return { end: start + file.length, file, start };
+  });
+  const lost = spans.filter(({ file }) => !hasPadding(parsed, file.index) && lostData(entry, file));
+  return spans.map(({ end, file, start }) => {
+    const pieces = new Set(
+      [start, end - 1].map((position) => Math.floor(position / pieceLength) * pieceLength),
+    );
+    return [...pieces]
+      .filter((piece) =>
+        lost.some(
+          (other) => other.file !== file && other.start < piece + pieceLength && other.end > piece,
+        ),
+      )
+      .map((piece) => Math.min(end, piece + pieceLength) - Math.max(start, piece))
+      .reduce((sum, bytes) => sum + bytes, 0);
+  });
+}
+
+export function currentRecord(entry: Entry, recorded: StoredFileIdentity): StoredFileIdentity {
+  const path = storagePath(entry.detail.savePath, recorded.path);
+  const stored = path instanceof ElysiaStatus ? undefined : exactLstatSync(path);
+  if (!stored) {
+    return recorded;
+  }
+  const { birthtimeMs, mtimeMs, size } = stored;
+  return { ...recorded, exactIno: undefined, ...fileIdentity(stored), birthtimeMs, mtimeMs, size };
+}
+
+export function unselectedRecords(entry: Entry) {
+  const recorded = recordedFiles(entry);
+  return entry.detail.files.flatMap((file) => {
+    const record = file.priority === "skip" ? recorded.get(file.path) : undefined;
+    return record?.complete ? [{ file, record, unchanged: !changedSince(entry, file) }] : [];
+  });
 }
 
 export function changedFileMessage(path: string) {
-  return `The file ${path} changed while it was not selected. Verify the torrent, then select the file again to download it.`;
+  return `The file ${path} changed while it was not selected, so Tofu did not touch it. Move it to another folder, then select it again to download it. If only its date changed, verify the torrent first.`;
 }
 
 export function foreignFileMessage(path: string) {

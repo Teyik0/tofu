@@ -143,7 +143,9 @@ test("repair separates shared data before writing and leaves the other torrent u
   );
   expect(new Uint8Array(await readFile(privateFile))).toEqual(new Uint8Array(source.bytes));
   expect(new Uint8Array(await readFile(linked))).toEqual(sharedBeforeRepair);
-  success(await client.torrents({ id: target.id }).delete({ deleteFiles: true }));
+  expect((await client.torrents({ id: target.id }).delete({ deleteFiles: true })).status).toBe(409);
+  success(await client.torrents({ id: target.id }).delete({ deleteFiles: false }));
+  expect(new Uint8Array(await readFile(linked))).toEqual(sharedBeforeRepair);
   expect(await Bun.file(privateFile).exists()).toBe(true);
 });
 

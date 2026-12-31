@@ -325,3 +325,52 @@ test("another file with the same size and date on the computer's own drive stops
     storageIssue: { kind: "modified-files" },
   });
 });
+
+test.each(
+  fatFileSystems.flatMap((fileSystem) => [
+    { fileSystem, outcome: "can be ticked", replaced: false },
+    { fileSystem, outcome: "stays as it is when it was replaced", replaced: true },
+  ]),
+)(
+  "an unticked file on a returned $fileSystem drive $outcome",
+  async ({ fileSystem, replaced }) => {
+    await using seed = await application();
+    const episodes = {
+      "Episode 1.mkv": Buffer.alloc(finishedLength, 1),
+      "Episode 2.mkv": Buffer.alloc(finishedLength, 2),
+    };
+    const source = await seededSeason(seed, episodes);
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    await useFolder(server.client, join(drive.path, "library"));
+    success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(server.client);
+    expect(await settled(server.client, source.id)).toMatchObject(healthy);
+    await waitFor(
+      () => recordsOf(app.directory, source.id),
+      (records) => records.length === 2 && records.every(({ complete }) => complete),
+      30_000,
+    );
+    const second = () => server.client.torrents({ id: source.id }).files({ index: "1" });
+    success(await second().put({ priority: "skip" }));
+    await Bun.sleep(12_000);
+    await server.stop();
+    const path = join(drive.path, "library", "Season", "Episode 2.mkv");
+    const foreign = Buffer.alloc(finishedLength, 9);
+    if (replaced) {
+      await rm(path);
+      await Bun.sleep(3000);
+      await Bun.write(path, foreign);
+    }
+    await drive.disconnect();
+    drive.connect();
+
+    server = await app.start();
+    expect(await settled(server.client, source.id)).toMatchObject(healthy);
+    expect((await second().put({ priority: "normal" })).status).toBe(replaced ? 409 : 200);
+    const kept = replaced ? foreign : episodes["Episode 2.mkv"];
+    expect(kept.equals(await Bun.file(path).bytes())).toBe(true);
+  },
+  120_000,
+);

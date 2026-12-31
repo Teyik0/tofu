@@ -40,6 +40,7 @@ import {
   recordedFiles,
   storagePath,
   storedFile,
+  unselectedRecords,
   writesFinishedFile,
 } from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
@@ -185,9 +186,6 @@ function retainedIdentity(
   return { ...before, birthtimeMs, mtimeMs, size, verified: proven ? before.verified : undefined };
 }
 
-const unselectedRecord = ({ priority }: FileStats, recorded: StoredFileIdentity | undefined) =>
-  priority === "skip" && recorded?.complete ? [recorded] : [];
-
 async function recordBeforeLateShareDate(
   entry: Entry,
   file: StoredFileIdentity | undefined,
@@ -241,16 +239,25 @@ export function storageInspection(
   const { attachTorrent, startableClient } = parts.start;
   const { blockStorage, recordOpened, serial, stop } = parts.transfers;
 
-  async function inspectFiles(entry: Entry, dated?: ReadonlySet<string>) {
+  async function inspectFiles(
+    entry: Entry,
+    {
+      dated,
+      recorded: known = entry.storageFiles,
+    }: { dated?: ReadonlySet<string>; recorded?: StoredFileIdentity[] } = {},
+  ) {
     const { detail } = entry;
     const missing: string[] = [];
     const modified: string[] = [];
-    const previous = new Map(entry.storageFiles.map((file) => [file.path, file]));
+    const previous = new Map(known.map((file) => [file.path, file]));
+    const unselected = new Map(
+      unselectedRecords(entry).map(({ record }) => [record.path, [record]]),
+    );
     const observed: StoredFileIdentity[] = [];
     for (const file of detail.files) {
       const recorded = previous.get(file.path);
       if (!holdsData(entry, file, recorded)) {
-        observed.push(...unselectedRecord(file, recorded));
+        observed.push(...(unselected.get(file.path) ?? []));
         continue;
       }
       const path = storagePath(detail.savePath, file.path);
@@ -417,10 +424,9 @@ export function storageInspection(
       return stalledProblem();
     }
     buildDetail(entry);
-    entry.storageFiles = [];
     const inspected = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => inspectFiles(entry),
+      try: () => inspectFiles(entry, { recorded: [] }),
     });
     if (inspected instanceof ElysiaStatus) {
       yield* Effect.promise(() =>
@@ -619,7 +625,7 @@ export function storageInspection(
     }
     const inspected = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => inspectFiles(entry, dated),
+      try: () => inspectFiles(entry, { dated }),
     });
     if (inspected instanceof ElysiaStatus) {
       yield* Effect.promise(() =>

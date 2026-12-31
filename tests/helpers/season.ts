@@ -4,6 +4,7 @@ import parseTorrent from "parse-torrent";
 
 import type { application } from "./app";
 import { success } from "./assert";
+import { waitFor } from "./poll";
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Client = Awaited<ReturnType<Application["start"]>>["client"];
@@ -34,7 +35,13 @@ export async function seededSeason(
   return {
     async connect(other: Client) {
       success(await client.torrents({ id }).resume.post());
-      success(await other.torrents({ id }).peers.post({ peer: `127.0.0.1:${port}` }));
+      const peer = `127.0.0.1:${port}`;
+      success(
+        await waitFor(
+          async () => await other.torrents({ id }).peers.post({ peer }),
+          ({ status }) => status !== 409,
+        ),
+      );
     },
     disconnect: async () => success(await client.torrents({ id }).pause.post()),
     file: torrent,

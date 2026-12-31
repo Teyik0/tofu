@@ -27,8 +27,11 @@ import {
 } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
+  bytesSharedWithLost,
+  changedSince,
   claimFiles,
   foreignFile,
+  keepsRecord,
   ownPartsPath,
   realFolder,
   recordedFile,
@@ -515,7 +518,7 @@ export function torrentStart(
       (file) =>
         file.progress === 1 &&
         (recorded.has(file.path)
-          ? !missingOnly && file.priority !== "skip"
+          ? !missingOnly && (file.priority !== "skip" || !changedSince(entry, file))
           : !(
               beingPlaced(entry, torrent, file) ||
               (file.priority === "skip" && foreignFile(entry, file))
@@ -675,7 +678,13 @@ export function torrentStart(
     parsed.peerAddresses = (await parseMetainfo(entry.source)).peerAddresses;
     parsed.announce = entry.detail.trackers.map((tracker) => tracker.url);
     // The expected bytes are read before the native client can report progress.
-    const expected = new Map(entry.detail.files.map((file) => [file.path, file.downloaded ?? 0]));
+    const shared = bytesSharedWithLost(entry, parsed);
+    const expected = new Map(
+      entry.detail.files.map(({ downloaded, path }, index) => [
+        path,
+        (downloaded ?? 0) - (shared[index] ?? 0),
+      ]),
+    );
     entry.detail.error = entry.detail.storageIssue?.message ?? null;
     entry.oldPartsFile = await adoptPartsFile(entry);
     const inParts =
@@ -689,9 +698,9 @@ export function torrentStart(
     const complete =
       entry.detail.files.length > 0 &&
       entry.detail.files.every(
-        ({ index, path, priority, progress }) =>
-          progress === 1 &&
-          (priority !== "skip" || files.get(path)?.verified === true || hasPadding(parsed, index)),
+        (file) =>
+          file.progress === 1 &&
+          (file.priority !== "skip" || hasPadding(parsed, file.index) || keepsRecord(entry, file)),
       ) &&
       !inParts;
     const trusted =
