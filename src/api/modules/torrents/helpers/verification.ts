@@ -38,18 +38,23 @@ import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuseFile } from "./reuse";
-import type { StorageIdentity } from "./storage";
+import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { storageFailure, storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
 import type { StoragePaths } from "./storage-paths";
 import {
+  bytesSharedWithLost,
   claimFiles,
+  enginePartsFiles,
+  foreignData,
   missingPath,
   parentDirectories,
   recordedFiles,
+  reopenRecords,
   sharesFiles,
   storagePath,
   storedFile,
+  unselectedOnDisk,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
@@ -59,6 +64,8 @@ const missingDataMessage =
   "Downloaded files are missing or modified. Restore them or repair the download.";
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
+
+const recordingTurnKept = 5000;
 
 const uncheckedMessage = (name: string) =>
   `Tofu cannot check this torrent yet: ${name} is not selected and is absent, and other files have a second hard link. Put that file back, or select it and try again: Tofu then downloads it and gives this torrent its own copy of the files.`;
@@ -83,7 +90,8 @@ export function torrentVerification(
   const { reconcileQueue } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed, subscribeChanges } = parts.telemetry;
-  const { blockStorage, cancelRanges, heldProblem, serial, settleJournal, stop } = parts.transfers;
+  const { blockStorage, cancelRanges, heldProblem, recordingProblem, serial, settleJournal, stop } =
+    parts.transfers;
 
   function assertVerification(entry: Entry) {
     if (entry.verifying || entryStatus(entry) === "checking") {
@@ -106,6 +114,10 @@ export function torrentVerification(
       entry.moving === true ||
       entry.hold !== undefined
     );
+  }
+
+  function recordsSlowly({ recording, recordingAt }: Entry) {
+    return recording !== undefined && Date.now() - (recordingAt ?? 0) > recordingTurnKept;
   }
 
   function addAwaiting(entry: Entry) {
@@ -173,7 +185,7 @@ export function torrentVerification(
   }
 
   async function checkedOperation<Result>(entry: Entry, action: () => Promise<Result>) {
-    const denied = assertVerification(entry);
+    const denied = (await recordingProblem([entry])) ?? assertVerification(entry);
     if (denied instanceof ElysiaStatus) {
       return denied;
     }
@@ -212,6 +224,17 @@ export function torrentVerification(
     return (storageIssue && entry.provenBytes) || files.map((file) => file.downloaded);
   }
 
+  async function withoutLostPieces(entry: Entry, proven: (number | null)[]) {
+    if (!entry.metadata) {
+      return proven;
+    }
+    const parsed = await parseMetainfo(Buffer.from(entry.metadata, "base64"));
+    const present = await unselectedOnDisk(entry);
+    const kept = new Set(present.flatMap((item) => (item.kept ? [item.file.path] : [])));
+    const shared = bytesSharedWithLost(entry, parsed, kept);
+    return proven.map((bytes, index) => bytes && Math.max(0, bytes - (shared[index] ?? 0)));
+  }
+
   function keptSelection(entry: Entry, proven: (number | null)[]) {
     return unfinishedSelection(entry).every((file) => {
       const before = proven[file.index] ?? null;
@@ -239,12 +262,46 @@ export function torrentVerification(
     changed("state");
   }
 
+  async function provableRecords(entry: Entry) {
+    const { files, id, savePath } = entry.detail;
+    const paths = files.map(({ path }) => path);
+    const partsFiles = await enginePartsFiles(savePath, id, paths);
+    return partsFiles.length > 0 ? [] : await unselectedOnDisk(entry);
+  }
+
+  function checkedRecords(
+    entry: Entry,
+    recorded: StoredFileIdentity[],
+    unselected: Awaited<ReturnType<typeof provableRecords>>,
+  ) {
+    const records = recordedFiles(entry);
+    const finished = new Map(
+      entry.detail.files
+        .filter(({ progress }) => progress === 1)
+        .map((file) => [file.path, file] as const),
+    );
+    for (const file of recorded) {
+      if (!records.has(file.path) || (file.complete && !finished.has(file.path))) {
+        records.set(file.path, file);
+      }
+    }
+    for (const { current, file, found } of unselected) {
+      const known = { found, recorded: records.get(file.path) };
+      if (finished.has(file.path) && !foreignData(entry, file, known)) {
+        records.set(file.path, current);
+      }
+    }
+    return [...records.values()];
+  }
+
   async function verifyFiles(entry: Entry) {
     const { verificationError } = entry.detail;
     entry.detail.verificationError = null;
-    const proven = provenBytes(entry);
+    const before = provenBytes(entry);
+    const proven = await withoutLostPieces(entry, before);
     await inspectStorage(entry);
     const recorded = entry.storageFiles;
+    const unselected = await provableRecords(entry);
     const verified = await verifyData(entry);
     if (verified instanceof ElysiaStatus) {
       if (entry.verifying?.signal.aborted) {
@@ -254,13 +311,12 @@ export function torrentVerification(
       }
       return verified;
     }
-    const observed = recordedFiles(entry);
-    entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
+    entry.storageFiles = checkedRecords(entry, recorded, unselected);
     const invalid = entry.detail.files.filter(
       (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),
     );
     if (invalid.length) {
-      entry.provenBytes = proven;
+      entry.provenBytes = before;
     }
     if (invalid.length && !entry.detail.storageIssue) {
       entry.detail.storageIssue = damagedIssue(entry, invalid);
@@ -269,6 +325,9 @@ export function torrentVerification(
     if (keptSelection(entry, proven)) {
       entry.detail.storageIssue = null;
       entry.detail.error = null;
+    }
+    if (!entry.detail.storageIssue) {
+      reopenRecords(entry, ({ progress }) => progress !== 1);
     }
     if (entry.imported && !entry.detail.storageIssue) {
       if (!verifiedSelection(entry)) {
@@ -320,11 +379,18 @@ export function torrentVerification(
     while (!state.closed) {
       const entry = awaitingVerification
         .values()
-        .find((item) => !checksBlocked(item) && entryStatus(item) !== "checking");
+        .find(
+          (item) =>
+            !(checksBlocked(item) || recordsSlowly(item)) && entryStatus(item) !== "checking",
+        );
       if (!entry) {
         break;
       }
-      // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps the drive reading one file in order.
+      if (entry.recording) {
+        // biome-ignore lint/performance/noAwaitInLoops: Hashing one torrent at a time keeps the drive reading one file in order.
+        await Promise.race([entry.recording, state.closing.promise, Bun.sleep(1000)]);
+        continue;
+      }
       await verifyAwaitingEntry(entry);
     }
     verifyingAwaited = false;

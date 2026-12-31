@@ -70,12 +70,12 @@ test("a magnet link says why its torrent cannot start, also after a restart", as
       async () => success(await server.client.torrents({ id: source.id }).get()),
       ({ error }) => error !== null,
     );
-  expect(await failed()).toMatchObject({ error: message, progress: 0 });
+  expect(await failed()).toMatchObject({ error: message, length: 98_309, progress: 0 });
   expect((await server.client.torrents({ id: source.id }).verify.post()).status).toBe(409);
   await server.stop();
   server = await app.start();
   success(await server.client.torrents({ id: source.id }).resume.post());
-  expect(await failed()).toMatchObject({ error: message, progress: 0 });
+  expect(await failed()).toMatchObject({ error: message, length: 98_309, progress: 0 });
   expect(existsSync(join(app.downloadPath, "Shared"))).toBe(false);
 });
 

@@ -5,9 +5,16 @@ import { isIP } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 
-import type { Alert, Engine, FilePolicySnapshot, IpFilterRule, SdkError } from "@zigtorrent/sdk";
+import type {
+  Alert,
+  Engine,
+  FilePolicySnapshot,
+  IpFilterRule,
+  SdkError,
+  TorrentStatus,
+} from "@zigtorrent/sdk";
 import { alert_mask } from "@zigtorrent/sdk";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Result } from "effect";
 import { toMagnetURI } from "parse-torrent";
 
 import type { Metainfo } from "./metainfo";
@@ -117,6 +124,7 @@ export interface SessionSnapshot {
 const signaling = /^wss?:\/\//iu;
 const engineTrackersMax = 16;
 const seedModePiecesMax = 65_536;
+const lastStatusTimeout = 500;
 export const activeTransfersMax = process.platform === "win32" ? 32 : 256;
 export const transfersMax = 4096;
 export const startedTransfersMax = transfersMax - 256;
@@ -610,7 +618,7 @@ export class NativeClient extends EventEmitter {
         return null;
       }
       this.handles.delete(handle);
-      const removed = await this.engine.remove(handle);
+      const removed = await this.release(handle, torrent);
       return removed.error && removed.error.code !== "InvalidTransferHandle"
         ? engineError(removed.error)
         : null;
@@ -628,6 +636,11 @@ export class NativeClient extends EventEmitter {
       },
     });
     torrent.emit("close");
+  }
+
+  private async release(handle: number, torrent: NativeTorrent) {
+    await torrent.countLast(handle);
+    return await this.engine.remove(handle);
   }
 
   setRateLimits(limits: { downloadLimit?: number; uploadLimit?: number }) {
@@ -678,7 +691,7 @@ export class NativeClient extends EventEmitter {
         await Effect.runPromise(
           Effect.result(Effect.tryPromise(() => this.opened).pipe(Effect.timeout(5000))),
         );
-        const handles = [...this.handles.keys()];
+        const handles = [...this.handles];
         for (const torrent of this.torrents.values()) {
           torrent.destroyed = true;
           torrent.emit("close");
@@ -686,7 +699,7 @@ export class NativeClient extends EventEmitter {
         this.torrents.clear();
         this.handles.clear();
         await Promise.all([
-          ...handles.map((handle) => this.engine.remove(handle)),
+          ...handles.map(([handle, torrent]) => this.release(handle, torrent)),
           ...this.removals.values(),
         ]);
         if (this.services.dht) {
@@ -770,6 +783,7 @@ export class NativeTorrent extends EventEmitter {
   private trackersDue = true;
   private pendingSelections = 0;
   placing = false;
+  private reopened = false;
   accepted = new Set<number>();
   placed: boolean[] | undefined;
   moved = false;
@@ -1089,7 +1103,7 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     const { engine } = this.client;
-    const { placing } = this;
+    const { placing, reopened } = this;
     this.due = false;
     const status = await engine.torrent_status(handle);
     if (status.error || this.handle !== handle || this.destroyed) {
@@ -1128,16 +1142,7 @@ export class NativeTorrent extends EventEmitter {
         return;
       }
     }
-    const received = Number(current.total_download_bytes);
-    const uploaded = Number(current.total_upload_bytes);
-    // Counters restart with each engine handle; deltas never count a previous handle twice.
-    const deltas =
-      this.counted.handle === handle
-        ? { received: received - this.counted.received, uploaded: uploaded - this.counted.uploaded }
-        : { received, uploaded };
-    this.counted = { handle, received, uploaded };
-    this.received += Math.max(0, deltas.received);
-    this.uploaded += Math.max(0, deltas.uploaded);
+    const deltas = this.count(handle, current);
     this.progress = current.progress;
     this.numPeers = current.num_peers;
     this.uploadSpeed = current.upload_rate_bytes_s;
@@ -1232,22 +1237,53 @@ export class NativeTorrent extends EventEmitter {
       }
       this.emit("ready");
     }
-    if (deltas.received > 0) {
-      this.emit("download", deltas.received);
-    }
-    if (deltas.uploaded > 0) {
-      this.emit("upload", deltas.uploaded);
-    }
+    this.reportTraffic(deltas);
     if (newlyVerified) {
       this.emit("verified");
     }
     // The engine reports a finished selection only after its physical flush.
-    const finished = this.ready && current.is_finished && !(this.masked || placing);
+    const finished = this.ready && current.is_finished && !(this.masked || placing || reopened);
     if (finished && !this.done) {
       this.done = true;
       this.emit("done");
     } else if (!finished) {
       this.done = false;
+    }
+  }
+
+  private count(handle: number, current: TorrentStatus) {
+    const received = Number(current.total_download_bytes);
+    const uploaded = Number(current.total_upload_bytes);
+    // Counters restart with each engine handle; deltas never count a previous handle twice.
+    const deltas =
+      this.counted.handle === handle
+        ? { received: received - this.counted.received, uploaded: uploaded - this.counted.uploaded }
+        : { received, uploaded };
+    this.counted = { handle, received, uploaded };
+    this.received += Math.max(0, deltas.received);
+    this.uploaded += Math.max(0, deltas.uploaded);
+    return deltas;
+  }
+
+  private reportTraffic({ received, uploaded }: { received: number; uploaded: number }) {
+    if (received > 0) {
+      this.emit("download", received);
+    }
+    if (uploaded > 0) {
+      this.emit("upload", uploaded);
+    }
+  }
+
+  async countLast(handle: number) {
+    const status = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise(() => this.client.engine.torrent_status(handle)).pipe(
+          Effect.timeout(lastStatusTimeout),
+        ),
+      ),
+    );
+    if (Result.isSuccess(status) && status.success.error === null) {
+      this.reportTraffic(this.count(handle, status.success.data));
     }
   }
 
@@ -1305,6 +1341,10 @@ export class NativeTorrent extends EventEmitter {
   }
 
   setPriorities(priorities: FilePriority[], firstLast: boolean) {
+    const reopened = this.files.some(
+      ({ downloaded, index, length, priority }) =>
+        priority === 0 && priorities[index] !== "skip" && downloaded < length,
+    );
     this.priorities = priorities.map((priority) => priorityValues[priority]);
     for (const file of this.files) {
       file.priority = this.priorities[file.index] ?? file.priority;
@@ -1313,6 +1353,7 @@ export class NativeTorrent extends EventEmitter {
     if (this.handle === null || this.destroyed || this.seeding || !this.admitted) {
       return;
     }
+    this.reopened ||= reopened;
     this.client.command("file priorities", this.selectFiles(this.handle));
   }
 
@@ -1322,6 +1363,11 @@ export class NativeTorrent extends EventEmitter {
 
   private async selectFiles(handle: number) {
     const settled = await this.settlePriorities(handle);
+    if (this.reopened && !this.selecting) {
+      this.reopened = false;
+      this.done = false;
+      this.due = true;
+    }
     if (settled.error && this.current(handle)) {
       this.accepted.clear();
       if (this.placing) {

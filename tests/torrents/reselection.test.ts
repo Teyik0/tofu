@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -24,6 +24,7 @@ async function finishedDownload(seed: Awaited<ReturnType<typeof application>>, f
   const path = join(folder, "Episode 1.mkv");
   const parts = join(folder, `.zigtorrent-${id}.parts`);
   const held = join(app.directory, "state", "held-selection");
+  const answers = join(app.directory, "state", "held-answers");
   let server = await app.start();
   const torrent = () => server.client.torrents({ id });
   const modified = () => lstatSync(path).mtimeMs;
@@ -56,7 +57,7 @@ async function finishedDownload(seed: Awaited<ReturnType<typeof application>>, f
   expect(await settled()).toMatchObject({ error: null, status: "seeding" });
   expect(await play()).toBe(206);
   return {
-    asked: () => lstatSync(held).size,
+    asked: () => lstatSync(answers, { throwIfNoEntry: false })?.size ?? 0,
     disconnect: season.disconnect,
     hold: async () => await Bun.write(held, ""),
     kill: async () => await server.kill(),
@@ -81,7 +82,7 @@ async function finishedDownload(seed: Awaited<ReturnType<typeof application>>, f
         (length) => length >= size,
       );
     },
-    written: () => readFileSync(held, "utf8").endsWith("!"),
+    written: () => existsSync(answers) && readFileSync(answers, "utf8").endsWith("!"),
   };
 }
 
@@ -206,7 +207,10 @@ test.each([
     await waitFor(download.modified, (time) => time !== before);
     await waitFor(download.written, (written) => written);
     await (ending === "killed" ? download.kill() : download.stop());
-    expect(download.records()).toEqual([]);
+    expect(download.records()).toEqual(
+      ending === "killed" ? [] : [expect.objectContaining({ complete: true, size })],
+    );
+    expect(download.records()).not.toMatchObject([{ verified: true }]);
     if (changed) {
       await Bun.write(download.path, Buffer.alloc(size, 9));
       await download.disconnect();

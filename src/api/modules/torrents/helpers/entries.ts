@@ -3,6 +3,7 @@ import { problem } from "elysia";
 
 import type { DatabaseInstance as Database } from "../../../lib/db";
 import type { Destination } from "../../destinations/model";
+import type { ExactStats } from "./file-identity";
 import type {
   NativeClient,
   NativeTorrent as Torrent,
@@ -17,6 +18,7 @@ import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
   FilePriority,
+  FileStats,
   LimitRemoval,
   SpeedSample,
   TorrentCompletion,
@@ -43,13 +45,22 @@ export interface ImportState {
   running: boolean;
 }
 
+export interface FinishedFile {
+  file: FileStats;
+  path: string;
+  stored: ExactStats;
+}
+
 export interface Entry {
   awaitingVerification?: boolean;
   checkOrder?: number;
   completion: CompletionState;
+  datedAt?: number;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
   finalRoot: StorageIdentity | null;
+  finished?: { at: number; files: Promise<FinishedFile[]> };
+  flushing?: Promise<unknown>;
   hold?: OperationHold;
   imported?: ImportState;
   lastReadAt?: number;
@@ -66,8 +77,11 @@ export interface Entry {
   provenBytes?: (number | null)[];
   queued?: boolean;
   readOnly?: boolean;
+  recording?: Promise<void>;
+  recordingAt?: number;
   removalRetryAt?: number;
   requested?: boolean;
+  reselected?: Map<string, number>;
   reuseOperationId?: string;
   source: string;
   storageClaimed: boolean;
@@ -146,6 +160,7 @@ export interface EngineState {
   /** Entries whose only change is their activity clock, persisted less often. */
   clockedEntries: Set<Entry>;
   closed: boolean;
+  closing: PromiseWithResolvers<void>;
   completionListener: ((completion: TorrentCompletion) => void) | null;
   completionMove: AbortController | null;
   completionOperation: Promise<void> | null;

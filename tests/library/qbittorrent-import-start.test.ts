@@ -226,6 +226,55 @@ test("a finished v1 torrent whose padding files share a name is imported without
   expect(await contents(media)).toEqual(before);
 }, 60_000);
 
+test.each(["on disk", "foreign", "absent"])(
+  "a finished torrent with an unselected file (%s) is imported and seeds after a restart",
+  async (state) => {
+    await using source = await versionedPeer("v1", { "a.bin": 40_000, "b.bin": 40_000 });
+    await using app = await application();
+    const media = join(app.directory, "media");
+    const [own, other] = source.files.map(({ bytes, path }) => ({
+      bytes: Buffer.from(bytes),
+      path: join(media, path),
+    }));
+    const unselected = state === "foreign" ? Buffer.alloc(40_000, 9) : other?.bytes;
+    await finished(own?.path ?? "", own?.bytes ?? Buffer.alloc(0));
+    if (state !== "absent") {
+      await finished(other?.path ?? "", unselected ?? Buffer.alloc(0));
+    }
+    const before = await contents(media);
+    const profile = join(app.directory, "profile");
+    const { id, torrentFile } = source;
+    const fields = { file_priority: [1, 0] };
+    await resumeFolder(profile, [{ fields, id, pieces: 5, savePath: media, torrentFile }]);
+    let server = await app.start();
+    success(
+      await server.client.imports.qbittorrent.post({
+        closed: false,
+        folder: profile,
+        replacements: [],
+        torrents: [id],
+      }),
+    );
+    expect(await checked(server.client)).toMatchObject({ failed: [], report: { imported: 1 } });
+    success(await server.client.torrents({ id }).resume.post());
+    success(await server.client.torrents({ id }).peers.post({ peer: source.address }));
+    const seeds = async () =>
+      await waitFor(
+        () => torrent(server.client, source),
+        ({ error, status: current }) => current === "seeding" || error !== null,
+      );
+    expect(await seeds()).toMatchObject({ error: null, status: "seeding" });
+    await server.stop();
+    server = await app.start();
+    expect(await seeds()).toMatchObject({ error: null, status: "seeding" });
+    const kept = (await contents(media)).filter(({ name }) => !name.endsWith(".parts"));
+    expect(kept.map(({ hash, name }) => [name, hash])).toEqual(
+      before.map(({ hash, name }) => [name, hash]),
+    );
+  },
+  60_000,
+);
+
 test("a finished v1 torrent with one padding file is never opened for writing nor read at every start", async () => {
   await using hybrid = await versionedPeer("hybrid", { "a.bin": 40_000, "b.bin": 5 });
   const padded = paddedV1(hybrid.torrentFile);

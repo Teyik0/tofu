@@ -11,8 +11,12 @@ import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
 import type { NativeTorrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
-import { claimFiles } from "./storage-paths";
+import { claimFiles, closingFiles, recordUnseenFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
+
+export const recordingTimeout = 60_000;
+export const recordingMessage =
+  "The downloaded files are still being written to their drive. Try again later.";
 
 /** Per-torrent operation queue and the native transfer primitives every operation shares. */
 export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersistence) {
@@ -83,15 +87,20 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     entry.torrent = null;
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
+      const redate = closingFiles(entry);
       await new Promise<void>((resolve, reject) =>
         client.remove(torrent.infoHash, { destroyStore: false }, (error) =>
           error ? reject(error) : resolve(),
         ),
       );
+      redate();
     }
     if (writing) {
       claimOpened(entry, torrent);
     }
+    await Effect.runPromise(
+      Effect.ignore(Effect.tryPromise(async () => await recordUnseenFiles(entry))),
+    );
   }
 
   function busyProblem(entry: Entry) {
@@ -143,6 +152,17 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       }
     }
     return result;
+  }
+
+  async function recordingProblem(entries: Entry[]) {
+    const recorded = await Promise.race([
+      Promise.all(entries.map(({ recording }) => recording)),
+      state.closing.promise,
+      Bun.sleep(recordingTimeout),
+    ]);
+    if (!recorded) {
+      return problem(409, { detail: recordingMessage });
+    }
   }
 
   function heldProblem() {
@@ -322,6 +342,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     interruptVerifications,
     markStorageIssue,
     recordOpened,
+    recordingProblem,
     selectFiles,
     serial,
     settleJournal,

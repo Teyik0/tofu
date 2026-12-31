@@ -11,6 +11,7 @@ import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { storageRoot } from "./storage";
 import { enginePartsFiles, entryPartsPath, movesPartsFile } from "./storage-paths";
+import { recordingMessage, recordingTimeout } from "./transfers";
 import type { TorrentCompletion } from "./types";
 
 const playbackPauseMs = 120_000;
@@ -134,7 +135,7 @@ export function torrentCompletion(
         moveCompleted(entry, finalPath, {
           postpone,
           ready: async () => {
-            if (selectionComplete(entry)) {
+            if (selectionComplete(entry) && !entry.recording) {
               return await finalFolderProblem(entry, finalPath);
             }
             postpone();
@@ -165,7 +166,7 @@ export function torrentCompletion(
   }
 
   async function moveToFinalFolder(entry: Entry, finalPath: string) {
-    if (entry.detail.storageIssue || !moveDue(entry, finalPath)) {
+    if (entry.recording || entry.detail.storageIssue || !moveDue(entry, finalPath)) {
       return;
     }
     const moved = await Effect.runPromise(Effect.result(relocate(entry, finalPath)));
@@ -187,6 +188,18 @@ export function torrentCompletion(
         ? (refused.response.detail ?? "Unable to move files")
         : "The final folder is unavailable. Reconnect its drive or check its permissions.",
     );
+  }
+
+  function waitsForRecord(entry: Entry) {
+    if (entry.recordingAt === undefined || entry.detail.finalPath === null) {
+      return false;
+    }
+    const waiting = Date.now() - entry.recordingAt < recordingTimeout;
+    if (!waiting && entry.detail.moveError !== recordingMessage) {
+      entry.detail.moveError = recordingMessage;
+      save(entry);
+    }
+    return waiting;
   }
 
   function completionOf(entry: Entry): TorrentCompletion {
@@ -219,13 +232,15 @@ export function torrentCompletion(
     state.completionListener?.(completionOf(entry));
   }
 
-  function idle({ completion, detail, moving, torrent, verifying }: Entry) {
+  function idle(entry: Entry) {
+    const { completion, detail, moving, torrent, verifying } = entry;
     return (
       completion === "pending" ||
       (completion === "announced" && detail.finalPath === null) ||
       moving ||
       verifying ||
-      (torrent !== null && !torrent.ready)
+      (torrent !== null && !torrent.ready) ||
+      waitsForRecord(entry)
     );
   }
 
