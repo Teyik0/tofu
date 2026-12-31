@@ -63,11 +63,11 @@ export function torrentVerification(
       return denied;
     }
     const operation = serial(entry, action);
-    entry.verifying = true;
+    entry.verifying = new AbortController();
     cancelRanges(entry.detail.id);
     using verification = new DisposableStack();
     verification.defer(() => {
-      entry.verifying = false;
+      entry.verifying = undefined;
     });
     const result = await operation;
     entry.requested = !entry.torrent;

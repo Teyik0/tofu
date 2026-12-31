@@ -258,9 +258,10 @@ export const torrentPlugin = new Elysia({
   .post("/torrents/:id/announce", { management: true }, ({ torrents, params }) =>
     torrents.reannounce(params.id),
   )
-  .post("/torrents/:id/verify", { management: true }, ({ torrents, params }) =>
-    torrents.verify(params.id),
-  )
+  .post("/torrents/:id/verify", { management: true }, ({ torrents, params, server, request }) => {
+    server?.timeout(request, 0);
+    return torrents.verify(params.id);
+  })
   .post("/torrents/:id/repair", { management: true }, ({ torrents, params, server, request }) => {
     server?.timeout(request, 0);
     return torrents.repair(params.id);
@@ -276,7 +277,10 @@ export const torrentPlugin = new Elysia({
   .post(
     "/torrents/:id/locate",
     { body: locateTorrentSchema, owner: true },
-    ({ torrents, params, body }) => torrents.locate(params.id, body.downloadPath),
+    ({ torrents, params, body, server, request }) => {
+      server?.timeout(request, 0);
+      return torrents.locate(params.id, body.downloadPath);
+    },
   )
   .put(
     "/torrents/:id/trackers",
