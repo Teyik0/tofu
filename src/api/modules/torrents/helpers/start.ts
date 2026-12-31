@@ -18,6 +18,7 @@ import { torrentLabel } from "./projection";
 import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
 import {
+  damagedIssue,
   engineCode,
   filesInUseMessage,
   flushedFile,
@@ -49,6 +50,7 @@ import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
 
 const exactSourceLimit = 8 * 1024 * 1024;
+const damagedData = new Set<unknown>(["FileLengthMismatch", "HashMismatch"]);
 const closedFileKeptMs = 1500;
 
 export function currentFiles(entry: Entry) {
@@ -380,6 +382,19 @@ export function torrentStart(
     }
     entry.torrent = null;
     entry.unwatch?.();
+    if (entry.readOnly && damagedData.has(engineCode(error))) {
+      const selected = detail.files.filter((file) => file.priority !== "skip");
+      const unfinished = selected.filter((file) => file.progress !== 1);
+      const issue = damagedIssue(detail, unfinished.length ? unfinished : selected);
+      if (unfinished.length) {
+        detail.storageIssue = issue;
+        detail.error = issue.message;
+        save(entry);
+      } else {
+        markStorageIssue(entry, issue);
+      }
+      return;
+    }
     const issue = storageFailure(
       error,
       detail.files.map((file) => file.path),
