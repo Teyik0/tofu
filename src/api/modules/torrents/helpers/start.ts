@@ -549,7 +549,10 @@ export function torrentStart(
     const files = currentFiles(entry);
     const complete =
       entry.detail.files.length > 0 &&
-      entry.detail.files.every((file) => file.progress === 1) &&
+      entry.detail.files.every(
+        ({ path, priority, progress }) =>
+          progress === 1 && (priority !== "skip" || files.has(path)),
+      ) &&
       !inParts;
     const trusted =
       complete &&
