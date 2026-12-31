@@ -23,7 +23,7 @@ import type { StorageInspection } from "./storage-inspection";
 import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
 import {
   changedFileMessage,
-  changedSince,
+  changedUnchecked,
   claimFiles,
   deletionEvidence,
   enginePartsFiles,
@@ -228,7 +228,7 @@ export function torrentControls(
         if (foreignFile(entry, file)) {
           return problem(409, { detail: foreignFileMessage(file.path) });
         }
-        if (changedSince(entry, file) && !(await onNetworkShare(entry.detail.savePath))) {
+        if (changedUnchecked(entry, file) && !(await onNetworkShare(entry.detail.savePath))) {
           return problem(409, { detail: changedFileMessage(file.path) });
         }
         claimFiles(entry, ({ index: ticked }) => ticked === index);

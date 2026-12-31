@@ -45,6 +45,7 @@ import type { StoragePaths } from "./storage-paths";
 import {
   changedSince,
   claimFiles,
+  diskVersion,
   missingPath,
   parentDirectories,
   recordedFiles,
@@ -264,8 +265,10 @@ export function torrentVerification(
     }
     const observed = recordedFiles(entry);
     entry.storageFiles.push(...recorded.filter(({ path }) => !observed.has(path)));
-    entry.storageFiles = entry.storageFiles.map((file) =>
-      changedSince(entry, file) ? { ...file, complete: false, verified: undefined } : file,
+    entry.checkedVersions = new Map(
+      entry.detail.files
+        .filter((file) => file.priority === "skip" && changedSince(entry, file))
+        .map(({ path }) => [path, diskVersion(entry, path)]),
     );
     const invalid = entry.detail.files.filter(
       (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),

@@ -182,6 +182,17 @@ export function changedSince(entry: Entry, { path }: Pick<FileStats, "path">) {
   return !recordedFile(withCurrentNumber(recorded, stored, current), current);
 }
 
+export function diskVersion({ detail }: Entry, path: string) {
+  const current = storagePath(detail.savePath, path);
+  const stored = current instanceof ElysiaStatus ? undefined : exactLstatSync(current);
+  return stored && `${identityKey(stored)}:${stored.mtimeMs}:${stored.size}`;
+}
+
+export function changedUnchecked(entry: Entry, file: FileStats) {
+  const checked = entry.checkedVersions?.get(file.path);
+  return changedSince(entry, file) && !(checked && checked === diskVersion(entry, file.path));
+}
+
 export function changedFileMessage(path: string) {
   return `The file ${path} changed while it was not selected. Verify the torrent, then select the file again to download it.`;
 }

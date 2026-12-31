@@ -53,6 +53,7 @@ async function untickedPack(seed: Application, app: Application, restarted: bool
     connect: async () => await season.connect(server.client),
     detail,
     path: join(app.downloadPath, "Season", second),
+    remove: async () => await torrent().delete({ deleteFiles: true }),
     restart,
     settled,
     tick: async () => await torrent().files({ index: "1" }).put({ priority: "normal" }),
@@ -136,3 +137,41 @@ test("an edited unticked file is downloaded again after Verify", async () => {
   await waitFor(pack.detail, ({ progress, status }) => progress === 1 && status === "seeding");
   expect(episodes[second]?.equals(await bytesOf(pack.path))).toBe(true);
 }, 90_000);
+
+test("a file put in the place of an unticked one is still refused after Verify", async () => {
+  await using seed = await application();
+  await using app = await application();
+  const pack = await untickedPack(seed, app, true);
+  await changes.replaced(pack.path);
+  success(await pack.verify());
+  expect((await pack.tick()).status).toBe(409);
+  expect(foreign.equals(await bytesOf(pack.path))).toBe(true);
+}, 90_000);
+
+test("an unticked file edited again after Verify is refused when it is ticked", async () => {
+  await using seed = await application();
+  await using app = await application();
+  const pack = await untickedPack(seed, app, true);
+  await changes.edited(pack.path);
+  success(await pack.verify());
+  await Bun.sleep(50);
+  await changes.edited(pack.path);
+  const before = await bytesOf(pack.path);
+  expect((await pack.tick()).status).toBe(409);
+  expect(before.equals(await bytesOf(pack.path))).toBe(true);
+}, 90_000);
+
+test.each(["edited", "replaced"] as const)(
+  "an unticked file that is %s is kept after Verify when the torrent is removed with its data",
+  async (change) => {
+    await using seed = await application();
+    await using app = await application();
+    const pack = await untickedPack(seed, app, true);
+    await changes[change](pack.path);
+    success(await pack.verify());
+    const before = await bytesOf(pack.path);
+    await pack.remove();
+    expect(before.equals(await bytesOf(pack.path))).toBe(true);
+  },
+  90_000,
+);
