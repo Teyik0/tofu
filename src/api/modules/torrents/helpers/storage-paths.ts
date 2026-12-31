@@ -36,6 +36,12 @@ export function recordedFiles({ storageFiles }: Entry) {
   return new Map(storageFiles.map((file) => [file.path, file]));
 }
 
+export const writesFinishedFile = (
+  { readOnly, torrent }: Entry,
+  { progress }: FileStats,
+  before: StoredFileIdentity | undefined,
+) => progress === 1 && !before?.complete && !readOnly && Boolean(torrent?.received);
+
 export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
   const stored = recorded && exactLstatSync(path);
   return (
