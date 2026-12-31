@@ -13,7 +13,8 @@ export async function seededSeason(
   episodes: Record<string, Uint8Array>,
   pieceSize: "16384" | "1048576" = "16384",
 ) {
-  const { client } = await seed.start();
+  const server = await seed.start();
+  const { client } = server;
   const folder = join(seed.downloadPath, "Season");
   await Promise.all(
     Object.entries(episodes).map(([name, bytes]) => Bun.write(join(folder, name), bytes)),
@@ -38,5 +39,6 @@ export async function seededSeason(
     disconnect: async () => success(await client.torrents({ id }).pause.post()),
     file: torrent,
     id,
+    server,
   };
 }

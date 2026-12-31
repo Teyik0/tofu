@@ -7,9 +7,13 @@ import { NativeTorrent } from "../../../src/api/modules/torrents/helpers/native"
 const held = join(instance.dataDir, "held-check");
 const moving = join(instance.dataDir, "moving-check");
 const starting = join(instance.dataDir, "held-start");
+const everything = join(instance.dataDir, "held-refresh");
 
 NativeTorrent.prototype.refresh = new Proxy(NativeTorrent.prototype.refresh, {
   apply(target, torrent: NativeTorrent, args: []) {
+    if (existsSync(everything)) {
+      return Promise.resolve();
+    }
     if (!(torrent.verifying ? existsSync(held) : !torrent.ready && existsSync(starting))) {
       return Reflect.apply(target, torrent, args);
     }

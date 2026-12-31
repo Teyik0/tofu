@@ -124,6 +124,8 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Never write over a file that Tofu did not create. Selecting a file again, or starting a torrent, now stops with a message that names the file when another one took its place. Verifying the torrent accepts the file when its data matches; repairing the download replaces it.
 - Delete a `.torrent` file after adding it only when it is still the file that was read, and never when a torrent of the library uses it.
 - Administrators can only choose folders inside the storage locations. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
+- Count what a torrent sent and received just before a pause or before Tofu stops. The last quarter of a second could be missing from the totals and the ratio.
+- Show the size of a torrent added by magnet link when Tofu cannot start it, instead of 0 B.
 
 ## [0.2.7] - 2026-10-19
 
