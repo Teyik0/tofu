@@ -1,0 +1,48 @@
+tests/torrents/slow-share.test.ts
+  s_54826580f867cf::t_79d34b06e500ee 1-398
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_16b463504615a0 454,461,464,505,508
+  s_54826580f867cf::t_495a4da594737d 488-489,498,506,513
+  s_54826580f867cf::t_e239700ea77d77 8,10,19-26,39,42,60,74-110,118,420,423-453,457-458,460,462-463,465-467,471,474,477,479-483,485-486,490-497,499-504,507,509-512,514-532,549,601,691-696
+tests/helpers/peer.ts
+  s_54826580f867cf::t_79d34b06e500ee 17
+tests/lifecycle/restart-seeding.test.ts
+  s_54826580f867cf::t_2841f500bf399f 2-3,161-211
+tests/torrents/removable-drives.test.ts
+  s_54826580f867cf::t_79d34b06e500ee 1-275
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_495a4da594737d 229-231
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_495a4da594737d 21-23,33,149-162,165-166,168-170,172,174-175,178,192,199-200,210,215,219-221,232-234,252-255,537-538,565,580,591,625-665,671-676,681,686-705
+src/api/modules/torrents/helpers/storage.ts
+  s_54826580f867cf::t_e239700ea77d77 2,47-49,58-78
+  s_54826580f867cf::t_8f6705a5fa01ed 79
+tests/helpers/servers/share-dates.ts
+  s_54826580f867cf::t_79d34b06e500ee 1-52
+tests/helpers/small-volume.ts
+  s_54826580f867cf::t_79d34b06e500ee 46-60,75,85
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_495a4da594737d 62
+  s_54826580f867cf::t_16b463504615a0 83
+  s_54826580f867cf::t_e239700ea77d77 6,21,48-53,58,63,80,162
+tests/helpers/servers/share-dates-server.ts
+  s_54826580f867cf::t_79d34b06e500ee 1-9
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_e239700ea77d77 211,432-436
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7214a540e9da576c44b34c092d0892eeb8d1a871",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
