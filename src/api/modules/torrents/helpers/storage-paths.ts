@@ -209,7 +209,7 @@ function lostData(entry: Entry, file: FileStats) {
     return file.downloaded === 0;
   }
   const recorded = recordedFiles(entry).get(file.path);
-  return recorded?.complete === true && !unchangedRecord(entry, recorded);
+  return recorded?.complete ? !unchangedRecord(entry, recorded) : entry.imported !== undefined;
 }
 
 export function bytesSharedWithLost(entry: Entry, parsed: Metainfo) {
