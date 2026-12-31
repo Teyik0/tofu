@@ -99,6 +99,48 @@ test("a download moved to its final folder is recorded there and not read again 
   expect(verifiedRecords(app.directory, source.id)).toEqual([true]);
 });
 
+test.each([
+  { edited: false, start: "seeds at once" },
+  { edited: true, start: "is read again when that file was edited" },
+])(
+  "a finished pack with a file unticked since $start after a restart",
+  async ({ edited }) => {
+    await using source = await peer(undefined, "Season", {
+      files: {
+        "Episode 1.mkv": randomBytes(4 * pieceLength),
+        "Episode 2.mkv": randomBytes(4 * pieceLength),
+      },
+    });
+    await using app = await application();
+    const folder = await downloaded(app, source);
+    const server = await app.start();
+    await reaches(server, source.id, "seeding");
+    success(
+      await server.client
+        .torrents({ id: source.id })
+        .files({ index: "1" })
+        .put({ priority: "skip" }),
+    );
+    await Bun.sleep(22_000);
+    await server.stop();
+    await damageSilently(app.directory, source.id, {
+      path: join(folder, "Episode 1.mkv"),
+      position: 1,
+    });
+    if (edited) {
+      await damageFile(join(folder, "Episode 2.mkv"), 1);
+    }
+
+    const { client } = await app.start();
+    const started = await waitFor(
+      async () => success(await client.torrents({ id: source.id }).get()),
+      ({ error, status }) => error !== null || ["downloading", "idle", "seeding"].includes(status),
+    );
+    expect(started.status === "seeding").toBe(!edited);
+  },
+  60_000,
+);
+
 test("data that was never recorded as verified is read again before it is seeded", async () => {
   await using source = await peer(4 * pieceLength);
   await using app = await application();

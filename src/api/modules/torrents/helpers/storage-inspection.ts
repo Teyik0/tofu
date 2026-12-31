@@ -184,6 +184,9 @@ function retainedIdentity(
   return { ...before, birthtimeMs, mtimeMs, size, verified: proven ? before.verified : undefined };
 }
 
+const unselectedRecord = ({ priority }: FileStats, recorded: StoredFileIdentity | undefined) =>
+  priority === "skip" && recorded?.complete ? [recorded] : [];
+
 async function recordBeforeLateShareDate(
   entry: Entry,
   file: StoredFileIdentity | undefined,
@@ -245,6 +248,7 @@ export function storageInspection(
     for (const file of detail.files) {
       const recorded = previous.get(file.path);
       if (!holdsData(entry, file, recorded)) {
+        observed.push(...unselectedRecord(file, recorded));
         continue;
       }
       const path = storagePath(detail.savePath, file.path);
