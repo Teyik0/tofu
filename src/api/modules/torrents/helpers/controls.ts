@@ -16,6 +16,7 @@ import type { TorrentPersistence } from "./persistence";
 import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
+import type { TorrentStart } from "./start";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
@@ -64,6 +65,7 @@ export function torrentControls(
     paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
+    start: TorrentStart;
     storage: StorageInspection;
     telemetry: EngineTelemetry;
     transfers: TorrentTransfers;
@@ -74,6 +76,7 @@ export function torrentControls(
   const { releaseJournal, storageReservations } = parts.paths;
   const { dropStagedCopies, journalEntries } = parts.moves;
   const { reconcileQueue, startTorrent } = parts.queue;
+  const { recordFinished } = parts.start;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
   const { applyRuntimeOptions, heldProblem, recordOpened, selectFiles, serial, stop } =
@@ -532,6 +535,8 @@ export function torrentControls(
           if (deleted instanceof ElysiaStatus) {
             return deleted;
           }
+        } else {
+          await recordFinished(entry);
         }
         await dropStagedCopies(entry);
         forget(entry, deleteFiles, operationKey);

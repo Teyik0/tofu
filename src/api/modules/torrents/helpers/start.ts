@@ -471,6 +471,17 @@ export function torrentStart(
     entry.datedAt = Date.now();
   }
 
+  async function recordFinished(entry: Entry) {
+    const { finished } = entry;
+    const [observed] = await Promise.allSettled([finished?.files]);
+    if (finished && observed.status === "fulfilled" && observed.value) {
+      const identities = observed.value.map(
+        (found) => [found.path, finishedIdentity(found, { verified: false })] as const,
+      );
+      recordSettled(entry, new Map(identities), finished.at);
+    }
+  }
+
   function recordIdentities(
     entry: Entry,
     torrent: Torrent,
@@ -703,7 +714,7 @@ export function torrentStart(
     watchTorrent(entry, torrent, checking, { expected, files });
   }
 
-  return { attachTorrent, startableClient };
+  return { attachTorrent, recordFinished, startableClient };
 }
 
 export type TorrentStart = ReturnType<typeof torrentStart>;
