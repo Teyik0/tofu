@@ -7,7 +7,7 @@ import { migrateSqliteSync } from "@teyik0/furin/sync/sqlite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
-import { Context, Effect, Layer, Schedule } from "effect";
+import { Context, Duration, Effect, Layer } from "effect";
 
 import { databasePath } from "../../../drizzle.config";
 import { furinSyncSchema } from "../../db/furin.schema";
@@ -110,7 +110,19 @@ export const databaseLayer = Layer.effect(
         db.select({ namespace: table.namespace }).from(table).limit(0).all();
       }
     });
-    yield* settledOrLogged(db).pipe(Effect.repeat(Schedule.spaced("1 second")), Effect.forkScoped);
+    yield* settledOrLogged(db).pipe(
+      Effect.timed,
+      Effect.flatMap(([took]) =>
+        Effect.sleep(
+          Duration.clamp(Duration.times(took, 10), {
+            maximum: Duration.seconds(10),
+            minimum: Duration.seconds(1),
+          }),
+        ),
+      ),
+      Effect.forever,
+      Effect.forkScoped,
+    );
 
     return db;
   }),
