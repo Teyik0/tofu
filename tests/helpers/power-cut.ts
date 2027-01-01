@@ -14,6 +14,20 @@ export function breakDisk(directory: string) {
   return writeFile(join(directory, "state", "broken-disk"), "");
 }
 
+export function repairDisk(directory: string) {
+  return rm(join(directory, "state", "broken-disk"));
+}
+
+export async function holdDisk(directory: string) {
+  const held = join(directory, "state", "held-disk");
+  await writeFile(held, "");
+  return () => rm(held);
+}
+
+export function syncing(directory: string) {
+  return existsSync(join(directory, "state", "syncing", "tofu.sqlite"));
+}
+
 export async function defaultDurability(directory: string) {
   return (await Bun.file(join(directory, "state", "durability")).json()) as {
     fullfsync: number;

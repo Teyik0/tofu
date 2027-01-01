@@ -31,6 +31,7 @@ function copyDatabase(folder: string) {
 
 export function rememberStartup() {
   copyDatabase(synced);
+  writeFileSync(join(instance.dataDir, "syncs"), String(syncs));
 }
 
 function diesAt(step: FatalStep) {
@@ -43,8 +44,8 @@ mock.module("node:fs/promises", () => {
   const controlled = {
     ...fs,
     link: async (...args: Parameters<typeof link>) => {
-      diesAt("link");
       await link(...args);
+      diesAt("link");
     },
     open: async (...args: Parameters<typeof open>) => {
       const handle = await open(...args);
@@ -57,6 +58,10 @@ mock.module("node:fs/promises", () => {
           throw Object.assign(new Error("The disk does not answer"), { code: "EIO" });
         }
         copyDatabase(next);
+        while (existsSync(join(instance.dataDir, "held-disk"))) {
+          // biome-ignore lint/performance/noAwaitInLoops: The disk answers when the test lets it.
+          await Bun.sleep(20);
+        }
         await sync();
         for (const name of databaseFiles) {
           renameSync(join(next, name), join(synced, name));

@@ -52,9 +52,10 @@ export function settled(db: DatabaseInstance) {
 
 export const settledOrLogged = (db: DatabaseInstance) =>
   Effect.tryPromise(() => settled(db)).pipe(
-    Effect.catch((error) =>
+    Effect.tapError((error) =>
       Effect.sync(() => logOperation("warn", { component: "database", error, operation: "flush" })),
     ),
+    Effect.isSuccess,
   );
 
 const keepPrivate = Effect.tryPromise(async () => {
