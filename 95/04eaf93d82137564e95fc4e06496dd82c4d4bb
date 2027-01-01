@@ -1,0 +1,21 @@
+tests/helpers/servers/share-dates.ts
+  s_c6ec92fcff8d61::t_bfd832adc86c1d 15-18,54-60
+tests/torrents/held-check.test.ts
+  s_c6ec92fcff8d61::t_c2886f27659a02 1-589
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9504eaf93d82137564e95fc4e06496dd82c4d4bb",
+  "prompts": {},
+  "sessions": {
+    "s_c6ec92fcff8d61": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2e7cd616ffe7rtE1Z0eoCLk14",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
