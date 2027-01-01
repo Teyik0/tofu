@@ -535,13 +535,14 @@ export function torrentStart(
     settled: Map<string, StoredFileIdentity>,
     observedAt: number,
   ) {
-    const { detail } = entry;
+    const { detail, torrent } = entry;
     const identities = recordedFiles(entry);
-    const starting = entry.torrent?.ready === false;
+    const starting = torrent?.ready === false;
     for (const file of detail.files.filter(({ progress }) => progress === 1)) {
       const path = storagePath(detail.savePath, file.path);
       const identity = path instanceof ElysiaStatus ? undefined : settled.get(path);
-      if (!identity) {
+      const ticked = file.priority !== "skip" && torrent && beingPlaced(entry, torrent, file);
+      if (!identity || ticked) {
         continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.

@@ -326,8 +326,7 @@ export async function recordUnseenFiles(entry: Entry) {
       progress === 1 &&
       priority !== "skip" &&
       placed?.[index] !== false &&
-      !recorded.get(path)?.complete &&
-      recorded.get(path)?.verified !== false,
+      !recorded.get(path)?.complete,
   );
   for (const file of storageClaimed ? unseen : []) {
     const path = storagePath(detail.savePath, file.path);
@@ -336,7 +335,8 @@ export async function recordUnseenFiles(entry: Entry) {
     if (stored?.isFile() && !foreignFile(entry, file, recorded)) {
       const { birthtimeMs, mtimeMs, size } = stored;
       const identity = { ...fileIdentity(stored), birthtimeMs, mtimeMs, path: file.path, size };
-      recorded.set(file.path, { ...identity, complete: true });
+      const marked = recorded.get(file.path)?.verified === false ? { verified: false } : {};
+      recorded.set(file.path, { ...identity, complete: true, ...marked });
     }
   }
   entry.storageFiles = [...recorded.values()];

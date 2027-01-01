@@ -137,6 +137,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 - Administrators can only choose folders inside the storage locations. A Transmission server asks for its password again when its address changes, and a removed device loses access at once.
 - Count what a torrent sent and received just before a pause or before Tofu stops. The last quarter of a second could be missing from the totals and the ratio.
 - Show the size of a torrent added by magnet link when Tofu cannot start it, instead of 0 B.
+- Keep a torrent usable when it is paused right after its files were ticked or unticked. Tofu could take its own file for a modified one and ask for a repair.
 
 ## [0.2.7] - 2026-10-19
 
