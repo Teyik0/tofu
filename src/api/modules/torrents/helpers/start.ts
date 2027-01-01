@@ -753,6 +753,7 @@ export function torrentStart(
       buildDetail(entry);
       recordOpened(entry);
       recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
+      state.dirtyEntries.add(entry);
       if (redated) {
         save(entry);
       }
