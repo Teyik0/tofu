@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
 import { openDatabase } from "../helpers/database";
+import { storedTorrent } from "../helpers/double-claim";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
+import { damageFile } from "../helpers/storage";
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Client = Awaited<ReturnType<Application["start"]>>["client"];
@@ -134,3 +137,65 @@ test("a paused torrent saved by an earlier version counts its selected files", a
   server = await app.start();
   expect(await listed(server.client, torrent)).toMatchObject({ ...partial, status: "paused" });
 }, 60_000);
+
+test.each([
+  { edited: true, ending: "Pause" },
+  { edited: true, ending: "a quit" },
+  { edited: false, ending: "a quit" },
+])(
+  "a pack stopped by $ending right after a file finished protects that file (edited: $edited)",
+  async ({ edited, ending }) => {
+    const length = 1_048_576;
+    await using seed = await application();
+    const torrent = await seededSeason(seed, {
+      "Episode 1.mkv": Buffer.alloc(length, 1),
+      "Episode 2.mkv": Buffer.alloc(8 * length, 2),
+    });
+    await using app = await application();
+    let server = await app.start();
+    const recorded = () =>
+      JSON.parse(storedTorrent(app.directory, torrent.id).value).storageFiles ?? [];
+    success(await server.client.settings.patch({ downloadLimit: length / 32 }));
+    success(await server.client.torrents.file.post({ file: torrent.file, paused: "false" }));
+    await torrent.connect(server.client);
+    await waitFor(recorded, (files) => files.length > 0, 30_000);
+    expect(recorded()).toMatchObject([{ complete: false, path: "Season/Episode 1.mkv" }]);
+    success(await server.client.settings.patch({ downloadLimit: length }));
+    await waitFor(
+      async () => await detailOf(server.client, torrent),
+      ({ files }) => files[0]?.progress === 1,
+      30_000,
+    );
+    if (ending === "Pause") {
+      success(await server.client.torrents({ id: torrent.id }).pause.post());
+    } else {
+      await server.stop();
+    }
+    expect(recorded()[0]).toMatchObject({ complete: true, size: length });
+
+    const path = join(app.downloadPath, "Season", "Episode 1.mkv");
+    if (edited) {
+      await Bun.sleep(100);
+      await damageFile(path, 5);
+    }
+    const kept = Buffer.from(await Bun.file(path).bytes());
+    if (ending === "Pause") {
+      await server.client.torrents({ id: torrent.id }).resume.post();
+    } else {
+      server = await app.start();
+    }
+    success(await server.client.settings.patch({ downloadLimit: 0 }));
+    if (edited) {
+      const stopped = await waitFor(
+        async () => await detailOf(server.client, torrent),
+        ({ storageIssue }) => storageIssue !== null,
+      );
+      expect(stopped.storageIssue?.kind).toBe("modified-files");
+    } else {
+      await torrent.connect(server.client);
+      expect(await seeding(server.client, torrent)).toMatchObject({ error: null, progress: 1 });
+    }
+    expect(kept.equals(await Bun.file(path).bytes())).toBe(true);
+  },
+  90_000,
+);

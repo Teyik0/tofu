@@ -319,7 +319,10 @@ export async function recordUnseenFiles(entry: Entry) {
   const recorded = recordedFiles(entry);
   const unseen = detail.files.filter(
     ({ index, path, priority, progress }) =>
-      progress === 1 && priority !== "skip" && placed?.[index] !== false && !recorded.has(path),
+      progress === 1 &&
+      priority !== "skip" &&
+      placed?.[index] !== false &&
+      !recorded.get(path)?.complete,
   );
   for (const file of storageClaimed ? unseen : []) {
     const path = storagePath(detail.savePath, file.path);
