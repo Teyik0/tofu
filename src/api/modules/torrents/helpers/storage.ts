@@ -47,6 +47,8 @@ export function storageFileChanged(
   );
 }
 
+const lateDateMs = 600_000;
+
 export async function flushedFile(path: string) {
   const flushed = await Effect.runPromise(
     Effect.result(
@@ -77,17 +79,18 @@ export async function reopenedDate(path: string) {
 
 const fatDateStep = 10;
 
-export async function settleDate(path: string, { atime, birthtimeMs, mtime, mtimeMs }: ExactStats) {
-  if (
-    process.platform === "darwin" &&
-    birthtimeMs % fatDateStep === 0 &&
-    mtimeMs % fatDateStep === 0
-  ) {
+export const fatDates = ({ birthtimeMs, mtimeMs }: ExactStats) =>
+  birthtimeMs % fatDateStep === 0 && mtimeMs % fatDateStep === 0;
+
+export async function settleDate(path: string, stored: ExactStats) {
+  if (process.platform === "darwin" && fatDates(stored)) {
+    const { atime, mtime } = stored;
     await Effect.runPromise(Effect.ignore(Effect.tryPromise(() => utimes(path, atime, mtime))));
   }
 }
 
-const lateDateMs = 600_000;
+export const datedRecently = ({ mtimeMs }: ExactStats) =>
+  Math.abs(Date.now() - mtimeMs) < lateDateMs;
 
 export const datedLate = (
   recorded: Pick<StoredFileIdentity, "mtimeMs">,

@@ -84,10 +84,10 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     buildDetail(entry);
     const writing = recordOpened(entry);
     entry.unwatch?.();
+    const redate = closingFiles(entry);
     entry.torrent = null;
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
-      const redate = closingFiles(entry);
       await new Promise<void>((resolve, reject) =>
         client.remove(torrent.infoHash, { destroyStore: false }, (error) =>
           error ? reject(error) : resolve(),
@@ -288,6 +288,9 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
   function selectFiles(entry: Entry) {
     if (!entry.torrent?.ready) {
       return;
+    }
+    if (process.platform === "win32" && entry.torrent.received > 0) {
+      entry.redate = closingFiles(entry);
     }
     entry.torrent.setPriorities(
       entry.detail.files.map((file) => file.priority),

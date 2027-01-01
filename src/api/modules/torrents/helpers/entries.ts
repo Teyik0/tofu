@@ -79,6 +79,7 @@ export interface Entry {
   readOnly?: boolean;
   recording?: Promise<void>;
   recordingAt?: number;
+  redate?: () => void;
   removalRetryAt?: number;
   requested?: boolean;
   reselected?: Map<string, number>;

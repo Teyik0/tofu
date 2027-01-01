@@ -1,3 +1,4 @@
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,11 +44,99 @@ export const smallVolumeSupported =
     Bun.which("mkfs.ext4") !== null &&
     Bun.spawnSync(["sudo", "-n", "true"]).exitCode === 0);
 
+async function windowsVolume(fileSystem: "exFAT" | "FAT") {
+  const directory = realpathSync.native(await mkdtemp(join(tmpdir(), "tofu-drive-")));
+  const image = join(directory, "drive.vhdx");
+  const select = `select vdisk file="${image}"`;
+  let output = "";
+  function script(...lines: string[]) {
+    const commands = join(directory, "diskpart.txt");
+    writeFileSync(commands, lines.join("\r\n"));
+    output = Bun.spawnSync(["diskpart", "/s", commands], { stdout: "pipe" }).stdout.toString();
+  }
+  async function appears(letter: string) {
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      if (existsSync(`${letter}:\\`)) {
+        return true;
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: Windows shows a new drive a moment later.
+      await Bun.sleep(250);
+    }
+    return false;
+  }
+  function attach(letter: string) {
+    script(select, "attach vdisk", "select partition 1", `assign letter=${letter}`);
+  }
+  script(
+    `create vdisk file="${image}" maximum=300 type=expandable`,
+    select,
+    "attach vdisk",
+    "convert mbr",
+    "create partition primary",
+    `format fs=${fileSystem === "FAT" ? "fat32" : "exfat"} quick`,
+    "detach vdisk",
+  );
+  let root = "";
+  for (const letter of "RSTUVWXYZ") {
+    if (!existsSync(`${letter}:\\`)) {
+      attach(letter);
+      // biome-ignore lint/performance/noAwaitInLoops: One letter is tried after the other.
+      if (await appears(letter)) {
+        root = letter;
+        break;
+      }
+      script(select, "detach vdisk");
+    }
+  }
+  if (!root) {
+    throw new Error(`No drive was made: ${output}`);
+  }
+  const path = `${root}:\\`;
+  function connect() {
+    for (let attempt = 0; !existsSync(path); attempt += 1) {
+      if (attempt === 40) {
+        throw new Error(`The drive did not return: ${output}`);
+      }
+      if (attempt % 10 === 0) {
+        attach(root);
+      }
+      Bun.sleepSync(250);
+    }
+  }
+  async function disconnect() {
+    for (let attempt = 0; existsSync(path); attempt += 1) {
+      if (attempt === 40) {
+        throw new Error(`The drive did not leave: ${output}`);
+      }
+      if (attempt % 10 === 0) {
+        script(select, "detach vdisk");
+      }
+      // biome-ignore lint/performance/noAwaitInLoops: Windows removes the letter a moment later.
+      await Bun.sleep(250);
+    }
+  }
+  return {
+    connect,
+    disconnect,
+    path,
+    async [Symbol.asyncDispose]() {
+      if (existsSync(path)) {
+        await disconnect();
+      }
+      await rm(directory, { force: true, recursive: true });
+    },
+  };
+}
+
+const windowsDrives =
+  process.platform === "win32" &&
+  (process.env.CI !== undefined || Bun.spawnSync(["net", "session"]).exitCode === 0);
+
 export const fatFileSystems: ("exFAT" | "FAT")[] =
-  smallVolumeSupported && hardLinklessVolumeSupported
+  windowsDrives || (smallVolumeSupported && hardLinklessVolumeSupported)
     ? [
         "FAT",
-        ...(process.platform === "darwin" || Bun.which("mkfs.exfat") ? (["exFAT"] as const) : []),
+        ...(process.platform !== "linux" || Bun.which("mkfs.exfat") ? (["exFAT"] as const) : []),
       ]
     : [];
 
@@ -57,6 +146,9 @@ export async function smallVolume(
     hardLinks,
   }: { fileSystem?: "exFAT" | "FAT"; hardLinks: boolean } = { hardLinks: true },
 ) {
+  if (process.platform === "win32") {
+    return await windowsVolume(fileSystem);
+  }
   const unlinked = fileSystem === "FAT" ? "MS-DOS" : "ExFAT";
   const directory = await mkdtemp(join(tmpdir(), "tofu-drive-"));
   const image = join(directory, "drive.dmg");
