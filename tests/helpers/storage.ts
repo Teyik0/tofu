@@ -160,6 +160,26 @@ export async function damageSilently(
   ).run(seconds * 1000, id);
 }
 
+export async function damageFilesSilently(
+  directory: string,
+  id: string,
+  damages: { path: string; position: number; record: string }[],
+  shiftMs = 0,
+) {
+  const records = JSON.parse(ownedFiles(directory, id)?.files ?? "[]") as StoredFileIdentity[];
+  await Promise.all(
+    damages.map(async ({ path, position, record }) => {
+      const stored = records.find((file) => file.path === record);
+      if (!stored) {
+        throw new Error(`No recorded date for ${record}`);
+      }
+      await damageFile(path, position);
+      const seconds = (stored.mtimeMs - shiftMs) / 1000;
+      await utimes(path, seconds, seconds);
+    }),
+  );
+}
+
 export function forgetPlacement(directory: string, id: string) {
   using db = openDatabase(directory);
   db.query("UPDATE torrents SET value = json_remove(value, '$.placed') WHERE id = ?").run(id);

@@ -55,6 +55,7 @@ import type { FileStats } from "./types";
 const exactSourceLimit = 8 * 1024 * 1024;
 const damagedData = new Set<unknown>(["FileLengthMismatch", "HashMismatch"]);
 const closedFileKeptMs = 1500;
+const openedDatesLimitMs = 10_000;
 
 export function currentFiles(entry: Entry) {
   const recorded = recordedFiles(entry);
@@ -86,6 +87,24 @@ export function currentFiles(entry: Entry) {
   return new Map((Result.isSuccess(files) ? files.success : []).map((file) => [file.path, file]));
 }
 
+async function readOpenedDates(savePath: string, files: Map<string, StoredFileIdentity>) {
+  const unverified = [...files.values()].filter(({ verified }) => !verified);
+  if (unverified.length === 0 || !(await onNetworkShare(savePath))) {
+    return;
+  }
+  await Effect.runPromise(
+    Effect.forEach(
+      unverified,
+      (file) =>
+        Effect.map(
+          Effect.promise(() => reopenedDate(join(savePath, file.path))),
+          (mtimeMs) => files.set(file.path, { ...file, mtimeMs: mtimeMs ?? file.mtimeMs }),
+        ),
+      { concurrency: 4, discard: true },
+    ).pipe(Effect.timeoutOption(openedDatesLimitMs)),
+  );
+}
+
 function replacedOrMissing(recorded: StoredFileIdentity, stored: FinishedFile["stored"] | null) {
   return (
     !(stored && sameNumber(stored, recorded)) ||
@@ -105,7 +124,8 @@ function forgetChanged(
 ) {
   const recorded = recordedFiles(entry);
   for (const { file, path, stored } of found) {
-    if (changedFile(recorded.get(file.path), stored, path)) {
+    const proven = identities.get(path)?.verified === true;
+    if (!proven && changedFile(recorded.get(file.path), stored, path)) {
       identities.delete(path);
     }
   }
@@ -792,6 +812,9 @@ export function torrentStart(
       );
     if (!checking) {
       reopenRecords(entry, ({ index }) => (shared[index] ?? 0) > 0);
+    }
+    if (!trusted) {
+      await readOpenedDates(entry.detail.savePath, files);
     }
     const padded = entry.detail.files.some(({ index }) => hasPadding(parsed, index));
     const asSeed = checking && complete && (padded || entry.imported?.checked === false);

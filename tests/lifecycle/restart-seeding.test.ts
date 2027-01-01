@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { chmod, link, utimes } from "node:fs/promises";
+import { chmod, link, lstat, realpath, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -11,6 +11,7 @@ import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
 import {
   damageFile,
+  damageFilesSilently,
   damageSilently,
   forgetVerification,
   ownedFiles,
@@ -19,23 +20,124 @@ import {
 } from "../helpers/storage";
 
 const pieceLength = 16_384;
+const packNames = ["1.mkv", "2.mkv", "3.mkv", "4.mkv"];
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Server = Awaited<ReturnType<Application["start"]>>;
 type Source = Awaited<ReturnType<typeof peer>>;
 
-async function reaches(server: Server, id: string, status: string) {
+function packBytes() {
+  return {
+    "1.mkv": randomBytes(pieceLength),
+    "2.mkv": randomBytes(2 * pieceLength),
+    "3.mkv": randomBytes(2 * pieceLength),
+    "4.mkv": randomBytes(2 * pieceLength),
+  };
+}
+
+function packDamage(folder: string, name: string) {
+  return {
+    path: join(folder, name),
+    position: 1,
+    record: `Season/${name}`,
+  };
+}
+
+async function reaches(server: Server, id: string, status: string, timeout?: number) {
   return await waitFor(
     async () => success(await server.client.torrents({ id }).get()),
     (torrent) => torrent.status === status,
+    timeout,
   );
 }
 
-async function recorded(directory: string, id: string) {
+async function recorded(directory: string, id: string, timeout?: number) {
   await waitFor(
     () => Promise.resolve(verifiedRecords(directory, id)),
     (files) => files.length > 0 && files.every(Boolean),
+    timeout,
   );
+}
+
+const hiddenShare = "tests/helpers/servers/hidden-dates-server.ts";
+const dateMoveMs = 5000;
+const staleDateMs = 1_700_000_000_123;
+
+async function hideDates(app: Application, id: string, folder: string, names: string[]) {
+  const records = JSON.parse(ownedFiles(app.directory, id)?.files ?? "[]") as {
+    mtimeMs: number;
+    path: string;
+  }[];
+  const hidden: Record<string, number> = {};
+  await Promise.all(
+    names.map(async (name) => {
+      const record = records.find((file) => file.path === `Season/${name}`);
+      if (!record) {
+        throw new Error(`No recorded date for ${name}`);
+      }
+      const path = join(folder, name);
+      const moved = (record.mtimeMs + dateMoveMs) / 1000;
+      await utimes(path, moved, moved);
+      hidden[path] = record.mtimeMs;
+      hidden[await realpath(path)] = record.mtimeMs;
+    }),
+  );
+  await Bun.write(join(app.directory, "state", "hidden-dates.json"), JSON.stringify(hidden));
+}
+
+async function movedPack(
+  app: Application,
+  source: Source,
+  { names = packNames, paused = false } = {},
+) {
+  const server = await app.start();
+  const folder = join(app.downloadPath, "Season");
+  const realFolder = join(await realpath(app.downloadPath), "Season");
+  const hiddenFile = join(app.directory, "state", "hidden-dates.json");
+  const stale = Object.fromEntries(
+    names.flatMap((name) => [
+      [join(folder, name), staleDateMs],
+      [join(realFolder, name), staleDateMs],
+    ]),
+  );
+  await Bun.write(hiddenFile, JSON.stringify(stale));
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await reaches(server, source.id, "seeding", 60_000);
+  await settledRecords(app.directory, source.id);
+  if (paused) {
+    success(await server.client.torrents({ id: source.id }).pause.post());
+  }
+  await server.stop();
+  await hideDates(app, source.id, folder, names);
+  return folder;
+}
+
+async function downloadedPack(app: Application, source: Source) {
+  const server = await app.start();
+  const { client } = server;
+  success(await client.settings.patch({ downloadLimit: 8 * 1024 }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  const torrent = client.torrents({ id: source.id });
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ files }) => (files[0]?.progress ?? 0) === 1,
+    30_000,
+  );
+  success(await client.settings.patch({ downloadLimit: 1 }));
+  await waitFor(
+    () =>
+      JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]") as {
+        complete?: boolean;
+        path: string;
+      }[],
+    (files) => files.some((file) => file.path === "Season/1.mkv" && file.complete === true),
+    30_000,
+  );
+  success(await client.settings.patch({ downloadLimit: 8 * 1024 }));
+  await reaches(server, source.id, "seeding", 60_000);
+  await recorded(app.directory, source.id, 30_000);
+  await server.stop();
+  return join(app.downloadPath, "Season");
 }
 
 async function downloaded(app: Application, source: Source) {
@@ -404,3 +506,288 @@ test.each(["paused", "running"])(
   },
   60_000,
 );
+
+test("a pack downloaded slowly on a local disk marks every file and reads none of them at the next start", async () => {
+  await using source = await peer(undefined, "Season", { files: packBytes() });
+  await using app = await application();
+  const folder = await downloadedPack(app, source);
+  expect(verifiedRecords(app.directory, source.id)).toEqual([true, true, true, true]);
+  await damageFilesSilently(
+    app.directory,
+    source.id,
+    packNames.map((name) => packDamage(folder, name)),
+  );
+  let server = await app.start();
+  expect((await reaches(server, source.id, "seeding", 60_000)).error).toBeNull();
+  await server.stop();
+
+  forgetVerification(app.directory, source.id);
+  server = await app.start();
+  const failed = await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.error !== null || torrent.status === "seeding",
+    30_000,
+  );
+  expect(failed.status).not.toBe("seeding");
+  expect(failed.error).not.toBeNull();
+}, 120_000);
+
+test("a pack downloaded slowly on a share with a fast clock marks every file and reads none of them at the next start", async () => {
+  await using source = await peer(undefined, "Season", { files: packBytes() });
+  await using app = await application({
+    entry: "tests/helpers/servers/fast-clock-share-server.ts",
+  });
+  const folder = await downloadedPack(app, source);
+  expect(verifiedRecords(app.directory, source.id)).toEqual([true, true, true, true]);
+  const records = JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]") as {
+    mtimeMs: number;
+    path: string;
+  }[];
+  await Promise.all(
+    packNames.map(async (name) => {
+      const record = records.find((file) => file.path === `Season/${name}`);
+      const stored = await lstat(join(folder, name));
+      expect(record?.mtimeMs).toBeCloseTo(stored.mtimeMs + 300_000, 1);
+    }),
+  );
+  await damageFilesSilently(
+    app.directory,
+    source.id,
+    packNames.map((name) => packDamage(folder, name)),
+    300_000,
+  );
+  const server = await app.start();
+  expect((await reaches(server, source.id, "seeding", 60_000)).error).toBeNull();
+}, 120_000);
+
+test.each([
+  { interruption: "complete", waitMs: 0 },
+  { interruption: "complete", waitMs: 12_500 },
+  { interruption: "quit", waitMs: 0 },
+])(
+  "a pack whose dates a network share moved after the download is read once, then never again ($interruption, after $waitMs ms)",
+  async ({ interruption, waitMs }) => {
+    await using source = await peer(undefined, "Season", { files: packBytes() });
+    await using app = await application({ entry: hiddenShare });
+    const folder = await movedPack(app, source);
+    const state = join(app.directory, "state");
+    const hold = join(state, "held-start");
+    const opened = join(state, "engine-opened");
+    await Bun.write(hold, "");
+    let server = await app.start();
+    const checking = async () =>
+      await waitFor(
+        async () => success(await server.client.torrents({ id: source.id }).get()),
+        (torrent) => torrent.status === "checking",
+        30_000,
+      );
+    await checking();
+    if (interruption === "quit") {
+      await server.stop();
+      server = await app.start();
+      await checking();
+    }
+    await Bun.write(opened, "");
+    if (waitMs) {
+      await Bun.sleep(waitMs);
+    }
+    await rm(hold);
+    expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+      error: null,
+      storageIssue: null,
+    });
+    await recorded(app.directory, source.id, 30_000);
+    expect(verifiedRecords(app.directory, source.id)).toEqual([true, true, true, true]);
+    await server.stop();
+    await damageFilesSilently(
+      app.directory,
+      source.id,
+      packNames.map((name) => packDamage(folder, name)),
+    );
+    server = await app.start();
+    expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+      error: null,
+      storageIssue: null,
+    });
+  },
+  120_000,
+);
+
+test("Verify with dates hidden by a network share marks every file and the next start reads none", async () => {
+  await using source = await peer(undefined, "Season", { files: packBytes() });
+  await using app = await application({ entry: hiddenShare });
+  const folder = await movedPack(app, source);
+  const opened = join(app.directory, "state", "engine-opened");
+  let server = await app.start();
+  expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+  await server.stop();
+  await hideDates(app, source.id, folder, packNames);
+  server = await app.start();
+  expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+  await Bun.write(opened, "");
+  success(await server.client.torrents({ id: source.id }).verify.post());
+  await recorded(app.directory, source.id, 30_000);
+  expect(verifiedRecords(app.directory, source.id)).toEqual([true, true, true, true]);
+  await server.stop();
+  await damageFilesSilently(
+    app.directory,
+    source.id,
+    packNames.map((name) => packDamage(folder, name)),
+  );
+  server = await app.start();
+  expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+}, 120_000);
+
+test("an edit during the start check gives that file no mark", async () => {
+  await using source = await peer(undefined, "Season", { files: packBytes() });
+  await using app = await application({ entry: hiddenShare });
+  const folder = await movedPack(app, source);
+  const state = join(app.directory, "state");
+  const hold = join(state, "held-start");
+  const opened = join(state, "engine-opened");
+  await Bun.write(hold, "");
+  const server = await app.start();
+  await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.status === "checking",
+    30_000,
+  );
+  await Bun.write(opened, "");
+  const editedPath = join(folder, "2.mkv");
+  const before = await lstat(editedPath);
+  const later = (before.mtimeMs + 3000) / 1000;
+  await utimes(editedPath, later, later);
+  await rm(hold);
+  expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+  const records = await waitFor(
+    () =>
+      JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]") as {
+        complete?: boolean;
+        path: string;
+        verified?: boolean;
+      }[],
+    (files) =>
+      files.length === 4 &&
+      files.every((file) => file.complete === true) &&
+      files
+        .filter((file) => file.path !== "Season/2.mkv")
+        .every((file) => file.verified === true) &&
+      files.filter((file) => file.path === "Season/2.mkv").every((file) => file.verified !== true),
+    30_000,
+  );
+  expect(records.find((file) => file.path === "Season/2.mkv")?.verified).not.toBe(true);
+}, 120_000);
+
+test("a share that refuses to open one file still seeds and marks the other files", async () => {
+  const names = ["1.mkv", "2.mkv", "3.mkv", "Refused.mkv"];
+  const files = Object.fromEntries(
+    names.map((name, index) => [
+      name,
+      randomBytes(index === names.length - 1 ? pieceLength : 2 * pieceLength),
+    ]),
+  );
+  await using source = await peer(undefined, "Season", { files });
+  await using app = await application({ entry: hiddenShare });
+  await movedPack(app, source, { names });
+  const state = join(app.directory, "state");
+  const hold = join(state, "held-start");
+  const opened = join(state, "engine-opened");
+  await Bun.write(hold, "");
+  const server = await app.start();
+  await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.status === "checking",
+    30_000,
+  );
+  await Bun.write(opened, "");
+  await rm(hold);
+  expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+  const records = await waitFor(
+    () =>
+      JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]") as {
+        complete?: boolean;
+        path: string;
+        verified?: boolean;
+      }[],
+    (stored) =>
+      stored.length === names.length &&
+      stored
+        .filter((file) => file.path !== "Season/Refused.mkv")
+        .every((file) => file.verified === true) &&
+      stored.some((file) => file.path === "Season/Refused.mkv" && file.complete === true),
+    30_000,
+  );
+  expect(
+    records.filter((file) => file.path !== "Season/Refused.mkv").every((file) => file.verified),
+  ).toBe(true);
+  expect(records.find((file) => file.path === "Season/Refused.mkv")?.verified).not.toBe(true);
+  expect(success(await server.client.torrents({ id: source.id }).get())).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+}, 120_000);
+
+test("a local disk start without marks opens no file just to read its date", async () => {
+  await using source = await peer(4 * pieceLength);
+  await using app = await application({ entry: "tests/helpers/servers/counted-reads-server.ts" });
+  const first = await app.start();
+  success(await first.client.torrents.post({ paused: false, source: source.magnet }));
+  await reaches(first, source.id, "seeding", 60_000);
+  await recorded(app.directory, source.id);
+  await first.stop();
+  forgetVerification(app.directory, source.id);
+  const hold = join(app.directory, "state", "held-start");
+  const log = join(app.directory, "state", "read-opens");
+  const reads = async () => {
+    const file = Bun.file(log);
+    return (await file.exists()) ? (await file.text()).split("\n").filter(Boolean).length : 0;
+  };
+  await Bun.write(hold, "");
+  const server = await app.start();
+  await waitFor(
+    async () => success(await server.client.torrents({ id: source.id }).get()),
+    (torrent) => torrent.status === "checking",
+    30_000,
+  );
+  expect(await reads()).toBe(0);
+  await rm(hold);
+  await reaches(server, source.id, "seeding", 60_000);
+  await recorded(app.directory, source.id);
+}, 120_000);
+
+test("a pack whose dates a network share moved is marked by a read that ends between two storage checks", async () => {
+  await using source = await peer(undefined, "Season", { files: packBytes() });
+  await using app = await application({ entry: hiddenShare });
+  const folder = await movedPack(app, source, { paused: true });
+  let server = await app.start();
+  await Bun.sleep(2000);
+  success(await server.client.torrents({ id: source.id }).resume.post());
+  await reaches(server, source.id, "seeding");
+  await recorded(app.directory, source.id, 20_000);
+  await server.stop();
+  await damageFilesSilently(
+    app.directory,
+    source.id,
+    packNames.map((name) => packDamage(folder, name)),
+  );
+  server = await app.start();
+  expect(await reaches(server, source.id, "seeding", 60_000)).toMatchObject({
+    error: null,
+    storageIssue: null,
+  });
+}, 90_000);
