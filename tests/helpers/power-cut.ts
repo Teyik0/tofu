@@ -4,10 +4,10 @@ import { join } from "node:path";
 
 export const databaseFiles = ["tofu.sqlite", "tofu.sqlite-wal"];
 
-export type FatalStep = "link" | "rm" | "unlink";
+export type FatalStep = "chmod" | "link" | "rm" | "unlink";
 
-export function cutPowerAt(directory: string, step: FatalStep) {
-  return writeFile(join(directory, "state", "fatal-step"), step);
+export function cutPowerAt(directory: string, step: FatalStep, times = 1) {
+  return writeFile(join(directory, "state", "fatal-step"), `${step} ${times}`);
 }
 
 export function breakDisk(directory: string) {
@@ -43,17 +43,19 @@ export function syncs(directory: string) {
 export async function loseUnsyncedSaves(
   directory: string,
   server: { child: Bun.Subprocess; kill: () => Promise<void> },
+  databaseFolder = join(directory, "state"),
 ) {
   await server.kill();
   await rm(join(directory, "state", "fatal-step"), { force: true });
-  const state = join(directory, "state");
-  const databases = await readdir(state);
+  const databases = await readdir(databaseFolder);
   await Promise.all(
     databases
       .filter((name) => name.startsWith("tofu.sqlite"))
-      .map((name) => rm(join(state, name), { force: true })),
+      .map((name) => rm(join(databaseFolder, name), { force: true })),
   );
   await Promise.all(
-    databaseFiles.map((name) => copyFile(join(state, "synced", name), join(state, name))),
+    databaseFiles.map((name) =>
+      copyFile(join(directory, "state", "synced", name), join(databaseFolder, name)),
+    ),
   );
 }

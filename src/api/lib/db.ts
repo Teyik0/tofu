@@ -7,7 +7,7 @@ import { migrateSqliteSync } from "@teyik0/furin/sync/sqlite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { migrate } from "drizzle-orm/bun-sqlite/migrator";
-import { Context, Duration, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Schedule } from "effect";
 
 import { databasePath } from "../../../drizzle.config";
 import { furinSyncSchema } from "../../db/furin.schema";
@@ -23,8 +23,9 @@ export function durableTransaction(
   commit: (transaction: DatabaseTransaction) => void,
 ) {
   using restored = new DisposableStack();
+  const before = db.get<{ synchronous: number }>(sql`PRAGMA synchronous`)?.synchronous ?? 2;
   db.run(sql`PRAGMA synchronous = FULL`);
-  restored.defer(() => db.run(sql`PRAGMA synchronous = NORMAL`));
+  restored.defer(() => db.run(sql.raw(`PRAGMA synchronous = ${before}`)));
   restored.defer(() => db.run(sql`PRAGMA fullfsync = OFF`));
   db.run(sql`PRAGMA fullfsync = ON`);
   db.transaction(commit);
@@ -35,14 +36,17 @@ let flushedChanges = 0;
 
 async function flush({ $client }: DatabaseInstance, previous: Promise<void>) {
   await Promise.allSettled([previous]);
-  const changes =
-    $client.query<{ changes: number }, []>("SELECT total_changes() AS changes").get()?.changes ?? 0;
-  if (changes === flushedChanges) {
+  const state = $client
+    .query<{ changes: number; mode: string }, []>(
+      "SELECT total_changes() AS changes, journal_mode AS mode FROM pragma_journal_mode",
+    )
+    .get();
+  if (state?.mode !== "wal" || state.changes === flushedChanges) {
     return;
   }
   await using log = await open(`${databasePath}-wal`, "r+");
   await log.sync();
-  flushedChanges = changes;
+  flushedChanges = state.changes;
 }
 
 export function settled(db: DatabaseInstance) {
@@ -50,12 +54,26 @@ export function settled(db: DatabaseInstance) {
   return flushing;
 }
 
+let refused = false;
+
 export const settledOrLogged = (db: DatabaseInstance) =>
   Effect.tryPromise(() => settled(db)).pipe(
-    Effect.tapError((error) =>
-      Effect.sync(() => logOperation("warn", { component: "database", error, operation: "flush" })),
-    ),
-    Effect.isSuccess,
+    Effect.match({
+      onFailure: (error) => {
+        if (!refused) {
+          logOperation("warn", { component: "database", error, operation: "flush" });
+        }
+        refused = true;
+        return false;
+      },
+      onSuccess: () => {
+        if (refused) {
+          logOperation("info", { component: "database", operation: "flush-recovered" });
+        }
+        refused = false;
+        return true;
+      },
+    }),
   );
 
 const keepPrivate = Effect.tryPromise(async () => {
@@ -91,8 +109,10 @@ export const databaseLayer = Layer.effect(
 
     yield* Effect.try(() => {
       db.run(sql`PRAGMA busy_timeout = 5000`);
-      db.run(sql`PRAGMA journal_mode = WAL`);
-      db.run(sql`PRAGMA synchronous = NORMAL`);
+      const journal = db.get<{ journal_mode: string }>(sql`PRAGMA journal_mode = WAL`);
+      db.run(
+        sql.raw(`PRAGMA synchronous = ${journal?.journal_mode === "wal" ? "NORMAL" : "FULL"}`),
+      );
       db.run(sql`PRAGMA checkpoint_fullfsync = ON`);
       db.run(sql`PRAGMA wal_checkpoint(FULL)`);
       const bundledMigrations = join(import.meta.dir, "drizzle");
@@ -110,19 +130,7 @@ export const databaseLayer = Layer.effect(
         db.select({ namespace: table.namespace }).from(table).limit(0).all();
       }
     });
-    yield* settledOrLogged(db).pipe(
-      Effect.timed,
-      Effect.flatMap(([took]) =>
-        Effect.sleep(
-          Duration.clamp(Duration.times(took, 10), {
-            maximum: Duration.seconds(10),
-            minimum: Duration.seconds(1),
-          }),
-        ),
-      ),
-      Effect.forever,
-      Effect.forkScoped,
-    );
+    yield* settledOrLogged(db).pipe(Effect.repeat(Schedule.spaced("1 second")), Effect.forkScoped);
 
     return db;
   }),

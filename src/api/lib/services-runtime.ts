@@ -29,6 +29,9 @@ export const databasePlugin = new Elysia({
         detail:
           "Tofu could not write this change to the disk. It applies now, but a power cut can undo it. Check the disk that holds Tofu's data.",
       });
-      return Response.json(response, { status });
+      return Response.json(response, {
+        headers: { "content-type": "application/problem+json" },
+        status,
+      });
     }
   });

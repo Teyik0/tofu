@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { mock } from "bun:test";
 import {
   copyFileSync,
@@ -15,7 +16,7 @@ import { instance } from "../../../src/api/lib/instance";
 import type { FatalStep } from "../power-cut";
 import { databaseFiles } from "../power-cut";
 
-const { link, open, rm, unlink } = fs;
+const { chmod, link, open, rm, unlink } = fs;
 const synced = join(instance.dataDir, "synced");
 const next = join(instance.dataDir, "syncing");
 const fatalStep = join(instance.dataDir, "fatal-step");
@@ -23,9 +24,14 @@ let syncs = 0;
 mkdirSync(synced, { recursive: true });
 mkdirSync(next, { recursive: true });
 
+const withoutLog = process.env.TOFU_TEST_JOURNAL === "delete";
+
 function copyDatabase(folder: string) {
   for (const name of databaseFiles) {
-    copyFileSync(join(dirname(databasePath), name), join(folder, name));
+    const file = join(dirname(databasePath), name);
+    if (!withoutLog || existsSync(file)) {
+      copyFileSync(file, join(folder, name));
+    }
   }
 }
 
@@ -34,15 +40,35 @@ export function rememberStartup() {
   writeFileSync(join(instance.dataDir, "syncs"), String(syncs));
 }
 
+let reached = 0;
+
 function diesAt(step: FatalStep) {
-  if (existsSync(fatalStep) && readFileSync(fatalStep, "utf8") === step) {
+  const [fatal, times] = existsSync(fatalStep) ? readFileSync(fatalStep, "utf8").split(" ") : [];
+  if (fatal !== step) {
+    return;
+  }
+  reached += 1;
+  if (reached === Number(times)) {
     process.kill(process.pid, "SIGKILL");
   }
 }
 
+Database.prototype.query = new Proxy(Database.prototype.query, {
+  apply(target, database, args) {
+    const [statement] = args;
+    return Reflect.apply(target, database, [
+      withoutLog ? statement.replace("journal_mode = WAL", "journal_mode = DELETE") : statement,
+    ]);
+  },
+});
+
 mock.module("node:fs/promises", () => {
   const controlled = {
     ...fs,
+    chmod: async (...args: Parameters<typeof chmod>) => {
+      await chmod(...args);
+      diesAt("chmod");
+    },
     link: async (...args: Parameters<typeof link>) => {
       await link(...args);
       diesAt("link");

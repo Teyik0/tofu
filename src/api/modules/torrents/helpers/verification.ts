@@ -643,6 +643,7 @@ export function torrentVerification(
       .set({ result: JSON.stringify(journal) })
       .where(eq(operationReceipts.id, id))
       .run();
+    yield* Effect.tryPromise(() => settled(db));
     yield* Effect.tryPromise(() =>
       process.platform === "darwin"
         ? pipeline(

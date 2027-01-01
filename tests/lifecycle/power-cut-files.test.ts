@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdir } from "node:fs/promises";
+import { link, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { application } from "../helpers/app";
@@ -141,7 +141,7 @@ test("downloading 1,000 small files syncs the disk about once a second", async (
   );
   await using source = await peer(undefined, "Pack", { files });
   await using app = await application({ entry });
-  const { client } = await app.start();
+  const { client, stop } = await app.start();
   success(await client.settings.patch({ downloadLimit: 32 * 1024 }));
   const started = Date.now();
   const before = syncs(app.directory);
@@ -151,7 +151,43 @@ test("downloading 1,000 small files syncs the disk about once a second", async (
     ({ status }) => status === "seeding",
     60_000,
   );
+  await stop();
   const elapsed = Date.now() - started;
   const rise = syncs(app.directory) - before;
   expect(rise).toBeLessThanOrEqual(Math.floor(elapsed / 1000) + 1 + 3);
+}, 120_000);
+
+test("files separated before a repair leave no private folder when the second copy is cut", async () => {
+  const files = {
+    "Episode 1.mkv": Buffer.alloc(100_000, 1),
+    "Episode 2.mkv": Buffer.alloc(100_000, 2),
+    "Episode 3.mkv": Buffer.alloc(100_000, 3),
+  };
+  await using source = await peer(undefined, "Season", { files });
+  await using app = await application({ entry });
+  let server = await app.start();
+  const detail = async () => success(await server.client.torrents({ id: source.id }).get());
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await waitFor(detail, ({ status }) => status === "seeding");
+  await server.stop();
+  const folder = join(app.downloadPath, "Season");
+  await Promise.all(
+    Object.keys(files).map((name) => link(join(folder, name), join(app.directory, name))),
+  );
+  await rm(join(folder, "Episode 3.mkv"));
+  server = await app.start();
+  await waitFor(detail, ({ storageIssue }) => storageIssue?.kind === "missing-files", 30_000);
+  await cutPowerAt(app.directory, "chmod", 2);
+  await Promise.allSettled([
+    server.client.torrents({ id: source.id }).repair.post(),
+    server.child.exited,
+  ]);
+  const privateFolders = async () =>
+    (await readdir(app.downloadPath)).filter((name) => name.startsWith(".tofu-private-"));
+  expect(await privateFolders()).toHaveLength(1);
+  await loseUnsyncedSaves(app.directory, server);
+
+  server = await app.start();
+  await waitFor(privateFolders, (folders) => folders.length === 0, 20_000);
+  expect(await readdir(folder)).toEqual(expect.arrayContaining(["Episode 1.mkv", "Episode 2.mkv"]));
 }, 120_000);

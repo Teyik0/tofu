@@ -20,13 +20,13 @@ export function sourceFiles({ db, state }: EngineContext) {
   }
 
   async function deleteSource(path: string, read: ExactStats) {
+    await settled(db);
     const current = await exactStat(path);
     const unchanged =
       sameIdentity(current, read) && current.size === read.size && current.mtimeMs === read.mtimeMs;
     if (!unchanged || usedByTorrent(current)) {
       return false;
     }
-    await settled(db);
     await unlink(path);
     return true;
   }
