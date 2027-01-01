@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, getInput, useField, useForm } from "@formisch/react";
 import { LoaderCircleIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";

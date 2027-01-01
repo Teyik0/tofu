@@ -1,3 +1,5 @@
+"use no memo";
+
 import { useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 import { LinkIcon } from "lucide-react";
@@ -131,15 +133,15 @@ function DownloadTorrentModal({
       </Field>
       <TorrentAddOptions
         data={data}
-        destination={destinationField}
+        destination={{ ...destinationField }}
         disabled={busy}
         ids={{
           destination: "torrent-destination",
           paused: "torrent-paused",
           trackers: "extra-trackers",
         }}
-        paused={pausedField}
-        trackers={trackersField}
+        paused={{ ...pausedField }}
+        trackers={{ ...trackersField }}
       />
     </ModalForm>
   );

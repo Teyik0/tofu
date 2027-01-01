@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, reset } from "@formisch/react";
 import { useMutation, useQuery } from "@teyik0/furin/client";
 import { CheckIcon, LoaderCircleIcon } from "lucide-react";

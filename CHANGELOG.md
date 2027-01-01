@@ -36,6 +36,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Fixed
 
+- Show what you tick and type in forms. In the packaged app, **Also delete downloaded files** was taken into account but its checkbox stayed empty. The same happened to other checkboxes, such as **Add paused** and the options of a new torrent, and the name and folder typed for a new tab did not appear.
 - Open Tofu with a click on its icon in the Windows system tray. The icon was a gray square without a name, and the commands of its menu did nothing.
 - Remove the useless scrollbar along the right edge of the window on Windows and Linux. Pages were two pixels taller than the window.
 - Keep public hybrid downloads (BitTorrent v1 and v2 in one file) running. They could freeze without an error when another client connected to Tofu, and pausing one could then block the app.

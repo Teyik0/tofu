@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import {
   BotIcon,
@@ -511,11 +513,16 @@ function DeviceDialog({
                 );
               }}
             >
-              <TextField field={labelField} id="device-label" label="Device name" maxLength={64} />
+              <TextField
+                field={{ ...labelField }}
+                id="device-label"
+                label="Device name"
+                maxLength={64}
+              />
               <GrantFields
-                canDeleteFiles={deleteField}
+                canDeleteFiles={{ ...deleteField }}
                 invitation={false}
-                role={roleField}
+                role={{ ...roleField }}
                 session={session}
               />
             </Form>
@@ -734,15 +741,15 @@ function PairDeviceDialog({
         ) : (
           <Form className="flex flex-col gap-4" id="pair-device-form" of={form} onSubmit={create}>
             <TextField
-              field={labelField}
+              field={{ ...labelField }}
               id="invitation-label"
               label="Device name"
               maxLength={64}
             />
             <GrantFields
-              canDeleteFiles={deleteField}
+              canDeleteFiles={{ ...deleteField }}
               invitation
-              role={roleField}
+              role={{ ...roleField }}
               session={session}
             />
             <Field>
@@ -1066,11 +1073,11 @@ function AssistantDialog({
               await onCreated();
             }}
           >
-            <TextField field={labelField} id="assistant-label" label="Name" maxLength={64} />
+            <TextField field={{ ...labelField }} id="assistant-label" label="Name" maxLength={64} />
             <GrantFields
-              canDeleteFiles={deleteField}
+              canDeleteFiles={{ ...deleteField }}
               invitation
-              role={roleField}
+              role={{ ...roleField }}
               session={session}
             />
           </Form>

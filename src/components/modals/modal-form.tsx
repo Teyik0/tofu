@@ -1,3 +1,5 @@
+"use no memo";
+
 import type { FormSchema, FormStore } from "@formisch/react";
 import { Form, getDeepError } from "@formisch/react";
 import { LoaderCircleIcon } from "lucide-react";

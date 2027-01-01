@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { defineRoute } from "@teyik0/furin";
 import { useAtomValue } from "jotai";
