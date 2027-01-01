@@ -15,6 +15,7 @@ import { buildDetail, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
+import type { TorrentStart } from "./start";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
@@ -63,6 +64,7 @@ export function torrentControls(
     paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
+    start: TorrentStart;
     storage: StorageInspection;
     telemetry: EngineTelemetry;
     transfers: TorrentTransfers;
@@ -73,6 +75,7 @@ export function torrentControls(
   const { storageKey, storageReservations } = parts.paths;
   const { dropStagedCopies } = parts.moves;
   const { reconcileQueue, startTorrent } = parts.queue;
+  const { recordFinished } = parts.start;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
   const { applyRuntimeOptions, heldProblem, selectFiles, serial, stop } = parts.transfers;
@@ -82,6 +85,7 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    entry.verifying?.abort();
     const paused = await serial(
       entry,
       async () => {
@@ -115,7 +119,10 @@ export function torrentControls(
         });
       }
       entry.paused = false;
-      entry.requested = true;
+      entry.requested = !entry.torrent;
+      if (entry.torrent) {
+        state.client?.checkFirst(entry.torrent);
+      }
       entry.detail.error = null;
       entry.detail.seedLimitReached = null;
     });
@@ -436,6 +443,7 @@ export function torrentControls(
       beginRemoval(entry, deleteFiles, operationKey);
       attempt.defer(() => failPendingRemoval(operationKey));
     }
+    entry.verifying?.abort();
     const removed = await serial(
       entry,
       async () => {
@@ -448,6 +456,9 @@ export function torrentControls(
           if (deleted instanceof ElysiaStatus) {
             return deleted;
           }
+        }
+        if (!deleteFiles) {
+          await recordFinished(entry);
         }
         await dropStagedCopies(entry);
         forget(entry, deleteFiles, operationKey);

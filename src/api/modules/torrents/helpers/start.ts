@@ -6,9 +6,9 @@ import { ElysiaStatus } from "elysia";
 import { createLogger } from "evlog";
 
 import { logOperation } from "../../../lib/logger.plugin";
-import type { EngineContext, Entry } from "./entries";
+import type { EngineContext, Entry, FinishedFile } from "./entries";
 import { buildDetail, canonicalPath } from "./entries";
-import { exactLstatSync, fileIdentity } from "./file-identity";
+import { exactLstatSync, fileIdentity, sameNumber } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { parseMetainfo } from "./metainfo";
 import type { NativeClient, NativeTorrent as Torrent } from "./native";
@@ -17,7 +17,7 @@ import type { TorrentPersistence } from "./persistence";
 import { localName } from "./projection";
 import { watchTrackers } from "./stats";
 import type { StoredFileIdentity } from "./storage";
-import { flushedFile, storageFailure } from "./storage";
+import { flushedFile, onNetworkShare, reopenedDate, settleDate, storageFailure } from "./storage";
 import type { StoragePaths } from "./storage-paths";
 import {
   ownsPartsFile,
@@ -25,11 +25,13 @@ import {
   recordedFiles,
   storagePath,
   storedFile,
+  writesFinishedFile,
 } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
 const exactSourceLimit = 8 * 1024 * 1024;
+const closedFileKeptMs = 1500;
 
 function currentFiles(entry: Entry) {
   const recorded = recordedFiles(entry);
@@ -47,6 +49,7 @@ function currentFiles(entry: Entry) {
             {
               complete: file.progress === 1,
               ...fileIdentity(stored),
+              birthtimeMs: stored.birthtimeMs,
               mtimeMs: stored.mtimeMs,
               path: file.path,
               size: stored.size,
@@ -60,6 +63,30 @@ function currentFiles(entry: Entry) {
   return new Map((Result.isSuccess(files) ? files.success : []).map((file) => [file.path, file]));
 }
 
+function replacedOrMissing(recorded: StoredFileIdentity, path: string) {
+  const stored = exactLstatSync(path);
+  return (
+    !(stored && sameNumber(stored, recorded)) ||
+    stored.size !== recorded.size ||
+    stored.birthtimeMs > (recorded.birthtimeMs ?? 0)
+  );
+}
+
+function finishedIdentity(
+  { file, stored }: FinishedFile,
+  { redated, verified }: { redated?: number | null; verified: boolean },
+): StoredFileIdentity {
+  return {
+    complete: true,
+    ...fileIdentity(stored),
+    birthtimeMs: stored.birthtimeMs,
+    mtimeMs: redated ?? stored.mtimeMs,
+    path: file.path,
+    size: stored.size,
+    verified,
+  };
+}
+
 async function verifiedFile(
   torrent: Torrent,
   path: string,
@@ -67,7 +94,7 @@ async function verifiedFile(
 ) {
   const unchanged =
     torrent.received > 0
-      ? !recorded?.complete || recordedFile(recorded, path)
+      ? recorded?.verified !== false && (!recorded?.complete || recordedFile(recorded, path))
       : recordedFile(initial, path);
   if (!unchanged || torrent.options.trusted) {
     return unchanged && initial?.verified === true;
@@ -329,15 +356,21 @@ export function torrentStart(
               Effect.tryPromise({
                 catch: (error) => error,
                 try: () =>
-                  serial(entry, () =>
-                    blockStorage(entry, {
+                  serial(entry, async () => {
+                    await blockStorage(entry, {
                       detectedAt: Date.now(),
                       kind: "modified-files",
-                      message:
-                        "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
+                      message: torrent.held
+                        ? "A finished file was changed after its download. To keep your version, move it to another folder first. Then use Repair download."
+                        : "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
                       paths: invalid.map((file) => file.path),
-                    }),
-                  ),
+                    });
+                    if (torrent.held) {
+                      entry.provenBytes = entry.detail.files.map(
+                        ({ path }) => expected.get(path) ?? 0,
+                      );
+                    }
+                  }),
               }),
             ),
           );
@@ -354,46 +387,99 @@ export function torrentStart(
         void block();
         return;
       }
+      entry.storageFiles = entry.storageFiles.map(({ verified, ...file }) =>
+        verified ? { ...file, verified } : file,
+      );
       selectFiles(entry);
+      if (torrent.held) {
+        torrent.release();
+      }
     }
     applyRuntimeOptions(entry);
     save(entry);
   }
 
-  /** Records completed file identities within the torrent's operation queue. */
-  async function recordFileIdentities(
+  async function finishedFiles(entry: Entry) {
+    const { detail } = entry;
+    const recorded = recordedFiles(entry);
+    const finished: FinishedFile[] = [];
+    for (const file of detail.files.filter(({ progress }) => progress === 1)) {
+      const path = storagePath(detail.savePath, file.path);
+      // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+      const stored = path instanceof ElysiaStatus ? null : await storedFile(path);
+      if (stored) {
+        if (writesFinishedFile(entry, file, recorded.get(file.path))) {
+          await settleDate(String(path), stored);
+        }
+        finished.push({ file, path: String(path), stored });
+      }
+    }
+    return finished;
+  }
+
+  async function settledFiles(
     entry: Entry,
     torrent: Torrent,
-    initial: Map<string, StoredFileIdentity>,
+    {
+      finished,
+      initial,
+    }: {
+      finished: FinishedFile[];
+      initial: Map<string, StoredFileIdentity>;
+    },
   ) {
-    const { detail } = entry;
-    const identities = new Map(entry.storageFiles.map((file) => [file.path, file]));
-    for (const file of detail.files) {
-      if (file.progress !== 1) {
-        continue;
-      }
-      const path = storagePath(detail.savePath, file.path);
-      if (path instanceof ElysiaStatus) {
-        return path;
-      }
+    const recorded = recordedFiles(entry);
+    const settled = new Map<string, StoredFileIdentity>();
+    const checked: (FinishedFile & { verified: boolean })[] = [];
+    for (const found of finished) {
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
-      const stored = await storedFile(path);
-      if (stored) {
-        const verified = await verifiedFile(torrent, path, {
-          initial: initial.get(file.path),
-          recorded: identities.get(file.path),
-        });
-        identities.set(file.path, {
-          complete: true,
-          ...fileIdentity(stored),
-          mtimeMs: stored.mtimeMs,
-          path: file.path,
-          size: stored.size,
-          ...(verified ? { verified } : {}),
-        });
+      const verified = await verifiedFile(torrent, found.path, {
+        initial: initial.get(found.file.path),
+        recorded: recorded.get(found.file.path),
+      });
+      checked.push({ ...found, verified });
+    }
+    const late = torrent.received > 0 && (await onNetworkShare(entry.detail.savePath));
+    const until = Date.now() + closedFileKeptMs;
+    while (late && entry.torrent === torrent && !state.closed && Date.now() < until) {
+      // biome-ignore lint/performance/noAwaitInLoops: A Pause or a quit ends this wait at once.
+      await Bun.sleep(100);
+    }
+    for (const { verified, ...found } of checked) {
+      // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+      const reopened = late && verified ? await reopenedDate(found.path) : null;
+      const redated = entry.torrent === torrent ? reopened : null;
+      const moved = redated !== null && redated !== found.stored.mtimeMs;
+      settled.set(found.path, finishedIdentity(found, { redated, verified: verified && !moved }));
+    }
+    return settled;
+  }
+
+  function recordSettled(entry: Entry, settled: Map<string, StoredFileIdentity>) {
+    const { detail } = entry;
+    const identities = recordedFiles(entry);
+    for (const file of detail.files.filter(({ progress }) => progress === 1)) {
+      const path = storagePath(detail.savePath, file.path);
+      const identity = path instanceof ElysiaStatus ? undefined : settled.get(path);
+      if (
+        identity &&
+        (replacedOrMissing(identity, String(path)) || recordedFile(identity, String(path)))
+      ) {
+        identities.set(file.path, identity);
       }
     }
     entry.storageFiles = [...identities.values()];
+    entry.datedAt = Date.now();
+  }
+
+  async function recordFinished(entry: Entry) {
+    const [finished] = await Promise.allSettled([entry.finished]);
+    if (finished.status === "fulfilled" && finished.value) {
+      const identities = finished.value.map(
+        (found) => [found.path, finishedIdentity(found, { verified: false })] as const,
+      );
+      recordSettled(entry, new Map(identities));
+    }
   }
 
   function completeTorrent(
@@ -406,14 +492,31 @@ export function torrentStart(
     buildDetail(entry);
     applyRuntimeOptions(entry);
     save(entry);
+    const { recording } = entry;
     // Record completed file identities independently of periodic storage validation.
     const recordIdentity = async () => {
+      using finished = new DisposableStack();
+      finished.defer(() => {
+        if (entry.recording === current) {
+          entry.finished = undefined;
+          entry.recording = undefined;
+        }
+      });
+      const observed = finishedFiles(entry);
+      entry.finished = observed;
+      await Promise.allSettled([observed, recording, entry.flushing]);
       // Observe filesystem and persistence failures at the native event boundary.
       const recorded = await Effect.runPromise(
         Effect.result(
           Effect.tryPromise({
             catch: (error) => error,
-            try: () => serial(entry, () => recordFileIdentities(entry, torrent, initial)),
+            try: async () => {
+              const settled = await settledFiles(entry, torrent, {
+                finished: await observed,
+                initial,
+              });
+              return await serial(entry, () => recordSettled(entry, settled));
+            },
           }),
         ),
       );
@@ -429,7 +532,8 @@ export function torrentStart(
         log.emit();
       }
     };
-    void recordIdentity();
+    const current = recordIdentity();
+    entry.recording = current;
   }
 
   function watchTorrent(
@@ -539,11 +643,22 @@ export function torrentStart(
     const oldPartsFile = await keepsOldPartsFile(entry);
     const files = currentFiles(entry);
     const complete =
-      entry.detail.files.length > 0 && entry.detail.files.every((file) => file.progress === 1);
+      entry.detail.files.length > 0 &&
+      entry.detail.files.every(
+        ({ path, priority, progress }) =>
+          progress === 1 && (priority !== "skip" || files.has(path)),
+      );
     const trusted =
       complete &&
       !checking &&
       entry.detail.files.every((file) => files.get(file.path)?.verified === true);
+    const recorded = recordedFiles(entry);
+    const held =
+      !(checking || complete || entry.readOnly) &&
+      entry.detail.files.some(
+        ({ path, priority, progress }) =>
+          priority !== "skip" && progress === 1 && recorded.get(path)?.verified === false,
+      );
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
@@ -552,6 +667,7 @@ export function torrentStart(
             client.add(parsed, {
               complete,
               filePaths: entry.filePaths,
+              held,
               inTurn,
               oldPartsFile,
               path: entry.detail.savePath,
@@ -579,11 +695,12 @@ export function torrentStart(
     }
     const torrent = added.success;
     entry.torrent = torrent;
+    entry.datedAt = Date.now();
     applyRuntimeOptions(entry);
     watchTorrent(entry, torrent, checking, { expected, files });
   }
 
-  return { attachTorrent, startableClient };
+  return { attachTorrent, recordFinished, startableClient };
 }
 
 export type TorrentStart = ReturnType<typeof torrentStart>;

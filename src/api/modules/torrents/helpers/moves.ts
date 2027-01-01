@@ -111,7 +111,7 @@ export function torrentMoves(
   const { startAdmitted } = parts.queue;
   const { inspectStorage } = parts.storage;
   const { changed, diskSpace } = parts.telemetry;
-  const { cancelRanges, serial, settleJournal, stop } = parts.transfers;
+  const { cancelRanges, recordingProblem, serial, settleJournal, stop } = parts.transfers;
 
   async function prepareDestination(path: string) {
     const bound = [...state.entries.values()].filter(
@@ -911,16 +911,24 @@ export function torrentMoves(
 
   async function moveDestination(destination: Destination, options?: MoveOptions) {
     const { id, downloadPath } = destination;
-    const entries = (options?.entries ?? [...state.entries.values()]).filter(
+    const candidates = (options?.entries ?? [...state.entries.values()]).filter(
       (entry) =>
         (options !== undefined || entry.detail.destinationId === id) &&
         (options?.rename !== undefined || resolvePath(entry.detail.savePath) !== downloadPath),
     );
-    const invalid = validateMove(entries);
+    state.movingDestinations.add(id);
+    await using cleanup = new AsyncDisposableStack();
+    cleanup.defer(() => {
+      state.movingDestinations.delete(id);
+    });
+    const unrecorded = await recordingProblem(candidates);
+    const entries = candidates.filter(
+      (entry) => options !== undefined || state.entries.get(entry.detail.id) === entry,
+    );
+    const invalid = unrecorded ?? validateMove(entries);
     if (invalid instanceof ElysiaStatus) {
       return invalid;
     }
-    state.movingDestinations.add(id);
     for (const entry of entries) {
       entry.moving = true;
       cancelRanges(entry.detail.id);
@@ -934,12 +942,8 @@ export function torrentMoves(
       staging: null,
     };
     const rollback = rollbackPoint(entries, id);
-    await using cleanup = new AsyncDisposableStack();
     cleanup.defer(async () => {
       await diskSpace();
-    });
-    cleanup.defer(() => {
-      state.movingDestinations.delete(id);
     });
     cleanup.defer(async () => {
       for (const entry of entries) {

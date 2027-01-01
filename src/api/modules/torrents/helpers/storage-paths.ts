@@ -8,6 +8,7 @@ import { ElysiaStatus, problem } from "elysia";
 import type { EngineContext, Entry } from "./entries";
 import { exactLstat, exactLstatSync, exactStats, sameIdentity, sameNumber } from "./file-identity";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
+import { datedWhenClosed } from "./storage";
 import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
@@ -35,6 +36,12 @@ export async function storedFile(path: string) {
 export function recordedFiles({ storageFiles }: Entry) {
   return new Map(storageFiles.map((file) => [file.path, file]));
 }
+
+export const writesFinishedFile = (
+  { readOnly, torrent }: Entry,
+  { progress }: FileStats,
+  before: StoredFileIdentity | undefined,
+) => progress === 1 && !before?.complete && !readOnly && Boolean(torrent?.received);
 
 export function recordedFile(recorded: StoredFileIdentity | undefined, path: string) {
   const stored = recorded && exactLstatSync(path);
@@ -68,6 +75,39 @@ export function storagePath(savePath: string, filePath: string) {
     }
   }
   return path;
+}
+
+export function closingFiles(entry: Entry) {
+  const received = Boolean(entry.torrent?.received);
+  const closing = entry.storageFiles.flatMap((file) => {
+    if (!file.complete || file.mtimeMs % 10 !== 0) {
+      return [];
+    }
+    const path = resolvePath(entry.detail.savePath, file.path);
+    const found = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
+    const stored = Result.getOrUndefined(found);
+    if (stored?.size !== file.size || !sameNumber(stored, file)) {
+      return [];
+    }
+    const late = stored.mtimeMs !== file.mtimeMs;
+    return late && !(received && datedWhenClosed(stored)) ? [] : [{ file, path }];
+  });
+  return () => {
+    const dated = new Map<StoredFileIdentity, Partial<StoredFileIdentity>>();
+    for (const { file, path } of closing) {
+      const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
+      const stored = Result.getOrUndefined(closed);
+      if (
+        stored?.size === file.size &&
+        stored.mtimeMs !== file.mtimeMs &&
+        stored.birthtimeMs % 10 === 0 &&
+        sameNumber(stored, file)
+      ) {
+        dated.set(file, { mtimeMs: stored.mtimeMs, verified: false });
+      }
+    }
+    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, ...dated.get(file) }));
+  };
 }
 
 /** The parent directories of each path below the root, deepest first. */

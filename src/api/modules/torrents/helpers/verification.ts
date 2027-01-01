@@ -24,6 +24,8 @@ import { missingPath, parentDirectories, storagePath, storedFile } from "./stora
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
+const uncheckedFolderMessage =
+  "Tofu continues once this folder has been checked to the end. If the check stopped, verify the files or locate them in another folder.";
 const modifiedDataMessage =
   "Previously downloaded pieces are missing or invalid. Repair the download to continue.";
 
@@ -45,7 +47,8 @@ export function torrentVerification(
   const { reconcileQueue, startTorrent } = parts.queue;
   const { inspectStorage, verifyData } = parts.storage;
   const { changed } = parts.telemetry;
-  const { cancelRanges, heldProblem, serial, settleJournal, stop } = parts.transfers;
+  const { cancelRanges, heldProblem, recordingProblem, serial, settleJournal, stop } =
+    parts.transfers;
 
   function assertVerification(entry: Entry) {
     if (entry.verifying || entryStatus(entry) === "checking") {
@@ -57,19 +60,19 @@ export function torrentVerification(
   }
 
   async function checkedOperation<Result>(entry: Entry, action: () => Promise<Result>) {
-    const denied = assertVerification(entry);
+    const denied = (await recordingProblem([entry])) ?? assertVerification(entry);
     if (denied instanceof ElysiaStatus) {
       return denied;
     }
     const operation = serial(entry, action);
-    entry.verifying = true;
-    entry.requested = true;
+    entry.verifying = new AbortController();
     cancelRanges(entry.detail.id);
     using verification = new DisposableStack();
     verification.defer(() => {
-      entry.verifying = false;
+      entry.verifying = undefined;
     });
     const result = await operation;
+    entry.requested = !entry.torrent;
     verification.dispose();
     const reconciled = await reconcileQueue();
     if (result instanceof ElysiaStatus) {
@@ -81,11 +84,30 @@ export function torrentVerification(
     return { ok: true };
   }
 
-  /** Whether every selected file verified completely. */
-  function verifiedSelection(entry: Entry) {
-    return entry.detail.files
-      .filter((file) => file.priority !== "skip")
-      .every((file) => file.progress === 1);
+  function provenBytes(entry: Entry) {
+    const { files, storageIssue } = buildDetail(entry);
+    return (storageIssue && entry.provenBytes) || files.map((file) => file.downloaded);
+  }
+
+  async function keptSelection({ detail }: Entry, proven: (number | null)[]) {
+    const unfinished = detail.files.filter(
+      (file) => file.priority !== "skip" && file.progress !== 1,
+    );
+    for (const file of unfinished) {
+      const before = proven[file.index] ?? null;
+      const verified = file.downloaded ?? 0;
+      if (before === null || verified < before) {
+        return false;
+      }
+      if (before === 0) {
+        const path = storagePath(detail.savePath, file.path);
+        // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+        if (verified > 0 || path instanceof ElysiaStatus || (await storedFile(path))?.size) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   function verify(id: string) {
@@ -94,18 +116,18 @@ export function torrentVerification(
       return entry;
     }
     return checkedOperation(entry, async () => {
-      const expected = new Map(
-        buildDetail(entry).files.map((file) => [file.path, file.downloaded ?? 0]),
-      );
+      const proven = provenBytes(entry);
       await inspectStorage(entry);
       const verified = await verifyData(entry);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
       const invalid = entry.detail.files.filter(
-        (file) =>
-          file.priority !== "skip" && (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
+        (file) => file.priority !== "skip" && (file.downloaded ?? 0) < (proven[file.index] ?? 0),
       );
+      if (invalid.length) {
+        entry.provenBytes = proven;
+      }
       if (invalid.length && !entry.detail.storageIssue) {
         entry.detail.storageIssue = {
           detectedAt: Date.now(),
@@ -115,7 +137,7 @@ export function torrentVerification(
         };
         entry.detail.error = entry.detail.storageIssue.message;
       }
-      if (verifiedSelection(entry)) {
+      if (await keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       }
@@ -488,6 +510,7 @@ export function torrentVerification(
       if (root instanceof ElysiaStatus) {
         return root;
       }
+      const proven = provenBytes(entry);
       await stop(entry);
       const checked = await recheckLocation(entry, path);
       if (checked instanceof ElysiaStatus) {
@@ -497,11 +520,19 @@ export function torrentVerification(
       entry.storageRoot = root;
       entry.storageFiles = [];
       entry.storageClaimed = true;
+      entry.provenBytes = proven;
+      entry.detail.storageIssue = {
+        detectedAt: Date.now(),
+        kind: "modified-files",
+        message: uncheckedFolderMessage,
+        paths: entry.detail.files.map((file) => file.path),
+      };
+      entry.detail.error = uncheckedFolderMessage;
       const verified = await verifyData(entry);
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
-      if (verifiedSelection(entry)) {
+      if (await keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {

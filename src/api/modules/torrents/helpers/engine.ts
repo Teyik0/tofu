@@ -169,6 +169,7 @@ export async function openTorrentEngine(
     client: null,
     clockedEntries: new Set(),
     closed: false,
+    closing: Promise.withResolvers<void>(),
     destinationOperation: null,
     destinations: new Map(),
     dirtyEntries: new Set(),
@@ -231,7 +232,7 @@ export async function openTorrentEngine(
   const storageParts = { paths, persistence, queue, storage, telemetry, transfers };
   const moves = torrentMoves(ctx, storageParts);
   const network = networkSession(ctx, { persistence, queue, telemetry, transfers });
-  const controls = torrentControls(ctx, { ...storageParts, moves });
+  const controls = torrentControls(ctx, { ...storageParts, moves, start });
   const verification = torrentVerification(ctx, storageParts);
   const reads = fileReads(ctx, { persistence, storage, transfers });
   const adding = torrentAdd(ctx, { moves, network, paths, persistence, queue });
@@ -361,6 +362,14 @@ export async function openTorrentEngine(
       return;
     }
     state.closed = true;
+    for (const { verifying } of state.entries.values()) {
+      verifying?.abort();
+    }
+    await Promise.race([
+      Promise.all([...state.entries.values()].map(({ recording }) => recording)),
+      Bun.sleep(2000),
+    ]);
+    state.closing.resolve();
     if (state.reuseTransition) {
       state.reuseTransition.controller.abort();
       await state.reuseTransition.done;

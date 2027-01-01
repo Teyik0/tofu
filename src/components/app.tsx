@@ -49,7 +49,7 @@ export function App({
   const selectedDetail = [data.detail, detail].find((item) => item && item.id === selectedId);
   const summary = data.torrents.find((torrent) => torrent.id === selectedId);
   return (
-    <div className="@container/main flex h-svh min-h-0 min-w-0 flex-none flex-col overflow-hidden md:h-[calc(100svh-16px)]">
+    <div className="@container/main flex h-svh min-h-0 min-w-0 flex-none flex-col overflow-hidden md:h-[calc(100svh-18px)]">
       <header className="flex shrink-0 items-center gap-3 px-5 pt-4 pb-3.5 max-md:px-3">
         <SidebarToggle />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">

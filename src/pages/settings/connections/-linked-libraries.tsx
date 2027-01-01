@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { LibraryIcon, PlusIcon } from "lucide-react";
 import { useCallback, useState } from "react";
@@ -206,7 +208,7 @@ export function LinkedLibraries() {
           <Form className="flex flex-col gap-4" id="linked-library-form" of={form} onSubmit={link}>
             <TextField
               autoComplete="off"
-              field={invitationField}
+              field={{ ...invitationField }}
               id="linked-invitation"
               label="Invitation link or code"
               placeholder="https://home-nas.example.ts.net/pair#i=… or ABCDE-FGHJK"
@@ -214,7 +216,7 @@ export function LinkedLibraries() {
             {parsed ? null : (
               <TextField
                 description="Needed only with a code."
-                field={addressField}
+                field={{ ...addressField }}
                 id="linked-address"
                 inputMode="url"
                 label="Server address"
@@ -222,7 +224,7 @@ export function LinkedLibraries() {
               />
             )}
             <TextField
-              field={labelField}
+              field={{ ...labelField }}
               id="linked-label"
               label="Name shown on that server"
               maxLength={64}

@@ -3,6 +3,7 @@ import { problem } from "elysia";
 
 import type { DatabaseInstance as Database } from "../../../lib/db";
 import type { Destination } from "../../destinations/model";
+import type { ExactStats } from "./file-identity";
 import type {
   NativeClient,
   NativeTorrent as Torrent,
@@ -15,6 +16,7 @@ import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
+  FileStats,
   SpeedSample,
   TorrentDetail,
   TorrentStorageIssue,
@@ -27,16 +29,27 @@ interface OperationHold {
   storageIssue: TorrentStorageIssue | null;
 }
 
+export interface FinishedFile {
+  file: FileStats;
+  path: string;
+  stored: ExactStats;
+}
+
 export interface Entry {
+  datedAt?: number;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
+  finished?: Promise<FinishedFile[]>;
+  flushing?: Promise<unknown>;
   hold?: OperationHold;
   metadata: string | null;
   moving?: boolean;
   operation: Promise<void>;
   paused: boolean;
+  provenBytes?: (number | null)[];
   queued?: boolean;
   readOnly?: boolean;
+  recording?: Promise<void>;
   requested?: boolean;
   reuseOperationId?: string;
   source: string;
@@ -46,7 +59,7 @@ export interface Entry {
   torrent: Torrent | null;
   unwatch?: () => void;
   validateRetained?: boolean;
-  verifying?: boolean;
+  verifying?: AbortController;
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
@@ -54,6 +67,7 @@ export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
   hold?: OperationHold;
+  provenBytes?: (number | null)[];
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
@@ -89,6 +103,7 @@ export interface EngineState {
   /** Entries whose only change is their activity clock, persisted less often. */
   clockedEntries: Set<Entry>;
   closed: boolean;
+  closing: PromiseWithResolvers<void>;
   /** The running destination move or rename; other storage operations wait for it. */
   destinationOperation: Promise<unknown> | null;
   destinations: Map<string, Destination>;
@@ -178,6 +193,13 @@ export function trackerStats(url: string): TrackerStats {
     status: "waiting",
     url,
   };
+}
+
+export function downloadComplete({ detail, torrent }: Entry) {
+  return torrent?.ready
+    ? torrent.done
+    : detail.completedAt !== null &&
+        detail.files.every(({ priority, progress }) => priority === "skip" || progress === 1);
 }
 
 export function entryStatus(entry: Entry): TorrentDetail["status"] {

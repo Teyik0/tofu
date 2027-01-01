@@ -3,6 +3,7 @@ import { open, utimes } from "node:fs/promises";
 
 import type { StoredFileIdentity } from "../../src/api/modules/torrents/helpers/storage";
 import { openDatabase } from "./database";
+import { waitFor } from "./poll";
 
 export function changeStorageDevice(databasePath: string, id: string) {
   using db = new Database(databasePath);
@@ -29,6 +30,15 @@ export function verifiedRecords(directory: string, id: string) {
     .get(id);
   const files = JSON.parse(row?.files ?? "[]") as StoredFileIdentity[];
   return files.map((file) => file.verified === true);
+}
+
+export async function settled(directory: string, id: string) {
+  await waitFor(
+    () =>
+      Promise.resolve(JSON.parse(ownedFiles(directory, id)?.files ?? "[]") as StoredFileIdentity[]),
+    (files) => files.length > 0 && files.every(({ verified }) => verified !== undefined),
+    30_000,
+  );
 }
 
 export function forgetVerification(directory: string, id: string) {

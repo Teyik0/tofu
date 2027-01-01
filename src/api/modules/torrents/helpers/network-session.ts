@@ -18,6 +18,7 @@ import {
 import { defaultTorrentNetwork } from "./network-model";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
+import { closingFiles } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
@@ -186,9 +187,15 @@ export function networkSession(
       }
     });
     if (client && !client.destroyed) {
+      const closing = [...state.entries.values()]
+        .filter(({ torrent }) => torrent)
+        .map(closingFiles);
       await new Promise<void>((resolve, reject) =>
         client.destroy((error) => (error ? reject(error) : resolve())),
       );
+      for (const redate of closing) {
+        redate();
+      }
     }
     for (const entry of state.entries.values()) {
       if (entry.torrent) {

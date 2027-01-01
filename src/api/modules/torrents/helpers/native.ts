@@ -5,7 +5,7 @@ import { isIP } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 
-import type { Alert, Engine, IpFilterRule, SdkError } from "@zigtorrent/sdk";
+import type { Alert, Engine, IpFilterRule, SdkError, TorrentStatus } from "@zigtorrent/sdk";
 import { alert_mask } from "@zigtorrent/sdk";
 import { Cause, Effect, Exit } from "effect";
 import { toMagnetURI } from "parse-torrent";
@@ -49,6 +49,7 @@ export interface TorrentOptions {
   /** Every wanted file is verified on disk: restart it as a seed without a recheck. */
   complete?: boolean;
   filePaths?: Record<string, string>;
+  held?: boolean;
   inTurn?: boolean;
   oldPartsFile?: boolean;
   path: string;
@@ -116,6 +117,7 @@ export interface SessionSnapshot {
 const signaling = /^wss?:\/\//iu;
 const engineTrackersMax = 16;
 const seedModePiecesMax = 65_536;
+const checkRestartsMax = 5;
 export const activeTransfersMax = process.platform === "win32" ? 32 : 256;
 const reservedTransfers = activeTransfersMax / 8;
 const managedTransfersMax = activeTransfersMax - reservedTransfers;
@@ -511,11 +513,11 @@ export class NativeClient extends EventEmitter {
       this.torrents.delete(parsed.infoHash);
       throw releaseError;
     }
-    if (options.complete && options.inTurn && !this.canCheck(torrent)) {
-      this.waitingChecks.add(torrent);
-      return torrent;
-    }
     if (options.complete && !options.verify) {
+      if (!this.canCheck(torrent)) {
+        this.waitingChecks.add(torrent);
+        return torrent;
+      }
       this.checks.add(torrent);
     }
     const failure = await torrent.start();
@@ -530,15 +532,23 @@ export class NativeClient extends EventEmitter {
   endCheck(torrent: NativeTorrent) {
     this.waitingChecks.delete(torrent);
     this.checks.delete(torrent);
+    this.startChecks();
+  }
+
+  private startChecks() {
     if (this.destroyed) {
       return;
     }
-    for (const next of this.waitingChecks) {
-      if (this.checks.size >= checksMax) {
-        return;
-      }
-      if (this.canCheck(next)) {
-        this.checkNow(next);
+    for (const inTurn of [false, true]) {
+      for (const next of this.waitingChecks) {
+        if (this.checks.size >= checksMax) {
+          return;
+        }
+        if (Boolean(next.options.inTurn) === inTurn && this.canCheck(next)) {
+          this.waitingChecks.delete(next);
+          this.checks.add(next);
+          next.startLater();
+        }
       }
     }
   }
@@ -552,10 +562,10 @@ export class NativeClient extends EventEmitter {
     return this.waitingChecks.has(torrent);
   }
 
-  checkNow(torrent: NativeTorrent) {
-    if (this.waitingChecks.delete(torrent)) {
-      this.checks.add(torrent);
-      torrent.startLater();
+  checkFirst(torrent: NativeTorrent) {
+    if (this.waitingChecks.has(torrent)) {
+      torrent.options.inTurn = false;
+      this.startChecks();
     }
   }
 
@@ -712,6 +722,8 @@ export class NativeTorrent extends EventEmitter {
   paused: boolean;
   /** One check of the existing data is published through `ready` before the torrent goes on. */
   verifying = false;
+  checkWaiting = false;
+  held: boolean;
   /** The next client tick refreshes this torrent even when the engine posts no update. */
   due = true;
   metadata = false;
@@ -750,6 +762,8 @@ export class NativeTorrent extends EventEmitter {
   private readonly recorded: boolean;
   private seeding = false;
   private parked = false;
+  private checkPaused = false;
+  private checkRestarts = 0;
   private forced = false;
   private lastError: string | null = null;
   private counted = { handle: -1, received: 0, uploaded: 0 };
@@ -763,10 +777,12 @@ export class NativeTorrent extends EventEmitter {
     this.infoHash = parsed.infoHash;
     this.options = options;
     this.paused = options.paused ?? false;
+    this.held = options.held === true;
     // WebSocket trackers are signaling servers, registered with the session instead.
     this.magnet = toMagnetURI({
       ...parsed,
       announce: parsed.announce.filter((url) => !signaling.test(url)),
+      ...(this.held && parsed.hybrid ? { urlList: [] } : {}),
     });
     this.signaling = parsed.announce.filter((url) => signaling.test(url));
     this.sourcePeers = parsed.peerAddresses ?? [];
@@ -923,12 +939,25 @@ export class NativeTorrent extends EventEmitter {
       this.client.command("remove", engine.remove(handle));
       return null;
     }
+    if (this.held) {
+      const halted = await engine.set_upload_mode(handle, true);
+      if (halted.error) {
+        this.client.command("remove", engine.remove(handle));
+        return engineError(halted.error);
+      }
+    }
     this.handle = handle;
     this.client.handles.set(handle, this);
     if (this.limits) {
       this.client.command("torrent rate limits", engine.set_rate_limits(this.limits, handle));
     }
-    if (this.paused) {
+    if (this.paused && this.seeding && this.verifying) {
+      this.due = true;
+      const status = await engine.torrent_status(handle);
+      if (status.data && !this.destroyed) {
+        await this.holdCheck(handle, status.data);
+      }
+    } else if (this.paused) {
       this.pause();
     } else {
       if (!this.seeding) {
@@ -942,6 +971,26 @@ export class NativeTorrent extends EventEmitter {
     // Seeds own verified storage already; they still publish metadata to Tofu's admission checks.
     this.admitted = this.seeding;
     return null;
+  }
+
+  private async holdCheck(handle: number, current: TorrentStatus) {
+    this.checkWaiting = this.checkPending(current);
+    if (!this.checkWaiting) {
+      if (!this.checkPaused) {
+        this.checkPaused = true;
+        this.pause();
+      }
+      return;
+    }
+    this.due = true;
+    if (this.checkPaused && this.checkRestarts < checkRestartsMax) {
+      const restarted = await this.client.engine.force_recheck(handle, 0);
+      this.checkRestarts += restarted.error ? 0 : 1;
+    }
+  }
+
+  private checkPending({ num_pieces, pieces_verified, state }: TorrentStatus) {
+    return this.seeding && this.verifying && state === "seeding" && pieces_verified < num_pieces;
   }
 
   private async loadMetadata(handle: number) {
@@ -1017,11 +1066,19 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     this.admitted = true;
-    if (this.verifying) {
+    if (this.verifying || this.held) {
       return;
     }
     // Admission restarts the transfer, which drops the contacts from the magnet link.
     this.connectPeers(this.handle);
+  }
+
+  release() {
+    this.held = false;
+    if (this.handle !== null) {
+      this.client.command("upload mode", this.client.engine.set_upload_mode(this.handle, false));
+      this.connectPeers(this.handle);
+    }
   }
 
   private connectPeers(
@@ -1071,6 +1128,9 @@ export class NativeTorrent extends EventEmitter {
     }
     const current = status.data;
     this.parked = current.paused && !this.paused;
+    if (this.paused && this.seeding && this.verifying) {
+      await this.holdCheck(handle, current);
+    }
     const piecesChanged = current.pieces_verified !== this.verifiedPieces;
     const filesChanged = current.total_wanted_done_bytes !== this.wantedDone;
     const [availability, progress, peers, trackers] = await Promise.all([
@@ -1193,6 +1253,7 @@ export class NativeTorrent extends EventEmitter {
       this.admitted &&
       !this.ready &&
       !checkInterruptedByQueue &&
+      !this.checkPending(current) &&
       ["downloading", "finished", "seeding"].includes(current.state)
     ) {
       this.ready = true;
@@ -1202,7 +1263,9 @@ export class NativeTorrent extends EventEmitter {
         if (this.seeding || this.forced) {
           this.queue(handle);
         }
-        this.connectPeers(handle);
+        if (!this.held) {
+          this.connectPeers(handle);
+        }
       }
       this.emit("ready");
     }
@@ -1422,7 +1485,7 @@ export class NativeTorrent extends EventEmitter {
     }
     this.forced = forced;
     if (forced) {
-      this.client.checkNow(this);
+      this.client.checkFirst(this);
     }
     if (this.handle !== null && this.ready && !this.paused) {
       this.queue(this.handle);
@@ -1460,7 +1523,7 @@ export class NativeTorrent extends EventEmitter {
 
   resume() {
     this.paused = false;
-    this.client.checkNow(this);
+    this.client.checkFirst(this);
     if (this.handle === null) {
       return;
     }

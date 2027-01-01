@@ -1,3 +1,5 @@
+"use no memo";
+
 import { useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 import { useAtomValue } from "jotai";
@@ -182,9 +184,9 @@ function OwnerDestinationModal({
             : futureFolderDescription
         }
         hostNative={hostNative}
-        name={name}
+        name={{ ...name }}
         onError={submission.setError}
-        path={path}
+        path={{ ...path }}
       >
         {checkbox(
           pinned,

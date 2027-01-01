@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { cn } from "cn";
 import { PlusIcon, ServerIcon } from "lucide-react";
@@ -271,7 +273,7 @@ export function DesktopServers() {
                 ))}
                 <TextField
                   autoComplete="off"
-                  field={addressField}
+                  field={{ ...addressField }}
                   id="desktop-address"
                   label="Server address or invitation link"
                   placeholder="https://home.example.ts.net/pair#…"
@@ -280,13 +282,13 @@ export function DesktopServers() {
                 <TextField
                   autoComplete="off"
                   description="Leave empty when using a complete invitation link."
-                  field={codeField}
+                  field={{ ...codeField }}
                   id="desktop-code"
                   label="Invitation code"
                   maxLength={32}
                 />
                 <TextField
-                  field={labelField}
+                  field={{ ...labelField }}
                   id="desktop-label"
                   label="Name for this device"
                   maxLength={64}
@@ -310,7 +312,7 @@ export function DesktopServers() {
             ) : (
               <>
                 <TextField
-                  field={aliasField}
+                  field={{ ...aliasField }}
                   id="desktop-alias"
                   label="Name on this computer"
                   maxLength={64}

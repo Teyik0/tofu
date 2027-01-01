@@ -1,3 +1,5 @@
+"use no memo";
+
 import { useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 
@@ -78,15 +80,15 @@ export function OpenTorrentModal({ modal, data, close, done }: OperationProps<"o
       </Field>
       <TorrentAddOptions
         data={data}
-        destination={destinationField}
+        destination={{ ...destinationField }}
         disabled={busy}
         ids={{
           destination: "opened-torrent-destination",
           paused: "opened-torrent-paused",
           trackers: "opened-torrent-trackers",
         }}
-        paused={pausedField}
-        trackers={trackersField}
+        paused={{ ...pausedField }}
+        trackers={{ ...trackersField }}
       />
     </ModalForm>
   );

@@ -72,7 +72,7 @@ export function reuseOperations(
   const { libraryFiles } = parts.paths;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
-  const { settleJournal, stop } = parts.transfers;
+  const { recordingProblem, settleJournal, stop } = parts.transfers;
 
   function reuseSource(input: ReuseSource) {
     if (Boolean(input.sourceId) === Boolean(input.sourceDirectory)) {
@@ -587,6 +587,10 @@ export function reuseOperations(
   async function startReuse(input: ReuseTorrentInput) {
     const id = `reuse:${input.operationId}`;
     const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify(input)).digest("hex");
+    const unrecorded = await recordingProblem([...state.entries.values()]);
+    if (unrecorded) {
+      return unrecorded;
+    }
     const previous = previousReuse(id, fingerprint);
     if (previous) {
       return previous;

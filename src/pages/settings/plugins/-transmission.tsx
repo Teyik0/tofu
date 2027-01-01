@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, getInput, useField, useForm } from "@formisch/react";
 import { LoaderCircleIcon, PencilIcon, PlusIcon, ServerIcon, Trash2Icon } from "lucide-react";
 import { useCallback, useState } from "react";
@@ -288,7 +290,7 @@ function ServerDialog({
         <Form of={form} onSubmit={submit}>
           <ErrorAlert message={failure} />
           <FieldGroup>
-            <TextField field={name} id="transmission-name" label="Name" />
+            <TextField field={{ ...name }} id="transmission-name" label="Name" />
             <TextField
               description="Scheme, host and port, without the RPC path."
               field={origin}

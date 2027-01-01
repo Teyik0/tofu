@@ -73,7 +73,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       tags: detail.tags,
       trackers: detail.trackers.map((tracker) => tracker.url),
       uploadLimit: detail.uploadLimit,
-      verifying: entry.verifying ?? false,
+      verifying: entry.verifying !== undefined,
     });
   }
 
@@ -84,6 +84,7 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       detail,
       filePaths: entry.filePaths,
       hold: entry.hold,
+      provenBytes: entry.provenBytes,
       paused: entry.paused,
       readOnly: entry.readOnly,
       reuseOperationId: entry.reuseOperationId,

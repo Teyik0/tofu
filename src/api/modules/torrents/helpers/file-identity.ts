@@ -1,5 +1,5 @@
 import type { BigIntStats, Stats } from "node:fs";
-import { lstatSync } from "node:fs";
+import { lstatSync, statfsSync } from "node:fs";
 import { lstat, stat } from "node:fs/promises";
 
 export interface FileNumber {
@@ -12,6 +12,12 @@ export interface FileIdentity extends FileNumber {
 }
 
 export type ExactStats = Stats & { exactIno?: string };
+
+export interface RecordedIdentity extends FileIdentity {
+  birthtimeMs?: number;
+  mtimeMs?: number;
+  size?: number;
+}
 
 const rounded = ({ ino }: FileNumber) => !Number.isSafeInteger(ino);
 
@@ -37,8 +43,12 @@ export async function exactStat(path: string): Promise<ExactStats> {
   return rounded(stats) ? withNumber(stats, await stat(path, { bigint: true })) : stats;
 }
 
-export function fileIdentity({ dev, exactIno, ino }: FileIdentity): FileIdentity {
-  return exactIno === undefined ? { dev, ino } : { dev, exactIno, ino };
+export function fileNumber({ exactIno, ino }: FileNumber): FileNumber {
+  return exactIno === undefined ? { ino } : { exactIno, ino };
+}
+
+export function fileIdentity(file: FileIdentity): FileIdentity {
+  return { dev: file.dev, ...fileNumber(file) };
 }
 
 const exactNumber = (file: FileNumber) =>
@@ -54,4 +64,32 @@ export function sameNumber(one: FileNumber, other: FileNumber) {
 
 export function sameIdentity(one: FileIdentity, other: FileIdentity) {
   return one.dev === other.dev && sameNumber(one, other);
+}
+
+const fatVolumes = new Set([0x4d_44, 0x20_11_ba_b0]);
+const temporaryNumbers = 2 ** 63;
+
+export function keepsNumber(path: string, { ino }: FileNumber) {
+  if (process.platform === "linux") {
+    return !fatVolumes.has(statfsSync(path).type);
+  }
+  return process.platform !== "darwin" || (ino >= 0 && ino < temporaryNumbers);
+}
+
+export function withCurrentNumber<Recorded extends RecordedIdentity>(
+  recorded: Recorded,
+  stored: RecordedIdentity,
+  path: string,
+): Recorded {
+  const unchanged = recorded.birthtimeMs
+    ? recorded.birthtimeMs === stored.birthtimeMs
+    : recorded.mtimeMs !== undefined &&
+      recorded.mtimeMs === stored.mtimeMs &&
+      recorded.size === stored.size;
+  const numbered = sameNumber(recorded, stored) && (unchanged || !recorded.birthtimeMs);
+  if (numbered || keepsNumber(path, recorded)) {
+    return recorded;
+  }
+  const current = unchanged ? fileNumber(stored) : { ino: Number.NaN };
+  return { ...recorded, exactIno: undefined, ...current };
 }

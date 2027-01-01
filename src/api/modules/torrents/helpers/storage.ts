@@ -1,11 +1,17 @@
 import { constants } from "node:fs";
-import { access, open, realpath } from "node:fs/promises";
+import { access, open, realpath, statfs, utimes } from "node:fs/promises";
 
 import { Effect, Result } from "effect";
 import { HTTPError } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
-import { exactStat, fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import {
+  exactStat,
+  fileIdentity,
+  sameIdentity,
+  sameNumber,
+  withCurrentNumber,
+} from "./file-identity";
 import type { ExactStats, FileIdentity } from "./file-identity";
 import type { NativeTorrent as Torrent } from "./native";
 import type { FileStats, TorrentStorageIssue } from "./types";
@@ -44,13 +50,51 @@ export async function flushedFile(path: string) {
   const flushed = await Effect.runPromise(
     Effect.result(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => open(path, process.platform === "win32" ? "r+" : "r")),
+        Effect.tryPromise(() => open(path, "r+")).pipe(
+          Effect.catch(() => Effect.tryPromise(() => open(path, "r"))),
+        ),
         (file) => Effect.tryPromise(() => file.sync()),
         (file) => Effect.promise(() => file.close()),
       ),
     ),
   );
   return Result.isSuccess(flushed);
+}
+
+export async function reopenedDate(path: string) {
+  const stats = await Effect.runPromise(
+    Effect.result(
+      Effect.acquireUseRelease(
+        Effect.tryPromise(() => open(path, "r")),
+        (file) => Effect.tryPromise(() => file.stat()),
+        (file) => Effect.promise(() => file.close()),
+      ),
+    ),
+  );
+  return Result.isSuccess(stats) ? stats.success.mtimeMs : null;
+}
+
+const fatDateStep = 10;
+const fatDates = ({ birthtimeMs, mtimeMs }: ExactStats) =>
+  birthtimeMs % fatDateStep === 0 && mtimeMs % fatDateStep === 0;
+
+export async function settleDate(path: string, stored: ExactStats) {
+  if (process.platform === "darwin" && fatDates(stored)) {
+    const { atime, mtime } = stored;
+    await Effect.runPromise(Effect.ignore(Effect.tryPromise(() => utimes(path, atime, mtime))));
+  }
+}
+
+export const datedWhenClosed = (stored: ExactStats) =>
+  process.platform === "win32" && fatDates(stored);
+
+const smbVolumes = new Set([0xff_53_4d_42n, 0xfe_53_4d_42n]);
+
+export async function onNetworkShare(path: string) {
+  const volume = await Effect.runPromise(
+    Effect.result(Effect.tryPromise(() => statfs(path, { bigint: true }))),
+  );
+  return Result.isSuccess(volume) && smbVolumes.has(volume.success.type);
 }
 
 export function verifiedFileBytes(torrent: Torrent, file: Torrent["files"][number]) {
@@ -124,7 +168,7 @@ export async function storageRoot(path: string, expected: StorageIdentity | null
   // by its creation time (identities recorded before it was stored accept the inode match).
   const renumbered =
     expected !== null &&
-    sameNumber(root, expected) &&
+    sameNumber(root, withCurrentNumber(expected, root, path)) &&
     (expected.birthtimeMs === undefined || expected.birthtimeMs === root.birthtimeMs) &&
     expected.canonicalPath !== undefined &&
     expected.canonicalPath === (await realpath(path));

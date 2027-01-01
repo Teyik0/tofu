@@ -9,32 +9,68 @@ import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, refreshFiles, summarizeTorrent } from "./entries";
 import type { ExactStats } from "./file-identity";
-import { fileIdentity, sameIdentity, sameNumber } from "./file-identity";
+import {
+  fileIdentity,
+  keepsNumber,
+  sameIdentity,
+  sameNumber,
+  withCurrentNumber,
+} from "./file-identity";
 import { missingPieceLayersMessage } from "./metainfo";
 import type { NativeTorrent as Torrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentStart } from "./start";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
-import { storageFailure, storageFileChanged, storageRoot } from "./storage";
-import { ownsPartsFile, recordedFile, storagePath, storedFile } from "./storage-paths";
+import {
+  datedWhenClosed,
+  flushedFile,
+  onNetworkShare,
+  reopenedDate,
+  settleDate,
+  storageFailure,
+  storageFileChanged,
+  storageRoot,
+} from "./storage";
+import {
+  ownsPartsFile,
+  recordedFile,
+  recordedFiles,
+  storagePath,
+  storedFile,
+  writesFinishedFile,
+} from "./storage-paths";
 import type { TorrentTransfers } from "./transfers";
 import type { TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
 
-/** Resolves when a checking torrent is ready, closes, or exceeds the verification timeout. */
-function verificationOutcome(torrent: Torrent) {
+function verificationOutcome(
+  torrent: Torrent,
+  interruption: AbortSignal | undefined,
+  progress: () => unknown[],
+) {
   return new Promise<"ready" | "timeout" | "closed">((resolve, reject) => {
+    let previous = progress();
+    let idleTicks = 0;
     const cleanup = () => {
-      clearTimeout(timeout);
+      clearInterval(timer);
+      interruption?.removeEventListener("abort", closed);
       torrent.off("error", failed);
       torrent.off("ready", ready);
       torrent.off("close", closed);
     };
-    const timeout = setTimeout(() => {
-      cleanup();
-      resolve("timeout");
-    }, 60_000);
+    const timer = setInterval(() => {
+      const current = progress();
+      const idle =
+        current.length === previous.length &&
+        current.every((value, index) => value === previous[index]);
+      previous = current;
+      idleTicks = idle ? idleTicks + 1 : 0;
+      if (idleTicks === 120) {
+        cleanup();
+        resolve("timeout");
+      }
+    }, 500);
     const ready = () => {
       cleanup();
       resolve("ready");
@@ -50,6 +86,10 @@ function verificationOutcome(torrent: Torrent) {
     torrent.once("ready", ready);
     torrent.once("error", failed);
     torrent.once("close", closed);
+    interruption?.addEventListener("abort", closed);
+    if (interruption?.aborted) {
+      closed();
+    }
   });
 }
 
@@ -68,20 +108,81 @@ async function onlyInPartsFile(
   );
 }
 
-function observedIdentity(
+const sameContent = (before: StoredFileIdentity, stored: ExactStats) =>
+  before.size === stored.size && before.mtimeMs === stored.mtimeMs;
+
+function grownFile(
+  before: StoredFileIdentity,
+  { path, stored }: { path: string; stored: ExactStats },
+) {
+  return (
+    !before.complete &&
+    before.size <= stored.size &&
+    Boolean(before.birthtimeMs) &&
+    before.birthtimeMs === stored.birthtimeMs &&
+    !keepsNumber(path, stored)
+  );
+}
+
+async function recordBeforeLateDate(
+  entry: Entry,
+  file: StoredFileIdentity | undefined,
+  { finished, path, stored }: { finished: boolean; path: string; stored: ExactStats },
+) {
+  const recorded = file && withCurrentNumber(file, stored, path);
+  const dated =
+    recorded &&
+    (recorded.complete || (finished && !entry.torrent)) &&
+    recorded.mtimeMs !== stored.mtimeMs &&
+    ((recorded.verified !== false && Boolean(entry.torrent?.received) && datedWhenClosed(stored)) ||
+      ((!entry.torrent || entry.datedAt !== undefined) && (await onNetworkShare(path))));
+  return dated ? { ...recorded, complete: false, verified: false } : recorded;
+}
+
+async function observedIdentity(
   file: TorrentDetail["files"][number],
   stored: ExactStats,
-  { before, path }: { before: StoredFileIdentity | undefined; path: string },
-): StoredFileIdentity {
+  {
+    before,
+    flushed,
+    path,
+    written,
+  }: { before?: StoredFileIdentity; flushed?: boolean; path: string; written: boolean },
+): Promise<StoredFileIdentity> {
+  if (written) {
+    await settleDate(path, stored);
+  }
   const verified = before?.verified === true && recordedFile(before, path);
+  const finished = file.progress === 1;
+  const undated = finished && !before?.complete && (await onNetworkShare(path));
+  const sharedAt = undated && flushed ? await reopenedDate(path) : null;
+  const moved = sharedAt !== null && sharedAt !== stored.mtimeMs;
   return {
-    complete: file.progress === 1,
+    complete: finished && (flushed === true || !undated),
     ...fileIdentity(stored),
-    mtimeMs: stored.mtimeMs,
+    birthtimeMs: stored.birthtimeMs,
+    mtimeMs: sharedAt ?? stored.mtimeMs,
     path: file.path,
     size: stored.size,
-    ...(verified ? { verified } : {}),
+    ...(moved || before?.verified !== undefined ? { verified: verified && !moved } : {}),
   };
+}
+
+async function flushFinishedFile(entry: Entry, file: TorrentDetail["files"][number]) {
+  const path = storagePath(entry.detail.savePath, file.path);
+  if (path instanceof ElysiaStatus || (await flushedFile(path))) {
+    return;
+  }
+  const found = await Effect.runPromise(Effect.result(Effect.tryPromise(() => storedFile(path))));
+  const stored = Result.getOrUndefined(found);
+  const observed = stored && (await observedIdentity(file, stored, { path, written: false }));
+  const recorded = recordedFiles(entry).get(file.path) ?? observed;
+  if (recorded) {
+    entry.storageFiles = [
+      ...entry.storageFiles.filter((other) => other.path !== file.path),
+      { ...recorded, verified: false },
+    ];
+  }
 }
 
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
@@ -94,15 +195,15 @@ export function storageInspection(
   const { attachTorrent, startableClient } = parts.start;
   const { blockStorage, serial, stop } = parts.transfers;
 
-  async function inspectFiles(entry: Entry) {
+  async function inspectFiles(entry: Entry, dated?: ReadonlySet<string>) {
     const { detail } = entry;
     const missing: string[] = [];
     const modified: string[] = [];
     const previous = new Map(entry.storageFiles.map((file) => [file.path, file]));
     const observed: StoredFileIdentity[] = [];
-    for (const file of detail.files) {
-      const before = previous.get(file.path);
-      if (file.priority === "skip" || !(file.downloaded || before)) {
+    for (const file of detail.files.filter(({ priority }) => priority !== "skip")) {
+      const recorded = previous.get(file.path);
+      if (!(file.downloaded || recorded)) {
         continue;
       }
       const path = storagePath(detail.savePath, file.path);
@@ -112,15 +213,27 @@ export function storageInspection(
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
       const stored = await storedFile(path);
       if (!stored) {
-        if (!(await onlyInPartsFile(detail, before))) {
+        if (!(await onlyInPartsFile(detail, recorded))) {
           missing.push(file.path);
         }
         continue;
       }
+      const before = await recordBeforeLateDate(entry, recorded, {
+        finished: file.progress === 1,
+        path,
+        stored,
+      });
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
-      observed.push(observedIdentity(file, stored, { before, path }));
+      observed.push(
+        await observedIdentity(file, stored, {
+          before,
+          flushed: dated?.has(file.path),
+          path,
+          written: writesFinishedFile(entry, file, before),
+        }),
+      );
     }
     await recordFileIssues(entry, { missing, modified, observed });
   }
@@ -131,6 +244,9 @@ export function storageInspection(
     files: { missing: string[]; modified: string[]; observed: StoredFileIdentity[] },
   ) {
     const { missing, modified, observed } = files;
+    if (Date.now() - (entry.datedAt ?? 0) > 3000) {
+      entry.datedAt = undefined;
+    }
     if (missing.length) {
       await blockStorage(entry, {
         detectedAt: Date.now(),
@@ -148,6 +264,10 @@ export function storageInspection(
         paths: modified,
       });
     } else {
+      const recorded = recordedFiles(entry);
+      if (observed.some(({ complete, path }) => complete && !recorded.get(path)?.complete)) {
+        entry.datedAt = Date.now();
+      }
       entry.storageFiles = observed;
     }
   }
@@ -186,17 +306,30 @@ export function storageInspection(
     }
   });
 
+  function progressOfEveryCheck() {
+    return [...state.entries.values()].flatMap(({ torrent }) =>
+      torrent && !torrent.ready ? [torrent.progress, torrent.pieces] : [],
+    );
+  }
+
   /** Hashes the checking torrent, then records the identity of every verified file. */
   const awaitVerification = Effect.fnUntraced(function* (entry: Entry, torrent: Torrent) {
     const outcome = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => verificationOutcome(torrent),
+      try: () => verificationOutcome(torrent, entry.verifying?.signal, progressOfEveryCheck),
     });
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
-      return outcome === "timeout"
-        ? problem(408, { detail: "Verification exceeded the 60-second timeout" })
-        : problem(409, { detail: "Verification stopped before completion" });
+      const { downloaded, length } = entry.detail;
+      entry.detail.progress = downloaded === null || length === 0 ? null : downloaded / length;
+      if (outcome !== "timeout") {
+        return problem(409, { detail: "Verification stopped before completion" });
+      }
+      return problem(408, {
+        detail: torrent.checkWaiting
+          ? "The check could not run. No file was changed. Try again later."
+          : "Verification stopped after 60 seconds without progress",
+      });
     }
     buildDetail(entry);
     entry.storageFiles = [];
@@ -243,6 +376,8 @@ export function storageInspection(
       return preflight.success;
     }
     await stop(entry);
+    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, verified: false }));
+    save(entry);
     const client = startableClient();
     if (client) {
       await attachTorrent(entry, client, { checking: true, inTurn: false });
@@ -279,19 +414,19 @@ export function storageInspection(
     }
     const expected = new Map<string, number>();
     for (const file of files) {
-      const before = identities.get(file.path);
+      const recorded = identities.get(file.path);
       const path = storagePath(entry.detail.savePath, file.path);
       if (path instanceof ElysiaStatus) {
         return path;
       }
       // biome-ignore lint/performance/noAwaitInLoops: Validate each file before rebinding storage.
       const stored = await storedFile(path);
+      const before = recorded && stored && withCurrentNumber(recorded, stored, path);
       if (
         !(before && stored?.isFile()) ||
         stored.dev !== root.dev ||
         !sameNumber(stored, before) ||
-        stored.size !== before.size ||
-        stored.mtimeMs !== before.mtimeMs ||
+        !(sameContent(before, stored) || grownFile(before, { path, stored })) ||
         (file.downloaded === null && !before.complete)
       ) {
         return false;
@@ -301,13 +436,23 @@ export function storageInspection(
     return expected;
   }
 
-  /** Accepts a new device identity for the same canonical folder once its retained data verifies. */
+  function liftStorageIssue({ detail }: Entry, expected: Map<string, number>) {
+    for (const file of detail.files) {
+      file.downloaded = expected.get(file.path) ?? file.downloaded ?? 0;
+      file.progress = file.length ? file.downloaded / file.length : 1;
+    }
+    detail.downloaded = detail.files.reduce((sum, file) => sum + (file.downloaded ?? 0), 0);
+    detail.progress = detail.length ? detail.downloaded / detail.length : 0;
+    detail.storageIssue = null;
+    detail.error = null;
+  }
+
   async function recoverStorage(entry: Entry, root: StorageIdentity) {
     const previous = entry.storageRoot;
     if (
       !previous ||
-      previous.dev === root.dev ||
-      !sameNumber(previous, root) ||
+      sameIdentity(previous, root) ||
+      (keepsNumber(entry.detail.savePath, previous) && !sameNumber(previous, root)) ||
       !previous.canonicalPath ||
       previous.canonicalPath !== root.canonicalPath ||
       !entry.metadata ||
@@ -319,46 +464,30 @@ export function storageInspection(
     if (expected === false || expected instanceof ElysiaStatus) {
       return expected;
     }
-    const { verifying } = entry;
-    entry.verifying = true;
-    using verification = new DisposableStack();
-    verification.defer(() => {
-      entry.verifying = verifying;
-    });
     await stop(entry);
+    const { detail } = entry;
     entry.storageRoot = root;
-    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, dev: root.dev }));
-    // Hash existing pieces with networking paused before accepting the new device identity.
-    const verified = await verifyData(entry);
-    if (verified instanceof ElysiaStatus) {
-      return verified;
+    entry.storageFiles = entry.storageFiles.map((file) => ({
+      ...file,
+      dev: root.dev,
+      verified: false,
+    }));
+    if (detail.storageIssue) {
+      liftStorageIssue(entry, expected);
     }
-    const invalid = entry.detail.files.filter(
-      (file) => (file.downloaded ?? 0) < (expected.get(file.path) ?? 0),
-    );
-    if (invalid.length) {
-      await blockStorage(entry, {
-        detectedAt: Date.now(),
-        kind: "modified-files",
-        message:
-          "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
-        paths: invalid.map((file) => file.path),
-      });
-    } else {
-      entry.detail.storageIssue = null;
-      entry.detail.error = null;
-      logOperation("info", {
-        component: "storage",
-        context: { previous, root, savePath: entry.detail.savePath, torrentId: entry.detail.id },
-        dataDir: engineOptions.dataDir,
-        operation: "recovered",
-      });
-    }
+    save(entry);
+    logOperation("info", {
+      component: "storage",
+      context: { previous, root, savePath: detail.savePath, torrentId: detail.id },
+      dataDir: engineOptions.dataDir,
+      operation: "recovered",
+    });
     return true;
   }
 
   /** The storage root, remount recovery and file identity checks of one torrent. */
-  const inspectRoot = Effect.fnUntraced(function* (entry: Entry, detail: TorrentDetail) {
+  const inspectRoot = Effect.fnUntraced(function* (entry: Entry, dated?: ReadonlySet<string>) {
+    const { detail } = entry;
     const root = yield* Effect.tryPromise({
       catch: (cause) => cause,
       try: () => storageRoot(detail.savePath, null),
@@ -370,7 +499,7 @@ export function storageInspection(
     if (recovered instanceof ElysiaStatus) {
       return recovered;
     }
-    if (recovered || detail.storageIssue) {
+    if (detail.storageIssue) {
       return;
     }
     if (entry.storageRoot && !sameIdentity(entry.storageRoot, root)) {
@@ -385,7 +514,7 @@ export function storageInspection(
     }
     const inspected = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => inspectFiles(entry),
+      try: () => inspectFiles(entry, dated),
     });
     if (inspected instanceof ElysiaStatus) {
       yield* Effect.promise(() =>
@@ -400,7 +529,7 @@ export function storageInspection(
     }
   });
 
-  async function inspectStorage(entry: Entry) {
+  async function inspectStorage(entry: Entry, dated?: ReadonlySet<string>) {
     if (entry.detail.storageIssue && entry.detail.storageIssue.kind !== "storage-unavailable") {
       return;
     }
@@ -410,7 +539,7 @@ export function storageInspection(
     }
     // Filesystem failures while inspecting this torrent's storage become its storage issue.
     const { storageFiles, storageRoot: recordedRoot } = entry;
-    const inspected = await Effect.runPromise(Effect.result(inspectRoot(entry, detail)));
+    const inspected = await Effect.runPromise(Effect.result(inspectRoot(entry, dated)));
     if (Result.isSuccess(inspected)) {
       if (
         entry.storageRoot?.exactIno !== recordedRoot?.exactIno ||
@@ -444,22 +573,80 @@ export function storageInspection(
     );
   }
 
+  async function flushFinishedFiles(entry: Entry) {
+    const { detail, storageFiles } = entry;
+    const dated = new Set(storageFiles.filter(({ complete }) => complete).map(({ path }) => path));
+    const settled = detail.files.every(
+      ({ path, priority }) => priority === "skip" || dated.has(path),
+    );
+    if (settled || detail.storageIssue || !(await onNetworkShare(detail.savePath))) {
+      return dated;
+    }
+    const finishedFiles = () => {
+      if (entry.torrent?.ready) {
+        refreshFiles(entry, entry.torrent);
+      }
+      return entry.detail.files.filter(
+        ({ path, priority, progress }) => progress === 1 && priority !== "skip" && !dated.has(path),
+      );
+    };
+    if (entry.readOnly && entry.reuseOperationId) {
+      return new Set([...dated, ...finishedFiles().map(({ path }) => path)]);
+    }
+    const deadline = Date.now() + 5000;
+    for (let files = finishedFiles(); files.length; files = finishedFiles()) {
+      for (const file of files) {
+        if (state.closed || Date.now() >= deadline) {
+          return dated;
+        }
+        dated.add(file.path);
+        // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+        await flushFinishedFile(entry, file);
+      }
+    }
+    return dated;
+  }
+
   async function checkStorage() {
     for (const entry of state.entries.values()) {
       if (state.closed) {
         return;
       }
-      if (!(entry.metadata && entry.storageClaimed) || entry.moving || entry.verifying) {
+      if (
+        !(entry.metadata && entry.storageClaimed) ||
+        entry.moving ||
+        entry.recording ||
+        entry.verifying
+      ) {
         continue;
       }
       // Serialize filesystem checks with pause, removal, and other lifecycle operations.
       // Each torrent's failure is reported here so the sweep continues with the next torrent.
-      // biome-ignore lint/performance/noAwaitInLoops: Each filesystem check shares the torrent operation queue.
+      // biome-ignore lint/performance/noAwaitInLoops: A slow flush must not hold the torrent operation queue.
       const inspected = await Effect.runPromise(
         Effect.result(
           Effect.tryPromise({
             catch: (error) => error,
-            try: () => serial(entry, () => inspectStorage(entry), { checkpoint: true }),
+            try: async () => {
+              const { savePath } = entry.detail;
+              const flushing = flushFinishedFiles(entry);
+              entry.flushing = flushing;
+              const dated = await Promise.race([flushing, state.closing.promise]);
+              if (!dated) {
+                return;
+              }
+              return await serial(
+                entry,
+                async () =>
+                  entry.recording
+                    ? undefined
+                    : await inspectStorage(
+                        entry,
+                        savePath === entry.detail.savePath ? dated : undefined,
+                      ),
+                { checkpoint: true },
+              );
+            },
           }),
         ),
       );

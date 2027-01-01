@@ -9,6 +9,7 @@ import { expectBytes, success } from "../helpers/assert";
 import { idlePeer } from "../helpers/idle-peer";
 import { downloadFrom, peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { seededSeason } from "../helpers/season";
 
 test("protocol-only peers cannot satisfy a seed ratio or reset its inactivity limit", async () => {
   await using source = await peer();
@@ -255,3 +256,38 @@ test("alternative bandwidth limits and weekly overnight schedules control real t
   const invalid = await client.settings.patch({ alternateSpeed: { ...schedule, start: "25:00" } });
   expect(invalid.status).toBe(422);
 });
+
+test("a file ticked after the seeding limit downloads once the torrent is resumed", async () => {
+  const second = randomBytes(65_536);
+  await using source = await application();
+  const season = await seededSeason(source, {
+    "Episode 1.mkv": randomBytes(65_536),
+    "Episode 2.mkv": second,
+  });
+  await using app = await application();
+  const { client } = await app.start();
+  const torrent = client.torrents({ id: season.id });
+  const reach = (wanted: string) =>
+    waitFor(
+      async () => success(await torrent.get()),
+      ({ status }) => status === wanted,
+    );
+  success(await client.torrents.file.post({ file: season.file, paused: "true" }));
+  success(await torrent.files({ index: "1" }).put({ priority: "skip" }));
+  success(await torrent.resume.post());
+  await season.connect(client);
+  await reach("seeding");
+  success(await client.settings.patch({ seeding: { inactiveMinutes: -1, minutes: 0, ratio: -1 } }));
+  expect(await reach("paused")).toMatchObject({ seedLimitReached: "time" });
+
+  success(await torrent.files({ index: "1" }).put({ priority: "normal" }));
+  success(await torrent.resume.post());
+  await season.connect(client);
+  await waitFor(
+    async () => success(await torrent.get()),
+    ({ files }) => files[1]?.progress === 1,
+  );
+  expect(await reach("paused")).toMatchObject({ seedLimitReached: "time" });
+  const downloaded = await Bun.file(join(app.downloadPath, "Season", "Episode 2.mkv")).bytes();
+  expect(second.equals(downloaded)).toBe(true);
+}, 60_000);

@@ -10,6 +10,7 @@ import { buildDetail } from "./entries";
 import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
+import { closingFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
 
 /** Per-torrent operation queue and the native transfer primitives every operation shares. */
@@ -45,6 +46,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
     buildDetail(entry);
     entry.unwatch?.();
+    const redate = closingFiles(entry);
     entry.torrent = null;
     const { client } = state;
     if (client?.torrents.get(entry.detail.id)) {
@@ -53,6 +55,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
           error ? reject(error) : resolve(),
         ),
       );
+      redate();
     }
   }
 
@@ -93,6 +96,19 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       }
     }
     return result;
+  }
+
+  async function recordingProblem(entries: Entry[]) {
+    const recorded = await Promise.race([
+      Promise.all(entries.map(({ recording }) => recording)),
+      state.closing.promise,
+      Bun.sleep(60_000),
+    ]);
+    if (!recorded) {
+      return problem(409, {
+        detail: "The downloaded files are still being written to their drive. Try again later.",
+      });
+    }
   }
 
   function heldProblem({ detail }: Entry) {
@@ -228,6 +244,9 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       dataDir: engineOptions.dataDir,
       operation: "blocked",
     });
+    if (!entry.detail.storageIssue) {
+      entry.provenBytes = entry.detail.files.map((file) => file.downloaded);
+    }
     entry.detail.storageIssue = issue;
     entry.detail.error = issue.message;
     entry.detail.downloaded = null;
@@ -258,6 +277,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     cancelRanges,
     heldProblem,
     markStorageIssue,
+    recordingProblem,
     selectFiles,
     serial,
     settleJournal,
