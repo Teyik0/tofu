@@ -35,9 +35,11 @@ import {
   storageRoot,
 } from "./storage";
 import {
+  changedSinceSeen,
   claimFiles,
   enginePartsFiles,
   foreignFile,
+  forgetSeen,
   recordedFile,
   recordedFiles,
   storagePath,
@@ -207,12 +209,14 @@ async function observedIdentity(
   stored: ExactStats,
   {
     before,
+    entry,
     flushed,
     path,
     unchecked,
     written,
   }: {
     before?: StoredFileIdentity;
+    entry: Entry;
     flushed?: boolean;
     path: string;
     unchecked: boolean;
@@ -226,7 +230,8 @@ async function observedIdentity(
   const finished = file.progress === 1 && !unchecked;
   const undated = finished && !before?.complete && (await onNetworkShare(path));
   const sharedAt = undated && flushed ? await reopenedDate(path) : null;
-  const moved = sharedAt !== null && sharedAt !== stored.mtimeMs;
+  const edited = !before?.complete && (await changedSinceSeen(entry, { file, path, stored }));
+  const moved = edited || (sharedAt !== null && sharedAt !== stored.mtimeMs);
   return {
     complete: finished && (flushed === true || !undated),
     ...fileIdentity(stored),
@@ -307,6 +312,7 @@ export function storageInspection(
       observed.push(
         await observedIdentity(file, stored, {
           before,
+          entry,
           flushed: dated?.has(file.path),
           path,
           unchecked: starting && recorded?.complete === false,
@@ -348,6 +354,7 @@ export function storageInspection(
         entry.datedAt = Date.now();
       }
       entry.storageFiles = observed;
+      forgetSeen(entry);
     }
   }
 

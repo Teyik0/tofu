@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { open, utimes } from "node:fs/promises";
+import { lstat, open, utimes } from "node:fs/promises";
 
 import type {
   StorageIdentity,
@@ -158,6 +158,35 @@ export async function damageSilently(
   db.query(
     "UPDATE torrents SET value = json_set(value, '$.storageFiles[0].mtimeMs', ?) WHERE id = ?",
   ).run(seconds * 1000, id);
+}
+
+export async function damageFilesSilently(
+  directory: string,
+  id: string,
+  damages: { path: string; position: number; record: string }[],
+  shiftMs = 0,
+) {
+  const records = JSON.parse(ownedFiles(directory, id)?.files ?? "[]") as StoredFileIdentity[];
+  await Promise.all(
+    damages.map(async ({ path, position, record }) => {
+      const stored = records.find((file) => file.path === record);
+      if (!stored) {
+        throw new Error(`No recorded date for ${record}`);
+      }
+      await damageFile(path, position);
+      const seconds = Math.ceil((stored.mtimeMs - shiftMs) / 1000);
+      await utimes(path, seconds, seconds);
+      const { mtimeMs } = await lstat(path);
+      if (mtimeMs !== seconds * 1000) {
+        throw new Error(`${record} is dated ${mtimeMs} instead of ${seconds * 1000}`);
+      }
+      stored.mtimeMs = mtimeMs + shiftMs;
+    }),
+  );
+  using db = openDatabase(directory);
+  db.query(
+    "UPDATE torrents SET value = json_set(value, '$.storageFiles', json(?)) WHERE id = ?",
+  ).run(JSON.stringify(records), id);
 }
 
 export function forgetPlacement(directory: string, id: string) {

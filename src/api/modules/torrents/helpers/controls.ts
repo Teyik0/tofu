@@ -35,6 +35,7 @@ import {
   parentDirectories,
   recordedAbsent,
   recordedFiles,
+  rememberChange,
   sameFileKeys,
   storagePath,
 } from "./storage-paths";
@@ -228,7 +229,9 @@ export function torrentControls(
     return { ok: true };
   }
 
-  async function tickFile(entry: Entry, file: FileStats, priority: FilePriority) {
+  async function tickFile(entry: Entry, ticked: FileStats, priority: FilePriority) {
+    await rememberChange(entry, ticked);
+    const file = entry.detail.files[ticked.index] ?? ticked;
     const lost = recordedAbsent(entry, recordedFiles(entry).get(file.path));
     const running = entry.torrent !== null;
     claimFiles(entry, ({ index }) => index === file.index);

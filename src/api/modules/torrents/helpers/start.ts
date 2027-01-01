@@ -30,8 +30,11 @@ import {
 import type { StoragePaths } from "./storage-paths";
 import {
   bytesSharedWithLost,
+  changedSinceSeen,
   claimFiles,
+  finishedIdentity,
   foreignFile,
+  forgetSeen,
   matchesRecord,
   ownPartsPath,
   presentFile,
@@ -52,6 +55,7 @@ import type { FileStats } from "./types";
 const exactSourceLimit = 8 * 1024 * 1024;
 const damagedData = new Set<unknown>(["FileLengthMismatch", "HashMismatch"]);
 const closedFileKeptMs = 1500;
+const openedDatesLimitMs = 10_000;
 
 export function currentFiles(entry: Entry) {
   const recorded = recordedFiles(entry);
@@ -83,27 +87,30 @@ export function currentFiles(entry: Entry) {
   return new Map((Result.isSuccess(files) ? files.success : []).map((file) => [file.path, file]));
 }
 
+async function readOpenedDates(savePath: string, files: Map<string, StoredFileIdentity>) {
+  const unverified = [...files.values()].filter(({ complete, verified }) => complete && !verified);
+  if (unverified.length === 0 || !(await onNetworkShare(savePath))) {
+    return;
+  }
+  await Effect.runPromise(
+    Effect.forEach(
+      unverified,
+      (file) =>
+        Effect.map(
+          Effect.promise(() => reopenedDate(join(savePath, file.path))),
+          (mtimeMs) => files.set(file.path, { ...file, mtimeMs: mtimeMs ?? file.mtimeMs }),
+        ),
+      { concurrency: 4, discard: true },
+    ).pipe(Effect.timeoutOption(openedDatesLimitMs)),
+  );
+}
+
 function replacedOrMissing(recorded: StoredFileIdentity, stored: FinishedFile["stored"] | null) {
   return (
     !(stored && sameNumber(stored, recorded)) ||
     stored.size !== recorded.size ||
     stored.birthtimeMs > (recorded.birthtimeMs ?? 0)
   );
-}
-
-function finishedIdentity(
-  { file, stored }: FinishedFile,
-  { redated, verified }: { redated?: number | null; verified: boolean },
-): StoredFileIdentity {
-  return {
-    complete: true,
-    ...fileIdentity(stored),
-    birthtimeMs: stored.birthtimeMs,
-    mtimeMs: redated ?? stored.mtimeMs,
-    path: file.path,
-    size: stored.size,
-    verified,
-  };
 }
 
 function beingPlaced({ placed, reselected }: Entry, torrent: Torrent, file: FileStats) {
@@ -117,7 +124,8 @@ function forgetChanged(
 ) {
   const recorded = recordedFiles(entry);
   for (const { file, path, stored } of found) {
-    if (changedFile(recorded.get(file.path), stored, path)) {
+    const proven = identities.get(path)?.verified === true;
+    if (!proven && changedFile(recorded.get(file.path), stored, path)) {
       identities.delete(path);
     }
   }
@@ -149,13 +157,18 @@ async function finishedFiles(entry: Entry, files: FileStats[]) {
 }
 
 async function verifiedFile(
+  entry: Entry,
   torrent: Torrent,
-  path: string,
+  found: FinishedFile,
   { initial, recorded }: Partial<Record<"initial" | "recorded", StoredFileIdentity>>,
 ) {
+  const { path } = found;
   const unchanged =
     torrent.received > 0 || torrent.moved
-      ? recorded?.verified !== false && (!recorded?.complete || recordedFile(recorded, path))
+      ? recorded?.verified !== false &&
+        (recorded?.complete
+          ? recordedFile(recorded, path)
+          : !(await changedSinceSeen(entry, found)))
       : recordedFile(initial, path);
   if (!unchanged || torrent.options.trusted) {
     return unchanged && initial?.verified === true;
@@ -481,7 +494,7 @@ export function torrentStart(
     const checked: (FinishedFile & { verified: boolean })[] = [];
     for (const found of finished) {
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
-      const verified = await verifiedFile(torrent, found.path, {
+      const verified = await verifiedFile(entry, torrent, found, {
         initial: initial.get(found.file.path),
         recorded: recorded.get(found.file.path),
       });
@@ -530,6 +543,7 @@ export function torrentStart(
       }
     }
     entry.storageFiles = [...identities.values()];
+    forgetSeen(entry);
     entry.datedAt = Date.now();
   }
 
@@ -647,6 +661,32 @@ export function torrentStart(
     recordIdentities(entry, torrent, { initial, missingOnly: false });
   }
 
+  function lookAtCompleted(entry: Entry, torrent: Torrent, indexes: number[]) {
+    const recorded = recordedFiles(entry);
+    const files = indexes.flatMap((index) => {
+      const file = entry.detail.files[index];
+      const placing =
+        file && (entry.placed?.[index] === false || beingPlaced(entry, torrent, file));
+      return file && !placing && !recorded.get(file.path)?.complete
+        ? [{ ...file, progress: 1 }]
+        : [];
+    });
+    const looked = Effect.runPromise(
+      Effect.map(
+        Effect.forEach(files, (file) =>
+          Effect.orElseSucceed(
+            Effect.tryPromise(() => finishedFiles(entry, [file])),
+            () => [],
+          ),
+        ),
+        (found) => new Map(found.flat().map((each) => [each.file.path, each])),
+      ),
+    );
+    for (const { path } of files) {
+      entry.seen?.set(path, looked);
+    }
+  }
+
   function watchTorrent(
     entry: Entry,
     torrent: Torrent,
@@ -689,6 +729,7 @@ export function torrentStart(
       state.dirtyEntries.add(entry);
       queueTelemetry();
     });
+    torrent.on("completed", (indexes: number[]) => lookAtCompleted(entry, torrent, indexes));
     torrent.on("error", (error) => failTorrent(entry, torrent, error));
     torrent.on("ready", () => readyTorrent(entry, torrent, checking, before.expected));
     torrent.on("done", () => completeTorrent(entry, torrent, before.files));
@@ -774,6 +815,9 @@ export function torrentStart(
     if (!checking) {
       reopenRecords(entry, ({ index }) => (shared[index] ?? 0) > 0);
     }
+    if (!trusted) {
+      await readOpenedDates(entry.detail.savePath, files);
+    }
     const padded = entry.detail.files.some(({ index }) => hasPadding(parsed, index));
     const asSeed = checking && complete && (padded || entry.imported?.checked === false);
     const added = await Effect.runPromise(
@@ -812,6 +856,7 @@ export function torrentStart(
     }
     const torrent = added.success;
     entry.torrent = torrent;
+    entry.seen = new Map();
     entry.datedAt = Date.now();
     if (!trusted) {
       entry.storageFiles = entry.storageFiles.map(({ verified, ...file }) =>

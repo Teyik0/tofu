@@ -83,6 +83,7 @@ export interface Entry {
   requested?: boolean;
   reselected?: Map<string, number>;
   reuseOperationId?: string;
+  seen?: Map<string, Promise<Map<string, FinishedFile>> | null>;
   source: string;
   storageClaimed: boolean;
   storageFiles: StoredFileIdentity[];

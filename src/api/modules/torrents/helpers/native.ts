@@ -1158,11 +1158,16 @@ export class NativeTorrent extends EventEmitter {
       this.pieces = pieces;
       this.verifiedPieces = current.pieces_verified;
     }
+    const completed: number[] = [];
     if (progress && progress.error === null) {
       for (const [index, bytes] of progress.data.entries()) {
         const file = this.files[index];
         if (file) {
-          file.downloaded = Number(bytes);
+          const downloaded = Number(bytes);
+          if (downloaded === file.length && file.downloaded !== downloaded) {
+            completed.push(index);
+          }
+          file.downloaded = downloaded;
         }
       }
       this.downloaded = Number(progress.data.reduce((sum, bytes) => sum + bytes, 0n));
@@ -1240,6 +1245,9 @@ export class NativeTorrent extends EventEmitter {
     this.reportTraffic(deltas);
     if (newlyVerified) {
       this.emit("verified");
+    }
+    if (completed.length) {
+      this.emit("completed", completed);
     }
     // The engine reports a finished selection only after its physical flush.
     const finished = this.ready && current.is_finished && !(this.masked || placing || reopened);
