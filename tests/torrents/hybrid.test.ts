@@ -257,7 +257,7 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
   expect(success(await torrent.get())).toMatchObject({ files: seeded.files, progress: 1 });
   await server.stop();
   expect(ownedFiles(app.directory, source.id)).toEqual(
-    owned && { ...owned, files: owned.files.replaceAll(',"verified":true', "") },
+    owned && { ...owned, files: owned.files.replaceAll('"verified":true', '"verified":false') },
   );
   await expectFiles(app.downloadPath, source.files);
 
