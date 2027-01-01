@@ -9,7 +9,7 @@ import { ElysiaStatus, problem } from "elysia";
 import type * as v from "valibot";
 
 import { operationReceipts, torrentDestinations } from "../../../../db/schema";
-import { durableTransaction } from "../../../lib/db";
+import { durableTransaction, settled } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type {
   Destination,
@@ -1607,6 +1607,7 @@ export function torrentMoves(
     });
     move.journalId = moveId;
     reserveMoveFiles(moveId);
+    yield* Effect.tryPromise({ catch: (cause) => cause, try: () => settled(db) });
     const linked = yield* Effect.forEach(
       sourceIdentities,
       (file) =>
@@ -1663,7 +1664,10 @@ export function torrentMoves(
     });
     journal.files = yield* Effect.tryPromise({
       catch: (cause) => cause,
-      try: () => publishMove(journal.files),
+      try: async () => {
+        await settled(db);
+        return await publishMove(journal.files);
+      },
     });
     yield* Effect.promise(() =>
       syncFolders([

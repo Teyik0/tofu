@@ -1,11 +1,12 @@
 import { unlink } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 
+import { settled } from "../../../lib/db";
 import type { EngineContext } from "./entries";
 import type { ExactStats } from "./file-identity";
 import { exactLstatSync, exactStat, sameIdentity } from "./file-identity";
 
-export function sourceFiles({ state }: EngineContext) {
+export function sourceFiles({ db, state }: EngineContext) {
   function usedByTorrent(source: ExactStats) {
     return [...state.entries.values()].some(({ detail }) =>
       detail.files.some((file) => {
@@ -25,6 +26,7 @@ export function sourceFiles({ state }: EngineContext) {
     if (!unchanged || usedByTorrent(current)) {
       return false;
     }
+    await settled(db);
     await unlink(path);
     return true;
   }

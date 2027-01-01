@@ -7,6 +7,7 @@ import parseTorrent, { toMagnetURI } from "parse-torrent";
 import * as v from "valibot";
 
 import { operationReceipts, torrentRecords } from "../../../../db/schema";
+import { settled } from "../../../lib/db";
 import type { torrentOptionsSchema } from "../model";
 import { torrentOrganizationSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
@@ -483,6 +484,7 @@ export function torrentControls(
     if (!paths || paths instanceof ElysiaStatus) {
       return paths;
     }
+    await settled(db);
     await Promise.all(
       paths.filter((file) => !file.shared).map(({ path }) => rm(path, { force: true })),
     );
