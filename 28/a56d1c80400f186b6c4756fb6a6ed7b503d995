@@ -1,9 +1,17 @@
 tests/torrents/held-check.test.ts
-  s_c6ec92fcff8d61::t_65ef1dd36fefdf 583
-  s_c6ec92fcff8d61::t_250c584f011aa5 188
+  s_c6ec92fcff8d61::t_65ef1dd36fefdf 581-587,583
+  s_c6ec92fcff8d61::t_250c584f011aa5 1-66,68-105,113-137,140-180,182-213,188,215-229,231-241,243-267,269-274,277-323,325-336,338-363,365-374,376-381,383-401,404-449,451-539,544-580,588
   s_c6ec92fcff8d61::t_8eb2ed2fba821c 1-187,189-582,584-589
+  s_c6ec92fcff8d61::t_11275aa1ecb1ba 107-112,242,364
+  s_c6ec92fcff8d61::t_8fd06f9a286a5c 67,106,181,214,230,268,276,324,375,402,450
+  s_c6ec92fcff8d61::t_370d33504b188a 138-139,275,337,382,543
+  s_c6ec92fcff8d61::t_b778c10c8c7f70 540-542
+  s_c6ec92fcff8d61::t_05a4750d072414 403
+  s_c6ec92fcff8d61::t_0eddecdb309d15 589
 tests/helpers/servers/share-dates.ts
   s_c6ec92fcff8d61::t_5a624ad762903a 15-18,54-60
+  s_c6ec92fcff8d61::t_7aa04dcf0d99c3 15-18,54-59
+  s_7be80827c127fe::t_f52841ac605c76 60
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -11,6 +19,14 @@ tests/helpers/servers/share-dates.ts
   "base_commit_sha": "28a56d1c80400f186b6c4756fb6a6ed7b503d995",
   "prompts": {},
   "sessions": {
+    "s_7be80827c127fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d5d969f9-2e8d-4b7e-929d-542b3a5c1759",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
     "s_c6ec92fcff8d61": {
       "agent_id": {
         "tool": "opencode",
