@@ -448,15 +448,21 @@ export function torrentStart(
               Effect.tryPromise({
                 catch: (error) => error,
                 try: () =>
-                  serial(entry, () =>
-                    blockStorage(entry, {
+                  serial(entry, async () => {
+                    await blockStorage(entry, {
                       detectedAt: Date.now(),
                       kind: "modified-files",
-                      message:
-                        "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
+                      message: torrent.held
+                        ? "A finished file was changed after its download. To keep your version, move it to another folder first. Then use Repair download."
+                        : "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
                       paths: invalid.map((file) => file.path),
-                    }),
-                  ),
+                    });
+                    if (torrent.held) {
+                      entry.provenBytes = entry.detail.files.map(
+                        ({ path }) => expected.get(path) ?? 0,
+                      );
+                    }
+                  }),
               }),
             ),
           );
@@ -473,7 +479,13 @@ export function torrentStart(
         void block();
         return;
       }
+      entry.storageFiles = entry.storageFiles.map(({ verified, ...file }) =>
+        verified ? { ...file, verified } : file,
+      );
       selectFiles(entry);
+      if (torrent.held) {
+        torrent.release();
+      }
     }
     if (!checking) {
       claimFiles(
@@ -825,6 +837,13 @@ export function torrentStart(
     }
     const padded = entry.detail.files.some(({ index }) => hasPadding(parsed, index));
     const asSeed = checking && complete && (padded || entry.imported?.checked === false);
+    const records = recordedFiles(entry);
+    const held =
+      !(checking || complete || entry.readOnly) &&
+      entry.detail.files.some(
+        ({ path, priority, progress }) =>
+          priority !== "skip" && progress === 1 && records.get(path)?.verified === false,
+      );
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
@@ -833,6 +852,7 @@ export function torrentStart(
             client.add(parsed, {
               complete,
               filePaths: entry.filePaths,
+              held,
               inTurn,
               oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
@@ -863,11 +883,6 @@ export function torrentStart(
     entry.torrent = torrent;
     entry.seen = new Map();
     entry.datedAt = Date.now();
-    if (!trusted) {
-      entry.storageFiles = entry.storageFiles.map(({ verified, ...file }) =>
-        verified ? { ...file, verified } : file,
-      );
-    }
     applyRuntimeOptions(entry);
     watchTorrent(entry, torrent, checking, { expected, files });
   }
