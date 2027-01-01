@@ -227,12 +227,11 @@ export function finishedIdentity(
 
 export async function changedSinceSeen({ seen }: Entry, { file, path, stored }: FinishedFile) {
   const looked = seen?.get(file.path);
+  if (looked === undefined) {
+    return false;
+  }
   const first = (await looked)?.get(file.path);
-  return (
-    looked === null ||
-    (first !== undefined &&
-      !matchesRecord(finishedIdentity(first, { verified: false }), stored, path))
-  );
+  return !(first && matchesRecord(finishedIdentity(first, { verified: false }), stored, path));
 }
 
 export async function rememberChange(entry: Entry, file: FileStats) {

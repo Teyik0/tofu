@@ -672,12 +672,14 @@ export function torrentStart(
         : [];
     });
     const looked = Effect.runPromise(
-      Effect.orElseSucceed(
-        Effect.tryPromise(
-          async () =>
-            new Map((await finishedFiles(entry, files)).map((found) => [found.file.path, found])),
+      Effect.map(
+        Effect.forEach(files, (file) =>
+          Effect.orElseSucceed(
+            Effect.tryPromise(() => finishedFiles(entry, [file])),
+            () => [],
+          ),
         ),
-        () => new Map<string, FinishedFile>(),
+        (found) => new Map(found.flat().map((each) => [each.file.path, each])),
       ),
     );
     for (const { path } of files) {

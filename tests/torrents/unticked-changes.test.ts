@@ -393,3 +393,78 @@ test.each([
   },
   150_000,
 );
+
+test.skipIf(process.platform === "win32")(
+  "a file that was away when its last piece arrived gets no mark for the file put in its place",
+  async () => {
+    const bytes = Buffer.alloc(4 * downloadPiece, 2);
+    await using source = await peer(undefined, "Season", {
+      files: { "1.mkv": downloadBytes["1.mkv"], "2.mkv": bytes, "3.mkv": downloadBytes["3.mkv"] },
+    });
+    await using app = await application();
+    const server = await app.start();
+    const torrent = server.client.torrents({ id: source.id });
+    const progress = async () => success(await torrent.get()).files[1]?.progress ?? 0;
+    success(await server.client.settings.patch({ downloadLimit: 8 * 1024 }));
+    success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+    await waitFor(
+      () => storedRecords(app.directory, source.id),
+      (files) => files.some((file) => file.path === "Season/1.mkv" && file.complete === true),
+      30_000,
+    );
+    success(await server.client.settings.patch({ downloadLimit: 16 * 1024 }));
+    await waitFor(progress, (value) => value >= 0.5, 30_000);
+    const path = join(app.downloadPath, "Season", "2.mkv");
+    await rename(path, join(app.downloadPath, "Elsewhere.mkv"));
+    await waitFor(progress, (value) => value === 1, 30_000);
+    await Bun.sleep(500);
+    await writeFile(path, Buffer.alloc(bytes.length, 9));
+    success(await server.client.settings.patch({ downloadLimit: -1 }));
+    const records = await waitFor(
+      () => storedRecords(app.directory, source.id),
+      (files) => files.length === 3 && files.every(({ complete }) => complete === true),
+      30_000,
+    );
+    expect(records.map(({ path: name, verified }) => [name, verified === true])).toEqual([
+      ["Season/1.mkv", true],
+      ["Season/2.mkv", false],
+      ["Season/3.mkv", true],
+    ]);
+  },
+  90_000,
+);
+
+test("a small unticked file that arrives with its neighbours keeps its mark when it is ticked", async () => {
+  const files = {
+    "1.mkv": Buffer.alloc(downloadPiece + 5000, 1),
+    "2.mkv": Buffer.alloc(100, 2),
+    "3.mkv": Buffer.alloc(8 * downloadPiece, 3),
+  };
+  await using seed = await application();
+  const source = await seededSeason(seed, files);
+  await using app = await application();
+  let server = await app.start();
+  const torrent = () => server.client.torrents({ id: source.id });
+  const detail = async () => success(await torrent().get());
+  success(await server.client.settings.patch({ downloadLimit: 8 * 1024 }));
+  success(await server.client.torrents.file.post({ file: source.file, paused: "true" }));
+  success(await torrent().files({ index: "1" }).put({ priority: "skip" }));
+  success(await torrent().resume.post());
+  await source.connect(server.client);
+  await waitFor(detail, (value) => value.files[1]?.progress === 1, 30_000);
+  success(await torrent().files({ index: "1" }).put({ priority: "normal" }));
+  success(await server.client.settings.patch({ downloadLimit: -1 }));
+  await waitFor(detail, ({ status }) => status === "seeding", 30_000);
+  const records = await waitFor(
+    () => storedRecords(app.directory, source.id),
+    (stored) => stored.length === 3 && stored.every(({ complete }) => complete === true),
+    30_000,
+  );
+  expect(records.map(({ verified }) => verified)).toEqual([true, true, true]);
+  await server.stop();
+  server = await app.start();
+  await waitFor(detail, ({ status }) => status === "seeding", 30_000);
+  expect(files["2.mkv"].equals(await bytesOf(join(app.downloadPath, "Season", "2.mkv")))).toBe(
+    true,
+  );
+}, 90_000);
