@@ -397,6 +397,34 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
+test("a file that refuses to be written is recorded as verified only when it is old", async () => {
+  await using source = await peer(undefined, "Season", {
+    files: {
+      "Broken.mkv": randomBytes(pieceLength),
+      "Fresh.mkv": randomBytes(pieceLength),
+      "Locked.mkv": randomBytes(pieceLength),
+      "Old.mkv": randomBytes(pieceLength),
+    },
+  });
+  await using app = await application({
+    entry: "tests/helpers/servers/read-only-files-server.ts",
+  });
+  const server = await app.start();
+  success(await server.client.torrents.post({ paused: false, source: source.magnet }));
+  await reaches(server, source.id, "seeding");
+  await settledRecords(app.directory, source.id);
+  const records = JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]") as {
+    path: string;
+    verified?: boolean;
+  }[];
+  expect(records.map(({ path, verified }) => [path, verified === true])).toEqual([
+    ["Season/Broken.mkv", false],
+    ["Season/Fresh.mkv", false],
+    ["Season/Locked.mkv", false],
+    ["Season/Old.mkv", true],
+  ]);
+});
+
 test.each([true, false])(
   "a finished file of a pack that is edited before Tofu records it is read again at the next start, with a storage check in between: %s",
   async (between) => {

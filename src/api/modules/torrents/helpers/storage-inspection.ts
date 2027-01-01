@@ -37,11 +37,13 @@ import {
 import {
   changedSinceSeen,
   claimFiles,
+  datedWhenClosed,
   enginePartsFiles,
   foreignFile,
   forgetSeen,
   recordedFile,
   recordedFiles,
+  settleClosedFiles,
   storagePath,
   storedFile,
   unselectedRecords,
@@ -190,7 +192,7 @@ function retainedIdentity(
   return { ...before, birthtimeMs, mtimeMs, size, verified: proven ? before.verified : undefined };
 }
 
-async function recordBeforeLateShareDate(
+async function recordBeforeLateDate(
   entry: Entry,
   file: StoredFileIdentity | undefined,
   { path, stored }: { path: string; stored: ExactStats },
@@ -198,9 +200,11 @@ async function recordBeforeLateShareDate(
   const recorded = file && withCurrentNumber(file, stored, path);
   const dated =
     recorded?.complete &&
-    datedLate(recorded, stored) &&
-    (!entry.torrent || entry.datedAt !== undefined) &&
-    (await onNetworkShare(path));
+    recorded.mtimeMs !== stored.mtimeMs &&
+    ((recorded.verified !== false && datedWhenClosed(entry, stored)) ||
+      (datedLate(recorded, stored) &&
+        (!entry.torrent || entry.datedAt !== undefined) &&
+        (await onNetworkShare(path))));
   return dated ? { ...recorded, complete: false, verified: false } : recorded;
 }
 
@@ -305,7 +309,7 @@ export function storageInspection(
         }
         continue;
       }
-      const before = await recordBeforeLateShareDate(entry, recorded, { path, stored });
+      const before = await recordBeforeLateDate(entry, recorded, { path, stored });
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
@@ -704,6 +708,12 @@ export function storageInspection(
 
   async function inspectStorage(entry: Entry, dated?: ReadonlySet<string>) {
     if (entry.detail.storageIssue && entry.detail.storageIssue.kind !== "storage-unavailable") {
+      return;
+    }
+    if (settleClosedFiles(entry)) {
+      save(entry);
+    }
+    if (entry.redate) {
       return;
     }
     const detail = summarizeTorrent(entry);

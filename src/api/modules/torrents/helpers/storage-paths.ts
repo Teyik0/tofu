@@ -40,7 +40,7 @@ import type { ExactStats } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { hasPadding } from "./metainfo";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
-import { datedLate, onNetworkShare } from "./storage";
+import { datedLate, datedRecently, fatDates, onNetworkShare } from "./storage";
 import type { FileStats } from "./types";
 
 function errorCode(cause: unknown) {
@@ -74,10 +74,14 @@ export function recordedFiles({ storageFiles }: Entry) {
 }
 
 export const writesFinishedFile = (
-  { readOnly, torrent }: Entry,
-  { progress }: FileStats,
+  { readOnly, reselected, torrent }: Entry,
+  { path, progress }: FileStats,
   before: StoredFileIdentity | undefined,
-) => progress === 1 && !before?.complete && !readOnly && Boolean(torrent?.received);
+) =>
+  progress === 1 &&
+  !before?.complete &&
+  !readOnly &&
+  (Boolean(torrent?.received) || reselected?.has(path) === true);
 
 type FoundFile = Pick<StoredFileIdentity, "birthtimeMs" | "exactIno" | "ino" | "mtimeMs" | "size">;
 
@@ -438,17 +442,34 @@ export function hasOwnFolder({ id, savePath }: Entry["detail"]) {
   return basename(savePath) === id;
 }
 
+const engineFilesInlineMax = 64;
+
+export const datedWhenClosed = ({ detail, torrent }: Entry, stored: ExactStats) =>
+  process.platform === "win32" &&
+  detail.files.length > engineFilesInlineMax &&
+  Boolean(torrent?.received) &&
+  fatDates(stored) &&
+  datedRecently(stored);
+
 export function closingFiles(entry: Entry) {
+  settleClosedFiles(entry);
+  if (entry.redate) {
+    return entry.redate;
+  }
   const closing = entry.storageFiles.flatMap((file) => {
     if (!file.complete || file.mtimeMs % 10 !== 0) {
       return [];
     }
     const path = resolvePath(entry.detail.savePath, file.path);
-    const recorded = Effect.runSync(Effect.result(Effect.try(() => recordedFile(file, path))));
-    return Result.isSuccess(recorded) && recorded.success ? [{ file, path }] : [];
+    const found = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
+    const stored = Result.getOrUndefined(found);
+    const late = stored !== undefined && datedWhenClosed(entry, stored);
+    const dated = late ? { ...file, mtimeMs: stored.mtimeMs } : file;
+    return stored && sameFileState(stored, dated) ? [{ file, path }] : [];
   });
   return () => {
-    const dated = new Map<StoredFileIdentity, Partial<StoredFileIdentity>>();
+    entry.redate = undefined;
+    const dated = new Map<string, Partial<StoredFileIdentity>>();
     for (const { file, path } of closing) {
       const closed = Effect.runSync(Effect.result(Effect.try(() => exactLstatSync(path))));
       const stored = Result.getOrUndefined(closed);
@@ -458,11 +479,23 @@ export function closingFiles(entry: Entry) {
         stored.birthtimeMs % 10 === 0 &&
         sameNumber(stored, file)
       ) {
-        dated.set(file, { mtimeMs: stored.mtimeMs, verified: false });
+        dated.set(file.path, { mtimeMs: stored.mtimeMs, verified: false });
       }
     }
-    entry.storageFiles = entry.storageFiles.map((file) => ({ ...file, ...dated.get(file) }));
+    if (dated.size > 0) {
+      entry.storageFiles = entry.storageFiles.map((file) =>
+        file.complete ? { ...file, ...dated.get(file.path) } : file,
+      );
+    }
   };
+}
+
+export function settleClosedFiles(entry: Entry) {
+  const { redate, storageFiles, torrent } = entry;
+  if (!torrent?.selecting) {
+    redate?.();
+  }
+  return entry.storageFiles !== storageFiles;
 }
 
 /** The parent directories of each path below the root, deepest first. */

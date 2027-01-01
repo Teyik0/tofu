@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { access, open, realpath, statfs, utimes } from "node:fs/promises";
+import { access, lstat, open, realpath, statfs, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect, Result } from "effect";
@@ -47,19 +47,43 @@ export function storageFileChanged(
   );
 }
 
+const lateDateMs = 600_000;
+const refusedCodes = new Set<unknown>(["EACCES", "EPERM"]);
+
+async function untouchedFile(path: string) {
+  const stats = await Effect.runPromise(Effect.result(Effect.tryPromise(() => lstat(path))));
+  if (Result.isFailure(stats)) {
+    return false;
+  }
+  const { birthtimeMs, ctimeMs, mtimeMs } = stats.success;
+  return Date.now() - Math.max(birthtimeMs, ctimeMs, mtimeMs) > lateDateMs;
+}
+
 export async function flushedFile(path: string) {
+  const opened = (flags: "r" | "r+") =>
+    Effect.tryPromise(async () => ({ file: await open(path, flags), readOnly: flags === "r" }));
   const flushed = await Effect.runPromise(
     Effect.result(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => open(path, "r+")).pipe(
-          Effect.catch(() => Effect.tryPromise(() => open(path, "r"))),
-        ),
-        (file) => Effect.tryPromise(() => file.sync()),
-        (file) => Effect.promise(() => file.close()),
+        opened("r+").pipe(Effect.catch(() => opened("r"))),
+        ({ file, readOnly }) =>
+          Effect.tryPromise({
+            catch: (cause) => cause as NodeJS.ErrnoException,
+            try: () => file.sync(),
+          }).pipe(
+            Effect.as("flushed" as const),
+            Effect.catchIf(
+              ({ code }) => readOnly && refusedCodes.has(code),
+              () => Effect.succeed("refused" as const),
+            ),
+          ),
+        ({ file }) => Effect.promise(() => file.close()),
       ),
     ),
   );
-  return Result.isSuccess(flushed);
+  return (
+    Result.isSuccess(flushed) && (flushed.success === "flushed" || (await untouchedFile(path)))
+  );
 }
 
 export async function reopenedDate(path: string) {
@@ -77,17 +101,18 @@ export async function reopenedDate(path: string) {
 
 const fatDateStep = 10;
 
-export async function settleDate(path: string, { atime, birthtimeMs, mtime, mtimeMs }: ExactStats) {
-  if (
-    process.platform === "darwin" &&
-    birthtimeMs % fatDateStep === 0 &&
-    mtimeMs % fatDateStep === 0
-  ) {
+export const fatDates = ({ birthtimeMs, mtimeMs }: ExactStats) =>
+  birthtimeMs % fatDateStep === 0 && mtimeMs % fatDateStep === 0;
+
+export async function settleDate(path: string, stored: ExactStats) {
+  if (process.platform === "darwin" && fatDates(stored)) {
+    const { atime, mtime } = stored;
     await Effect.runPromise(Effect.ignore(Effect.tryPromise(() => utimes(path, atime, mtime))));
   }
 }
 
-const lateDateMs = 600_000;
+export const datedRecently = ({ mtimeMs }: ExactStats) =>
+  Math.abs(Date.now() - mtimeMs) < lateDateMs;
 
 export const datedLate = (
   recorded: Pick<StoredFileIdentity, "mtimeMs">,
