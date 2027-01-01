@@ -12,6 +12,10 @@ const datedByShare = new Set(
 );
 const seen = new Set<string>();
 const stuck = new Set<files.FileHandle>();
+const failedFirstSyncs = join(instance.dataDir, "failed-first-syncs");
+const failedFirstSync = new Set(
+  existsSync(failedFirstSyncs) ? readFileSync(failedFirstSyncs, "utf8").split("\n") : [],
+);
 
 async function dateByShare(path: string) {
   if (!(datedByShare.has(path) || path.includes("NormalDisk"))) {
@@ -46,6 +50,13 @@ mock.module("node:fs/promises", () => ({
       if (path.includes("Stuck")) {
         stuck.add(file);
         await new Promise(() => undefined);
+      }
+      if (path.includes("Unwritten") && !failedFirstSync.has(path)) {
+        failedFirstSync.add(path);
+        appendFileSync(failedFirstSyncs, `${path}\n`);
+        await dateByShare(path);
+        await Bun.sleep(5000);
+        throw Object.assign(new Error("The share could not write the file"), { code: "EIO" });
       }
       await Bun.sleep(5000);
       await sync.call(file);
