@@ -88,7 +88,7 @@ export function currentFiles(entry: Entry) {
 }
 
 async function readOpenedDates(savePath: string, files: Map<string, StoredFileIdentity>) {
-  const unverified = [...files.values()].filter(({ verified }) => !verified);
+  const unverified = [...files.values()].filter(({ complete, verified }) => complete && !verified);
   if (unverified.length === 0 || !(await onNetworkShare(savePath))) {
     return;
   }
