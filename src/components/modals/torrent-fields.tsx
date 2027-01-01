@@ -1,3 +1,5 @@
+"use no memo";
+
 import type { FieldStore } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 import { FolderIcon } from "lucide-react";

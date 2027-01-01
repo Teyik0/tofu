@@ -1,3 +1,5 @@
+"use no memo";
+
 import type { FormStore } from "@formisch/react";
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";

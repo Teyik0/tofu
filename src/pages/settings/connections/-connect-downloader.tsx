@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { DownloadIcon } from "lucide-react";
 import { useState } from "react";
@@ -193,7 +195,7 @@ function DownloaderDialog({
               autoCapitalize="none"
               autoComplete="off"
               description="Tofu creates the password."
-              field={userNameField}
+              field={{ ...userNameField }}
               id="downloader-user-name"
               label="User name"
               maxLength={64}
