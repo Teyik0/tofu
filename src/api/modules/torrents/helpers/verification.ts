@@ -89,14 +89,25 @@ export function torrentVerification(
     return (storageIssue && entry.provenBytes) || files.map((file) => file.downloaded);
   }
 
-  function keptSelection(entry: Entry, proven: (number | null)[]) {
-    return entry.detail.files
-      .filter((file) => file.priority !== "skip" && file.progress !== 1)
-      .every((file) => {
-        const before = proven[file.index] ?? null;
-        const verified = file.downloaded ?? 0;
-        return before ? verified >= before : before === 0 && verified === 0;
-      });
+  async function keptSelection({ detail }: Entry, proven: (number | null)[]) {
+    const unfinished = detail.files.filter(
+      (file) => file.priority !== "skip" && file.progress !== 1,
+    );
+    for (const file of unfinished) {
+      const before = proven[file.index] ?? null;
+      const verified = file.downloaded ?? 0;
+      if (before === null || verified < before) {
+        return false;
+      }
+      if (before === 0) {
+        const path = storagePath(detail.savePath, file.path);
+        // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+        if (verified > 0 || path instanceof ElysiaStatus || (await storedFile(path))?.size) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   function verify(id: string) {
@@ -126,7 +137,7 @@ export function torrentVerification(
         };
         entry.detail.error = entry.detail.storageIssue.message;
       }
-      if (keptSelection(entry, proven)) {
+      if (await keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       }
@@ -521,7 +532,7 @@ export function torrentVerification(
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
-      if (keptSelection(entry, proven)) {
+      if (await keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {
