@@ -1,0 +1,21 @@
+src/api/modules/torrents/helpers/native.ts
+  s_1c16936042807f::t_0ab4a9a9dc02cf 1677-1679
+src/pages/settings/appearance/index.tsx
+  s_1c16936042807f::t_2259e2d58c326b 84,86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "71707c835e3fe5a099b9ab1043b28f7b408960c7",
+  "prompts": {},
+  "sessions": {
+    "s_1c16936042807f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9ca38a5-f524-48eb-9fde-c8f012237424",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
