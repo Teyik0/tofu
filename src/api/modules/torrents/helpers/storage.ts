@@ -1,5 +1,5 @@
 import { constants, existsSync } from "node:fs";
-import { access, open, realpath, statfs, utimes } from "node:fs/promises";
+import { access, lstat, open, realpath, statfs, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect, Result } from "effect";
@@ -48,20 +48,33 @@ export function storageFileChanged(
 }
 
 const lateDateMs = 600_000;
+const refusedCodes = new Set<unknown>(["EACCES", "EPERM"]);
+
+async function untouchedFile(path: string) {
+  const stats = await Effect.runPromise(Effect.result(Effect.tryPromise(() => lstat(path))));
+  if (Result.isFailure(stats)) {
+    return false;
+  }
+  const { birthtimeMs, ctimeMs, mtimeMs } = stats.success;
+  return Date.now() - Math.max(birthtimeMs, ctimeMs, mtimeMs) > lateDateMs;
+}
 
 export async function flushedFile(path: string) {
+  const attempt = <A>(run: () => Promise<A>) =>
+    Effect.tryPromise({ catch: (cause) => cause as NodeJS.ErrnoException, try: run });
   const flushed = await Effect.runPromise(
     Effect.result(
       Effect.acquireUseRelease(
-        Effect.tryPromise(() => open(path, "r+")).pipe(
-          Effect.catch(() => Effect.tryPromise(() => open(path, "r"))),
-        ),
-        (file) => Effect.tryPromise(() => file.sync()),
+        attempt(() => open(path, "r+")).pipe(Effect.catch(() => attempt(() => open(path, "r")))),
+        (file) => attempt(() => file.sync()),
         (file) => Effect.promise(() => file.close()),
       ),
     ),
   );
-  return Result.isSuccess(flushed);
+  return (
+    Result.isSuccess(flushed) ||
+    (refusedCodes.has(flushed.failure.code) && (await untouchedFile(path)))
+  );
 }
 
 export async function reopenedDate(path: string) {
