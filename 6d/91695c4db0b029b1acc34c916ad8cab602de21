@@ -1,0 +1,61 @@
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_4ac70f2bfd46e2 87
+  s_a0bba9a6ed8763::t_8ec733de922ef7 56
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_a0bba9a6ed8763::t_37e268f1d3f317 463-464,466-467
+  s_a0bba9a6ed8763::t_7290119dd5b83f 43,446-448,450-453,465
+  s_a0bba9a6ed8763::t_4a7474cabb5787 77-78,80-83
+  s_a0bba9a6ed8763::t_9d465abd44c46b 326-329
+  s_a0bba9a6ed8763::t_25331649ee6ea0 494-495
+  s_a0bba9a6ed8763::t_854e2e8b16ef4b 84
+  s_a0bba9a6ed8763::t_c147fd131b8f2b 445,449
+  s_a0bba9a6ed8763::t_e0c2422716d73b 455-457,470-471,481,484-486,490-493
+src/api/modules/torrents/helpers/start.ts
+  s_a0bba9a6ed8763::t_97dd1eb85a01e1 46
+  s_a0bba9a6ed8763::t_e0c2422716d73b 738
+src/api/modules/torrents/helpers/transfers.ts
+  s_a0bba9a6ed8763::t_e0c2422716d73b 292-294
+  s_a0bba9a6ed8763::t_37e268f1d3f317 87
+tests/lifecycle/restart-seeding.test.ts
+  s_a0bba9a6ed8763::t_37e268f1d3f317 400-425
+src/api/modules/torrents/helpers/entries.ts
+  s_a0bba9a6ed8763::t_e0c2422716d73b 82
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_a0bba9a6ed8763::t_7290119dd5b83f 40,204
+  s_a0bba9a6ed8763::t_e0c2422716d73b 713-716
+  s_a0bba9a6ed8763::t_37e268f1d3f317 195,203,205-207,312
+  s_a0bba9a6ed8763::t_97dd1eb85a01e1 46
+src/api/modules/torrents/helpers/storage.ts
+  s_a0bba9a6ed8763::t_37e268f1d3f317 2,50-61,63-64,68-69,74-77,96-100
+  s_a0bba9a6ed8763::t_7290119dd5b83f 95,105-106
+tests/helpers/small-volume.ts
+  s_a0bba9a6ed8763::t_338f5910886d3d 131-133,136
+  s_a0bba9a6ed8763::t_a7b927e07bf7f8 1,48
+  s_a0bba9a6ed8763::t_a0e98ba3e5eeb6 57-65,67-69,77,79,81-88,103
+  s_a0bba9a6ed8763::t_37e268f1d3f317 47,49-56,66,70-76,78,80,89-99,104-109,113-130,134,139,149-151
+  s_a0bba9a6ed8763::t_5e34236df23b65 100-102,110-112
+tests/helpers/servers/read-only-files-server.ts
+  s_a0bba9a6ed8763::t_01f24039efc2ad 1-9
+tests/torrents/removable-drives.test.ts
+  s_a0bba9a6ed8763::t_97dd1eb85a01e1 456,459-460,477-481,483
+  s_a0bba9a6ed8763::t_0f7e299b698532 160-169,174,194-201
+  s_a0bba9a6ed8763::t_7290119dd5b83f 170-173,175-193,202-212,236-238
+tests/helpers/servers/read-only-files.ts
+  s_a0bba9a6ed8763::t_01f24039efc2ad 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6d91695c4db0b029b1acc34c916ad8cab602de21",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
