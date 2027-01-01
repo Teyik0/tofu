@@ -34,7 +34,7 @@ const detailOf = async ({ client }: Server, id: string) =>
 
 const postponed = (server: Server, id: string) =>
   waitFor(
-    async () => await hostOf(server, id),
+    async () => ({ ...(await detailOf(server, id)), ...(await hostOf(server, id)) }),
     ({ moveError }) => moveError?.includes("already in the final folder") === true,
   );
 
