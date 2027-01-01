@@ -24,6 +24,7 @@ Notable changes to Tofu are tracked here. Release tags follow the version in pac
 
 ### Changed
 
+- Start a new installation in the dark theme and show the library as a list. A theme or a view that was already chosen stays.
 - Render only the visible part of the torrent list, so libraries with thousands of torrents stay responsive.
 - Send live clients only the torrents that changed since their last update instead of the whole library. A client that reconnects or missed updates catches up from its own position; older clients and servers keep receiving the full list. After an action, the interface reads only what changed instead of reloading the whole library.
 - `POST /api/bulk` takes one schema per action, requires explicit ids except for pause and resume, takes the id and `addedAt` of each torrent to remove so a torrent added again is never deleted by an older selection, and returns a typed result per torrent, with status 207 when some failed.
