@@ -22,7 +22,9 @@ export function availablePort() {
       continue;
     }
     try {
-      Bun.listen({ hostname: "127.0.0.1", port, socket: { data: () => undefined } }).stop();
+      for (const hostname of ["127.0.0.1", "0.0.0.0"]) {
+        Bun.listen({ hostname, port, socket: { data: () => undefined } }).stop();
+      }
       issuedPorts.add(port);
       return port;
     } catch (error) {

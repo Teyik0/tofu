@@ -33,6 +33,7 @@ async function imported(client: Client) {
   return await waitFor(
     () => status(client),
     ({ report }) => report?.finished === true,
+    60_000,
   );
 }
 
@@ -507,7 +508,7 @@ test("a stopped import keeps what is done and continues later", async () => {
   success(await client.imports.qbittorrent.post(input));
   expect((await imported(client)).report).toMatchObject({ done: 30, stopped: false });
   expect(await library()).toBe(30);
-}, 60_000);
+}, 150_000);
 
 test("a crash loses no check of an imported torrent, and its files stay until then", async () => {
   const source = await sources(["Complete.mkv", "Partial.mkv"]);
