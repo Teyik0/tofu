@@ -1,0 +1,30 @@
+probe/hybrid-source.sh
+  s_f92e968944496d::t_334b98c645e4ff 5-6,16-17,30
+  s_f92e968944496d::t_dd2ee15878dd0a 1-4,7-15,18-29,31-47
+.github/workflows/verify-hybrid-source-next.yml
+  s_f92e968944496d::t_58680fea649167 1,5,11,36-37
+  s_f92e968944496d::t_dd2ee15878dd0a 2-4,6-10,12-35
+probe/source-peer.ts
+  s_f92e968944496d::t_dd2ee15878dd0a 1-272
+probe/http-tracker.ts
+  s_f92e968944496d::t_dd2ee15878dd0a 1-139
+tests/torrents/hybrid-source-probe.test.ts
+  s_f92e968944496d::t_dd2ee15878dd0a 1-63,65-602,604-686
+  s_f92e968944496d::t_334b98c645e4ff 64,603
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1c08a46445bb80240fd7745d2429159be0a9c5a6",
+  "prompts": {},
+  "sessions": {
+    "s_f92e968944496d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2f693880ffeKfIW9ifBN378Z9",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
