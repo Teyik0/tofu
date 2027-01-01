@@ -127,11 +127,12 @@ function grownFile(
 async function recordBeforeLateDate(
   entry: Entry,
   file: StoredFileIdentity | undefined,
-  { path, stored }: { path: string; stored: ExactStats },
+  { finished, path, stored }: { finished: boolean; path: string; stored: ExactStats },
 ) {
   const recorded = file && withCurrentNumber(file, stored, path);
   const dated =
-    recorded?.complete &&
+    recorded &&
+    (recorded.complete || (finished && !entry.torrent)) &&
     recorded.mtimeMs !== stored.mtimeMs &&
     ((recorded.verified !== false && Boolean(entry.torrent?.received) && datedWhenClosed(stored)) ||
       ((!entry.torrent || entry.datedAt !== undefined) && (await onNetworkShare(path))));
@@ -217,7 +218,11 @@ export function storageInspection(
         }
         continue;
       }
-      const before = await recordBeforeLateDate(entry, recorded, { path, stored });
+      const before = await recordBeforeLateDate(entry, recorded, {
+        finished: file.progress === 1,
+        path,
+        stored,
+      });
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
