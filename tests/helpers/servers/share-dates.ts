@@ -40,6 +40,9 @@ mock.module("node:fs/promises", () => ({
   async open(...args: Parameters<typeof open>) {
     const file = await open(...args);
     const path = String(args[0]);
+    if (path.startsWith(instance.dataDir)) {
+      return file;
+    }
     const { sync } = file;
     file.sync = async () => {
       appendFileSync(join(instance.dataDir, "started-flushes"), `${path}\n`);
