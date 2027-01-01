@@ -1,0 +1,31 @@
+tests/torrents/partial-progress.test.ts
+  s_a0bba9a6ed8763::t_f8c7d995ba6d43 2,7,10,140-201
+CHANGELOG.md
+  s_7be80827c127fe::t_7bcff235fad364 57
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_7be80827c127fe::t_77e352c53fd011 322-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "29e34688e8c8048b2da3a9878531c890c72cec81",
+  "prompts": {},
+  "sessions": {
+    "s_7be80827c127fe": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d5d969f9-2e8d-4b7e-929d-542b3a5c1759",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
