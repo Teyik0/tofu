@@ -24,7 +24,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
-import type { EngineContext, EngineState, Entry, StorageClaim } from "./entries";
+import type { EngineContext, EngineState, Entry, FinishedFile, StorageClaim } from "./entries";
 import {
   exactLstat,
   exactLstatSync,
@@ -208,6 +208,53 @@ export function matchesRecord(recorded: StoredFileIdentity, stored: FoundFile, p
     created === stored.birthtimeMs &&
     sameFileState(stored, withCurrentNumber(recorded, found, path))
   );
+}
+
+export function finishedIdentity(
+  { file, stored }: FinishedFile,
+  { redated, verified }: { redated?: number | null; verified: boolean },
+): StoredFileIdentity {
+  return {
+    complete: true,
+    ...fileIdentity(stored),
+    birthtimeMs: stored.birthtimeMs,
+    mtimeMs: redated ?? stored.mtimeMs,
+    path: file.path,
+    size: stored.size,
+    verified,
+  };
+}
+
+export async function changedSinceSeen({ seen }: Entry, { file, path, stored }: FinishedFile) {
+  const looked = seen?.get(file.path);
+  const first = (await looked)?.get(file.path);
+  return (
+    looked === null ||
+    (first !== undefined &&
+      !matchesRecord(finishedIdentity(first, { verified: false }), stored, path))
+  );
+}
+
+export async function rememberChange(entry: Entry, file: FileStats) {
+  const path = storagePath(entry.detail.savePath, file.path);
+  const stored = path instanceof ElysiaStatus ? null : await presentFile(path);
+  const changed =
+    stored !== null &&
+    (recordedFiles(entry).get(file.path)?.verified === false ||
+      (await changedSinceSeen(entry, { file, path: String(path), stored })));
+  if (changed) {
+    entry.seen?.set(file.path, null);
+  } else {
+    entry.seen?.delete(file.path);
+  }
+}
+
+export function forgetSeen({ seen, storageFiles }: Entry) {
+  for (const { complete, path } of storageFiles) {
+    if (complete) {
+      seen?.delete(path);
+    }
+  }
 }
 
 function unchangedRecord(entry: Entry, recorded: StoredFileIdentity) {

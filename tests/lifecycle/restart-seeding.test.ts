@@ -13,6 +13,7 @@ import {
   damageFile,
   damageSilently,
   forgetVerification,
+  ownedFiles,
   settledRecords,
   verifiedRecords,
 } from "../helpers/storage";
@@ -292,4 +293,114 @@ test.skipIf(process.platform === "win32")(
     await reaches(server, source.id, "seeding");
     await recorded(app.directory, source.id);
   },
+);
+
+test.each([true, false])(
+  "a finished file of a pack that is edited before Tofu records it is read again at the next start, with a storage check in between: %s",
+  async (between) => {
+    await using source = await peer(undefined, "Season", {
+      files: {
+        "1.mkv": randomBytes(pieceLength),
+        "2.mkv": randomBytes(pieceLength),
+        "3.mkv": randomBytes(8 * pieceLength),
+      },
+    });
+    await using app = await application();
+    let server = await app.start();
+    const { client } = server;
+    success(await client.settings.patch({ downloadLimit: 8 * 1024 }));
+    success(await client.torrents.post({ paused: false, source: source.magnet }));
+    const torrent = client.torrents({ id: source.id });
+    await waitFor(
+      async () => success(await torrent.get()),
+      ({ files }) => (files[0]?.progress ?? 0) === 1,
+    );
+    success(await client.settings.patch({ downloadLimit: 1 }));
+    await waitFor(
+      () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+      (files) => files.length === 1,
+      30_000,
+    );
+    const checkedAt = Date.now();
+    success(await client.settings.patch({ downloadLimit: 4 * 1024 }));
+    await waitFor(
+      async () => success(await torrent.get()),
+      ({ files }) => (files[1]?.progress ?? 0) === 1,
+    );
+    await damageFile(join(app.downloadPath, "Season", "2.mkv"), 1);
+    expect(verifiedRecords(app.directory, source.id).length).toBe(1);
+    if (between) {
+      success(await client.settings.patch({ downloadLimit: 1 }));
+      await waitFor(
+        () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+        (files) => files.length === 2,
+        30_000,
+      );
+      expect(success(await torrent.get()).progress).toBeLessThan(1);
+      success(await client.settings.patch({ downloadLimit: -1 }));
+    } else {
+      success(await client.settings.patch({ downloadLimit: -1 }));
+    }
+    await reaches(server, source.id, "seeding");
+    const finishedAt = Date.now();
+    if (!between) {
+      expect(finishedAt - checkedAt).toBeLessThan(10_000);
+    }
+    await settledRecords(app.directory, source.id);
+    await waitFor(
+      () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+      (files) => files.length === 3,
+      30_000,
+    );
+    const records = JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]") as {
+      path: string;
+      verified?: boolean;
+    }[];
+    const verifiedOf = (name: string) =>
+      records.find((file) => file.path.endsWith(`/${name}`))?.verified;
+    expect(verifiedOf("1.mkv")).toBe(true);
+    expect(verifiedOf("3.mkv")).toBe(true);
+    expect(verifiedOf("2.mkv")).not.toBe(true);
+    await server.stop();
+    server = await app.start();
+    const ended = await waitFor(
+      async () => success(await server.client.torrents({ id: source.id }).get()),
+      ({ error, status }) => error !== null || status === "seeding",
+      30_000,
+    );
+    expect(ended.status).not.toBe("seeding");
+  },
+  90_000,
+);
+
+test.each(["paused", "running"])(
+  "files checked with Verify while %s are not read again at the next start",
+  async (state) => {
+    await using source = await peer(undefined, "Season", {
+      files: {
+        "Episode 1.mkv": randomBytes(4 * pieceLength),
+        "Episode 2.mkv": randomBytes(4 * pieceLength),
+      },
+    });
+    await using app = await application();
+    const folder = await downloaded(app, source);
+    let server = await app.start();
+    await reaches(server, source.id, "seeding");
+    const torrent = server.client.torrents({ id: source.id });
+    if (state === "paused") {
+      success(await torrent.pause.post());
+    }
+    success(await torrent.verify.post());
+    await recorded(app.directory, source.id);
+    success(await torrent.resume.post());
+    await server.stop();
+
+    await damageSilently(app.directory, source.id, {
+      path: join(folder, "Episode 1.mkv"),
+      position: 1,
+    });
+    server = await app.start();
+    expect((await reaches(server, source.id, "seeding")).error).toBeNull();
+  },
+  60_000,
 );
