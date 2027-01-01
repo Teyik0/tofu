@@ -1674,7 +1674,9 @@ export class NativeTorrent extends EventEmitter {
           this.due = true;
         }
         // Resuming drops the contacts from the magnet link.
-        this.connectPeers(handle);
+        if (!(this.held || this.placing)) {
+          this.connectPeers(handle);
+        }
         if (this.seeding && !this.ready) {
           return { error: null };
         }
