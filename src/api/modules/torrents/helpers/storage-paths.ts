@@ -452,6 +452,7 @@ export const datedWhenClosed = ({ detail, torrent }: Entry, stored: ExactStats) 
   datedRecently(stored);
 
 export function closingFiles(entry: Entry) {
+  settleClosedFiles(entry);
   if (entry.redate) {
     return entry.redate;
   }
@@ -481,16 +482,20 @@ export function closingFiles(entry: Entry) {
         dated.set(file.path, { mtimeMs: stored.mtimeMs, verified: false });
       }
     }
-    entry.storageFiles = entry.storageFiles.map((file) =>
-      file.complete ? { ...file, ...dated.get(file.path) } : file,
-    );
+    if (dated.size > 0) {
+      entry.storageFiles = entry.storageFiles.map((file) =>
+        file.complete ? { ...file, ...dated.get(file.path) } : file,
+      );
+    }
   };
 }
 
-export function settleClosedFiles({ redate, torrent }: Entry) {
+export function settleClosedFiles(entry: Entry) {
+  const { redate, storageFiles, torrent } = entry;
   if (!torrent?.selecting) {
     redate?.();
   }
+  return entry.storageFiles !== storageFiles;
 }
 
 /** The parent directories of each path below the root, deepest first. */

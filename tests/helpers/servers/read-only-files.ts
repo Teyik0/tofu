@@ -34,7 +34,7 @@ async function lstatAged(...args: Parameters<typeof lstat>) {
 
 async function openReadOnly(...args: Parameters<typeof open>) {
   const path = String(args[0]);
-  if (path.endsWith(".mkv") && args[1] === "r+") {
+  if (path.endsWith("Locked.mkv") || (path.endsWith(".mkv") && args[1] === "r+")) {
     throw refusal(path);
   }
   const file = await open(...args);

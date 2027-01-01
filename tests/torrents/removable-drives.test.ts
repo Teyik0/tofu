@@ -483,3 +483,50 @@ test.each(
   },
   240_000,
 );
+
+test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
+  "a file of an unfinished pack on a $fileSystem drive can be unticked and ticked after a restart without new data",
+  async ({ fileSystem }) => {
+    await using seed = await application();
+    const source = await seededSeason(seed, {
+      "Episode 1.mkv": Buffer.alloc(finishedLength, 1),
+      "Episode 2.mkv": Buffer.alloc(finishedLength, 2),
+      "Episode 3.mkv": Buffer.alloc(24 * finishedLength, 3),
+    });
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    const torrent = async () => success(await server.client.torrents({ id: source.id }).get());
+    await useFolder(server.client, join(drive.path, "library"));
+    success(await server.client.settings.patch({ downloadLimit: 4 * finishedLength }));
+    success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(server.client);
+    await waitFor(
+      torrent,
+      ({ files }) => files[0]?.progress === 1 && files[1]?.progress === 1,
+      60_000,
+    );
+    await source.disconnect();
+    await waitFor(
+      () => recordsOf(app.directory, source.id).filter(({ complete }) => complete),
+      (records) => records.length === 2,
+      30_000,
+    );
+    await server.stop();
+    server = await app.start();
+    const { received } = await torrent();
+    for (const priority of ["skip", "normal", "skip", "normal"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: Each change follows the previous one.
+      await Bun.sleep(4000);
+      const first = server.client.torrents({ id: source.id }).files({ index: "0" });
+      success(await first.put({ priority }));
+      await Bun.sleep(12_000);
+      expect(await torrent()).toMatchObject({ error: null, received, storageIssue: null });
+    }
+    await server.stop();
+    server = await app.start();
+    await Bun.sleep(12_000);
+    expect(await torrent()).toMatchObject({ error: null, received, storageIssue: null });
+  },
+  240_000,
+);

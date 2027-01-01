@@ -710,7 +710,9 @@ export function storageInspection(
     if (entry.detail.storageIssue && entry.detail.storageIssue.kind !== "storage-unavailable") {
       return;
     }
-    settleClosedFiles(entry);
+    if (settleClosedFiles(entry)) {
+      save(entry);
+    }
     if (entry.redate) {
       return;
     }

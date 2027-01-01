@@ -402,6 +402,7 @@ test("a file that refuses to be written is recorded as verified only when it is 
     files: {
       "Broken.mkv": randomBytes(pieceLength),
       "Fresh.mkv": randomBytes(pieceLength),
+      "Locked.mkv": randomBytes(pieceLength),
       "Old.mkv": randomBytes(pieceLength),
     },
   });
@@ -419,6 +420,7 @@ test("a file that refuses to be written is recorded as verified only when it is 
   expect(records.map(({ path, verified }) => [path, verified === true])).toEqual([
     ["Season/Broken.mkv", false],
     ["Season/Fresh.mkv", false],
+    ["Season/Locked.mkv", false],
     ["Season/Old.mkv", true],
   ]);
 });

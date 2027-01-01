@@ -735,11 +735,14 @@ export function torrentStart(
     torrent.on("ready", () => readyTorrent(entry, torrent, checking, before.expected));
     torrent.on("done", () => completeTorrent(entry, torrent, before.files));
     torrent.on("selected", () => {
-      settleClosedFiles(entry);
+      const redated = settleClosedFiles(entry);
       entry.placed = torrent.placed;
       buildDetail(entry);
       recordOpened(entry);
       recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
+      if (redated) {
+        save(entry);
+      }
     });
     entry.unwatch = watchTrackers(torrent, detail.trackers);
   }

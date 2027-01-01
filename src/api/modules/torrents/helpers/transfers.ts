@@ -289,7 +289,8 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     if (!entry.torrent?.ready) {
       return;
     }
-    if (process.platform === "win32" && entry.torrent.received > 0) {
+    const written = entry.torrent.received > 0 || entry.reselected !== undefined;
+    if (process.platform === "win32" && written) {
       entry.redate = closingFiles(entry);
     }
     entry.torrent.setPriorities(

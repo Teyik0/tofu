@@ -60,20 +60,29 @@ async function untouchedFile(path: string) {
 }
 
 export async function flushedFile(path: string) {
-  const attempt = <A>(run: () => Promise<A>) =>
-    Effect.tryPromise({ catch: (cause) => cause as NodeJS.ErrnoException, try: run });
+  const opened = (flags: "r" | "r+") =>
+    Effect.tryPromise(async () => ({ file: await open(path, flags), readOnly: flags === "r" }));
   const flushed = await Effect.runPromise(
     Effect.result(
       Effect.acquireUseRelease(
-        attempt(() => open(path, "r+")).pipe(Effect.catch(() => attempt(() => open(path, "r")))),
-        (file) => attempt(() => file.sync()),
-        (file) => Effect.promise(() => file.close()),
+        opened("r+").pipe(Effect.catch(() => opened("r"))),
+        ({ file, readOnly }) =>
+          Effect.tryPromise({
+            catch: (cause) => cause as NodeJS.ErrnoException,
+            try: () => file.sync(),
+          }).pipe(
+            Effect.as("flushed" as const),
+            Effect.catchIf(
+              ({ code }) => readOnly && refusedCodes.has(code),
+              () => Effect.succeed("refused" as const),
+            ),
+          ),
+        ({ file }) => Effect.promise(() => file.close()),
       ),
     ),
   );
   return (
-    Result.isSuccess(flushed) ||
-    (refusedCodes.has(flushed.failure.code) && (await untouchedFile(path)))
+    Result.isSuccess(flushed) && (flushed.success === "flushed" || (await untouchedFile(path)))
   );
 }
 

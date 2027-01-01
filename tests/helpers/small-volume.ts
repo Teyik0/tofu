@@ -49,11 +49,23 @@ async function windowsVolume(fileSystem: "exFAT" | "FAT") {
   const image = join(directory, "drive.vhdx");
   const select = `select vdisk file="${image}"`;
   let output = "";
+  let root = "";
   function script(...lines: string[]) {
     const commands = join(directory, "diskpart.txt");
     writeFileSync(commands, lines.join("\r\n"));
-    output = Bun.spawnSync(["diskpart", "/s", commands], { stdout: "pipe" }).stdout.toString();
+    const { exitCode, stdout } = Bun.spawnSync(["diskpart", "/s", commands], { stdout: "pipe" });
+    output = stdout.toString();
+    return exitCode === 0;
   }
+  await using setup = new AsyncDisposableStack();
+  setup.defer(async () => await rm(directory, { force: true, recursive: true }));
+  setup.defer(async () => {
+    if (root && existsSync(`${root}:\\`)) {
+      await disconnect();
+    } else {
+      script(select, "detach vdisk");
+    }
+  });
   async function appears(letter: string) {
     for (let attempt = 0; attempt < 40; attempt += 1) {
       if (existsSync(`${letter}:\\`)) {
@@ -67,7 +79,7 @@ async function windowsVolume(fileSystem: "exFAT" | "FAT") {
   function attach(letter: string) {
     script(select, "attach vdisk", "select partition 1", `assign letter=${letter}`);
   }
-  script(
+  const made = script(
     `create vdisk file="${image}" maximum=300 type=expandable`,
     select,
     "attach vdisk",
@@ -76,7 +88,9 @@ async function windowsVolume(fileSystem: "exFAT" | "FAT") {
     `format fs=${fileSystem === "FAT" ? "fat32" : "exfat"} quick`,
     "detach vdisk",
   );
-  let root = "";
+  if (!made) {
+    throw new Error(`No drive was made: ${output}`);
+  }
   for (const letter of "RSTUVWXYZ") {
     if (!existsSync(`${letter}:\\`)) {
       attach(letter);
@@ -89,7 +103,7 @@ async function windowsVolume(fileSystem: "exFAT" | "FAT") {
     }
   }
   if (!root) {
-    throw new Error(`No drive was made: ${output}`);
+    throw new Error(`The drive got no letter: ${output}`);
   }
   const path = `${root}:\\`;
   function connect() {
@@ -115,16 +129,12 @@ async function windowsVolume(fileSystem: "exFAT" | "FAT") {
       await Bun.sleep(250);
     }
   }
+  const cleanup = setup.move();
   return {
     connect,
     disconnect,
     path,
-    async [Symbol.asyncDispose]() {
-      if (existsSync(path)) {
-        await disconnect();
-      }
-      await rm(directory, { force: true, recursive: true });
-    },
+    [Symbol.asyncDispose]: async () => await cleanup.disposeAsync(),
   };
 }
 
