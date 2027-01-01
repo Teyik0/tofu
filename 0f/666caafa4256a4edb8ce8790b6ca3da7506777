@@ -1,0 +1,47 @@
+tests/helpers/servers/fast-clock-share.ts
+  s_89fbc641b1ccd2::t_bb61708e76104b 1-83,85-114
+  s_89fbc641b1ccd2::t_d4ad3d13664bd6 84
+tests/helpers/servers/fast-clock-share-server.ts
+  s_89fbc641b1ccd2::t_1526bc926b63aa 1-9
+tests/helpers/servers/counted-reads.ts
+  s_89fbc641b1ccd2::t_1166c8b474c8f0 1-22
+tests/helpers/servers/counted-reads-server.ts
+  s_89fbc641b1ccd2::t_66cec2593c155f 1-10
+tests/helpers/servers/hidden-dates.ts
+  s_89fbc641b1ccd2::t_6607723b416538 97-100,102
+  s_89fbc641b1ccd2::t_04b6956a8ef7e9 1-96,101,103-120
+tests/helpers/servers/hidden-dates-server.ts
+  s_89fbc641b1ccd2::t_0bfb2069af29d5 1-10
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_2510d348207ca6 87
+src/api/modules/torrents/helpers/start.ts
+  s_a0bba9a6ed8763::t_b1f0c284c1e3f5 58,90-107,127-128,816-818
+tests/helpers/storage.ts
+  s_a0bba9a6ed8763::t_fb974930733d3a 163-182
+tests/lifecycle/restart-seeding.test.ts
+  s_a0bba9a6ed8763::t_ada2f05eb576fa 3,14,23,29-46,50,54,58-124,126-140,509-793
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f666caafa4256a4edb8ce8790b6ca3da7506777",
+  "prompts": {},
+  "sessions": {
+    "s_89fbc641b1ccd2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d31fdca0bffejVx5MihNnJDAYx",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
