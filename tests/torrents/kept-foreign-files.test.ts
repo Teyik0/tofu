@@ -132,18 +132,33 @@ test.each([
     const torrent = () => client.torrents({ id: source.id });
 
     const located = await torrent().locate.post({ downloadPath: folder });
-    if (size !== "larger") {
-      success(located);
+    if (size === "larger") {
+      expect(located.status).toBe(409);
+      expect(await detailOf(client, source.id)).toMatchObject({
+        downloaded: 0,
+        status: "paused",
+        storageIssue: null,
+      });
+      success(await torrent().resume.post());
+      expect(await complete(client, source.id, addressOf(source))).toMatchObject({
+        error: null,
+        progress: 1,
+        status: "seeding",
+        storageIssue: null,
+      });
+      expect(await Bun.file(join(app.downloadPath, source.filename)).bytes()).toEqual(
+        new Uint8Array(source.bytes),
+      );
+      expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(userBytes));
+      return;
     }
+    success(located);
     await blocked(client, source.id, "modified-files");
     expect((await torrent().resume.post()).status).toBe(409);
     await Bun.sleep(2500);
     expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(userBytes));
 
-    const verified = await torrent().verify.post();
-    if (size !== "larger") {
-      success(verified);
-    }
+    success(await torrent().verify.post());
     await blocked(client, source.id, "modified-files");
     expect((await torrent().resume.post()).status).toBe(409);
     expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(userBytes));
@@ -165,9 +180,6 @@ test.each([
       });
       expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(source.bytes));
       expect(await Bun.file(moved).bytes()).toEqual(new Uint8Array(userBytes));
-      return;
-    }
-    if (size === "larger") {
       return;
     }
     success(await torrent().repair.post());
