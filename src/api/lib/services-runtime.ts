@@ -12,6 +12,8 @@ export const services = await Effect.runPromise(
   servicesRuntime.contextEffect.pipe(Effect.onError(() => servicesRuntime.disposeEffect)),
 );
 
+const reads = new Set(["GET", "HEAD", "OPTIONS"]);
+
 export const db = Context.get(services, Database);
 export const databasePlugin = new Elysia({
   name: "tofu-database-service",
@@ -20,7 +22,7 @@ export const databasePlugin = new Elysia({
 })
   .decorate("db", db)
   .mapResponse("global", async ({ request, responseValue, set }) => {
-    if (request.method === "GET" || (await Effect.runPromise(settledOrLogged(db)))) {
+    if (reads.has(request.method) || (await Effect.runPromise(settledOrLogged(db)))) {
       return;
     }
     const typed = responseValue instanceof ElysiaStatus || responseValue instanceof Response;

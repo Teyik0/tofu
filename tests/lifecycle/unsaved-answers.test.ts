@@ -82,6 +82,12 @@ test("an action is not confirmed while the disk refuses to save, and is saved on
   expect(new Headers(refused.headers).get("content-type")).toContain("application/problem+json");
   expect(JSON.stringify(refused.error)).toContain("could not write this change to the disk");
   expect(await paused(server)).toEqual([torrent.id]);
+  const size = await server.client
+    .torrents({ id: torrent.id })
+    .files({ index: "0" })
+    .stream({ name: torrent.name })
+    .head();
+  expect(size.status).toBe(200);
   await Bun.sleep(4000);
   const before = syncs(app.directory);
   await repairDisk(app.directory);
