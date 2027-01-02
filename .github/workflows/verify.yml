@@ -1,0 +1,62 @@
+name: Update the published app to an unpublished build
+on:
+  push:
+    branches: ["verify/app-update-070"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, artifact: tofu-win-x64, package: Tofu-0.6.5-win-x64.zip }
+          - { runner: macos-26, artifact: tofu-macos-arm64, package: Tofu-0.6.5-macos-arm64.dmg }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - name: Published files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.6.5 -R Teyik0/tofu -p '${{ matrix.package }}' -p SHA256SUMS -D old
+          (cd old && grep '${{ matrix.package }}' SHA256SUMS | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -)) | sed 's/^/PROBE 0.6.5 /'
+      - name: Packages of 0.7.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: new
+          run-id: "53271778168"
+          github-token: ${{ github.token }}
+          repository: Teyik0/tofu
+      - name: List packages
+        run: ls -l new
+      - name: Install 0.6.5 like a person
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            mkdir -p /tmp/dmg
+            hdiutil attach -nobrowse -mountpoint /tmp/dmg "old/${{ matrix.package }}"; ls /tmp/dmg
+            cp -R /tmp/dmg/Tofu.app /Applications/; hdiutil detach /tmp/dmg
+            open /Applications/Tofu.app
+          else
+            mkdir -p setup
+            powershell -NoProfile -Command "Expand-Archive 'old/${{ matrix.package }}' setup"; find setup | head
+            powershell -NoProfile -Command "Start-Process -FilePath (Get-ChildItem setup -Recurse -Filter 'Tofu-Setup.exe').FullName"
+          fi
+      - name: Update
+        run: bun update.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: update-${{ matrix.runner }}
+          path: |
+            shots
+            server.log
