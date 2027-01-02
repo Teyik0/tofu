@@ -113,9 +113,6 @@ jobs:
 
       - run: bunx --bun tsc --noEmit
 
-      # Native host tests spawn their own Bun processes; limit contention on Windows runners.
-      - run: bun run test ${{ runner.os == 'Windows' && '--parallel=2 --timeout 60000' || '' }}
-
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tofu-${{ matrix.platform }}-${{ matrix.arch }}
@@ -134,10 +131,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      # The build jobs run no tests: the Checks workflow must have passed on this exact commit.
+      - name: Require green checks on the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          passed=$(gh run list --workflow ci.yml --commit "$commit" --status success --json databaseId --jq length)
+          if [ "$passed" -eq 0 ]; then
+            echo "Checks did not pass on $commit ($RELEASE_TAG)" >&2
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
