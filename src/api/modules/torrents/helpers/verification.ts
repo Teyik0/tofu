@@ -195,7 +195,6 @@ export function torrentVerification(
     return detail.files.filter((file) => file.priority !== "skip" && file.progress !== 1);
   }
 
-  /** Whether every selected file verified completely. */
   function verifiedSelection(entry: Entry) {
     return unfinishedSelection(entry).length === 0;
   }
