@@ -1,0 +1,21 @@
+tests/helpers/servers/engine-removals.ts
+  s_1c16936042807f::t_f6afe761fd86ff 1,18-20
+tests/library/bulk.test.ts
+  s_1c16936042807f::t_ef05bf6f8f30d7 382,384-385
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e8d7dfdca9702bfd60f95090dce351665bf22e63",
+  "prompts": {},
+  "sessions": {
+    "s_1c16936042807f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9ca38a5-f524-48eb-9fde-c8f012237424",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
