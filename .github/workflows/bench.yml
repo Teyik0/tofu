@@ -20,14 +20,7 @@ on:
   push:
     branches: ["bench/**"]
     paths:
-      [
-        "bench/*.py",
-        ".github/workflows/bench.yml",
-        "apps/desktop/package.json",
-        "package.json",
-        "bun.lock",
-        "apps/desktop/src/**",
-      ]
+      ["bench/*.py", ".github/workflows/bench.yml", "apps/desktop/**", "package.json", "bun.lock"]
 
 permissions:
   contents: read

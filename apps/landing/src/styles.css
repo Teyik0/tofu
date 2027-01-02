@@ -119,4 +119,11 @@
   html {
     scroll-behavior: auto;
   }
+  .button {
+    transition: none;
+  }
+  .pieces {
+    visibility: hidden;
+    animation: none;
+  }
 }

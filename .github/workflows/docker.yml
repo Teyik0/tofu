@@ -11,6 +11,7 @@ on:
       - bun.lock
       - docker/**
       - Dockerfile
+      - apps/desktop/bunfig.toml
       - apps/desktop/furin.config.ts
       - apps/desktop/native/**
       - apps/desktop/package.json

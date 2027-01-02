@@ -4,6 +4,7 @@ import { Film } from "@/components/film";
 import type { Release } from "@/lib/release";
 import { repositoryUrl } from "@/lib/site";
 
+const arm = /aarch64|armv/iu;
 const mobile = /android|iphone|ipad|mobile/iu;
 const unchanging = () => () => undefined;
 
@@ -61,5 +62,5 @@ function visitorPlatform() {
   if (userAgent.includes("Windows")) {
     return "windows";
   }
-  return userAgent.includes("Linux") ? "linux" : null;
+  return userAgent.includes("Linux") && !arm.test(userAgent) ? "linux" : null;
 }

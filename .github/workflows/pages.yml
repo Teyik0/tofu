@@ -8,6 +8,7 @@ on:
       - apps/landing/**
       - bun.lock
       - package.json
+      - tsconfig.json
   pull_request:
     paths: *landing
   # A release published with the workflow token starts no other workflow by itself, and the page
