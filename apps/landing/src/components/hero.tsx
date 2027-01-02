@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 
+import { Film } from "@/components/film";
 import type { Release } from "@/lib/release";
-import { assets, repositoryUrl } from "@/lib/site";
+import { repositoryUrl } from "@/lib/site";
 
 const mobile = /android|iphone|ipad|mobile/iu;
 const unchanging = () => () => undefined;
@@ -44,22 +45,7 @@ export function Hero({ release }: { release: Release }) {
           )}
         </p>
       </div>
-      {/* biome-ignore lint/a11y/useMediaCaption: The film has music and no speech. */}
-      <video
-        aria-label="Introducing Tofu, a 48 second film"
-        className="frame mt-16 aspect-4/5 w-full bg-black sm:aspect-video"
-        controls
-        playsInline
-        poster={`${assets}/poster.webp`}
-        preload="none"
-      >
-        <source
-          media="(max-width: 639px)"
-          src={`${assets}/introducing-tofu-tall.mp4`}
-          type="video/mp4"
-        />
-        <source src={`${assets}/introducing-tofu.mp4`} type="video/mp4" />
-      </video>
+      <Film />
     </section>
   );
 }
