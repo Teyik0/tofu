@@ -1,3 +1,5 @@
+"use no memo";
+
 import { useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 import { useAtomValue } from "jotai";
@@ -90,9 +92,9 @@ export function DropTorrentModal({ modal, data, close, done }: OperationProps<"d
           busy={busy}
           description={futureFolderDescription}
           hostNative={hostNative}
-          name={name}
+          name={{ ...name }}
           onError={submission.setError}
-          path={path}
+          path={{ ...path }}
         />
       ) : null}
     </ModalForm>

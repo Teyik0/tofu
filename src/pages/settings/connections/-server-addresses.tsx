@@ -1,3 +1,5 @@
+"use no memo";
+
 import type { FieldElementProps } from "@formisch/react";
 import { CopyIcon, LinkIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";

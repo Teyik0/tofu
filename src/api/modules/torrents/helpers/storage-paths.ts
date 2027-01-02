@@ -335,7 +335,8 @@ export async function recordUnseenFiles(entry: Entry) {
     if (stored?.isFile() && !foreignFile(entry, file, recorded)) {
       const { birthtimeMs, mtimeMs, size } = stored;
       const identity = { ...fileIdentity(stored), birthtimeMs, mtimeMs, path: file.path, size };
-      recorded.set(file.path, { ...identity, complete: true });
+      const marked = recorded.get(file.path)?.verified === false ? { verified: false } : {};
+      recorded.set(file.path, { ...identity, complete: true, ...marked });
     }
   }
   entry.storageFiles = [...recorded.values()];

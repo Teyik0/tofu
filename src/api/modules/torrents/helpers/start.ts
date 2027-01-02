@@ -448,15 +448,21 @@ export function torrentStart(
               Effect.tryPromise({
                 catch: (error) => error,
                 try: () =>
-                  serial(entry, () =>
-                    blockStorage(entry, {
+                  serial(entry, async () => {
+                    await blockStorage(entry, {
                       detectedAt: Date.now(),
                       kind: "modified-files",
-                      message:
-                        "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
+                      message: torrent.held
+                        ? "A finished file was changed after its download. To keep your version, move it to another folder first. Then use Repair download."
+                        : "Previously downloaded pieces are missing or invalid. Repair the download to continue.",
                       paths: invalid.map((file) => file.path),
-                    }),
-                  ),
+                    });
+                    if (torrent.held) {
+                      entry.provenBytes = entry.detail.files.map(
+                        ({ path }) => expected.get(path) ?? 0,
+                      );
+                    }
+                  }),
               }),
             ),
           );
@@ -473,7 +479,13 @@ export function torrentStart(
         void block();
         return;
       }
+      entry.storageFiles = entry.storageFiles.map(({ verified, ...file }) =>
+        verified ? { ...file, verified } : file,
+      );
       selectFiles(entry);
+      if (torrent.held) {
+        torrent.release();
+      }
     }
     if (!checking) {
       claimFiles(
@@ -523,13 +535,14 @@ export function torrentStart(
     settled: Map<string, StoredFileIdentity>,
     observedAt: number,
   ) {
-    const { detail } = entry;
+    const { detail, torrent } = entry;
     const identities = recordedFiles(entry);
-    const starting = entry.torrent?.ready === false;
+    const starting = torrent?.ready === false;
     for (const file of detail.files.filter(({ progress }) => progress === 1)) {
       const path = storagePath(detail.savePath, file.path);
       const identity = path instanceof ElysiaStatus ? undefined : settled.get(path);
-      if (!identity) {
+      const ticked = file.priority !== "skip" && torrent && beingPlaced(entry, torrent, file);
+      if (!identity || ticked) {
         continue;
       }
       // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
@@ -740,6 +753,7 @@ export function torrentStart(
       buildDetail(entry);
       recordOpened(entry);
       recordIdentities(entry, torrent, { initial: before.files, missingOnly: true });
+      state.dirtyEntries.add(entry);
       if (redated) {
         save(entry);
       }
@@ -825,6 +839,13 @@ export function torrentStart(
     }
     const padded = entry.detail.files.some(({ index }) => hasPadding(parsed, index));
     const asSeed = checking && complete && (padded || entry.imported?.checked === false);
+    const records = recordedFiles(entry);
+    const held =
+      !(checking || complete || entry.readOnly) &&
+      entry.detail.files.some(
+        ({ path, priority, progress }) =>
+          priority !== "skip" && progress === 1 && records.get(path)?.verified === false,
+      );
     const added = await Effect.runPromise(
       Effect.result(
         Effect.tryPromise({
@@ -833,6 +854,7 @@ export function torrentStart(
             client.add(parsed, {
               complete,
               filePaths: entry.filePaths,
+              held,
               inTurn,
               oldPartsFile: entry.oldPartsFile,
               path: realFolder(entry),
@@ -863,11 +885,6 @@ export function torrentStart(
     entry.torrent = torrent;
     entry.seen = new Map();
     entry.datedAt = Date.now();
-    if (!trusted) {
-      entry.storageFiles = entry.storageFiles.map(({ verified, ...file }) =>
-        verified ? { ...file, verified } : file,
-      );
-    }
     applyRuntimeOptions(entry);
     watchTorrent(entry, torrent, checking, { expected, files });
   }

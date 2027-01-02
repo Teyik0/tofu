@@ -56,6 +56,7 @@ export interface TorrentOptions {
   /** Every wanted file is verified on disk: restart it as a seed without a recheck. */
   complete?: boolean;
   filePaths?: Record<string, string>;
+  held?: boolean;
   inTurn?: boolean;
   oldPartsFile?: boolean;
   path: string;
@@ -736,6 +737,7 @@ export class NativeTorrent extends EventEmitter {
   paused: boolean;
   /** One check of the existing data is published through `ready` before the torrent goes on. */
   verifying = false;
+  held: boolean;
   /** The next client tick refreshes this torrent even when the engine posts no update. */
   due = true;
   metadata = false;
@@ -794,10 +796,13 @@ export class NativeTorrent extends EventEmitter {
     this.infoHash = parsed.infoHash;
     this.options = options;
     this.paused = options.paused ?? false;
+    this.held = options.held === true;
     // WebSocket trackers are signaling servers, registered with the session instead.
     this.magnet = toMagnetURI({
       ...parsed,
       announce: parsed.announce.filter((url) => !signaling.test(url)),
+      ...(this.held ? { peerAddresses: [] } : {}),
+      ...(this.held && parsed.hybrid ? { urlList: [] } : {}),
     });
     this.signaling = parsed.announce.filter((url) => signaling.test(url));
     this.sourcePeers = parsed.peerAddresses ?? [];
@@ -958,6 +963,13 @@ export class NativeTorrent extends EventEmitter {
       this.client.command("remove", engine.remove(handle));
       return null;
     }
+    if (this.held) {
+      const halted = await engine.set_upload_mode(handle, true);
+      if (halted.error) {
+        this.client.command("remove", engine.remove(handle));
+        return engineError(halted.error);
+      }
+    }
     this.handle = handle;
     this.client.handles.set(handle, this);
     if (this.placing) {
@@ -972,7 +984,9 @@ export class NativeTorrent extends EventEmitter {
       if (!this.seeding) {
         this.client.command("queue", engine.set_auto_managed(handle, true));
       }
-      this.connectPeers(handle, this.manualPeers);
+      if (!(this.held || this.placing)) {
+        this.connectPeers(handle, this.manualPeers);
+      }
     }
     if (torrent) {
       await this.loadMetadata(handle);
@@ -1056,11 +1070,26 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     this.admitted = true;
-    if (this.verifying) {
+    if (this.verifying || this.held || this.placing) {
       return;
     }
     // Admission restarts the transfer, which drops the contacts from the magnet link.
     this.connectPeers(this.handle);
+  }
+
+  release() {
+    this.held = false;
+    if (this.handle !== null && !this.placing) {
+      this.client.command("upload mode", this.openTransfer(this.handle));
+    }
+  }
+
+  private async openTransfer(handle: number) {
+    const opened = await this.client.engine.set_upload_mode(handle, false);
+    if (opened.error === null && this.current(handle)) {
+      this.connectPeers(handle);
+    }
+    return opened;
   }
 
   private connectPeers(
@@ -1238,7 +1267,9 @@ export class NativeTorrent extends EventEmitter {
         if (this.seeding || this.forced) {
           this.queue(handle);
         }
-        this.connectPeers(handle);
+        if (!(this.held || this.placing)) {
+          this.connectPeers(handle);
+        }
       }
       this.emit("ready");
     }
@@ -1429,7 +1460,12 @@ export class NativeTorrent extends EventEmitter {
       return { error };
     }
     this.moved = true;
-    const opened = await this.client.engine.set_upload_mode(handle, false);
+    if (this.held) {
+      this.placing = false;
+      this.due = true;
+      return { error };
+    }
+    const opened = await this.openTransfer(handle);
     this.placing = opened.error !== null;
     this.due = true;
     return opened;
@@ -1527,7 +1563,9 @@ export class NativeTorrent extends EventEmitter {
       return false;
     }
     this.manualPeers.add(address);
-    if (this.handle !== null && (this.admitted || this.placeholder) && !this.paused) {
+    const reachable =
+      (this.admitted || this.placeholder) && !(this.paused || this.held || this.placing);
+    if (this.handle !== null && reachable) {
       this.client.command("connect peer", this.client.engine.connect_peer(this.handle, address));
     }
     return true;
@@ -1636,7 +1674,9 @@ export class NativeTorrent extends EventEmitter {
           this.due = true;
         }
         // Resuming drops the contacts from the magnet link.
-        this.connectPeers(handle);
+        if (!(this.held || this.placing)) {
+          this.connectPeers(handle);
+        }
         if (this.seeding && !this.ready) {
           return { error: null };
         }

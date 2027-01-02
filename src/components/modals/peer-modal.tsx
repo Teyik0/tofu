@@ -1,3 +1,5 @@
+"use no memo";
+
 import { useField, useForm } from "@formisch/react";
 import { useMutation } from "@teyik0/furin/client";
 

@@ -195,11 +195,12 @@ function retainedIdentity(
 async function recordBeforeLateDate(
   entry: Entry,
   file: StoredFileIdentity | undefined,
-  { path, stored }: { path: string; stored: ExactStats },
+  { finished, path, stored }: { finished: boolean; path: string; stored: ExactStats },
 ) {
   const recorded = file && withCurrentNumber(file, stored, path);
   const dated =
-    recorded?.complete &&
+    recorded &&
+    (recorded.complete || (finished && !entry.torrent)) &&
     recorded.mtimeMs !== stored.mtimeMs &&
     ((recorded.verified !== false && datedWhenClosed(entry, stored)) ||
       (datedLate(recorded, stored) &&
@@ -265,6 +266,30 @@ async function recordBeforeCheck(
     : { ...before, complete: true };
 }
 
+async function flushFinishedFile(entry: Entry, file: TorrentDetail["files"][number]) {
+  const path = storagePath(entry.detail.savePath, file.path);
+  if (path instanceof ElysiaStatus || (await flushedFile(path))) {
+    return;
+  }
+  const found = await Effect.runPromise(Effect.result(Effect.tryPromise(() => storedFile(path))));
+  const stored = Result.getOrUndefined(found);
+  const observed =
+    stored &&
+    (await observedIdentity(file, stored, {
+      entry,
+      path,
+      unchecked: entry.torrent?.ready === false,
+      written: false,
+    }));
+  const recorded = recordedFiles(entry).get(file.path) ?? observed;
+  if (recorded) {
+    entry.storageFiles = [
+      ...entry.storageFiles.filter((other) => other.path !== file.path),
+      { ...recorded, verified: false },
+    ];
+  }
+}
+
 /** Storage identity checks, recovery after a remount, hash verification and the periodic sweep. */
 export function storageInspection(
   ctx: EngineContext,
@@ -309,7 +334,11 @@ export function storageInspection(
         }
         continue;
       }
-      const before = await recordBeforeLateDate(entry, recorded, { path, stored });
+      const before = await recordBeforeLateDate(entry, recorded, {
+        finished: file.progress === 1,
+        path,
+        stored,
+      });
       if (storageFileChanged(file, stored, before)) {
         modified.push(file.path);
       }
@@ -788,11 +817,8 @@ export function storageInspection(
           return dated;
         }
         dated.add(file.path);
-        const path = storagePath(detail.savePath, file.path);
-        if (!(path instanceof ElysiaStatus)) {
-          // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
-          await flushedFile(path);
-        }
+        // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+        await flushFinishedFile(entry, file);
       }
     }
     return dated;

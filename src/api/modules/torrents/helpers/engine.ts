@@ -75,7 +75,7 @@ function loadSettings(
     runInBackground: false,
     seeding: { action: "pause", inactiveMinutes: -1, minutes: -1, ratio: -1 },
     seedingConnectionMode: "balanced",
-    theme: "system",
+    theme: "dark",
     trackerSeeding: [],
     uploadLimit: -1,
   };
