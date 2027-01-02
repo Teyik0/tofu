@@ -1,0 +1,31 @@
+.github/workflows/bench.yml
+  s_db1aec1d512c59::t_bbabe03330a8d9 23
+.github/workflows/docker.yml
+  s_db1aec1d512c59::t_b03de041aa53b6 14
+.github/workflows/pages.yml
+  s_db1aec1d512c59::t_7f2cb7faf4984b 11
+.gitignore
+  s_db1aec1d512c59::t_e0a34e37749d5a 10,17-19
+apps/landing/src/components/hero.tsx
+  s_db1aec1d512c59::t_be9727483727a6 7,65
+apps/landing/src/styles.css
+  s_db1aec1d512c59::t_110bdc5bb46df1 122-128
+package.json
+  s_db1aec1d512c59::t_16ba197ab927de 21-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0a4699a724ea4c9284b83620eb346fd0d9b7dc4",
+  "prompts": {},
+  "sessions": {
+    "s_db1aec1d512c59": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8e806464-51e4-446c-8521-864a5d827d63",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
