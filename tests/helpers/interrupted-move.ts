@@ -1,4 +1,3 @@
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { application } from "./app";
@@ -33,9 +32,7 @@ export const moveServer = "tests/helpers/servers/interrupted-move-server.ts";
 const controlPath = ({ directory }: Application) => join(directory, "state", "move-control");
 
 export async function controlMoves(app: Application, controls: MoveControl[]) {
-  await (controls.length > 0
-    ? Bun.write(controlPath(app), controls.join(" "))
-    : rm(controlPath(app), { force: true }));
+  await Bun.write(controlPath(app), controls.join(" "));
 }
 
 export async function advanceClock(app: Application, minutes: number) {
