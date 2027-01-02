@@ -1608,8 +1608,14 @@ export class NativeTorrent extends EventEmitter {
     if (this.destroyed || this.handle === null) {
       return false;
     }
-    this.trackersDue = true;
     const result = await this.client.engine.reannounce(this.handle);
+    for (const [url, signature] of this.trackerStates) {
+      if (signature.startsWith("0:0:")) {
+        this.trackerStates.delete(url);
+      }
+    }
+    this.trackersDue = true;
+    this.due = true;
     return result.error === null;
   }
 

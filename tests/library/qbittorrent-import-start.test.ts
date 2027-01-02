@@ -466,6 +466,10 @@ test("a tracker address that the engine refuses does not stop its torrent", asyn
   );
   await imported(client);
   expect(await checked(client)).toMatchObject({ failed: [], resumable: 1 });
+  await waitFor(
+    async () => success(await client.torrents({ id: partial.id }).host.get()),
+    ({ trackers: [tracker] }) => tracker?.message !== null,
+  );
   success(await client.imports.qbittorrent.resume.post());
   await waitFor(
     () => torrent(client, partial),
