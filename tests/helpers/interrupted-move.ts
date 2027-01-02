@@ -21,6 +21,7 @@ export type MoveControl =
 export interface CommitDurability {
   database: number;
   drive: boolean;
+  synchronous: number;
 }
 
 type Application = Awaited<ReturnType<typeof application>>;

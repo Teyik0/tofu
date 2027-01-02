@@ -4,6 +4,7 @@ import { DrizzleQueryError } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
+import { settledOrLogged } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
@@ -237,6 +238,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     if (Result.isFailure(settled) && state.closed) {
       return refused;
     }
+    await Effect.runPromise(settledOrLogged(ctx.db));
     if (!refused) {
       releaseAll(operationId);
       return;

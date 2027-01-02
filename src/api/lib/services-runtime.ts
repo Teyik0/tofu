@@ -1,8 +1,8 @@
 import "@teyik0/furin/server-only";
 import { Context, Effect, ManagedRuntime } from "effect";
-import { Elysia } from "elysia";
+import { Elysia, ElysiaStatus, problem } from "elysia";
 
-import { Database } from "./db";
+import { Database, settledOrLogged } from "./db";
 import { servicesLayer } from "./services-layer";
 
 export const servicesRuntime = ManagedRuntime.make(servicesLayer);
@@ -17,4 +17,21 @@ export const databasePlugin = new Elysia({
   name: "tofu-database-service",
   normalize: false,
   allowUnsafeValidationDetails: true,
-}).decorate("db", db);
+})
+  .decorate("db", db)
+  .mapResponse("global", async ({ request, responseValue, set }) => {
+    if (request.method === "GET" || (await Effect.runPromise(settledOrLogged(db)))) {
+      return;
+    }
+    const typed = responseValue instanceof ElysiaStatus || responseValue instanceof Response;
+    if ((typed ? responseValue.status : Number(set.status ?? 200)) < 400) {
+      const { response, status } = problem(500, {
+        detail:
+          "Tofu could not write this change to the disk. It applies now, but a power cut can undo it. Check the disk that holds Tofu's data.",
+      });
+      return Response.json(response, {
+        headers: { "content-type": "application/problem+json" },
+        status,
+      });
+    }
+  });

@@ -16,7 +16,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { operationReceipts } from "../../../../db/schema";
-import { durableTransaction } from "../../../lib/db";
+import { durableTransaction, settled } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { DetachJournal } from "../model";
 import type { EngineContext, Entry } from "./entries";
@@ -653,6 +653,7 @@ export function torrentVerification(
       .set({ result: JSON.stringify(journal) })
       .where(eq(operationReceipts.id, id))
       .run();
+    yield* Effect.tryPromise(() => settled(db));
     yield* Effect.tryPromise(() =>
       process.platform === "darwin"
         ? pipeline(
@@ -702,6 +703,7 @@ export function torrentVerification(
         target: entry.detail.id,
       })
       .run();
+    yield* Effect.tryPromise(() => settled(db));
     for (const file of entry.detail.files) {
       const copied = yield* copyPrivateFile(
         id,

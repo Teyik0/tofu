@@ -7,6 +7,7 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { operationReceipts } from "../../../../db/schema";
+import { settled } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { ReuseJournal, ReuseSource, ReuseTorrentInput } from "../model";
 import type { TorrentAdd } from "./add";
@@ -563,6 +564,7 @@ export function reuseOperations(
       save(entry);
     }
     yield* Effect.tryPromise(() => Promise.all(owners.map((entry) => stop(entry))));
+    yield* Effect.tryPromise(() => settled(db));
     const linked = yield* linkSources(root, directory, selected, journal, controller.signal);
     if (linked instanceof ElysiaStatus) {
       return linked;
