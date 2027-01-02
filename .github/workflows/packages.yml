@@ -1,0 +1,82 @@
+name: Packages and upgrade of 0.7.0, without signing or publishing
+on:
+  push:
+    branches: ["ci/packages-070"]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, platform: macos, arch: arm64, old: stable-macos-arm64-Tofu.app.tar.zst, app: Tofu.app }
+          - { runner: windows-2025, platform: win, arch: x64, old: stable-win-x64-Tofu.tar.zst, app: Tofu }
+          - { runner: ubuntu-24.04, platform: linux, arch: x64, old: stable-linux-x64-Tofu.tar.zst, app: Tofu }
+          - { runner: ubuntu-24.04-arm, platform: linux, arch: arm64, old: stable-linux-arm64-Tofu.tar.zst, app: Tofu }
+    name: package (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      RELEASE_TAG: v0.7.0
+      ELECTROBUN_DEVELOPER_ID: "-"
+      EXPECTED_ARCH: ${{ matrix.arch }}
+      EXPECTED_PLATFORM: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: native/tailscale/go.mod
+          cache-dependency-path: native/tailscale/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.5.0
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0t64 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2
+      - if: runner.os == 'macOS'
+        run: sudo ifconfig lo0 alias 127.0.0.10 up
+      - run: bun install --frozen-lockfile
+      - name: Resources
+        env:
+          NODE_ENV: production
+        run: bun run setup && bun .github/scripts/release.ts validate
+      - name: Package
+        env:
+          NODE_ENV: production
+        run: |
+          bun run codegen && bun --bun furin-electrobun build --env=stable
+          bun .github/scripts/release.ts artifacts
+          ls -l .furin/electrobun/artifacts
+          (cd .furin/electrobun/artifacts && (sha256sum * 2>/dev/null || shasum -a 256 *)) | sed 's/^/PROBE sha256 /'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tofu-${{ matrix.platform }}-${{ matrix.arch }}
+          path: .furin/electrobun/artifacts/*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Published 0.6.5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.6.5 -p '${{ matrix.old }}' -p SHA256SUMS -D published
+          (cd published && grep ' [*]\?${{ matrix.old }}$' SHA256SUMS | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -))
+          bun extract.mjs 'published/${{ matrix.old }}' old
+          bun extract.mjs '.furin/electrobun/artifacts/${{ matrix.old }}' new
+      - if: runner.os == 'macOS'
+        name: Minimum macOS
+        run: sw_vers -productVersion && bash minos.sh old/Tofu.app new/Tofu.app
+      - name: Upgrade
+        run: |
+          sed -i.bak 's/transfers_limit: 5/transfers_limit: 60/' tests/helpers/peer.ts
+          OLD_PACKAGE="old/${{ matrix.app }}" NEW_PACKAGE="new/${{ matrix.app }}" bun upgrade.mjs
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures-${{ matrix.platform }}-${{ matrix.arch }}
+          path: shots
+          if-no-files-found: ignore
