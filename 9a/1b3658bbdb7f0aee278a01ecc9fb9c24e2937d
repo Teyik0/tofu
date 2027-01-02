@@ -1,0 +1,35 @@
+tests/helpers/journal-recovery.ts
+  s_a0bba9a6ed8763::t_3c0152bdbcd753 3,72-84,112,119-133,135,138
+src/api/modules/torrents/helpers/moves.ts
+  s_a0bba9a6ed8763::t_3da06f483b0a72 566-575,592-596
+  s_a0bba9a6ed8763::t_d584c5462e305a 576-584,622-626
+src/api/modules/torrents/helpers/verification.ts
+  s_a0bba9a6ed8763::t_3da06f483b0a72 131-135,137-141
+src/api/modules/torrents/helpers/interrupted-files.ts
+  s_a0bba9a6ed8763::t_3c0152bdbcd753 60
+  s_a0bba9a6ed8763::t_3da06f483b0a72 27-28,38,88,93-95,101-105
+  s_a0bba9a6ed8763::t_e279ff8d89de01 106
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_3c0152bdbcd753 39
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_a0bba9a6ed8763::t_3c0152bdbcd753 22,162
+  s_a0bba9a6ed8763::t_3da06f483b0a72 181
+tests/library/journal-recovery.test.ts
+  s_a0bba9a6ed8763::t_3c0152bdbcd753 2-3,11,13,363-527
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9a1b3658bbdb7f0aee278a01ecc9fb9c24e2937d",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

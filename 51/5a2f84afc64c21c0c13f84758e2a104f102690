@@ -1,0 +1,21 @@
+.github/workflows/verify-remount.yml
+  s_c46f991b0b0eb6::t_9a3e290fb831e5 1-82
+probe/remount-probe.test.ts
+  s_c46f991b0b0eb6::t_57af27db44488e 1-198
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "515a2f84afc64c21c0c13f84758e2a104f102690",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

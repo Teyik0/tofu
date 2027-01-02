@@ -1,0 +1,31 @@
+lefthook.yml
+  s_61857a374cf81f::t_2d097f6fad3457 8-10
+AGENTS.md
+  s_61857a374cf81f::t_2d097f6fad3457 3
+package.json
+  s_61857a374cf81f::t_2d097f6fad3457 18
+biome.jsonc
+  s_61857a374cf81f::t_2d097f6fad3457 50
+CONTRIBUTING.md
+  s_61857a374cf81f::t_2d097f6fad3457 3
+README.md
+  s_61857a374cf81f::t_d7712b0d2d1ddc 11,13-20,22,26,28-30,34,45,48-51,54-59,61
+CHANGELOG.md
+  s_61857a374cf81f::t_fc8b7373de9540 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "de2b3ea9946a2c845a0d225c94f30531ce4cfb56",
+  "prompts": {},
+  "sessions": {
+    "s_61857a374cf81f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94e5876f-366c-4849-ac74-763a4184be95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

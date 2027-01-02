@@ -1,0 +1,21 @@
+.github/verify-config.json
+  s_c6ec92fcff8d61::t_f03b92ba5b8838 1-28
+.github/workflows/check.yml
+  s_c6ec92fcff8d61::t_d18c0ca286f862 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "764a5f4e712549d944dd758ba59ce5b3e4d86aaf",
+  "prompts": {},
+  "sessions": {
+    "s_c6ec92fcff8d61": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2e7cd616ffe7rtE1Z0eoCLk14",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

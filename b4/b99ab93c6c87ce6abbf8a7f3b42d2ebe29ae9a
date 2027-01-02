@@ -1,0 +1,16 @@
+verify/hold.ts
+  h_a2cbd1b0e3ae6e 1-21
+verify/ui.mjs
+  h_a2cbd1b0e3ae6e 915-966
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b4b99ab93c6c87ce6abbf8a7f3b42d2ebe29ae9a",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

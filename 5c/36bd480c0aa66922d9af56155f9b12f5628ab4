@@ -1,0 +1,28 @@
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_4ac70f2bfd46e2 87
+tests/lifecycle/restart-seeding.test.ts
+  s_a0bba9a6ed8763::t_37e268f1d3f317 400-425
+src/api/modules/torrents/helpers/storage.ts
+  s_a0bba9a6ed8763::t_37e268f1d3f317 2,51-60,63-64,68-69,74-76
+  s_a0bba9a6ed8763::t_13bcd1f773e977 77
+tests/helpers/servers/read-only-files-server.ts
+  s_a0bba9a6ed8763::t_01f24039efc2ad 1-9
+tests/helpers/servers/read-only-files.ts
+  s_a0bba9a6ed8763::t_01f24039efc2ad 1-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c36bd480c0aa66922d9af56155f9b12f5628ab4",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+tests/torrents/paused-selection-probe.test.ts
+  s_f92e968944496d::t_78c205300fb851 362,560-573
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3478b8b44ff34427d2c2760e46e378acc22690b0",
+  "prompts": {},
+  "sessions": {
+    "s_f92e968944496d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2f693880ffeKfIW9ifBN378Z9",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

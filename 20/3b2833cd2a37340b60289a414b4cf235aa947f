@@ -1,0 +1,55 @@
+src/api/lib/db.ts
+  s_a0bba9a6ed8763::t_e1202d7a06a5f4 36-37,49
+  s_a0bba9a6ed8763::t_6130e5e9736486 56,112
+  s_a0bba9a6ed8763::t_b71ee4e16a431e 10,26-27,33-35,38-48,50-55,57-59,83-88,94
+tests/lifecycle/power-cut.test.ts
+  s_a0bba9a6ed8763::t_6c78422097bc1a 8,54-59
+  s_a0bba9a6ed8763::t_efd23d64e9a0a2 1-7,9-53,60
+tests/helpers/servers/interrupted-move.ts
+  s_a0bba9a6ed8763::t_6c78422097bc1a 152,155
+tests/helpers/interrupted-move.ts
+  s_a0bba9a6ed8763::t_846accfde75182 24
+src/api/modules/torrents/helpers/source-files.ts
+  s_a0bba9a6ed8763::t_b71ee4e16a431e 4,9,29
+tests/torrents/interrupted-move.test.ts
+  s_a0bba9a6ed8763::t_846accfde75182 477
+src/api/lib/services-runtime.ts
+  s_a0bba9a6ed8763::t_b71ee4e16a431e 5,20-26
+tests/helpers/servers/power-cut-server.ts
+  s_a0bba9a6ed8763::t_6c78422097bc1a 1-3,8,10-16
+  s_a0bba9a6ed8763::t_22f8caa306b50e 4-7,9,17-21
+  s_a0bba9a6ed8763::t_85a832b8af1930 22
+src/api/modules/torrents/helpers/controls.ts
+  s_a0bba9a6ed8763::t_b71ee4e16a431e 10,487
+src/api/modules/torrents/helpers/moves.ts
+  s_a0bba9a6ed8763::t_b71ee4e16a431e 12,1610,1667-1670
+tests/helpers/power-cut.ts
+  s_a0bba9a6ed8763::t_6c78422097bc1a 17-23
+  s_a0bba9a6ed8763::t_22f8caa306b50e 1-9,11-13,15-16,24,26-33,35-42,44-45
+  s_a0bba9a6ed8763::t_2b855065df39d9 10,14,25,34,43
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_a0bba9a6ed8763::t_6130e5e9736486 10
+  s_a0bba9a6ed8763::t_b71ee4e16a431e 567
+src/api/modules/torrents/helpers/verification.ts
+  s_a0bba9a6ed8763::t_b71ee4e16a431e 19,695
+tests/helpers/servers/power-cut.ts
+  s_a0bba9a6ed8763::t_22f8caa306b50e 1,10-14,17-79
+  s_a0bba9a6ed8763::t_2b855065df39d9 16
+  s_a0bba9a6ed8763::t_efd23d64e9a0a2 2-9,15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "203b2833cd2a37340b60289a414b4cf235aa947f",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

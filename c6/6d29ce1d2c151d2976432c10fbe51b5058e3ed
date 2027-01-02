@@ -1,0 +1,21 @@
+src/components/modals/use-bulk-submission.ts
+  s_a0bba9a6ed8763::t_0c3896751dc43a 18,22,26
+src/components/torrent-library-views.tsx
+  s_a0bba9a6ed8763::t_ed157a2da55a3e 453,459,510-512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c66d29ce1d2c151d2976432c10fbe51b5058e3ed",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

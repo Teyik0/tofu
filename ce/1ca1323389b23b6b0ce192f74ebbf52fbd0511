@@ -1,0 +1,21 @@
+tests/torrents/foreign-files.test.ts
+  s_f7bde08152909a::t_e78fa9fb06435c 24-27,135-138,144-147
+  s_f7bde08152909a::t_28ea1aaeed45e1 1-23,28-29,31-42,44-71,78-134,139-143,148-308
+  s_f7bde08152909a::t_15068f0d6a6331 30,43,72-77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce1ca1323389b23b6b0ce192f74ebbf52fbd0511",
+  "prompts": {},
+  "sessions": {
+    "s_f7bde08152909a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2e8a9908ffeIlmN4fQZ4dKWJ6",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": null
+    }
+  }
+}

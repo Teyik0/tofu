@@ -1,0 +1,45 @@
+src/api/modules/torrents/settings.ts
+  s_ff0a38d0ea4798::t_0a4a96d510b197 39-44,48,51,97-98,106-108
+  s_ff0a38d0ea4798::t_bb531a564fed54 109
+src/api/modules/torrents/zig-stream.ts
+  s_ff0a38d0ea4798::t_19ae63501a3d55 43-47
+src/api/modules/torrents/renames.ts
+  s_ff0a38d0ea4798::t_2873f4f018bbdd 12-44,74
+  s_ff0a38d0ea4798::t_68ea1a85a37db5 6,8,120-130
+src/api/modules/torrents/zigtorrent.ts
+  s_ff0a38d0ea4798::t_19ae63501a3d55 4-6,36-47
+src/api/modules/torrents/projection.ts
+  s_ff0a38d0ea4798::t_345be4b854ebf0 111-112
+src/api/modules/player/model.ts
+  s_ff0a38d0ea4798::t_499348d96efa62 23
+src/api/modules/torrents/storage.ts
+  s_ff0a38d0ea4798::t_b5c999902eac5e 12-13,110-113,117,134
+src/api/modules/linked-libraries/model.ts
+  s_ff0a38d0ea4798::t_499348d96efa62 33,37
+src/api/modules/torrents/native.ts
+  s_ff0a38d0ea4798::t_9cc3703d9bc053 574-578
+src/api/lib/persisted-cache.ts
+  s_ff0a38d0ea4798::t_f82ee23636be49 10-11
+tests/helpers/udp-proxy.ts
+  s_ff0a38d0ea4798::t_499348d96efa62 95-101
+src/api/modules/torrents/model.ts
+  s_ff0a38d0ea4798::t_079f044279a9a7 43-44
+src/api/modules/torrents/storage-paths.ts
+  s_ff0a38d0ea4798::t_a6c1ae09489bac 59,61-63,91,105-107,118-121,134-138,140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "620497714a8f72ac5eb0946638f9b2b4f2835fb5",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

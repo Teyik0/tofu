@@ -1,0 +1,27 @@
+src/api/modules/qbittorrent-import/model.ts
+  s_54826580f867cf::t_04d7baa782ce69 35
+src/api/modules/qbittorrent-import/helpers/plan.ts
+  s_54826580f867cf::t_04d7baa782ce69 192
+src/pages/settings/downloads/-qbittorrent-import.tsx
+  s_54826580f867cf::t_04d7baa782ce69 210-217,260,323-325,471,518-520
+tests/helpers/app.ts
+  s_54826580f867cf::t_89daf8bc7aaaea 54,91
+tests/library/qbittorrent-import-start.test.ts
+  s_54826580f867cf::t_7c16c5a77a4cc6 231-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b958354aed62d8f904c57bfcbc4d3a69472cdbf8",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

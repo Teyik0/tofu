@@ -1,0 +1,23 @@
+.github/verify/screens.mjs.txt
+  s_f37e331b4d60b9::t_37ef58f901ea53 1-568
+.github/verify/sqlite.mjs.txt
+  s_f37e331b4d60b9::t_58747610b2c8b8 1-33
+.github/workflows/verify.yml
+  s_f37e331b4d60b9::t_868d5998691ce0 1-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "00c9943b69ade11804b7647d65d89cf2a7ffe130",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

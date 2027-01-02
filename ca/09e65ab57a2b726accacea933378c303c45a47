@@ -1,0 +1,46 @@
+src/api/modules/anilist/routes/opening.ts
+  s_61857a374cf81f::t_8700c51151aeec 23
+lint/integration-tests.grit
+  s_61857a374cf81f::t_f7a0c70d225c0a 3-6
+lint/module-layout.grit
+  s_61857a374cf81f::t_f7a0c70d225c0a 21
+biome.jsonc
+  s_61857a374cf81f::t_8700c51151aeec 123
+  s_61857a374cf81f::t_8c17e7329e29e7 128
+.github/workflows/ci.yml
+  s_61857a374cf81f::t_802be68003d479 59-63
+tests/anilist/catalog.test.ts
+  s_61857a374cf81f::t_802be68003d479 3-4,45-78
+  s_61857a374cf81f::t_a1bb2bca6b7d01 79
+src/api/modules/torrents/helpers/network.ts
+  s_61857a374cf81f::t_8700c51151aeec 41
+  s_61857a374cf81f::t_8c17e7329e29e7 43
+src/api/modules/anilist/helpers/catalog.ts
+  s_61857a374cf81f::t_8700c51151aeec 55
+src/api/modules/dashboard/index.ts
+  s_61857a374cf81f::t_8700c51151aeec 28
+src/api/modules/torrents/helpers/network-model.ts
+  s_61857a374cf81f::t_8700c51151aeec 6,20
+CHANGELOG.md
+  s_61857a374cf81f::t_802be68003d479 15
+README.md
+  s_61857a374cf81f::t_802be68003d479 45
+src/api/modules/torrents/helpers/settings-model.ts
+  s_61857a374cf81f::t_8700c51151aeec 14,21,28,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca09e65ab57a2b726accacea933378c303c45a47",
+  "prompts": {},
+  "sessions": {
+    "s_61857a374cf81f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94e5876f-366c-4849-ac74-763a4184be95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

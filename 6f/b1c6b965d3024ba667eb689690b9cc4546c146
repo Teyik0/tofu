@@ -1,0 +1,23 @@
+src/api/lib/services-runtime.ts
+  s_1c16936042807f::t_7dea6cf1dfb40a 15-16,25
+src/api/modules/torrents/helpers/transfers.ts
+  s_1c16936042807f::t_f3c83f4e0ad740 244
+tests/lifecycle/unsaved-answers.test.ts
+  s_1c16936042807f::t_7c176f2e1c65fe 85-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fb1c6b965d3024ba667eb689690b9cc4546c146",
+  "prompts": {},
+  "sessions": {
+    "s_1c16936042807f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9ca38a5-f524-48eb-9fde-c8f012237424",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

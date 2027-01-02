@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_f37e331b4d60b9::t_af3a035b772c90 38-39
+src/api/modules/torrents/helpers/start.ts
+  s_f37e331b4d60b9::t_c710ff7ed9ebc9 1-2,21-27,481-512,537,553
+src/api/modules/torrents/helpers/metainfo.ts
+  s_f37e331b4d60b9::t_c710ff7ed9ebc9 102
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_f37e331b4d60b9::t_c710ff7ed9ebc9 86-97
+src/api/modules/torrents/helpers/native.ts
+  s_f37e331b4d60b9::t_c710ff7ed9ebc9 14,52,724-727,730,735-738,811
+src/api/modules/torrents/helpers/controls.ts
+  s_f37e331b4d60b9::t_c710ff7ed9ebc9 22,42,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bad02cf894405257502e6ac9e9eb18db717726e8",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

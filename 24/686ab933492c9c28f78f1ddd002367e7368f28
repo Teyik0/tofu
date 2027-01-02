@@ -1,0 +1,73 @@
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_e846db1ccd9be6 57,222,251-252
+tests/lifecycle/large-library.test.ts
+  s_54826580f867cf::t_a3a692296ded52 1-146
+src/components/format.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 111-119
+  s_54826580f867cf::t_f79005f1a8b5e3 120
+src/api/modules/torrents/helpers/file-reads.ts
+  s_54826580f867cf::t_f9f05047c6b36e 17-18
+src/api/modules/torrents/helpers/projection.ts
+  s_54826580f867cf::t_e846db1ccd9be6 65
+src/api/modules/torrents/helpers/verification.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 103
+tests/helpers/completed-library.ts
+  s_54826580f867cf::t_a3a692296ded52 1-119
+src/api/modules/torrents/helpers/types.ts
+  s_54826580f867cf::t_e846db1ccd9be6 111
+src/components/torrent-library-views.tsx
+  s_54826580f867cf::t_bf5863967fe415 36
+  s_54826580f867cf::t_4cc9c44f165e73 453-456,543
+  s_a0bba9a6ed8763::t_f4f6db44155cc9 880-885
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_e846db1ccd9be6 115
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 444
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_8dc326bcd81e24 52,560,766,1484
+  s_54826580f867cf::t_c17649e8be29f1 119,241-242,509,513-514,518,524-527,557,576,734,763,767-775,915-917,1054,1181,1185,1490
+  s_54826580f867cf::t_524a37ba1dbfa4 533-536,764,1183
+  s_54826580f867cf::t_e846db1ccd9be6 120-123,126,243,508,510-512,528-532,537-556,558-559,577,735,765,1184,1455-1483,1491,1499,1523-1526
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_e846db1ccd9be6 368
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_e846db1ccd9be6 486-490,534
+src/api/modules/torrents/services/zigtorrent.ts
+  s_54826580f867cf::t_524a37ba1dbfa4 7
+  s_54826580f867cf::t_c17649e8be29f1 21
+src/api/modules/torrents/helpers/transfers.ts
+  s_54826580f867cf::t_e846db1ccd9be6 224
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_e846db1ccd9be6 303
+CHANGELOG.md
+  s_54826580f867cf::t_755d6805f6ce21 50
+src/api/modules/torrents/helpers/queue.ts
+  s_54826580f867cf::t_e846db1ccd9be6 36,45,52
+  s_54826580f867cf::t_524a37ba1dbfa4 46
+src/components/status-glyph.tsx
+  s_54826580f867cf::t_42ac017fd22643 22,27,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "24686ab933492c9c28f78f1ddd002367e7368f28",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

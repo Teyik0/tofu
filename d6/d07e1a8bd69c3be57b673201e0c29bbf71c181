@@ -1,0 +1,23 @@
+CHANGELOG.md
+  s_218ec0e1e5bb0a::t_900f76bf5a7394 36
+src/api/modules/updates/service.ts
+  s_218ec0e1e5bb0a::t_a55964b017d188 480
+src/components/updates.tsx
+  s_218ec0e1e5bb0a::t_448c4cb3a08d85 25,96,150,244-246,256,280,282
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d6d07e1a8bd69c3be57b673201e0c29bbf71c181",
+  "prompts": {},
+  "sessions": {
+    "s_218ec0e1e5bb0a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "13f497e3-37fc-4b56-a2cf-adf6de7e82e1",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

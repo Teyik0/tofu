@@ -1,0 +1,110 @@
+src/api/modules/access/index.ts
+  s_54826580f867cf::t_69c2b7490f9e93 252-256
+  s_54826580f867cf::t_9f6934c6aa967e 421
+  s_54826580f867cf::t_efd690cd073e7d 161-178,180-181
+  s_54826580f867cf::t_18267dd1ad7cd7 258,262-264,266,401-405
+src/server.ts
+  s_54826580f867cf::t_69c2b7490f9e93 14,192
+src/api/modules/player/index.ts
+  s_54826580f867cf::t_8408accbac00b9 12
+  s_54826580f867cf::t_9f6934c6aa967e 162,184
+  s_54826580f867cf::t_efd690cd073e7d 181
+Dockerfile
+  s_54826580f867cf::t_bfcb6e6d129a33 42
+src/pages/settings/connections/index.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 15,72-81,87,92-93,95
+  s_54826580f867cf::t_704c9722d55650 94
+src/pages/(login)/signed-out/index.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 22-25,33,87-89
+src/api/modules/anilist/index.ts
+  s_54826580f867cf::t_8408accbac00b9 9
+  s_54826580f867cf::t_9f6934c6aa967e 267-268,274
+  s_54826580f867cf::t_efd690cd073e7d 281,289
+src/api/modules/access/services/invitations.ts
+  s_54826580f867cf::t_69c2b7490f9e93 5-6,8,12,27,97-99,121-122,152-204,235,270-272,297-299,305,309,359-361,429
+  s_54826580f867cf::t_18267dd1ad7cd7 335
+  s_54826580f867cf::t_efd690cd073e7d 14-15
+.github/scripts/docker.ts
+  s_54826580f867cf::t_704c9722d55650 184-185,187,189
+  s_54826580f867cf::t_bfcb6e6d129a33 3,17-18,40-58,94,104-151,186,188,197-201,204,206,214,241-248,254-258,275-276,281-283
+  s_54826580f867cf::t_70b963755daf70 152
+src/components/torrent-reuse.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 11,224
+  s_54826580f867cf::t_69c2b7490f9e93 61
+src/pages/(login)/session-transfer/index.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 6,180
+src/api/modules/access/helpers/owners.ts
+  s_54826580f867cf::t_efd690cd073e7d 1-16
+src/pages/settings/connections/-own-connection.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 63-89,95-98,100-104
+src/components/media-player.tsx
+  s_54826580f867cf::t_92307a806fe5cf 794
+  s_54826580f867cf::t_18267dd1ad7cd7 23,169
+README.md
+  s_54826580f867cf::t_704c9722d55650 75
+  s_54826580f867cf::t_bfcb6e6d129a33 39-74,76-78
+src/pages/(login)/pair/index.tsx
+  s_54826580f867cf::t_704c9722d55650 21-23,35,185,317,326-333,367-368
+  s_54826580f867cf::t_18267dd1ad7cd7 12,20,24-26,92,337,366,369
+  s_54826580f867cf::t_0fe534f09e75c1 334,370
+src/api/modules/access/routes/documents.ts
+  s_54826580f867cf::t_9f6934c6aa967e 13-16
+src/pages/transmission/-detail.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 32,220
+src/api/modules/access/services/devices.ts
+  s_54826580f867cf::t_9f6934c6aa967e 73,106,113-114,196,213,225,267,281,297-298,383-385,410
+  s_54826580f867cf::t_efd690cd073e7d 11-12,94
+  s_54826580f867cf::t_69c2b7490f9e93 109-112
+src/api/modules/torrents/index.ts
+  s_54826580f867cf::t_9f6934c6aa967e 45
+  s_54826580f867cf::t_8408accbac00b9 8
+src/lib/browser.ts
+  s_54826580f867cf::t_18267dd1ad7cd7 1-35
+src/components/torrent-menu.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 11,73,78,80-84
+src/pages/settings/connections/-authorized-devices.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 42,147,170,191,210,524-532,548-556,679,1034-1038,1044
+  s_54826580f867cf::t_92307a806fe5cf 171-184,186-188,218-220,225-228,245
+src/api/lib/instance.ts
+  s_54826580f867cf::t_9f6934c6aa967e 36,38-49,59,62
+  s_54826580f867cf::t_69c2b7490f9e93 34-35,37,51
+src/pages/settings/connections/-server-addresses.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 11,77-79,116-118,126
+CHANGELOG.md
+  s_54826580f867cf::t_bfcb6e6d129a33 9
+src/lib/automation-mutations.ts
+  s_54826580f867cf::t_92307a806fe5cf 7
+  s_54826580f867cf::t_18267dd1ad7cd7 24
+src/api/modules/access/service.ts
+  s_54826580f867cf::t_18267dd1ad7cd7 165-172,176
+  s_54826580f867cf::t_efd690cd073e7d 35-36,40,744,753-755
+  s_54826580f867cf::t_9f6934c6aa967e 23,69,275-277,279-280,290-291,294-315,325,344,354-356,376,441,559,562,590,606,658,738-741,746-752,767,777,783,797,808
+  s_54826580f867cf::t_69c2b7490f9e93 289,292-293,332,353
+  s_54826580f867cf::t_21f0244155da14 490,494
+src/api/modules/access/helpers/attempts.ts
+  s_54826580f867cf::t_69c2b7490f9e93 9,13
+src/pages/settings/connections/-connect-downloader.tsx
+  s_54826580f867cf::t_18267dd1ad7cd7 18,85,91,150-163,230
+  s_54826580f867cf::t_92307a806fe5cf 82
+src/api/modules/access/helpers/grants.ts
+  s_54826580f867cf::t_9f6934c6aa967e 26-27
+  s_54826580f867cf::t_1b5cf34678f8ef 28-29
+src/api/modules/access/helpers/admission.ts
+  s_54826580f867cf::t_9f6934c6aa967e 1-2,8-13,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e1b99d084d254bf190647ccf704ea39323b1f026",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

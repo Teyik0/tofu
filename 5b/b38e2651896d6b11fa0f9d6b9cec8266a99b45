@@ -1,0 +1,22 @@
+tests/helpers/app.ts
+  s_ff0a38d0ea4798::t_379a4a5c2f0964 1
+  s_ff0a38d0ea4798::t_44ee3f0cbe70db 145-153
+tests/helpers/preload.ts
+  s_ff0a38d0ea4798::t_8e581af17b394f 32-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5bb38e2651896d6b11fa0f9d6b9cec8266a99b45",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

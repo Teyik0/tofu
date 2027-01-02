@@ -1,0 +1,85 @@
+CHANGELOG.md
+  s_1c16936042807f::t_5c100d0dd736cd 54-55,57,100
+src/components/anilist/panel.tsx
+  s_1c16936042807f::t_708a366a934e1f 1-2
+src/components/automation/automation-discovery.tsx
+  s_1c16936042807f::t_4bcfebdd79ecb4 1-2
+src/components/connections/storage-locations.tsx
+  s_1c16936042807f::t_0d9af08c04684d 1-2
+src/components/detail/detail-organization.tsx
+  s_1c16936042807f::t_5d5632aff46ad0 1-2
+src/components/general-preferences.tsx
+  s_1c16936042807f::t_5bb19980ef518a 1-2
+src/components/modals/add-torrent-modal.tsx
+  s_1c16936042807f::t_365d3644622d59 1-2,136,143-144
+src/components/modals/category-modal.tsx
+  s_1c16936042807f::t_7890f0bd491c5f 1-2
+src/components/modals/destination-modal.tsx
+  s_1c16936042807f::t_341c51f99ebe19 1-2,235,237
+src/components/modals/drop-torrent-modal.tsx
+  s_1c16936042807f::t_3e24a56fecd477 1-2,95,97
+src/components/modals/locate-torrent-modal.tsx
+  s_1c16936042807f::t_0a3c9344b55731 1-2
+src/components/modals/modal-form.tsx
+  s_1c16936042807f::t_80e8f67fe61545 1-2
+src/components/modals/open-torrent-modal.tsx
+  s_1c16936042807f::t_f38fee8d8ac6fc 1-2,83,90-91
+src/components/modals/peer-modal.tsx
+  s_1c16936042807f::t_fac4427c0c6ba2 1-2
+src/components/modals/remove-torrent-modal.tsx
+  s_1c16936042807f::t_0f8ad2427857a7 1-2
+src/components/modals/rename-torrent-modal.tsx
+  s_1c16936042807f::t_b89d3511c66949 1-2
+src/components/modals/tags-modal.tsx
+  s_1c16936042807f::t_39bec97d4b49c8 1-2
+src/components/modals/torrent-fields.tsx
+  s_1c16936042807f::t_0f26dd0a145cb7 1-2
+src/components/modals/trackers-modal.tsx
+  s_1c16936042807f::t_245fd75c923989 1-2
+src/components/torrent-reuse.tsx
+  s_1c16936042807f::t_ec4c823c433097 1-2
+src/components/tracker-seeding.tsx
+  s_1c16936042807f::t_17cd97083918c4 1-2
+src/components/transfer-settings.tsx
+  s_1c16936042807f::t_3f32271bf4c5eb 1-2
+src/pages/settings/connections/-authorized-devices.tsx
+  s_1c16936042807f::t_878e938651dc93 1-2,548,555,558,778,784,786,1113,1115,1117
+src/pages/settings/connections/-connect-downloader.tsx
+  s_1c16936042807f::t_9a558f253ad1cd 1-2,198
+src/pages/settings/connections/-desktop-servers.tsx
+  s_1c16936042807f::t_dd9bfb7ff7a18b 1-2,276,285,291,315
+src/pages/settings/connections/-linked-libraries.tsx
+  s_1c16936042807f::t_4a1e1430b91d9c 1-2,211,219,227
+src/pages/settings/connections/-network-access.tsx
+  s_1c16936042807f::t_402f79f898333e 1-2,649,698
+src/pages/settings/connections/-server-addresses.tsx
+  s_1c16936042807f::t_ca00a7be61c488 1-2
+src/pages/settings/create/index.tsx
+  s_1c16936042807f::t_822ae37bfc209e 1-2
+src/pages/settings/downloads/-qbittorrent-import.tsx
+  s_1c16936042807f::t_81ce4124a2541d 1-2
+src/pages/settings/plugins/-rss-sources.tsx
+  s_1c16936042807f::t_3c83a23a96a4c5 1-2
+src/pages/settings/plugins/-torznab-sources.tsx
+  s_1c16936042807f::t_9a843832d7c9cb 1-2
+src/pages/settings/plugins/-transmission.tsx
+  s_1c16936042807f::t_3a94fbf88a67fc 1-2,293
+src/pages/transmission/-dialogs.tsx
+  s_1c16936042807f::t_ca0c1792dfeca3 1-2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4641b34f00fbba252044bcb7e4938cc2c70026d4",
+  "prompts": {},
+  "sessions": {
+    "s_1c16936042807f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9ca38a5-f524-48eb-9fde-c8f012237424",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

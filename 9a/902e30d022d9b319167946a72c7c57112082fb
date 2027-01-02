@@ -1,0 +1,40 @@
+.github/workflows/verify.yml
+  s_f7bde08152909a::t_d2dc5308491832 1-125
+probe/foreign-files.sh
+  s_f7bde08152909a::t_feafd771b4d487 1-22
+tests/torrents/paused-selection-probe.test.ts
+  s_f7bde08152909a::t_e9de92b1a304a9 1-1277
+probe/healthy-pack.sh
+  s_f7bde08152909a::t_b7ca21b65e360c 1-14
+tests/torrents/foreign-files-probe.test.ts
+  s_f7bde08152909a::t_708c4b60f028f2 1-95,97-148,154-168,175-316,318-530,532-561,563-588,590-626,629-637
+  s_f7bde08152909a::t_fb10736cfd5590 96,151-153,169-174,627-628
+  s_f7bde08152909a::t_b0cf30cabb6076 149-150
+  s_f7bde08152909a::t_465cc7e435c890 317
+  s_f7bde08152909a::t_7e5e865f633a2f 531
+  s_f7bde08152909a::t_a30bf6140346c6 562,589
+tests/torrents/healthy-pack-probe.test.ts
+  s_f7bde08152909a::t_252e0b333c662b 219
+  s_f7bde08152909a::t_0d057250ea5090 3
+  s_f7bde08152909a::t_1ce29782c16f87 1-2,4-118,120-154,156-158,162-218,220-263,266-268
+  s_f7bde08152909a::t_85dbc0d302b239 159-161
+  s_f7bde08152909a::t_fb10736cfd5590 119,155,264-265
+probe/paused-selection.sh
+  s_f7bde08152909a::t_e9de92b1a304a9 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9a902e30d022d9b319167946a72c7c57112082fb",
+  "prompts": {},
+  "sessions": {
+    "s_f7bde08152909a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2e8a9908ffeIlmN4fQZ4dKWJ6",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

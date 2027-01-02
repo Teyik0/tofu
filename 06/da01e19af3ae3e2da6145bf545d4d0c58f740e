@@ -1,0 +1,66 @@
+src/api/modules/torrents/index.ts
+  s_a0bba9a6ed8763::t_7e6d49acc66441 203
+src/api/modules/torrents/helpers/projection.ts
+  s_a0bba9a6ed8763::t_7e6d49acc66441 4,109
+  s_a0bba9a6ed8763::t_7439f841fb0c25 100
+src/api/modules/torrents/helpers/engine.ts
+  s_a0bba9a6ed8763::t_7e6d49acc66441 692
+  s_a0bba9a6ed8763::t_3c9ddd358c74e4 31
+  s_a0bba9a6ed8763::t_7439f841fb0c25 691
+src/api/modules/transmission-rpc/service.ts
+  s_a0bba9a6ed8763::t_7439f841fb0c25 101
+src/components/modals/destination-modal.tsx
+  s_a0bba9a6ed8763::t_7439f841fb0c25 14
+  s_a0bba9a6ed8763::t_7e6d49acc66441 105,135-140,320
+src/api/modules/torrents/helpers/queue.ts
+  s_a0bba9a6ed8763::t_7e6d49acc66441 92
+src/components/torrent-menu.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 17
+src/api/modules/torrents/helpers/seeding-rules.ts
+  s_a0bba9a6ed8763::t_7e6d49acc66441 93
+src/components/modals/category-modal.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 34,37-38,51
+  s_a0bba9a6ed8763::t_7439f841fb0c25 6
+src/components/destinations/destination-sidebar.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 114,122-125
+  s_a0bba9a6ed8763::t_3c9ddd358c74e4 165
+src/components/seeding-confirmation.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 1-104
+src/components/tracker-seeding.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 10-11,32,40-42,44,48,72-74,99,101,179
+src/components/modals/delete-destination-modal.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 8,17-21,26,28,46,53-57,70
+src/components/detail/detail-organization.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 44,53-57,60
+  s_a0bba9a6ed8763::t_7439f841fb0c25 9
+src/components/modals/use-bulk-submission.ts
+  s_a0bba9a6ed8763::t_7e6d49acc66441 24,35-37
+src/api/modules/dashboard/index.ts
+  s_a0bba9a6ed8763::t_7e6d49acc66441 60
+src/api/modules/torrents/helpers/policy.ts
+  s_a0bba9a6ed8763::t_d16b29aa6e736e 6
+  s_a0bba9a6ed8763::t_fd62d829071938 5,7-8,19-34
+  s_a0bba9a6ed8763::t_e7015a94705d75 35-36
+src/components/transfer-settings.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 16,108,204-206,233
+src/components/seeding-rule-fields.tsx
+  s_a0bba9a6ed8763::t_7e6d49acc66441 21-22
+src/components/modals/modal-form.tsx
+  s_a0bba9a6ed8763::t_7439f841fb0c25 90-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "06da01e19af3ae3e2da6145bf545d4d0c58f740e",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

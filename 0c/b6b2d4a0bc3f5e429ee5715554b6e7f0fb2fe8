@@ -1,0 +1,23 @@
+.github/workflows/ci.yml
+  s_1c16936042807f::t_93f5f5ea581ee6 35,38-41,43-46
+proof/log-reservations.ts
+  s_1c16936042807f::t_eb2de41b120e83 1-12
+proof/stream-race.ts
+  s_1c16936042807f::t_8df38fac648537 1,12-13,17,23,29,32-53,55-57,59-60,65-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0cb6b2d4a0bc3f5e429ee5715554b6e7f0fb2fe8",
+  "prompts": {},
+  "sessions": {
+    "s_1c16936042807f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9ca38a5-f524-48eb-9fde-c8f012237424",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+tests/torrents/returning-drives.test.ts
+  s_c46f991b0b0eb6::t_0bfee7eda2928e 1-160,162-320
+  s_c46f991b0b0eb6::t_86f6074ef89fa1 161
+tests/torrents/locate-check.test.ts
+  s_c46f991b0b0eb6::t_0bfee7eda2928e 1-136
+tests/helpers/servers/slow-checks-server.ts
+  s_c46f991b0b0eb6::t_0bfee7eda2928e 1-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1e4a2207fd8cc9198e0f5bd13c2d364041d815dd",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": null
+    }
+  }
+}

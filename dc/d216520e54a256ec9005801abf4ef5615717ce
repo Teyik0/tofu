@@ -1,0 +1,21 @@
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_aa7b0833dd9084 359-364
+CHANGELOG.md
+  s_54826580f867cf::t_aa7b0833dd9084 38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dcd216520e54a256ec9005801abf4ef5615717ce",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}

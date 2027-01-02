@@ -1,0 +1,16 @@
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 34,37
+tests/torrents/drives.test.ts
+  h_a2cbd1b0e3ae6e 4,19,22,61,63,65-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb7d3f126c2400e6c544f45c6acd833b2295fda3",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

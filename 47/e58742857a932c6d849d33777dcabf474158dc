@@ -1,0 +1,23 @@
+lint/drizzle-builder.grit
+  s_a2153663b7ac2e::t_e22783588dcfd8 4
+lint/elysia-strict-input.grit
+  s_a2153663b7ac2e::t_e22783588dcfd8 5-7,9
+lint/no-new-comments.ts
+  s_a2153663b7ac2e::t_519b298cd109c4 74,76-79,83,89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "47e58742857a932c6d849d33777dcabf474158dc",
+  "prompts": {},
+  "sessions": {
+    "s_a2153663b7ac2e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8cc6c5b3-359f-4297-9653-620c21d20ac0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

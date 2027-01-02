@@ -1,0 +1,23 @@
+.github/workflows/absent-file.yml
+  s_a0bba9a6ed8763::t_6350be8dcad0c9 1,4,8,11-13,19-36
+verify/absent-file.ts
+  s_a0bba9a6ed8763::t_01d2e07e61c242 1-49
+verify/waiting-code.patch
+  s_a0bba9a6ed8763::t_7d2a61ce245189 1-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4ad43f6163a00a08a20a8f2a12949f2c18f706ad",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

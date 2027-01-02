@@ -1,0 +1,21 @@
+tests/helpers/servers/slow-checks-server.ts
+  s_c46f991b0b0eb6::t_de6acbb0ea44d4 19,36-44
+probe/remount-probe.test.ts
+  s_c46f991b0b0eb6::t_fa59c3c0f9479f 122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ef38726c9fc9c71000761a20610c07a4881dbd42",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

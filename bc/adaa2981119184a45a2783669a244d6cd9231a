@@ -1,0 +1,35 @@
+package.json
+  s_54826580f867cf::t_17d83ea36d5209 3
+.github/workflows/release.yml
+  s_54826580f867cf::t_17d83ea36d5209 26
+tests/torrents/file-numbers.test.ts
+  s_54826580f867cf::t_d0633feaa506f7 2,9,12,179-206
+  s_54826580f867cf::t_41dd1dd411bfb3 207-209
+tests/torrents/shared-root.test.ts
+  s_54826580f867cf::t_d0633feaa506f7 9,410-448
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_17d83ea36d5209 157-159,168-169
+tests/helpers/twin-folders.ts
+  s_54826580f867cf::t_d0633feaa506f7 1,11,18,38,41-43
+  s_54826580f867cf::t_6a1461c9843a21 44
+tests/torrents/recovery.test.ts
+  s_54826580f867cf::t_d0633feaa506f7 9,173-237
+CHANGELOG.md
+  s_54826580f867cf::t_17d83ea36d5209 53-55,69,75,93,116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bcadaa2981119184a45a2783669a244d6cd9231a",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

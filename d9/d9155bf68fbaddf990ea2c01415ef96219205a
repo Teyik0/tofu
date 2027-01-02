@@ -1,0 +1,23 @@
+tests/helpers/servers/checked-ownership.ts
+  s_54826580f867cf::t_045d94aa88ff65 10,25-35,50-66,92,109-110,156-171,173-181,185,190,195-256,282-322,324,343,345
+  s_54826580f867cf::t_febc66a5508e3b 323,325,344
+tests/torrents/interrupted-move.test.ts
+  s_54826580f867cf::t_045d94aa88ff65 342-366
+  s_54826580f867cf::t_46cf02af20367a 335-341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d9d9155bf68fbaddf990ea2c01415ef96219205a",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

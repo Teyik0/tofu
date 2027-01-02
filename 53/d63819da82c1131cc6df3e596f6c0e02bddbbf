@@ -1,0 +1,24 @@
+tests/torrents/ownership.test.ts
+  s_54826580f867cf::t_c6a063639751f7 187-206,208
+  s_54826580f867cf::t_b14f4dff29ac1b 207
+tests/torrents/readded.test.ts
+  s_54826580f867cf::t_c6a063639751f7 3,12-13,223-319
+tests/helpers/double-claim.ts
+  s_54826580f867cf::t_c6a063639751f7 67-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "53d63819da82c1131cc6df3e596f6c0e02bddbbf",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}

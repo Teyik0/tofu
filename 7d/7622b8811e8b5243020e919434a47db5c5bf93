@@ -1,0 +1,19 @@
+src/api/modules/torrents/reuse.ts
+  s_ff0a38d0ea4798::t_ac276910a91f6a 66-70,74,157,186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7d7622b8811e8b5243020e919434a47db5c5bf93",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_bd73e529c931c1::t_85241703172b90 9
+src/api/modules/plugins/helpers/credentials.ts
+  s_bd73e529c931c1::t_bad9958f85758a 10-28,36,40,62,77
+src/api/modules/plugins/service.ts
+  s_bd73e529c931c1::t_826dc89a045df8 29-30,87-90,526-533
+tests/anilist/release-matching.test.ts
+  s_bd73e529c931c1::t_4766f7ecb2ba71 30,49-53,61
+tests/helpers/release-provider.ts
+  s_bd73e529c931c1::t_6110025eafe0ce 217,231
+tests/plugins/sources.test.ts
+  s_bd73e529c931c1::t_217a69e57fcd1a 98-99,122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3f66392dc8d04e62efe8d8bcd93664d2a496a106",
+  "prompts": {},
+  "sessions": {
+    "s_bd73e529c931c1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6cf87747-8624-4394-b334-2d36371e6e85",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

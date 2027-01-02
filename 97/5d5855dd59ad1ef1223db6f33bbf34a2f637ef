@@ -1,0 +1,73 @@
+biome.jsonc
+  s_b9679c039b3bfd::t_6aa7463d430b91 103-104
+AGENTS.md
+  s_b9679c039b3bfd::t_b1b0b0d5dfbfcb 254
+src/native/host.ts
+  s_b9679c039b3bfd::t_6aa7463d430b91 214
+src/pages/settings/appearance/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-91
+src/lib/navigation.ts
+  s_b9679c039b3bfd::t_6aa7463d430b91 27-28
+src/pages/settings/updates/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-12
+src/components/workspace-layout.tsx
+  s_b9679c039b3bfd::t_e6b06040862483 47
+  s_b9679c039b3bfd::t_6aa7463d430b91 6,49
+src/pages/settings/downloads/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-269
+src/components/tofu-state-sync.tsx
+  s_b9679c039b3bfd::t_e6b06040862483 9,229
+src/pages/settings/plugins/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-135
+src/components/global-search.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 409
+src/pages/plugins/sources/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 6
+src/pages/anilist/-episode-plugin-setup.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 12
+src/pages/settings/preferences/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-29
+src/pages/settings/create/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-289
+src/pages/settings/bittorrent/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-479
+src/pages/settings/connections/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-95
+src/pages/plugins/index.tsx
+  s_b9679c039b3bfd::t_30b059bc8ca05a 5,7
+  s_b9679c039b3bfd::t_6aa7463d430b91 6
+src/api/modules/plugins/index.ts
+  s_b9679c039b3bfd::t_6aa7463d430b91 49
+src/pages/anilist/notifications/-notification-automation.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 131
+src/pages/plugins/integrations/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 6
+src/components/destinations/destination-sidebar.tsx
+  s_b9679c039b3bfd::t_e6b06040862483 30,530,532
+  s_b9679c039b3bfd::t_6aa7463d430b91 503,506,509
+src/pages/settings/index.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 1-217
+src/pages/settings/route.tsx
+  s_b9679c039b3bfd::t_6aa7463d430b91 2-3,11,18-19,23-31,34,38-58,64,66,73-79,83,85-120,123-140
+  s_b9679c039b3bfd::t_eeb2a2a2e39dae 121-122
+src/pages/settings/plugins/-plugin-card.tsx
+  s_b9679c039b3bfd::t_16884c3af9f940 7-11,18-24
+src/pages/settings/plugins/-rss-sources.tsx
+  s_b9679c039b3bfd::t_21b8baf9ec8ad8 4-7,17-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "975d5855dd59ad1ef1223db6f33bbf34a2f637ef",
+  "prompts": {},
+  "sessions": {
+    "s_b9679c039b3bfd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39d12820-df7d-46ab-a64e-e723b98e9e49",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

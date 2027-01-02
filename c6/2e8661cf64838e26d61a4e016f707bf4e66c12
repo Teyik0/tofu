@@ -1,0 +1,26 @@
+tests/torrents/hybrid.test.ts
+  s_54826580f867cf::t_0af82ce44b4e1f 21-24,34,68-71
+  s_54826580f867cf::t_b63bc9bbb93719 1-20,25-33,35-67,72-180
+  s_54826580f867cf::t_15c56b74a75fc3 181-200
+tests/helpers/storage.ts
+  s_54826580f867cf::t_b63bc9bbb93719 5,61-92
+tests/helpers/hybrid-peer.ts
+  s_54826580f867cf::t_b63bc9bbb93719 13,17
+  s_54826580f867cf::t_2cfb333462b95d 1-12,14-16,18-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c62e8661cf64838e26d61a4e016f707bf4e66c12",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

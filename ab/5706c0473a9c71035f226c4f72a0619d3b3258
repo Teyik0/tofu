@@ -1,0 +1,16 @@
+src/api/modules/torrents/helpers/storage-inspection.ts
+  h_a2cbd1b0e3ae6e 224
+src/api/modules/torrents/helpers/storage-paths.ts
+  h_a2cbd1b0e3ae6e 161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ab5706c0473a9c71035f226c4f72a0619d3b3258",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

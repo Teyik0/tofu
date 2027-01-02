@@ -1,0 +1,21 @@
+tests/helpers/peer.ts
+  s_54826580f867cf::t_70014a0eb908fa 113-146
+tests/torrents/controls.test.ts
+  s_54826580f867cf::t_9c43ebd392a485 2-5,10,161-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "79db4c0952a38ea8082d2f0534820e903512cb23",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

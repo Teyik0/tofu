@@ -1,0 +1,30 @@
+src/api/modules/torrents/helpers/controls.ts
+  s_f37e331b4d60b9::t_974ce18863b5ec 126
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_9acfc44b0bd6ce 17,128,610,630-634,683,691,1165,1261,1275-1308
+  s_54826580f867cf::t_7594b69083729d 1309-1310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a13e0e2705d153e94ed9d23b95d44dcb43d63b4",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

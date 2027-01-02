@@ -1,0 +1,227 @@
+tests/torrents/completion.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-214
+src/api/modules/torrents/plugin.ts
+  s_54826580f867cf::t_d60d5b52198d4c 6,19-23
+  s_54826580f867cf::t_dbff0eb0504dcd 24
+src/api/modules/torrents/helpers/completion.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-275
+tests/helpers/storage.ts
+  s_54826580f867cf::t_d60d5b52198d4c 2,8,73-160
+src/api/modules/torrents/helpers/transfers.ts
+  s_54826580f867cf::t_d60d5b52198d4c 147,154-159,185-187,189
+src/api/modules/torrents/helpers/persistence.ts
+  s_54826580f867cf::t_d60d5b52198d4c 58,63,90,93,161
+tests/torrents/verification-limits.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 59-63
+tests/helpers/twin-folders.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-44
+src/api/modules/torrents/helpers/interrupted-files.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-3,5,7,9-11,15-18,37-38,51-149,151-154,158-163,166-171,173-267,269-273,276-363,366-371,373-376,378-379,382-408,410-415,417-462,464-467,476-481,483,485-486,489-490,493-511,513-518
+src/components/truncated-text.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 1-30
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_d60d5b52198d4c 10
+  s_54826580f867cf::t_17e99dbf9cf3c3 11-12,19,21-28,34-77,115,133-134,190,363-367,381-384,387,391,398-402,406-408,418,441,454,460-462,480-481,502,504,509-521,528,530,536,557
+README.md
+  s_54826580f867cf::t_d60d5b52198d4c 22-23,51-78
+  s_54826580f867cf::t_eeff92015df7ea 79
+src/api/modules/torrents/helpers/telemetry.ts
+  s_54826580f867cf::t_d60d5b52198d4c 168-169
+src/api/modules/torrents/routes/completion-webhook.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-25
+src/components/torrent-library-views.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 43,444-447,450,868,871,931-932
+src/api/modules/plugins/helpers/torznab.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-337
+tests/helpers/servers/interrupted-move.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-169
+tests/lifecycle/restart-seeding.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-159
+tests/torrents/interrupted-move.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-549
+src/api/modules/torrents/helpers/projection.ts
+  s_54826580f867cf::t_d60d5b52198d4c 3,34-36,101,104
+src/components/automation/automation-section.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 14,128
+src/api/modules/desktop/service.ts
+  s_54826580f867cf::t_d60d5b52198d4c 10,58,60
+tests/helpers/small-volume.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-109
+tests/torrents/pending-move.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-460
+src/api/modules/torrents/helpers/file-reads.ts
+  s_54826580f867cf::t_d60d5b52198d4c 8,106,108,167,232,249-250
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_d60d5b52198d4c 19,60,62,98-100,115-116,119-123,125,155,170-172,186-187,195-197,225,229,261,393-396,404,417,428-432,531-597,602,606,611-615,622,677-679
+src/components/modals/destination-modal.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 17,63-68,74-75,90-91,112-114,147-154,258-294
+  s_54826580f867cf::t_e69201fc7408cd 295-296
+src/api/modules/torrents/services/completions.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-139
+src/api/modules/torrents/services/folders.ts
+  s_54826580f867cf::t_d60d5b52198d4c 17,257
+src/pages/settings/-settings-row.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 17-18
+  s_54826580f867cf::t_261cd532840638 16
+src/api/lib/services-layer.ts
+  s_54826580f867cf::t_d60d5b52198d4c 25,66
+src/pages/settings/downloads/-completion-settings.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 1-125
+src/api/modules/torrents/helpers/settings.ts
+  s_54826580f867cf::t_d60d5b52198d4c 27,67-71,93,97-103
+  s_54826580f867cf::t_5c301d2008dd7b 104
+src/components/detail/detail.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 159-167
+.github/workflows/ci.yml
+  s_54826580f867cf::t_d60d5b52198d4c 39-44,83-85
+src/api/modules/discovery/index.ts
+  s_54826580f867cf::t_d60d5b52198d4c 32-35,47-49,51-52
+tests/helpers/interrupted-move.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-128
+tests/torrents/renames.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 2,67-70,78,299-303,305,314
+src/api/index.ts
+  s_54826580f867cf::t_d60d5b52198d4c 34,63
+src/api/lib/db.ts
+  s_54826580f867cf::t_d60d5b52198d4c 20-29,45-47
+src/components/automation/automation-inbox.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 13,38
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1,18,23-30,47-51,69-70,400,409,412-414,496-498
+src/db/drizzle/20261227161807_incomplete_downloads/snapshot.json
+  s_54826580f867cf::t_d60d5b52198d4c 1-1656
+src/api/modules/destinations/model.ts
+  s_54826580f867cf::t_d60d5b52198d4c 23,60
+src/api/modules/torrents/helpers/types.ts
+  s_54826580f867cf::t_d60d5b52198d4c 90,122,125,173-183
+  s_54826580f867cf::t_19133f920a0c4b 184-185
+src/api/modules/torrents/helpers/network-session.ts
+  s_54826580f867cf::t_d60d5b52198d4c 234-238
+tests/helpers/servers/network-server.ts
+  s_54826580f867cf::t_d60d5b52198d4c 5,19
+tests/helpers/webhook-receiver.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-32
+tests/torrents/readded.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 3,21,607
+src/api/modules/plugins/model.ts
+  s_54826580f867cf::t_d60d5b52198d4c 18-32,36,41-60,79,82
+src/api/modules/torrents/helpers/verification.ts
+  s_54826580f867cf::t_d60d5b52198d4c 2,10,15,17-24,61,109,279,281-285,287-291,294-324,329,331-339,342-346,348-354,373,376,394-395,417-441,470-472,474,477,488,490,539-548,553,561,689-690,703-704,736-740,750-752,795
+tests/helpers/logs.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-22
+src/api/modules/torrents/helpers/moves.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-4,6,12,21-37,47-49,51-53,66-71,76,78,82-102,107,124,132,134,139-146,150-200,202-243,245-290,292-301,318-320,324-328,331-334,349,352,362,400-424,427-433,473-476,520-523,529,642,644,647,649,659,669-671,745,754,764-765,793-869,874,876,892-904,906-908,919-957,969-975,978-982,984-990,992-1000,1002-1126,1140-1217,1234,1240-1276,1278,1280-1281,1283-1284,1289-1315,1319,1326-1328,1350-1355,1361-1363,1382,1386,1412-1421,1433,1438-1439,1462-1464,1470-1481,1486,1496,1502,1505,1507,1513-1531,1535-1545,1547,1566-1601,1603,1605-1610,1612,1614-1619,1621,1623,1625-1634,1638-1649,1658-1661,1669-1670,1673,1677,1686-1687,1690,1692-1695,1698-1700,1709,1733,1744,1754,1761,1778,1879-1889,1893-1897,1899
+CHANGELOG.md
+  s_54826580f867cf::t_d60d5b52198d4c 14-16,47-51,61-65,67-70
+src/api/modules/torrents/index.ts
+  s_54826580f867cf::t_d60d5b52198d4c 54-56
+src/api/modules/torrents/helpers/reuse.ts
+  s_54826580f867cf::t_23d8ff7b60a872 7
+  s_54826580f867cf::t_d60d5b52198d4c 8
+  s_54826580f867cf::t_a48e61e41cf458 2,17,47,63,72-80
+tests/helpers/app.ts
+  s_54826580f867cf::t_d60d5b52198d4c 16
+tests/helpers/torznab-provider.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-69
+tests/library/journal-recovery.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 7,54-57,435,437,441-447,450,455-499,594-598,636-639
+tests/torrents/shared-root.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-260
+src/api/modules/discovery/service.ts
+  s_54826580f867cf::t_d60d5b52198d4c 13,267,269
+src/db/drizzle/20261227161807_incomplete_downloads/migration.sql
+  s_54826580f867cf::t_d60d5b52198d4c 1
+src/api/modules/torrents/helpers/metainfo.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-162
+tests/helpers/season.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-38
+tests/helpers/servers/interrupted-move-server.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-15
+tests/torrents/file-numbers.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-156
+tests/torrents/recovery-deletions.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-405
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_d60d5b52198d4c 11,13-14,52,58,117,488,643,684,698-699,701,708,719-720,722,724,728,731-739,763-765,779-782,787,812,820,867,869,1335
+knip.json
+  s_54826580f867cf::t_d60d5b52198d4c 32
+src/api/modules/automation/services/release-automation.ts
+  s_54826580f867cf::t_d60d5b52198d4c 109-113,123-128
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_d60d5b52198d4c 13
+  s_54826580f867cf::t_5e05aa7d620523 11-12,19,81-107,136-138,144,183,309-312,347,376,421,457,460-465
+src/pages/settings/plugins/index.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 22,133
+src/db/schema.ts
+  s_54826580f867cf::t_d60d5b52198d4c 24
+src/api/modules/automation/index.ts
+  s_54826580f867cf::t_d60d5b52198d4c 40-46,51-52,83-89
+tests/remote/network.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 7,46
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_d60d5b52198d4c 20,26-27,41,44,46,49,51,69-70,112-114,143,153,247,255
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_d60d5b52198d4c 14
+  s_54826580f867cf::t_c0e9b7c91ef779 1-3,8,15-16,22,29-35,41-42,69,76,196-201,218,228,269,290-307,322,327,335-389,396,400,404-407,416,421-422,430,435,438,536
+src/server.ts
+  s_54826580f867cf::t_d60d5b52198d4c 5,21-22,29-52,153-165,167,171,180-183,194
+tests/plugins/torznab.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-289
+src/api/modules/torrents/helpers/file-identity.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-68
+tests/torrents/partial-moves.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-186
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-2,15-16,18,59,69,75,94,185,190-200,221,280,362,399,413,472,656
+src/api/modules/torrents/helpers/storage.ts
+  s_54826580f867cf::t_d60d5b52198d4c 2,4,8-9,13,24,29,37,43-55,120,127,131,135,144
+src/api/modules/plugins/index.ts
+  s_54826580f867cf::t_d60d5b52198d4c 16,31,59,71-73,75-97
+src/components/detail/detail-panels.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 14,99,104-105,107,392
+tests/helpers/journal-recovery.ts
+  s_54826580f867cf::t_d60d5b52198d4c 62,67,79-82
+  s_54826580f867cf::t_f0ac5085e25246 83-85
+src/pages/settings/downloads/-incomplete-folder.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 1-69
+tests/helpers/hybrid-peer.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-102
+tests/torrents/hybrid.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-380
+src/api/modules/torrents/helpers/media.ts
+  s_54826580f867cf::t_d60d5b52198d4c 11-12,62,74,76,252,312
+src/pages/settings/downloads/index.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 8,36-37,119,161,191-198
+src/pages/settings/plugins/-torznab-sources.tsx
+  s_54826580f867cf::t_d60d5b52198d4c 1-218
+src/api/modules/plugins/helpers/feeds.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1,70,79,190-196,206,217-222,226-229
+src/api/modules/torrents/model.ts
+  s_54826580f867cf::t_d60d5b52198d4c 4,176-196,349,354,361-362,365,367,369-384
+tests/helpers/piece-request.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-68
+src/api/modules/plugins/service.ts
+  s_54826580f867cf::t_d60d5b52198d4c 2,14-23,31,46-52,63,78-79,106-112,129,146,161-242,248-249,288-295,360-373,577-578,608-639,651-653,670,828-846,879-880,884,889-890,904,907,912
+src/api/modules/torrents/helpers/settings-model.ts
+  s_54826580f867cf::t_d60d5b52198d4c 47,50,86,89
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-11,25,27,43,58,61-62,69,78,135-200,212-218,222,277,279,288-308,315-361,366-372,378-379,407-410,477,479-540,565-570,573,577,583-590,592-597,603-623
+tests/torrents/incomplete-folder.test.ts
+  s_54826580f867cf::t_d60d5b52198d4c 1-483
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a8b14371fcffeffb8470b74911f08eb7f7926498",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

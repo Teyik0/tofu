@@ -1,0 +1,21 @@
+src/api/modules/torrents/helpers/completion.ts
+  s_f37e331b4d60b9::t_7614f104c5c19c 13,44-52,54
+tests/torrents/incomplete-folder.test.ts
+  s_f37e331b4d60b9::t_6f2e18a956f7aa 330-346
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7f3dcf322dcc7e5362fdc7dae2b3bc9eceb8d0f4",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+.github/workflows/diag-suite.yml
+  s_ff0a38d0ea4798::t_e7cc2a171c4850 15
+tests/torrents/network.test.ts
+  s_ff0a38d0ea4798::t_538b51d29a0725 417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "650a0b65fbaf09223e576d8f28070ae8673540ee",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

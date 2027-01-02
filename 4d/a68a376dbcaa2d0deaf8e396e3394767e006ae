@@ -1,0 +1,21 @@
+lint/no-new-comments.ts
+  s_a2153663b7ac2e::t_f31267084d1455 12-22,80,133-134,137-145
+  s_a2153663b7ac2e::t_8e66f652df5755 11,135-136
+  s_a2153663b7ac2e::t_f26038a0b78229 146-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4da68a376dbcaa2d0deaf8e396e3394767e006ae",
+  "prompts": {},
+  "sessions": {
+    "s_a2153663b7ac2e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8cc6c5b3-359f-4297-9653-620c21d20ac0",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+CHANGELOG.md
+  s_f37e331b4d60b9::t_3604fa6c3cd34e 35
+src/desktop.ts
+  s_f37e331b4d60b9::t_47c546b912a062 60-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67083181c47a183815f67e4a3fdbbcfe2c14c769",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

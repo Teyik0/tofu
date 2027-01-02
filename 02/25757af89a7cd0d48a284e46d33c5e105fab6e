@@ -1,0 +1,19 @@
+.github/workflows/verify.yml
+  s_f7bde08152909a::t_4c73877a4d75fc 1,5-6,11,13-16,32-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0225757af89a7cd0d48a284e46d33c5e105fab6e",
+  "prompts": {},
+  "sessions": {
+    "s_f7bde08152909a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2e8a9908ffeIlmN4fQZ4dKWJ6",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

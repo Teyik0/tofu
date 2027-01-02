@@ -1,0 +1,23 @@
+src/pages/settings/route.tsx
+  s_b9679c039b3bfd::t_69fa3eaf301e8b 53-54,56,58-59,61,94
+  s_b9679c039b3bfd::t_0aef926204e75e 55,57,60
+src/components/destinations/destination-sidebar.tsx
+  s_b9679c039b3bfd::t_ec558f7a7e62b5 509
+  s_b9679c039b3bfd::t_69fa3eaf301e8b 58,184,508,510-512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e7dd76a1de956bbaa6633bee5362a76a323cb4b5",
+  "prompts": {},
+  "sessions": {
+    "s_b9679c039b3bfd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "39d12820-df7d-46ab-a64e-e723b98e9e49",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

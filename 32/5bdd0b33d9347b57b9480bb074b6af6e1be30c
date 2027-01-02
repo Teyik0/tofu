@@ -1,0 +1,14 @@
+.github/workflows/affected.yml
+  h_a2cbd1b0e3ae6e 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "325bdd0b33d9347b57b9480bb074b6af6e1be30c",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

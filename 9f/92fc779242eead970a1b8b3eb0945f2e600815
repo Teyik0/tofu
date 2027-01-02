@@ -1,0 +1,25 @@
+tests/torrents/network-discovery.test.ts
+  s_ff0a38d0ea4798::t_7db9c03ba9501e 166-167
+tests/torrents/utp.test.ts
+  s_ff0a38d0ea4798::t_a4c98c988c033f 103-104
+bun.lock
+  s_ff0a38d0ea4798::t_9cef86450c6d7b 15,634
+package.json
+  s_ff0a38d0ea4798::t_f193b94ac0ec0a 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f92fc779242eead970a1b8b3eb0945f2e600815",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

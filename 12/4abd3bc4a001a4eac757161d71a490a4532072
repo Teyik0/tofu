@@ -1,0 +1,19 @@
+.github/workflows/ci.yml
+  s_10eb433a929a97::t_fc6b29c2f58228 1,4,8,12,14,16-17,21,24,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "124abd3bc4a001a4eac757161d71a490a4532072",
+  "prompts": {},
+  "sessions": {
+    "s_10eb433a929a97": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fca89952-b4c5-4374-8ed6-8981f25ff327",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

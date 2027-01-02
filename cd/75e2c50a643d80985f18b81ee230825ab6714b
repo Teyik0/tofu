@@ -1,0 +1,14 @@
+verify/ui.mjs
+  h_a2cbd1b0e3ae6e 917-922,957
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cd75e2c50a643d80985f18b81ee230825ab6714b",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

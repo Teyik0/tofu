@@ -1,0 +1,30 @@
+tests/torrents/returning-drives.test.ts
+  s_c46f991b0b0eb6::t_1c97e681b88a8e 192-196,214,272
+  s_c46f991b0b0eb6::t_8600ff486f6836 1-19,25-84,86-93,95-115,117-152,154-191,197-213,215-241,243-271,273-274
+  s_c46f991b0b0eb6::t_911b648f60fcdc 20-24,85,94,116,242
+  s_c46f991b0b0eb6::t_0c4e614285c4a7 153
+tests/torrents/locate-check.test.ts
+  s_c46f991b0b0eb6::t_1c97e681b88a8e 21-26,33,113-114
+  s_c46f991b0b0eb6::t_fa546af72a7724 103
+  s_c46f991b0b0eb6::t_4fdc7b9ee610db 1-15,27-32,34-72,74,78-90,92-93,95-102,104-112,115-129
+  s_c46f991b0b0eb6::t_911b648f60fcdc 16-20,73,75-77,91,94
+tests/helpers/servers/slow-checks-server.ts
+  s_c46f991b0b0eb6::t_943510b5c9d66c 1-6,8-92
+  s_c46f991b0b0eb6::t_1c97e681b88a8e 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b428df2d1c5463b3f9ddbd05ac40f42f7698634",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+tests/helpers/double-claim.ts
+  s_54826580f867cf::t_7ab4063628db98 67-73
+tests/helpers/torrent-files.ts
+  s_54826580f867cf::t_75bc3407dd62a1 1-44
+tests/torrents/file-names.test.ts
+  s_54826580f867cf::t_ff5d43ccb5e39e 1-31
+tests/torrents/readded.test.ts
+  s_54826580f867cf::t_96cbac5a7393e0 3,12-13,79-81,225-321
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e3f334e2d0b03624e31479c80f8f721796b4a430",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

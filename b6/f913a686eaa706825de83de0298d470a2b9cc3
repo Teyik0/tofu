@@ -1,0 +1,96 @@
+package.json
+  s_ff0a38d0ea4798::t_d944f49e645c96 39
+src/components/destinations/destination-icon.tsx
+  s_ff0a38d0ea4798::t_9c5d3b5cffcc42 80
+  s_ff0a38d0ea4798::t_c03d12fbf812a7 71,79
+src/api/modules/desktop/index.ts
+  s_ff0a38d0ea4798::t_4d8cb510a5e0c1 117
+src/components/settings-layout.tsx
+  s_ff0a38d0ea4798::t_0cfa3dff0dbd28 119
+src/components/automation/automation-sections.tsx
+  s_ff0a38d0ea4798::t_8112b4a61325f3 158-161
+src/components/destinations/destination-sidebar.tsx
+  s_ff0a38d0ea4798::t_d4cd0f3968cf55 512,538
+  s_ff0a38d0ea4798::t_56881f14249794 5,28,247-253,539-550,554,556
+src/pages/options/index.tsx
+  s_ff0a38d0ea4798::t_22714822c77402 34-48
+  s_ff0a38d0ea4798::t_777921c91ff86b 27,33,63,66-67,89,100,110
+  s_ff0a38d0ea4798::t_f3ef846db6f853 94,212
+src/hooks/use-torrent-library.ts
+  s_ff0a38d0ea4798::t_7c7978e5b435d3 11-12
+  s_ff0a38d0ea4798::t_3568a33301d1ac 3
+  s_ff0a38d0ea4798::t_54258c5f4ed6c1 59-61,63-64
+  s_ff0a38d0ea4798::t_b365020a2029dc 62
+src/components/torrent-renames.tsx
+  s_ff0a38d0ea4798::t_9c5d3b5cffcc42 50-52
+src/pages/anilist/index.tsx
+  s_ff0a38d0ea4798::t_5e2124c19ba2a7 2-3,7-8,10,13-14,16-20
+  s_ff0a38d0ea4798::t_7f10ab444a4897 61
+  s_ff0a38d0ea4798::t_b365020a2029dc 91
+  s_ff0a38d0ea4798::t_dfcbd46a2d1b54 84,88-90,92-93
+  s_ff0a38d0ea4798::t_22714822c77402 15
+  s_ff0a38d0ea4798::t_63863043c1c7f0 49-51
+  s_ff0a38d0ea4798::t_741493327edc7f 25
+src/components/detail/detail-command.tsx
+  s_ff0a38d0ea4798::t_d68ccd34d1d7ef 165-168,299
+  s_ff0a38d0ea4798::t_9e482c038ff829 7,71,73-75,83-87,90-148,178-180,268-277,289,293-298,300-308,314-315,319,321,324,327
+  s_ff0a38d0ea4798::t_45348c6edec76b 76-82,181-183,309-313
+src/state/workspace.ts
+  s_ff0a38d0ea4798::t_c2ef05562549d2 62-63
+  s_ff0a38d0ea4798::t_45627351e59746 30-33,38-45,49-51
+src/pages/__root.tsx
+  s_ff0a38d0ea4798::t_76b5ada4a3442b 43
+  s_ff0a38d0ea4798::t_97012de6611a59 9-10
+  s_ff0a38d0ea4798::t_f5319eaa5c0cec 17-23,25,31,33
+src/pages/anilist/route.tsx
+  s_ff0a38d0ea4798::t_9f5034b57a524e 22
+src/api/modules/torrents/network.ts
+  s_ff0a38d0ea4798::t_bd4d1b034e3666 1123,1125,1129
+src/components/workspace-layout.tsx
+  s_ff0a38d0ea4798::t_41d45e6e08deed 22,27,29
+  s_ff0a38d0ea4798::t_3165762dfdf8d0 46-47
+  s_ff0a38d0ea4798::t_6d2ed1a55f2f15 7
+  s_ff0a38d0ea4798::t_baef8cd72c1500 54
+src/components/detail/detail.tsx
+  s_ff0a38d0ea4798::t_1d3e99215fed65 146
+  s_ff0a38d0ea4798::t_875ec8ffee44a9 322
+  s_ff0a38d0ea4798::t_9c5d3b5cffcc42 314,318
+  s_ff0a38d0ea4798::t_8c174275473d18 148
+  s_ff0a38d0ea4798::t_6c17e971c9be34 324
+src/pages/options/route.tsx
+  s_ff0a38d0ea4798::t_4b891c288f9246 65-70,72-83,85
+  s_ff0a38d0ea4798::t_a4524695903367 71
+  s_ff0a38d0ea4798::t_8112b4a61325f3 64
+src/pages/anilist/-library-controls.tsx
+  s_ff0a38d0ea4798::t_dcb17336bd4ad2 82,147
+  s_ff0a38d0ea4798::t_103a05547c8997 85
+src/api/modules/torrents/entries.ts
+  s_ff0a38d0ea4798::t_b061167b197ac8 213-215
+src/components/torrent-library-views.tsx
+  s_ff0a38d0ea4798::t_b50e81df7ae25a 90
+  s_ff0a38d0ea4798::t_22714822c77402 111
+  s_ff0a38d0ea4798::t_6cd1257343e0d0 383
+  s_ff0a38d0ea4798::t_d482c8801121cf 91,96,124,152,192
+src/pages/anilist/-context.ts
+  s_ff0a38d0ea4798::t_b0cfac5828457c 1,4-5,7-15
+bun.lock
+  s_ff0a38d0ea4798::t_793ddbff783292 15,634
+src/components/app.tsx
+  s_ff0a38d0ea4798::t_3b1890aaf359b5 164-165,178,208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b6f913a686eaa706825de83de0298d470a2b9cc3",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

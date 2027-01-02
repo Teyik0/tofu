@@ -1,0 +1,23 @@
+tests/helpers/servers/slow-checks-server.ts
+  s_c46f991b0b0eb6::t_0bfee7eda2928e 1-113
+tests/torrents/locate-check.test.ts
+  s_c46f991b0b0eb6::t_0bfee7eda2928e 1-136
+tests/torrents/returning-drives.test.ts
+  s_c46f991b0b0eb6::t_0bfee7eda2928e 1-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "52284d344bf918989415541f0d5594522c38965c",
+  "prompts": {},
+  "sessions": {
+    "s_c46f991b0b0eb6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d3374fc64ffebpkZmkmFGYoQUD",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

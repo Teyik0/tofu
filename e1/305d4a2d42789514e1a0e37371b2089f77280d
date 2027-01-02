@@ -1,0 +1,59 @@
+src/api/modules/torrents/helpers/completion.ts
+  s_f4d4a336b2d6ea::t_59a8e25f8fc27b 13,44-52,54,98-102
+src/api/modules/torrents/helpers/engine.ts
+  s_f4d4a336b2d6ea::t_009dca77d34087 159-161,175-176,214,218,376-378,386,404-408,507-567,572,576,581-585,592
+src/api/modules/torrents/helpers/entries.ts
+  s_f4d4a336b2d6ea::t_3f21e37f2dc799 130,140
+src/api/modules/torrents/helpers/interrupted-files.ts
+  s_f4d4a336b2d6ea::t_76bced3a15f3b5 17,170-175,177,184-190,194-195,198-203,212-216,219-223,230-232,235-240,245,249-252,254-256,264,269,281,290,292,302-306,309,311,315,326,331,337,346-361
+src/api/modules/torrents/helpers/moves.ts
+  s_f4d4a336b2d6ea::t_7a5278b615832a 24,30,52,81-95,195-196,198-203,205-227,259,726,861-1014,1026-1027,1029-1040,1042-1047,1049,1052,1055-1066,1072-1079,1102-1106,1116,1118,1123-1125,1131-1137,1139-1143,1150,1154,1719
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_f4d4a336b2d6ea::t_3fbc777e9a1ecc 598
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_f4d4a336b2d6ea::t_3bdfcdfa54d9b4 103-110
+src/api/modules/torrents/helpers/transfers.ts
+  s_f4d4a336b2d6ea::t_0271b1dca0f716 134-139,165-167,169
+src/api/modules/torrents/helpers/verification.ts
+  s_f4d4a336b2d6ea::t_80b30fc97030bd 155,162
+tests/helpers/interrupted-move.ts
+  s_f4d4a336b2d6ea::t_3944429c63bfcf 8-14,28-40
+tests/helpers/journal-recovery.ts
+  s_f4d4a336b2d6ea::t_ef18afc37119c2 80-86
+tests/helpers/servers/interrupted-move.ts
+  s_f4d4a336b2d6ea::t_776fd75087d759 1,4,7,10,19-84,105-110,126-133
+tests/library/journal-recovery.test.ts
+  s_f4d4a336b2d6ea::t_50093a86eed2e6 7,53-56,354,356,360-366,369,374-418,513-517,555-558
+tests/torrents/incomplete-folder.test.ts
+  s_f4d4a336b2d6ea::t_4f0052cabde2c1 330-346
+tests/torrents/interrupted-move.test.ts
+  s_f4d4a336b2d6ea::t_e880d4c093ce14 3,10-17,42-45,214-224,226,232,236,245,248-256,258-259,261-358,360-364,369-423,437-439,444-447
+tests/torrents/renames.test.ts
+  s_f4d4a336b2d6ea::t_4f643469d135d6 299-303,305,314
+CHANGELOG.md
+  s_f37e331b4d60b9::t_1e28339c35c7a9 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e1305d4a2d42789514e1a0e37371b2089f77280d",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_f4d4a336b2d6ea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e36de42f-a348-4ea0-8559-004f51ad2ef0",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+tests/helpers/servers/deferred-flush.ts
+  s_a0bba9a6ed8763::t_20fbd07f9d789c 25-32
+tests/torrents/streaming.test.ts
+  s_a0bba9a6ed8763::t_20fbd07f9d789c 118-144
+src/api/modules/torrents/helpers/native.ts
+  s_a0bba9a6ed8763::t_20fbd07f9d789c 672,1283-1285,1291-1294
+  s_a0bba9a6ed8763::t_15aaa7574a0908 1286-1290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "839d9e721ae951b349c29b658d4ea98068dd9176",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

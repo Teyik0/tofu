@@ -1,0 +1,35 @@
+CHANGELOG.md
+  s_54826580f867cf::t_f49a40882d7022 51
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_f49a40882d7022 74,356
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_f49a40882d7022 135,169
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_54826580f867cf::t_6a6f880507de56 319,321-326,483-490,495-516,518-519,522-545,547-552,560,562-579,592-596,757,759,768-770
+  s_54826580f867cf::t_bc5c1dd8694ace 491-494,517,520-521,546,553-559,561,632
+  s_54826580f867cf::t_f49a40882d7022 9,18,256,327-328,330-357,361-482,580-581,588,598,615,634-639,641-642,644,671-695,697,699-700,702-704,706-708,711-721,726-752
+  s_54826580f867cf::t_fa9272626d46cf 329,633,753
+src/api/modules/torrents/helpers/verification.ts
+  s_54826580f867cf::t_f49a40882d7022 60,639
+src/api/modules/torrents/helpers/moves.ts
+  s_54826580f867cf::t_f49a40882d7022 44,317,686,693,702,713,722,889
+  s_54826580f867cf::t_bc5c1dd8694ace 89,1162-1167
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_f49a40882d7022 123,249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eb50f7822972f356255cf2e114b8998b2a49d7f0",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+CHANGELOG.md
+  h_a2cbd1b0e3ae6e 127
+bun.lock
+  h_a2cbd1b0e3ae6e 17,637
+package.json
+  h_a2cbd1b0e3ae6e 42
+src/api/modules/torrents/helpers/native.ts
+  h_a2cbd1b0e3ae6e 969
+src/api/modules/torrents/helpers/storage-inspection.ts
+  h_a2cbd1b0e3ae6e 374,376,415
+tests/lifecycle/linked-checks.test.ts
+  h_a2cbd1b0e3ae6e 12,26,36-38,40-41
+tests/torrents/completion.test.ts
+  h_a2cbd1b0e3ae6e 2,87-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7bb4aed6610533a89ac89bb9a865aca8797c05b2",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

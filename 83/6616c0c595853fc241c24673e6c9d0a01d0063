@@ -1,0 +1,21 @@
+.github/workflows/ci.yml
+  s_a0bba9a6ed8763::t_983e4e353bcab5 8-14,24-26,29-30,34-47,49-53
+proof/stream-rules.ts
+  s_a0bba9a6ed8763::t_d3e652afcc4a74 1-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "836616c0c595853fc241c24673e6c9d0a01d0063",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

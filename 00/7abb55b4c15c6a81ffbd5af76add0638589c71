@@ -1,0 +1,20 @@
+tests/torrents/reuse.test.ts
+  s_a0bba9a6ed8763::t_a8cb095a114f65 302-318,344-349,351
+  s_a0bba9a6ed8763::t_96aa5cc154e077 350,352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "007abb55b4c15c6a81ffbd5af76add0638589c71",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

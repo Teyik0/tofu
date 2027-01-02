@@ -1,0 +1,26 @@
+tests/helpers/udp-proxy.ts
+  s_ff0a38d0ea4798::t_fc542a0e0a7001 95
+  s_ff0a38d0ea4798::t_abc34be6052b2e 218-223
+  s_ff0a38d0ea4798::t_92ec00528b2201 7-10
+  s_ff0a38d0ea4798::t_d218b11a7b9125 295
+package.json
+  s_ff0a38d0ea4798::t_5944f4cf6445e7 39
+bun.lock
+  s_ff0a38d0ea4798::t_faacf7c95c5517 15,634
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0e3c231571c47d7096ddc5eed988923effca4bb9",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

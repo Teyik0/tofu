@@ -1,0 +1,21 @@
+.github/workflows/partial-seed.yml
+  s_a0bba9a6ed8763::t_a9be1eac49c5c6 41-42
+verify/serving-pack.ts
+  s_a0bba9a6ed8763::t_00ab22aba7b6f9 1-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f5fcf7fef2a21858b44bee7a70f2fa60186fbca2",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

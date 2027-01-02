@@ -1,0 +1,91 @@
+src/pages/thread/$serverId/$threadId/-remote-thread.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 31-33,63-65,76,78
+tests/torrents/controls.test.ts
+  s_a0bba9a6ed8763::t_2645a775343626 2-5,10,161-211
+  s_a0bba9a6ed8763::t_80f43fe08e0ec5 212-213
+src/components/sidebar-remote-servers.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 75,83,91,93,112
+src/pages/anilist/-library-controls.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 23,87-89,177-179,201,203,211,213,216-217,222
+src/components/global-search.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 28,37,42-43,215,536
+tests/helpers/peer.ts
+  s_a0bba9a6ed8763::t_2645a775343626 113-146
+tests/helpers/double-claim.ts
+  s_a0bba9a6ed8763::t_2645a775343626 1-66
+src/pages/settings/connections/-authorized-devices.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 38,321-322,340,345-346,365
+src/components/ui/sidebar.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 231,241,339,350,386,404,456,467,476,485,597
+src/styles.css
+  s_a0bba9a6ed8763::t_2645a775343626 338-351
+src/components/anilist/panel.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 40,419-420,438,522-523,525,528
+src/pages/anilist/-header.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 24,58
+src/api/modules/torrents/helpers/controls.ts
+  s_a0bba9a6ed8763::t_2645a775343626 15,128
+src/components/automation/automation-fields.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 16,77-78,80,85,89,288,405,412,419,426,473,489
+src/components/destinations/destination-sidebar.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 67,134,136,138-139,142,148,150,154-155,158,261-262,265,281,286,325,327,391,440,495,509-510,519-520
+src/components/detail/detail-panels.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 77,79,84,87
+src/components/app.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 55
+src/components/torrent-library-views.tsx
+  s_a0bba9a6ed8763::t_3c9557b1c9157b 667,758,762,764,772,828,832,834,842
+src/api/modules/torrents/helpers/add.ts
+  s_a0bba9a6ed8763::t_2645a775343626 225-229,259
+src/pages/transmission/index.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 5,16-19,26-29
+src/pages/anilist/route.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 6,75,86,96,133
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_a0bba9a6ed8763::t_3c9557b1c9157b 162,164-166,168-169,172-174,176,178,189
+  s_a0bba9a6ed8763::t_2645a775343626 5,10,34-47,143-160,163,167,170-171,175,177,179-181,183,186,190-191,193-194
+  s_a0bba9a6ed8763::t_16a0947acfccea 161
+src/components/ui/kbd.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 1-26
+src/api/modules/torrents/helpers/moves.ts
+  s_a0bba9a6ed8763::t_2645a775343626 544
+tests/torrents/readded.test.ts
+  s_a0bba9a6ed8763::t_2645a775343626 1-220
+src/api/modules/torrents/helpers/start.ts
+  s_a0bba9a6ed8763::t_2645a775343626 14,18,103,106,119-122,132,209-210,213
+src/pages/anilist/-date-picker.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 13,146,148,156,160-164,167
+src/pages/settings/route.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 68-69
+src/components/torrent-reuse.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 28,320-322
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_2645a775343626 43-44,47
+  s_a0bba9a6ed8763::t_078acd429db2a2 48
+src/components/automation/automation-section.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 138-139,141,143,145
+src/api/modules/torrents/helpers/native.ts
+  s_a0bba9a6ed8763::t_2645a775343626 120-122
+src/components/workspace-layout.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 45,55
+src/pages/transmission/-detail.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 27,346-347,352
+src/pages/transmission/-workspace.tsx
+  s_a0bba9a6ed8763::t_2645a775343626 234-238,291,293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8ed6c5c08f4b36c2eb17caaa677b6e7673e1bcac",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

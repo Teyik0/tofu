@@ -1,0 +1,23 @@
+src/api/modules/torrents/helpers/seeding-rules.ts
+  s_a0bba9a6ed8763::t_76c8787f1e2865 12,73-85,215,223,251,256-257
+  s_a0bba9a6ed8763::t_9cb09e61d7e84b 106,118
+tests/torrents/seeding-rules.test.ts
+  s_a0bba9a6ed8763::t_76c8787f1e2865 293,304-306
+  s_a0bba9a6ed8763::t_945aaae931711c 4,280-292,294-303,307-310
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9f5f1a3fa9ee98f853b256e4a7608137b6991f4d",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

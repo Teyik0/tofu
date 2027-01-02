@@ -1,0 +1,49 @@
+.dockerignore
+  s_54826580f867cf::t_2c1b046bf195ae 1-14
+src/api/modules/torrents/service.ts
+  s_54826580f867cf::t_2c1b046bf195ae 24-27
+tests/updates/releases.test.ts
+  s_54826580f867cf::t_168deb32dbe9e2 48-66
+.github/scripts/docker.ts
+  s_54826580f867cf::t_875c1844cb1aca 1,15,118-130,174
+  s_54826580f867cf::t_608bba6407f653 188-196
+  s_54826580f867cf::t_0c11506f74c46e 2-14,16-117,131-173,175-187
+src/api/modules/updates/service.ts
+  s_54826580f867cf::t_168deb32dbe9e2 123,235-239,560
+Dockerfile
+  s_54826580f867cf::t_2c1b046bf195ae 1-44
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_2c1b046bf195ae 42-45,59,217
+.github/dependabot.yaml
+  s_54826580f867cf::t_0c11506f74c46e 13-17
+src/api/lib/instance.ts
+  s_54826580f867cf::t_0c11506f74c46e 37
+  s_54826580f867cf::t_2c1b046bf195ae 26-33,35,38
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_0c11506f74c46e 12
+  s_54826580f867cf::t_2c1b046bf195ae 73
+.github/workflows/docker.yml
+  s_54826580f867cf::t_0c11506f74c46e 1-49
+docker/entrypoint.sh
+  s_54826580f867cf::t_2c1b046bf195ae 1-33
+src/components/updates.tsx
+  s_54826580f867cf::t_168deb32dbe9e2 32,213,253-255
+tests/helpers/servers/container-server.ts
+  s_54826580f867cf::t_168deb32dbe9e2 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a3289e012a0840ce31750b52dc824a152e9c6f17",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": null
+    }
+  }
+}

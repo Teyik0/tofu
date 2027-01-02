@@ -1,0 +1,25 @@
+src/api/modules/torrents/helpers/moves.ts
+  s_50ebb1e8602d7c::t_8fb73f3f8621bb 20,448,455,460,465
+src/components/detail/detail-panels.tsx
+  s_50ebb1e8602d7c::t_e3c56134699278 12,71,107-108,395
+src/components/detail/detail.tsx
+  s_50ebb1e8602d7c::t_511adbe2089d4d 54-57,65-67,187
+src/components/torrent-menu.tsx
+  s_50ebb1e8602d7c::t_19381656a5dc80 79,194,203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a8e6824d5ffa120811c1d02959e006f29d684bb7",
+  "prompts": {},
+  "sessions": {
+    "s_50ebb1e8602d7c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9c373e3f-f111-4906-955a-814f4a0bb99c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+tests/remote/container.test.ts
+  h_a2cbd1b0e3ae6e 370,373-374,421-436,442
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5405587190061c0d7b62a9a81662ae719ab9858c",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

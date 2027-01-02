@@ -1,0 +1,173 @@
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 66-71,95-104,272,274,276-277,281-284,304
+  s_54826580f867cf::t_eab47db8f9aed4 270,273,285-290,309
+bench/clients.py
+  s_54826580f867cf::t_7f03ba2a5e3993 1-353
+.gitignore
+  s_54826580f867cf::t_7f03ba2a5e3993 23
+src/hooks/use-detail-actions.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 4-8,19
+src/hooks/use-library-refresh.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-24
+src/components/modals/category-modal.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 1-68
+bench/system.py
+  s_54826580f867cf::t_7f03ba2a5e3993 1-264
+src/lib/protocol.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 2-3
+tests/helpers/servers/exit-while-stopping-server.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-37
+src/components/modals/torrent-names.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 1-23
+tests/torrents/linked-folder.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-222
+tests/torrents/reuse.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 2-12,17,20,22,252-403
+src/components/modals/use-bulk-submission.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-43
+bench/fleet.py
+  s_54826580f867cf::t_7f03ba2a5e3993 1-193
+src/api/modules/torrents/helpers/library-changes.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-57
+src/hooks/use-library-selection.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-43
+src/components/workspace-dialogs.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 5,17-19,37,43-46,48-49
+bench/README.md
+  s_54826580f867cf::t_7f03ba2a5e3993 1-107
+src/lib/bulk-report.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-42
+src/state/workspace.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 9-11,21,35,46,56,69
+bench/run.py
+  s_54826580f867cf::t_7f03ba2a5e3993 1-233
+src/components/torrent-menu.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 10,111-124,172-175,184-292,294,300,329-335,348-354,365
+tests/torrents/renames.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 312-362
+src/api/modules/remote-servers/helpers/remote-threads.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 10,488,493,556-559
+bench/payload.py
+  s_54826580f867cf::t_7f03ba2a5e3993 1-88
+bench/results/2026-12-27.md
+  s_54826580f867cf::t_7f03ba2a5e3993 1-418
+src/api/modules/torrents/helpers/add.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 391
+src/api/modules/torrents/model.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 99-154,223,352
+tests/remote/threads.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 231-249
+src/components/app.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 4,17,47,92-106,109-110
+src/api/modules/dashboard/index.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 6,40,57-59
+src/api/modules/torrents/helpers/types.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 73,85,109,113-116
+src/components/modals/modal.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 8,17,40-43,54-56
+src/api/modules/torrents/index.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 8,13,15,39,42-43,60-85,254-258,286-289,305-308,327,350-392
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 31,135,222
+src/lib/library-sort.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-84
+src/api/modules/torrents/helpers/bulk.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-100
+src/api/modules/torrents/helpers/controls.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 9,13,121,147,194,201-219,327,436-438,509,531
+src/components/detail/detail-organization.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 5,37
+src/hooks/use-torrent-library.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 3,7-9,12-14,17-27,49-54,70-72,80-84,88,91,97,128-129,137-143,154,173,178-182,194-207,209,219,223,226,234
+src/components/modals/remove-torrent-modal.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 2,5,7,10,12-14,16-19,22-45,51,53,55,58-59,61-74,76-77,81-90,92-93,95-99
+tests/library/journal-recovery.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 8,136-191,224,422,451,594
+tests/remote/state-changes.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-47
+src/api/modules/torrents/helpers/start.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 449
+  s_54826580f867cf::t_e54c7dccc35591 19
+tests/torrents/persistence.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 6,64-104
+src/hooks/use-bulk-action.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-17
+src/components/modals/modal-form.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 8-9,102,116,153-156
+src/components/torrent-library-grid.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 1-505
+src/api/modules/torrents/helpers/queue.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-2,6,48-55,164-170,172-184,196,198,207-209,212-214,217-230,260,267
+src/hooks/use-virtual-rows.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-58
+src/api/modules/torrents/helpers/transfers.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 82,98,100-101
+bench/scenarios.py
+  s_54826580f867cf::t_7f03ba2a5e3993 1-412
+tests/helpers/journal-recovery.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 2,112-116,139,141,144-148,152-157
+CHANGELOG.md
+  s_54826580f867cf::t_7f03ba2a5e3993 13,15-16,20-22,45-47,53-54,56
+src/api/modules/torrents/helpers/moves.ts
+  s_54826580f867cf::t_eab47db8f9aed4 30-37
+  s_54826580f867cf::t_7f03ba2a5e3993 1,52-54,57,73,121,134-139,145,596,612,644-646,669-671,675,750,763,961,977,990,1002,1013,1027-1029,1042
+bench/report.py
+  s_54826580f867cf::t_7f03ba2a5e3993 1-141
+src/api/modules/access/service.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 31-32,697-710,811
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 23,238-245,302,371-376,482,487,543,549,553
+src/components/torrent-library-views.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 4,6,20,22,25,40-42,73,85-86,88,124,152,172,207,209-211,214,222,230-241,270-288,295,304-315,317-334,336-349,353-373,375-433,435-436,438-440,442-449,451-452,454,456-460,464-469,471,473-487,489-557,561,598,603-605,607,610-615,620-660,667,670-671,674,677-678,685-726,728-738,740-755,757-892,897,901-908,911-914,917,927,929-933,935-939,941,943
+tests/helpers/servers/engine-removals-server.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-9
+src/components/detail/detail.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 111-119
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-2,23-30,67-77,86,95,117,202,262-281,302,346-347,352,364,367,399-402,519,526,553-557,598-611,667,689-691,703
+bench/results/2026-12-27-zigtorrent-pr3.md
+  s_54826580f867cf::t_7f03ba2a5e3993 1-48
+src/lib/torrent-replica.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-39
+src/api/modules/torrents/helpers/projection.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 2,22,26,61,111-114,139-144,157
+src/api/modules/torrents/helpers/telemetry.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 2,6-7,39,48,124-126,175
+src/components/tofu-state-sync.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 19,33,74,79,83,119,121,169,175,178,189,213
+.github/workflows/bench.yml
+  s_54826580f867cf::t_7f03ba2a5e3993 1-238
+src/components/failure-list.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 1-17
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 194,224
+src/pages/__root.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 9,11-16,28
+tests/library/bulk.test.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-574
+src/components/modals/tags-modal.tsx
+  s_54826580f867cf::t_7f03ba2a5e3993 1-85
+tests/helpers/reuse-recovery.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 93-99
+src/api/modules/torrents/helpers/verification.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1,54,66-90,93,95,99,101-110,127-141,143-147,150-167,173-203,205-210,213-253,276,280,307,530,656
+  s_54826580f867cf::t_e54c7dccc35591 142,148-149
+tests/helpers/servers/engine-removals.ts
+  s_54826580f867cf::t_7f03ba2a5e3993 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f61420f68a05794285f3b26fb6cded8362cd3423",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

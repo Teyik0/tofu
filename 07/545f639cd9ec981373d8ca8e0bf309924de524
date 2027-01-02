@@ -1,0 +1,22 @@
+.github/workflows/verify.yml
+  h_a2cbd1b0e3ae6e 1-122
+mounts.sh
+  h_a2cbd1b0e3ae6e 1-37
+tests/torrents/beside.test.ts
+  h_a2cbd1b0e3ae6e 1-54
+tests/torrents/large.test.ts
+  h_a2cbd1b0e3ae6e 1-49
+tests/torrents/mounts.test.ts
+  h_a2cbd1b0e3ae6e 1-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "07545f639cd9ec981373d8ca8e0bf309924de524",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

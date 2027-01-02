@@ -1,0 +1,23 @@
+.github/workflows/verify.yml
+  s_f37e331b4d60b9::t_6a2497df6257a1 1,4,8,10,22-49
+tests/helpers/servers/held-record-server.ts
+  s_f37e331b4d60b9::t_ef75448da5e047 1-20
+tests/torrents/missing-probe.test.ts
+  s_f37e331b4d60b9::t_859cfc7438a277 1-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ffef25cb0d71756f83c9f4dc520c3da19f186d9d",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

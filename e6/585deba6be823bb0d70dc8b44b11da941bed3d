@@ -1,0 +1,79 @@
+src/components/anilist/panel.tsx
+  s_72cba32d31ff43::t_ef2c6b54b0d2c7 40,419-420,438,522-523,525,528
+src/components/app.tsx
+  s_50ebb1e8602d7c::t_0ff8c24e489cd2 54
+src/components/automation/automation-fields.tsx
+  s_906fc6c77664fb::t_5ce2082a1570aa 16,77-78,80,85,89,288,405,412,419,426,473,489
+src/components/automation/automation-section.tsx
+  s_72cba32d31ff43::t_876f156623846a 138-139,141,143,145
+src/components/destinations/destination-sidebar.tsx
+  s_72cba32d31ff43::t_14d1626c1aa204 67,134,136,138-139,142,148,150,154-155,158,261-262,265,281,286,325,327,391,440,495,509-510,519-520
+src/components/detail/detail-panels.tsx
+  s_50ebb1e8602d7c::t_038952850197fa 77,79,84,87
+src/components/global-search.tsx
+  s_906fc6c77664fb::t_8bea2699cc5741 28,37,42-43,215,536
+src/components/sidebar-remote-servers.tsx
+  s_50ebb1e8602d7c::t_6033ba8f424f0a 75,83,91,93,112
+src/components/torrent-library-views.tsx
+  s_72cba32d31ff43::t_836bb2e67c674b 644,647,649-650,658,718,721,723-724,732
+src/components/torrent-reuse.tsx
+  s_906fc6c77664fb::t_a17f43c4045c8f 28,320-322
+src/components/ui/kbd.tsx
+  s_906fc6c77664fb::t_add745934adf94 1-26
+src/components/ui/sidebar.tsx
+  s_50ebb1e8602d7c::t_b1291e20654dbf 231,241,339,350,386,404,456,467,476,485,597
+src/components/workspace-layout.tsx
+  s_50ebb1e8602d7c::t_d410bf454d630a 45,55
+src/pages/anilist/-date-picker.tsx
+  s_50ebb1e8602d7c::t_a344284d10cae6 13,146,148,156,160-164,167
+src/pages/anilist/-header.tsx
+  s_50ebb1e8602d7c::t_e38d4a10064abe 24,58
+src/pages/anilist/-library-controls.tsx
+  s_906fc6c77664fb::t_5d73f215acc0c6 23,87-89,177-179,201,203,211,213,216-217,222
+src/pages/anilist/route.tsx
+  s_50ebb1e8602d7c::t_bf995c5dcd28ea 6,75,86,96,133
+src/pages/settings/connections/-authorized-devices.tsx
+  s_906fc6c77664fb::t_9bec11421e6a57 38,321-322,340,345-346,365
+src/pages/settings/route.tsx
+  s_50ebb1e8602d7c::t_238a944116c5d6 68-69
+src/pages/thread/$serverId/$threadId/-remote-thread.tsx
+  s_50ebb1e8602d7c::t_5c95a17fb5ddc9 31-33,63-65,76,78
+src/pages/transmission/-detail.tsx
+  s_906fc6c77664fb::t_f913107f43e4af 27,346-347,352
+src/pages/transmission/-workspace.tsx
+  s_906fc6c77664fb::t_6236b8b9e87923 234-238,291,293
+src/styles.css
+  s_906fc6c77664fb::t_5f2fff2c46de77 338-351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e6585deba6be823bb0d70dc8b44b11da941bed3d",
+  "prompts": {},
+  "sessions": {
+    "s_50ebb1e8602d7c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9c373e3f-f111-4906-955a-814f4a0bb99c",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_72cba32d31ff43": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dca61102-ad1f-460a-9eb2-b5b281aa4bee",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_906fc6c77664fb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d43bf667-d7fa-4c5f-aa54-3a9df5d82689",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

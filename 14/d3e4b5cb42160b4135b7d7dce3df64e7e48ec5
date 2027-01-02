@@ -1,0 +1,21 @@
+.github/workflows/verify.yml
+  s_6608eb5523ee63::t_72a945f965f6a7 34-35,37-39
+tests/torrents/drives.test.ts
+  s_6608eb5523ee63::t_1478b268d54ca9 1,9,12-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "14d3e4b5cb42160b4135b7d7dce3df64e7e48ec5",
+  "prompts": {},
+  "sessions": {
+    "s_6608eb5523ee63": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e1f4b2ba-e4b9-4671-ab72-78b1f90f557a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

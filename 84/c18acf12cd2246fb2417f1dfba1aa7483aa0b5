@@ -1,0 +1,26 @@
+tests/lifecycle/linked-checks.test.ts
+  s_54826580f867cf::t_20662e69458f5c 1-50
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_54826580f867cf::t_7b4e8205c669a8 323-325
+src/api/modules/torrents/helpers/native.ts
+  s_54826580f867cf::t_20662e69458f5c 8-15,127,759-760,950-956,972,975-991,1120-1122,1245
+  s_54826580f867cf::t_7b4e8205c669a8 720,973-974
+CHANGELOG.md
+  s_54826580f867cf::t_9eae9dd1eaab9f 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "84c18acf12cd2246fb2417f1dfba1aa7483aa0b5",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

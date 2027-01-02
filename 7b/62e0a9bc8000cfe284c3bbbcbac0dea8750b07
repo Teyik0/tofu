@@ -1,0 +1,28 @@
+tests/torrents/file-numbers.test.ts
+  s_54826580f867cf::t_0e471f22586db0 2,9,12,179-206
+  s_54826580f867cf::t_0c62af33d5dbe5 207-209
+tests/helpers/twin-folders.ts
+  s_54826580f867cf::t_0e471f22586db0 1,11,18,38,41-43
+  s_54826580f867cf::t_e957d69c8b00e7 44
+tests/torrents/recovery.test.ts
+  s_54826580f867cf::t_0e471f22586db0 9,173-237
+tests/torrents/shared-root.test.ts
+  s_54826580f867cf::t_0e471f22586db0 342-402
+  s_54826580f867cf::t_66e397595acc41 9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b62e0a9bc8000cfe284c3bbbcbac0dea8750b07",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

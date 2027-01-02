@@ -1,0 +1,40 @@
+.github/workflows/docker.yml
+  s_54826580f867cf::t_0c11506f74c46e 1-49
+docker/entrypoint.sh
+  s_54826580f867cf::t_2c1b046bf195ae 1-33
+.dockerignore
+  s_54826580f867cf::t_2c1b046bf195ae 1-14
+src/api/modules/torrents/service.ts
+  s_54826580f867cf::t_2c1b046bf195ae 24-27
+src/api/modules/torrents/helpers/entries.ts
+  s_54826580f867cf::t_2c1b046bf195ae 73
+  s_54826580f867cf::t_0c11506f74c46e 12
+.github/dependabot.yaml
+  s_54826580f867cf::t_0c11506f74c46e 13-17
+.github/scripts/docker.ts
+  s_54826580f867cf::t_0c11506f74c46e 1-187
+  s_54826580f867cf::t_608bba6407f653 188-196
+src/api/modules/torrents/helpers/engine.ts
+  s_54826580f867cf::t_2c1b046bf195ae 42-45,59,217
+src/api/lib/instance.ts
+  s_54826580f867cf::t_0c11506f74c46e 37
+  s_54826580f867cf::t_2c1b046bf195ae 26-33,35,38
+Dockerfile
+  s_54826580f867cf::t_2c1b046bf195ae 1-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "52e25521e5bc584046b1fd7e1d1dac8fce05884b",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

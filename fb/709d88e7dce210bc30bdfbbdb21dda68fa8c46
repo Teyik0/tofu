@@ -1,0 +1,29 @@
+CHANGELOG.md
+  s_eeec88f8cf3813::t_904f58bd1a4dd9 35
+src/api/modules/updates/index.ts
+  s_eeec88f8cf3813::t_57567fc516da33 19
+src/api/modules/updates/service.ts
+  s_eeec88f8cf3813::t_32062726922db2 5-6,527,533-538
+src/server.ts
+  s_eeec88f8cf3813::t_90ff3e4a3d1be1 173
+tests/helpers/servers/updates-native-server.ts
+  s_eeec88f8cf3813::t_6b12e4461704cc 2,6,45-47
+tests/updates/native.test.ts
+  s_eeec88f8cf3813::t_121d6030cac874 5-8,76-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fb709d88e7dce210bc30bdfbbdb21dda68fa8c46",
+  "prompts": {},
+  "sessions": {
+    "s_eeec88f8cf3813": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eca7c2b2-d1e7-437f-9409-48fc32da5750",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

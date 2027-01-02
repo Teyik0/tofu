@@ -1,0 +1,94 @@
+src/pages/settings/connections/-authorized-devices.tsx
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 2,6,45,99,149,160,208-210,215,300,306,317,463,525-535,538
+src/api/modules/access/services/invitations.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 10,29,72-73,243-246,250,255,280,292
+src/api/modules/torrents/helpers/file-reads.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 31-35
+src/api/modules/linked-libraries/helpers/availability.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 105-106
+src/api/modules/transmission-rpc/model.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-64
+src/api/modules/torrents/helpers/persistence.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 15,151-152,155-156,165,169-173,265-274
+src/api/modules/access/model.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 26-36,47,53
+tests/library/bulk.test.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 7-8
+tests/transmission-rpc/access.test.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-187
+src/pages/settings/connections/-connect-downloader.tsx
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-252
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 9,49-50,66
+src/api/modules/destinations/services/storage-roots.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 144-149,151,159
+tests/helpers/transmission-rpc.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-73
+src/api/lib/services-layer.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 29,75
+src/api/modules/access/services/devices.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 13,155-183,186,193-194,416
+src/api/modules/torrents/helpers/add.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 125,138,411-412,456-461,479-481,550
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 207
+src/components/detail/detail-panels.tsx
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 69-70
+src/api/modules/transmission-rpc/plugin.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-11
+tests/helpers/servers/failed-start-server.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-30
+tests/remote/assistants.test.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 209-230
+src/api/modules/transmission-rpc/helpers/torrent.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-149
+src/api/modules/transmission-rpc/index.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-40
+tests/transmission-rpc/downloads.test.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-495
+src/db/drizzle/20261229220841_transmission_rpc_torrents/migration.sql
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-4
+src/db/drizzle/20261229220841_transmission_rpc_torrents/snapshot.json
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-1689
+src/db/schema.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 212-216,250
+src/server.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 24,114
+src/api/modules/access/helpers/admission.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 55-56
+src/api/modules/access/service.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 30,32,46,115-121,133,275-310,317-319,332,500-503,610-626,884
+src/api/modules/access/plugin.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 7,96-107
+tests/helpers/paired-phone.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-43
+src/api/modules/mcp/index.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 45
+tests/torrents/ownership.test.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 191-213
+src/api/modules/access/index.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 20,238-241
+  s_a0bba9a6ed8763::t_7e771ed52b583f 242
+src/api/modules/transmission-rpc/service.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-274
+tests/torrents/streaming.test.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 13,78-112
+src/api/modules/access/helpers/attempts.ts
+  s_a0bba9a6ed8763::t_ce3b1a83d777e6 1-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c24a9680394c74ce784e1431ea5d473ff3951077",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

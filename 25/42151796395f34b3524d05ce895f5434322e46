@@ -1,0 +1,24 @@
+verify/seeds.ts
+  s_a0bba9a6ed8763::t_a799a543206f76 22-29,68,77-80
+  s_a0bba9a6ed8763::t_ac605145ff62f8 81
+verify/lib.mjs
+  s_a0bba9a6ed8763::t_a799a543206f76 50
+verify/bench.mjs
+  s_a0bba9a6ed8763::t_a799a543206f76 32-34,326,338-361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2542151796395f34b3524d05ce895f5434322e46",
+  "prompts": {},
+  "sessions": {
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

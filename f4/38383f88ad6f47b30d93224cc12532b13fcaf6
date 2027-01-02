@@ -1,0 +1,14 @@
+.github/workflows/verify-restart.yml
+  h_a2cbd1b0e3ae6e 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f438383f88ad6f47b30d93224cc12532b13fcaf6",
+  "prompts": {},
+  "humans": {
+    "h_a2cbd1b0e3ae6e": {
+      "author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,69 @@
+src/api/modules/torrents/helpers/entries.ts
+  s_a0bba9a6ed8763::t_422c36c5d5f4f9 86
+CHANGELOG.md
+  s_a0bba9a6ed8763::t_8bcc761422935d 87
+src/api/modules/torrents/helpers/start.ts
+  s_a0bba9a6ed8763::t_24ede7ec08026b 33,35,37
+  s_a0bba9a6ed8763::t_e158903c2243a5 655-659
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 148-151,477,526,644-646,652-654,660-666
+  s_a0bba9a6ed8763::t_9e73b2c1ff0dc1 647-651
+  s_a0bba9a6ed8763::t_01da25445a7a7c 140,142,145,667,710,834
+src/api/modules/torrents/helpers/storage-paths.ts
+  s_a0bba9a6ed8763::t_422c36c5d5f4f9 229-230,232-234,238-249
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 213-228,231,235-237,252-259
+  s_a0bba9a6ed8763::t_24ede7ec08026b 27
+  s_a0bba9a6ed8763::t_7fbe586fa453a0 250-251
+src/api/modules/torrents/helpers/storage-inspection.ts
+  s_a0bba9a6ed8763::t_24ede7ec08026b 38,42
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 234,357
+  s_a0bba9a6ed8763::t_e158903c2243a5 212,219,233,315
+src/api/modules/torrents/helpers/native.ts
+  s_a0bba9a6ed8763::t_7d95eefc0b97c1 1161,1166-1170,1249-1250
+  s_a0bba9a6ed8763::t_2e26d2d4cb0c64 1251
+src/api/modules/torrents/helpers/controls.ts
+  s_a0bba9a6ed8763::t_0893e188f87f88 232-234
+  s_a0bba9a6ed8763::t_48b1d1818ed8ea 38
+tests/torrents/unticked-changes.test.ts
+  s_a0bba9a6ed8763::t_1baeba2c2dfcec 337,348-354,367-370
+  s_89fbc641b1ccd2::t_6625953e87c603 319
+  s_89fbc641b1ccd2::t_2e4cb52489dbd2 269-276,301-302
+  s_a0bba9a6ed8763::t_770d5955bbee89 308-313,315-316,326-335,365-366,371-372
+  s_89fbc641b1ccd2::t_ec5b2fac83e6c9 2,7,10,253-268,277-300,303-307,314,317-318,320-325,336,338-347,355-364,373-395
+tests/lifecycle/restart-seeding.test.ts
+  s_3c09a533af9ae0::t_66a2b171405351 358-360
+  s_3c09a533af9ae0::t_150f4cf5b672e0 297-357,361-402
+  s_89fbc641b1ccd2::t_a50a7c712792e0 403
+  s_a0bba9a6ed8763::t_bd71af09a19264 16,404-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5814394ce928a37a6c26de351d2fdb8ee91207c0",
+  "prompts": {},
+  "sessions": {
+    "s_3c09a533af9ae0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d32191a46ffe5ZRDe4RGoLniHa",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_89fbc641b1ccd2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d31fdca0bffejVx5MihNnJDAYx",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    },
+    "s_a0bba9a6ed8763": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d02e9dd5-61d4-4374-b998-e0ff0762191a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

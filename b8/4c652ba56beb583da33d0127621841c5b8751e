@@ -1,0 +1,21 @@
+tests/helpers/journal-recovery.ts
+  s_54826580f867cf::t_dcdec11ee9f34f 86-92
+tests/torrents/interrupted-move.test.ts
+  s_54826580f867cf::t_5afeccf6428597 3-12,24,29,32,310-341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b84c652ba56beb583da33d0127621841c5b8751e",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+tests/helpers/app.ts
+  s_ff0a38d0ea4798::t_8388d4185764b7 104-106
+  s_ff0a38d0ea4798::t_356eb2804ce036 10,13-23,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1d73c7fa5b8d73bc9ea6dd75b064e9ecab89d00",
+  "prompts": {},
+  "sessions": {
+    "s_ff0a38d0ea4798": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a6752324-f966-4bd8-a61a-b297b762a8ce",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

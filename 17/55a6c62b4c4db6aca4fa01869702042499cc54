@@ -1,0 +1,53 @@
+tests/torrents/paused-selection-probe.test.ts
+  s_f7bde08152909a::t_e9de92b1a304a9 3-95,97-611,613-1037,1055-1297
+  s_f7bde08152909a::t_4976c100b41692 1,96,612,1038-1054
+  s_f7bde08152909a::t_7d3d15cfb45508 2
+tests/torrents/neighbour-pack-probe.test.ts
+  s_f7bde08152909a::t_401b5dde2cab4a 1-114,116-191,193-312,315-317
+  s_f7bde08152909a::t_7d3d15cfb45508 115,192,313-314
+.github/workflows/verify.yml
+  s_f7bde08152909a::t_d2dc5308491832 1,5,11,15-16,20,22-25,27-28,32,49,51-55,59-112,115-116,119-120,123-124,127-128,131-132,135
+  s_f7bde08152909a::t_ca2a569ca57f8c 57-58,114,118,122,125-126,129-130,133-134,137-147,149-151,154-158,162,164-170,172-174,176-178
+tests/torrents/healthy-pack-probe.test.ts
+  s_f7bde08152909a::t_fb10736cfd5590 137,173,282
+  s_f7bde08152909a::t_71fad32660bb9d 92-99,101-109,149,198
+  s_f7bde08152909a::t_0d057250ea5090 3
+  s_f7bde08152909a::t_1ce29782c16f87 1-2,4-91,110-136,138-148,150-172,174-176,180-197,199-236,238-281
+  s_f7bde08152909a::t_61ec01e0970a79 100
+  s_f7bde08152909a::t_85dbc0d302b239 177-179
+  s_f7bde08152909a::t_252e0b333c662b 237
+tests/torrents/foreign-files-probe.test.ts
+  s_f7bde08152909a::t_71fad32660bb9d 209,498,519,586,605
+  s_f7bde08152909a::t_7e5e865f633a2f 548
+  s_f7bde08152909a::t_465cc7e435c890 334
+  s_f7bde08152909a::t_b0cf30cabb6076 166-167
+  s_f7bde08152909a::t_708c4b60f028f2 1-95,97-118,136-165,171-185,192-208,210-333,335-497,499-518,520-547,549-578,580-585,587-604,607-643,646-651
+  s_f7bde08152909a::t_55ca1e9185a9cf 119-125,127-135
+  s_f7bde08152909a::t_61ec01e0970a79 126
+  s_f7bde08152909a::t_a30bf6140346c6 579,606
+  s_f7bde08152909a::t_fb10736cfd5590 96,168-170,186-191,644-645
+probe/foreign-files.sh
+  s_f7bde08152909a::t_feafd771b4d487 1-22
+probe/healthy-pack.sh
+  s_f7bde08152909a::t_b7ca21b65e360c 1-14
+probe/neighbour-pack.sh
+  s_f7bde08152909a::t_3be2ae4277dd22 1-21
+probe/paused-selection.sh
+  s_f7bde08152909a::t_e9de92b1a304a9 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1755a6c62b4c4db6aca4fa01869702042499cc54",
+  "prompts": {},
+  "sessions": {
+    "s_f7bde08152909a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d2e8a9908ffeIlmN4fQZ4dKWJ6",
+        "model": "deepseek-v4.1-flash"
+      },
+      "human_author": null
+    }
+  }
+}

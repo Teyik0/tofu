@@ -1,0 +1,42 @@
+src/api/modules/torrents/helpers/verification.ts
+  s_f37e331b4d60b9::t_ba6a02b67e9da4 15,284-285,470-472,490
+  s_f37e331b4d60b9::t_47b059f608e3fa 283,286-290,474,477
+src/api/modules/torrents/model.ts
+  s_f37e331b4d60b9::t_47b059f608e3fa 349,354,361-362,365,367
+  s_f37e331b4d60b9::t_94d0cecc91a376 4
+src/api/modules/torrents/helpers/reuse.ts
+  s_f37e331b4d60b9::t_cb7c23164dbf3e 8
+  s_f37e331b4d60b9::t_ba6a02b67e9da4 2
+  s_f37e331b4d60b9::t_47b059f608e3fa 17,47
+src/api/modules/torrents/helpers/interrupted-files.ts
+  s_f37e331b4d60b9::t_94d0cecc91a376 2
+  s_f37e331b4d60b9::t_ba6a02b67e9da4 10,163
+  s_f37e331b4d60b9::t_cb7c23164dbf3e 9
+  s_f37e331b4d60b9::t_47b059f608e3fa 15,136-137,140,153,159,169,248,261,270,299,305-307
+src/api/modules/torrents/helpers/moves.ts
+  s_f37e331b4d60b9::t_cb7c23164dbf3e 21
+  s_f37e331b4d60b9::t_47b059f608e3fa 237,241,989,1504,1507
+  s_f37e331b4d60b9::t_ba6a02b67e9da4 2,349
+src/api/modules/torrents/helpers/reuse-operations.ts
+  s_f37e331b4d60b9::t_ba6a02b67e9da4 15-16
+  s_f37e331b4d60b9::t_47b059f608e3fa 59,69,75,185,194,280,362,399,413,472
+  s_f37e331b4d60b9::t_94d0cecc91a376 1
+tests/torrents/file-numbers.test.ts
+  s_f37e331b4d60b9::t_d80b18c85a80e3 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bd7cfb55dcf97e340aeda63410d00e6289a004c1",
+  "prompts": {},
+  "sessions": {
+    "s_f37e331b4d60b9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3affa-fa45-4e56-b1a6-095219c8a7b9",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

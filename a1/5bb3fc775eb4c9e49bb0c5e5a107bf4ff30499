@@ -1,0 +1,25 @@
+lint/valibot-strict-model.grit
+  s_61857a374cf81f::t_ad9ba5992c848e 4-9
+tests/helpers/peer.ts
+  s_61857a374cf81f::t_ad9ba5992c848e 15-23,25,31-34,37-43,45-50
+.github/workflows/release.yml
+  s_61857a374cf81f::t_ad9ba5992c848e 71,73
+lint/integration-tests.grit
+  s_61857a374cf81f::t_ad9ba5992c848e 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a15bb3fc775eb4c9e49bb0c5e5a107bf4ff30499",
+  "prompts": {},
+  "sessions": {
+    "s_61857a374cf81f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "94e5876f-366c-4849-ac74-763a4184be95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

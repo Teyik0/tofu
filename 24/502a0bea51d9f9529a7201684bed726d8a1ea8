@@ -1,0 +1,21 @@
+src/api/modules/plugins/service.ts
+  s_ddf875ba2110b1::t_0c476225fc7b82 582
+tests/plugins/sources.test.ts
+  s_ddf875ba2110b1::t_3f35302f74bf87 50-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "24502a0bea51d9f9529a7201684bed726d8a1ea8",
+  "prompts": {},
+  "sessions": {
+    "s_ddf875ba2110b1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4d3ff01-5e8c-42c8-89a8-e4778d322c35",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}

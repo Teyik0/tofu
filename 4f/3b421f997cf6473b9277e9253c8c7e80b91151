@@ -1,0 +1,49 @@
+tests/remote/container.test.ts
+  s_54826580f867cf::t_a42153a51e0faf 1,3,116,313-369,371-372,375-420,437-441,443-494
+  s_54826580f867cf::t_66d1f6bd5cdbd5 495
+src/api/lib/http-policy.ts
+  s_54826580f867cf::t_eaa01f025aca71 8-12
+CHANGELOG.md
+  s_54826580f867cf::t_a42153a51e0faf 46-47
+.github/scripts/docker.ts
+  s_54826580f867cf::t_eaa01f025aca71 278-280
+src/api/modules/access/service.ts
+  s_54826580f867cf::t_eaa01f025aca71 690-696,919
+src/api/modules/access/helpers/attempts.ts
+  s_54826580f867cf::t_eaa01f025aca71 11
+src/server.ts
+  s_54826580f867cf::t_eaa01f025aca71 201
+src/api/lib/db.ts
+  s_54826580f867cf::t_a42153a51e0faf 15
+  s_54826580f867cf::t_eaa01f025aca71 3,31-37,44-50
+src/api/modules/access/services/invitations.ts
+  s_54826580f867cf::t_eaa01f025aca71 28,60-67,125,256,280-283,285,325,327-329,362-365
+  s_54826580f867cf::t_d4f505e22acdb0 366
+src/pages/settings/connections/-authorized-devices.tsx
+  s_54826580f867cf::t_eaa01f025aca71 223-225
+src/api/modules/access/services/devices.ts
+  s_54826580f867cf::t_eaa01f025aca71 66-70,72
+README.md
+  s_54826580f867cf::t_a42153a51e0faf 71,75
+  s_54826580f867cf::t_0fad57481c92fb 62
+src/api/modules/access/index.ts
+  s_54826580f867cf::t_eaa01f025aca71 104-108,133,136-140
+docker/entrypoint.sh
+  s_54826580f867cf::t_eaa01f025aca71 34-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f3b421f997cf6473b9277e9253c8c7e80b91151",
+  "prompts": {},
+  "sessions": {
+    "s_54826580f867cf": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "abb5ce12-6060-49bd-886a-c797ef767b11",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
