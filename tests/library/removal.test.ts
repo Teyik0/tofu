@@ -8,6 +8,7 @@ import { success } from "../helpers/assert";
 import { changeStored } from "../helpers/double-claim";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
+import { verifiedRecords } from "../helpers/storage";
 import { torrentFile } from "../helpers/torrent-files";
 
 test("removal preserves data unless explicitly requested and never deletes unrelated files", async () => {
@@ -54,6 +55,10 @@ async function changedWhileClosed(app: Application, source: Peer, changed: Uint8
   const server = await app.start();
   success(await server.client.torrents.post({ paused: false, source: source.magnet }));
   await seeding(server.client, source);
+  await waitFor(
+    () => verifiedRecords(app.directory, source.id),
+    (files) => files.length === 1 && files.every(Boolean),
+  );
   await server.stop();
   const path = join(app.downloadPath, source.filename);
   await Bun.write(path, changed);
@@ -163,6 +168,7 @@ test("a changed file that the user located again is deleted with its torrent", a
   await using app = await application();
   const changed = new Uint8Array(randomBytes(source.bytes.length));
   const { path, torrent } = await changedWhileClosed(app, source, changed);
+  expect(success(await torrent.get()).storageIssue?.kind).toBe("modified-files");
   success(await torrent.locate.post({ downloadPath: app.downloadPath }));
   success(await torrent.delete({ deleteFiles: true }));
   expect(await Bun.file(path).exists()).toBe(false);
