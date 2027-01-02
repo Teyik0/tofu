@@ -112,6 +112,9 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     if (metadataSaved && state.persistedEntries.get(entry) === value) {
       return value;
     }
+    if (!connection) {
+      state.dirtyEntries.add(entry);
+    }
     database
       .insert(torrentRecords)
       .values({ id: detail.id, metadata, value })

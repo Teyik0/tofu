@@ -149,8 +149,10 @@ Database.prototype.transaction = new Proxy(Database.prototype.transaction, {
             .get() !== null;
         if (committing()) {
           const setting = database.query<{ fullfsync: number }, []>("PRAGMA fullfsync").get();
+          const mode = database.query<{ synchronous: number }, []>("PRAGMA synchronous").get();
           const durability: CommitDurability = {
             database: setting?.fullfsync ?? 0,
+            synchronous: mode?.synchronous ?? 0,
             drive: driveFlushed,
           };
           writeFileSync(join(instance.dataDir, "commit-durability"), JSON.stringify(durability));

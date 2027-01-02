@@ -474,7 +474,7 @@ test.skipIf(process.platform !== "darwin").each(filesystems)(
     await using source = await peer();
     await using app = await application({ entry: moveServer });
     await interruptedMove(app, source, [...controls, "after-commit"]);
-    expect(await commitDurability(app)).toEqual({ database: 1, drive: true });
+    expect(await commitDurability(app)).toEqual({ database: 1, drive: true, synchronous: 2 });
   },
   60_000,
 );

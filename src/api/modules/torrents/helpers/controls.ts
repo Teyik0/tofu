@@ -7,6 +7,7 @@ import parseTorrent, { toMagnetURI } from "parse-torrent";
 import * as v from "valibot";
 
 import { operationReceipts, torrentRecords } from "../../../../db/schema";
+import { settled, settledOrLogged } from "../../../lib/db";
 import type { torrentOptionsSchema } from "../model";
 import { torrentOrganizationSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
@@ -479,6 +480,7 @@ export function torrentControls(
   }
 
   async function deleteOwnedFiles(entry: Entry) {
+    await settled(db);
     const paths = await ownedFiles(entry);
     if (!paths || paths instanceof ElysiaStatus) {
       return paths;
@@ -607,6 +609,9 @@ export function torrentControls(
         }
         await dropStagedCopies(entry);
         forget(entry, deleteFiles, operationKey);
+        if (deleteFiles) {
+          await Effect.runPromise(settledOrLogged(db));
+        }
         if (
           entry.detail.finalPath !== null &&
           hasOwnFolder(entry.detail) &&

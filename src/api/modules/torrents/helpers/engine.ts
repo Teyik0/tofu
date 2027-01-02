@@ -14,6 +14,7 @@ import {
   torrentRecords,
 } from "../../../../db/schema";
 import type { DatabaseInstance as Database } from "../../../lib/db";
+import { settledOrLogged } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import { torrentAdd } from "./add";
 import { torrentCompletion } from "./completion";
@@ -495,6 +496,7 @@ export async function openTorrentEngine(
         operation: "recover",
       });
     }
+    await Effect.runPromise(settledOrLogged(db));
   }
 
   /** Reconciles one durable operation receipt left pending by an interrupted run. */
