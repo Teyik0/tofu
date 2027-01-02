@@ -1,11 +1,14 @@
 *
 !apps/desktop
 apps/desktop/.cache
+apps/desktop/.env*
 apps/desktop/.furin
 apps/desktop/.hutch
 apps/desktop/node_modules
 apps/desktop/runtime
 apps/desktop/tests
+apps/desktop/**/*.p12
+apps/desktop/**/*.p8
 apps/desktop/tofu-dev.sqlite*
 !apps/landing/package.json
 !bun.lock
