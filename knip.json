@@ -1,36 +1,40 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
-  "entry": [
-    "furin.config.ts",
-    "src/desktop.ts",
-    "src/server.ts",
-    "src/pages/**/*.tsx",
-    "!src/pages/**/-*.tsx",
-    "scripts/*.ts",
-    ".github/scripts/*.ts",
-    "lint/*.ts",
-    "tests/**/*.test.ts",
-    "tests/helpers/*.ts",
-    "tests/helpers/servers/*.ts"
-  ],
-  "project": [
-    "*.ts",
-    "src/**/*.{ts,tsx}",
-    "scripts/**/*.ts",
-    ".github/scripts/**/*.ts",
-    "lint/*.ts",
-    "tests/**/*.ts"
-  ],
-  "ignoreDependencies": [
-    "tailwindcss",
-    "tw-animate-css",
-    "shadcn",
-    "bencode",
-    "bittorrent-tracker"
-  ],
+  "workspaces": {
+    ".": {
+      "entry": ["lint/*.ts"],
+      "project": ["*.ts", "lint/*.ts"]
+    },
+    "apps/desktop": {
+      "entry": [
+        "furin.config.ts",
+        "src/desktop.ts",
+        "src/server.ts",
+        "src/pages/**/*.tsx",
+        "!src/pages/**/-*.tsx",
+        "scripts/*.ts",
+        "tests/**/*.test.ts",
+        "tests/helpers/*.ts",
+        "tests/helpers/servers/*.ts"
+      ],
+      "project": ["*.ts", "src/**/*.{ts,tsx}", "scripts/**/*.ts", "tests/**/*.ts"],
+      "ignoreDependencies": [
+        "tailwindcss",
+        "tw-animate-css",
+        "shadcn",
+        "bencode",
+        "bittorrent-tracker"
+      ]
+    },
+    "apps/landing": {
+      "entry": ["furin.config.ts", "src/server.ts", "src/pages/**/*.tsx"],
+      "project": ["*.ts", "src/**/*.{ts,tsx}"],
+      "ignoreDependencies": ["tailwindcss"]
+    }
+  },
   "ignoreBinaries": ["mkfs.vfat", "truncate"],
   "ignoreIssues": {
-    "src/components/ui/**": ["exports"]
+    "apps/desktop/src/components/ui/**": ["exports"]
   }
 }

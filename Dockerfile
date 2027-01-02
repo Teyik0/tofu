@@ -7,14 +7,17 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s bun /usr/local/bin/bunx
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
+COPY apps/desktop/package.json apps/desktop/
+COPY apps/landing/package.json apps/landing/
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY . .
 ENV NODE_ENV=production
+WORKDIR /app/apps/desktop
 RUN bun run setup && bun run codegen && bun --bun furin build --target bun
 # The server bundle leaves only parse-torrent out; the lockfile keeps the versions it was tested with.
 WORKDIR /runtime
 RUN cp /app/bun.lock . \
-  && bun -e 'const { dependencies, name, version } = await Bun.file("/app/package.json").json(); await Bun.write("package.json", JSON.stringify({ dependencies: { "parse-torrent": dependencies["parse-torrent"] }, name, private: true, type: "module", version }))' \
+  && bun -e 'const { dependencies, name, version } = await Bun.file("/app/apps/desktop/package.json").json(); await Bun.write("package.json", JSON.stringify({ dependencies: { "parse-torrent": dependencies["parse-torrent"] }, name, private: true, type: "module", version }))' \
   && bun install --ignore-scripts \
   && rm bun.lock
 
@@ -24,7 +27,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /runtime ./
-COPY --from=build /app/.furin/build ./.furin/build
+COPY --from=build /app/apps/desktop/.furin/build ./.furin/build
 COPY LICENSE.md ./
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/tofu-entrypoint
 ENV HOME=/config \

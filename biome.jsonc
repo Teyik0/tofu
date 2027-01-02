@@ -6,7 +6,7 @@
   "files": {
     "includes": [
       "!docs/remote-servers/design/ui-prototype.html",
-      "!src/api/modules/anilist/graphql/generated.ts",
+      "!apps/desktop/src/api/modules/anilist/graphql/generated.ts",
     ],
   },
   "javascript": {
@@ -71,7 +71,7 @@
   },
   "overrides": [
     {
-      "includes": ["src/**"],
+      "includes": ["apps/desktop/src/**"],
       "plugins": [
         "./lint/drizzle-builder.grit",
         "./lint/effect-fn-named.grit",
@@ -80,63 +80,67 @@
       ],
     },
     {
-      "includes": ["src/**/*.tsx"],
+      "includes": ["apps/desktop/src/**/*.tsx"],
       "plugins": ["./lint/formisch-forms.grit"],
     },
     {
-      "includes": ["src/api/**"],
+      "includes": ["apps/desktop/src/api/**"],
       "plugins": ["./lint/no-try-in-api.grit"],
     },
     {
       "includes": [
-        "src/api/index.ts",
-        "src/api/modules/*/index.ts",
-        "src/api/modules/*/routes/*.ts",
+        "apps/desktop/src/api/index.ts",
+        "apps/desktop/src/api/modules/*/index.ts",
+        "apps/desktop/src/api/modules/*/routes/*.ts",
       ],
       "plugins": ["./lint/no-throw-in-routes.grit"],
     },
     {
-      "includes": ["src/**", "!src/lib/client.ts", "!src/api/modules/remote-servers/**"],
+      "includes": [
+        "apps/desktop/src/**",
+        "!apps/desktop/src/lib/client.ts",
+        "!apps/desktop/src/api/modules/remote-servers/**",
+      ],
       "plugins": ["./lint/isomorphic-client.grit"],
     },
     {
-      "includes": ["src/**", "!src/api/lib/logger.plugin.ts"],
+      "includes": ["apps/desktop/src/**", "!apps/desktop/src/api/lib/logger.plugin.ts"],
       "plugins": ["./lint/evlog-usage.grit"],
     },
     {
-      "includes": ["tests/**/*.test.ts"],
+      "includes": ["apps/desktop/tests/**/*.test.ts"],
       "plugins": ["./lint/integration-tests.grit"],
     },
     {
-      "includes": ["src/**", "tests/**"],
+      "includes": ["apps/desktop/src/**", "apps/desktop/tests/**"],
       "plugins": ["./lint/elysia-strict-input.grit", "./lint/typebox-strict.grit"],
     },
     {
-      "includes": ["src/pages/**/*.tsx", "!src/pages/**/-*.tsx"],
+      "includes": ["apps/desktop/src/pages/**/*.tsx", "!apps/desktop/src/pages/**/-*.tsx"],
       "plugins": ["./lint/route-definition-first.grit", "./lint/loader-eden-errors.grit"],
     },
     {
-      "includes": ["src/api/modules/**/*.ts"],
+      "includes": ["apps/desktop/src/api/modules/**/*.ts"],
       "plugins": ["./lint/service-first.grit"],
     },
     {
-      "includes": ["src/api/**"],
+      "includes": ["apps/desktop/src/api/**"],
       "plugins": ["./lint/valibot-strict-model.grit"],
     },
     {
       "includes": [
-        "src/api/modules/*/*.{ts,tsx}",
-        "!src/api/modules/*/{index,service,plugin,model,errors}.ts",
+        "apps/desktop/src/api/modules/*/*.{ts,tsx}",
+        "!apps/desktop/src/api/modules/*/{index,service,plugin,model,errors}.ts",
       ],
       "plugins": ["./lint/module-layout.grit"],
     },
     {
-      "includes": ["tests/**"],
+      "includes": ["apps/desktop/tests/**"],
       "plugins": ["./lint/api-error-assertions.grit"],
     },
     {
       // TanStack-style private route files start with "-"; the rest of the name stays kebab-case.
-      "includes": ["src/pages/**/-*.{ts,tsx}"],
+      "includes": ["apps/desktop/src/pages/**/-*.{ts,tsx}"],
       "linter": {
         "rules": {
           "style": {
@@ -153,7 +157,7 @@
       },
     },
     {
-      "includes": ["src/api/modules/anilist/graphql/schema.graphql"],
+      "includes": ["apps/desktop/src/api/modules/anilist/graphql/schema.graphql"],
       "assist": {
         "enabled": false,
       },
@@ -163,10 +167,10 @@
     },
     {
       "includes": [
-        "src/components/**",
-        "src/pages/anilist/-*.{ts,tsx}",
-        "src/pages/settings/connections/-*.tsx",
-        "src/pages/settings/plugins/-plugin-*.tsx",
+        "apps/desktop/src/components/**",
+        "apps/desktop/src/pages/anilist/-*.{ts,tsx}",
+        "apps/desktop/src/pages/settings/connections/-*.tsx",
+        "apps/desktop/src/pages/settings/plugins/-plugin-*.tsx",
       ],
       "linter": {
         "rules": {
@@ -180,7 +184,7 @@
       },
     },
     {
-      "includes": ["src/styles.css"],
+      "includes": ["apps/desktop/src/styles.css"],
       "assist": {
         "actions": {
           "source": {

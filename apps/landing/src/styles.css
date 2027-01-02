@@ -1,0 +1,122 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #121510;
+  --color-raised: #181c15;
+  --color-line: #2b3126;
+  --color-paper: #f6f4ea;
+  --color-muted: #aeb4a5;
+  --color-leaf: #a9db8c;
+  --font-sans: "Schibsted Grotesk Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    color: var(--color-paper);
+    background: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 3px solid var(--color-leaf);
+    outline-offset: 4px;
+  }
+}
+
+@layer components {
+  .button {
+    padding: 14px 24px;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--color-ink);
+    background: var(--color-paper);
+    border-radius: 14px;
+    box-shadow: 0 5px 0 #c9c7b6;
+    transition:
+      translate 120ms,
+      box-shadow 120ms;
+    &:hover {
+      box-shadow: 0 3px 0 #c9c7b6;
+      translate: 0 2px;
+    }
+    &:active {
+      box-shadow: 0 0 0 #c9c7b6;
+      translate: 0 5px;
+    }
+  }
+  .link {
+    color: var(--color-paper);
+    text-decoration: underline;
+    text-decoration-color: var(--color-leaf);
+    text-underline-offset: 4px;
+    &:hover {
+      color: var(--color-leaf);
+    }
+  }
+  .frame {
+    border: 1px solid var(--color-line);
+    border-radius: 14px;
+    box-shadow: 0 30px 80px rgb(0 0 0 / 45%);
+  }
+  .steps {
+    color: var(--color-muted);
+    counter-reset: step;
+    li {
+      position: relative;
+      padding: 0 0 18px 42px;
+      counter-increment: step;
+      &::before {
+        position: absolute;
+        top: -1px;
+        left: 0;
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        font-size: 14px;
+        font-weight: 800;
+        color: var(--color-ink);
+        content: counter(step);
+        background: var(--color-leaf);
+        border-radius: 7px;
+      }
+    }
+    strong {
+      color: var(--color-paper);
+    }
+  }
+  /* The page downloads like a torrent: one more piece arrives with each part you scroll. */
+  .pieces {
+    display: none;
+    @supports (animation-timeline: scroll()) {
+      display: block;
+      position: fixed;
+      inset: 0 0 auto;
+      z-index: 10;
+      height: 8px;
+      background: repeating-linear-gradient(
+        90deg,
+        var(--color-leaf) 0 calc(2.5vw - 3px),
+        transparent calc(2.5vw - 3px) 2.5vw
+      );
+      animation: pieces steps(40) both;
+      animation-timeline: scroll();
+    }
+  }
+}
+
+@keyframes pieces {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}

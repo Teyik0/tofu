@@ -19,7 +19,15 @@ on:
         type: string
   push:
     branches: ["bench/**"]
-    paths: ["bench/*.py", ".github/workflows/bench.yml", "package.json", "bun.lock", "src/**"]
+    paths:
+      [
+        "bench/*.py",
+        ".github/workflows/bench.yml",
+        "apps/desktop/package.json",
+        "package.json",
+        "bun.lock",
+        "apps/desktop/src/**",
+      ]
 
 permissions:
   contents: read
@@ -88,8 +96,8 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: native/tailscale/go.mod
-          cache-dependency-path: native/tailscale/go.sum
+          go-version-file: apps/desktop/native/tailscale/go.mod
+          cache-dependency-path: apps/desktop/native/tailscale/go.sum
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -123,12 +131,14 @@ jobs:
 
       - name: Use the requested engine
         if: steps.plan.outputs.sdk != ''
+        working-directory: apps/desktop
         run: &use-engine |
           rm -rf node_modules/@zigtorrent/sdk
           mkdir -p node_modules/@zigtorrent/sdk
           tar -xzf "$RUNNER_TEMP/sdk.tgz" --strip-components=1 -C node_modules/@zigtorrent/sdk
 
       - name: Build the production server without its desktop shell
+        working-directory: apps/desktop
         env:
           NODE_ENV: production
         run: |
@@ -138,16 +148,18 @@ jobs:
 
       - name: Keep only what the server needs at run time
         run: |
-          rm -rf node_modules
+          rm -rf node_modules apps/*/node_modules
           bun install --frozen-lockfile --production --ignore-scripts
 
       - name: Use the requested engine at run time
         if: steps.plan.outputs.sdk != ''
+        working-directory: apps/desktop
         run: *use-engine
 
       - name: Pack the server
         run: |
-          tar --zstd -cf "$RUNNER_TEMP/tofu-server.tar.zst" package.json .furin/build node_modules
+          tar --zstd -cf "$RUNNER_TEMP/tofu-server.tar.zst" \
+            node_modules apps/desktop/package.json apps/desktop/node_modules apps/desktop/.furin/build
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -200,7 +212,7 @@ jobs:
           export BENCH_BUN="$(command -v bun)"
           export BENCH_QBITTORRENT="$RUNNER_TEMP/qbittorrent-nox"
           export BENCH_QBITTORRENT_UBUNTU=/usr/bin/qbittorrent-nox
-          export BENCH_TOFU_ROOT="$RUNNER_TEMP/tofu"
+          export BENCH_TOFU_ROOT="$RUNNER_TEMP/tofu/apps/desktop"
           mkdir -p bench-results
           sudo /usr/bin/python3 bench/system.py
           sudo --preserve-env=BENCH_BUN,BENCH_QBITTORRENT,BENCH_QBITTORRENT_UBUNTU,BENCH_SDK,BENCH_TOFU_ROOT,GITHUB_RUN_ID,GITHUB_SHA,ImageOS,ImageVersion,RUNNER_TEMP \

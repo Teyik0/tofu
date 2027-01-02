@@ -42,7 +42,7 @@ export default defineConfig({
         [process.platform === "win32" ? "runtime/tofu-tsnet.exe" : "runtime/tofu-tsnet"]:
           process.platform === "win32" ? "bun/tofu-tsnet.exe" : "bun/tofu-tsnet",
         [`node_modules/@zigtorrent/sdk/${torrentEngine}`]: torrentEngine,
-        "LICENSE.md": "bun/LICENSE.md",
+        "../../LICENSE.md": "bun/LICENSE.md",
         ...(process.platform === "win32"
           ? { "public/favicon.ico": "bun/tray-icon.ico" }
           : { "public/icon.png": "bun/tray-icon.png" }),

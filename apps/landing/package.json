@@ -1,0 +1,28 @@
+{
+  "name": "@tofu/landing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "furin build --target static",
+    "check": "furin typegen && tsc --noEmit",
+    "dev": "PORT=3040 bun --hot src/server.ts",
+    "start": "furin preview --dir dist --basePath /tofu --port 3041"
+  },
+  "dependencies": {
+    "@fontsource-variable/schibsted-grotesk": "catalog:",
+    "@teyik0/furin": "catalog:",
+    "bun-plugin-tailwind": "catalog:",
+    "elysia": "catalog:",
+    "evlog": "catalog:",
+    "exact-mirror": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "tailwindcss": "catalog:",
+    "typebox": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:"
+  }
+}
