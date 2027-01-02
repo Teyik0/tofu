@@ -133,6 +133,12 @@ test("verifying a finished torrent repeats nothing that the end of its download 
   await seeding(client, source.id);
   success(await torrent.verify.post());
   expect((await seeding(client, source.id)).seedSeconds).toBeGreaterThanOrEqual(seedSeconds);
+  for (let round = 0; round < 3; round += 1) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each round reads the files of the same handle again.
+    success(await torrent.pause.post());
+    success(await torrent.resume.post());
+    await seeding(client, source.id);
+  }
   await Bun.sleep(2500);
   expect(await outcome()).toEqual(finished);
 

@@ -286,6 +286,9 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   if (!entry.torrent?.ready) {
     return entry.torrent?.metadata ? "checking" : "metadata";
   }
+  if (entry.torrent.rechecking) {
+    return "checking";
+  }
   // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
   if (entry.torrent.done) {
     return "seeding";

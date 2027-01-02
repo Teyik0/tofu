@@ -241,6 +241,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     await Effect.runPromise(settledOrLogged(ctx.db));
     if (!refused) {
       releaseAll(operationId);
+      await Effect.runPromise(settledOrLogged(ctx.db));
       return;
     }
     const { detail } = refused.response;

@@ -61,9 +61,6 @@ import type { TorrentTransfers } from "./transfers";
 
 const recordingTurnKept = 5000;
 
-const uncheckedMessage = (name: string) =>
-  `Tofu cannot check this torrent yet: ${name} is not selected and is absent, and other files have a second hard link. Put that file back, or select it and try again: Tofu then downloads it and gives this torrent its own copy of the files.`;
-
 const repairableIssues = new Set(["missing-files", "modified-files"]);
 
 /** Hash verification, repair through a private copy of shared data, and relocation. */
@@ -793,36 +790,23 @@ export function torrentVerification(
         Effect.tryPromise(async () => {
           await storageRoot(detail.savePath, expected);
           const parsed = await parseMetainfo(Buffer.from(metadata ?? "", "base64"));
-          const files = detail.files
-            .filter(({ index }) => !hasPadding(parsed, index))
-            .map((file) => ({
-              file,
-              size: lstatSync(join(detail.savePath, file.path), { throwIfNoEntry: false })?.size,
-            }));
-          return {
-            absent: files.find(({ file, size }) => file.priority === "skip" && size === undefined),
-            lost: files
-              .filter(({ file, size }) => file.priority !== "skip" && (size ?? -1) < file.length)
-              .map(({ file }) => file),
-          };
+          return detail.files.filter((file) => {
+            const path = join(detail.savePath, file.path);
+            const size = lstatSync(path, { throwIfNoEntry: false })?.size ?? -1;
+            return (
+              file.priority !== "skip" && !hasPadding(parsed, file.index) && size < file.length
+            );
+          });
         }),
       ),
     );
-    return Result.isSuccess(observed) ? observed.success : { absent: undefined, lost: [] };
+    return Result.isSuccess(observed) ? observed.success : [];
   }
 
   async function sharedDamage(entry: Entry) {
-    const { storageIssue } = entry.detail;
-    const { absent, lost } = await incompleteFiles(entry);
+    const lost = await incompleteFiles(entry);
     if (lost.length > 0) {
       return lost;
-    }
-    if (absent) {
-      const message = uncheckedMessage(absent.file.name);
-      if (storageIssue) {
-        await blockStorage(entry, { ...storageIssue, message });
-      }
-      return problem(409, { detail: message });
     }
     const verified = await verifyData(entry);
     return verified instanceof ElysiaStatus ? verified : unfinishedSelection(entry);

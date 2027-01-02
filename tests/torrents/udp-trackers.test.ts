@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 
 import { defaultTorrentNetwork } from "../../src/api/modules/torrents/helpers/network-model";
 import { application } from "../helpers/app";
@@ -7,6 +9,8 @@ import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { udpProxy } from "../helpers/udp-proxy";
 import { udpTracker } from "../helpers/udp-tracker";
+
+const refusingServer = "tests/helpers/servers/held-selection-server.ts";
 
 const localNetwork = {
   ...defaultTorrentNetwork,
@@ -277,25 +281,29 @@ test("a torrent with more trackers than the engine accepts still downloads and a
 test("a torrent the engine refuses reports its error without blocking other torrents or startup", async () => {
   await using refused = await peer(undefined, "Refused.mkv");
   await using healthy = await peer(undefined, "Healthy.mkv");
-  await using app = await application();
+  await using app = await application({ entry: refusingServer });
   let server = await app.start();
+  const refusal = join(app.directory, "state", "refused-start");
   success(await server.client.settings.patch({ network: localNetwork }));
+  await Bun.write(refusal, "");
   success(
     await server.client.torrents.file.post({
       file: new File([new Uint8Array(refused.torrentFile)], "refused.torrent"),
       paused: "false",
-      trackers: "http://user@127.0.0.1:1/announce",
+      trackers: "udp://127.0.0.1:1/announce",
     }),
   );
   const failed = success(await server.client.torrents({ id: refused.id }).get());
   expect(failed.status).toBe("error");
   expect(failed.error).toContain("could not start this torrent");
+  await rm(refusal);
   success(await server.client.torrents.post({ paused: false, source: healthy.magnet }));
   await waitFor(
     async () => success(await server.client.torrents({ id: healthy.id }).get()),
     (torrent) => torrent.status === "seeding",
   );
   await server.stop();
+  await Bun.write(refusal, "");
   server = await app.start();
   expect(success(await server.client.state.get()).torrents).toHaveLength(2);
   expect(success(await server.client.torrents({ id: refused.id }).get()).error).toContain(
@@ -303,6 +311,7 @@ test("a torrent the engine refuses reports its error without blocking other torr
   );
   const endpoint = new URLSearchParams(refused.magnet.split("?")[1]).get("x.pe");
   await using tracker = await udpTracker(Number(endpoint?.split(":").at(-1)));
+  await rm(refusal);
   success(await server.client.torrents({ id: refused.id }).trackers.put({ urls: [tracker.url] }));
   await waitFor(
     async () => success(await server.client.torrents({ id: refused.id }).get()),
@@ -314,18 +323,21 @@ test("a refused torrent starts on resume once its trackers were replaced while p
   await using source = await peer();
   const endpoint = new URLSearchParams(source.magnet.split("?")[1]).get("x.pe");
   await using tracker = await udpTracker(Number(endpoint?.split(":").at(-1)));
-  await using app = await application();
+  await using app = await application({ entry: refusingServer });
   const { client } = await app.start();
+  const refusal = join(app.directory, "state", "refused-start");
   success(await client.settings.patch({ network: localNetwork }));
+  await Bun.write(refusal, "");
   success(
     await client.torrents.file.post({
       file: new File([new Uint8Array(source.torrentFile)], "refused.torrent"),
       paused: "false",
-      trackers: "http://user@127.0.0.1:1/announce",
+      trackers: "udp://127.0.0.1:1/announce",
     }),
   );
   expect(success(await client.torrents({ id: source.id }).get()).status).toBe("error");
   success(await client.torrents({ id: source.id }).pause.post());
+  await rm(refusal);
   success(await client.torrents({ id: source.id }).trackers.put({ urls: [tracker.url] }));
   success(await client.torrents({ id: source.id }).resume.post());
   await waitFor(
