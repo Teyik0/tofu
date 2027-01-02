@@ -1,0 +1,27 @@
+.github/workflows/packages.yml
+  s_1c16936042807f::t_ebac7c56b74a45 1,4,8,13-17,19,21-27,29,38,40-41,43,46-47,50-54,61-62,65-82
+extract.mjs
+  s_1c16936042807f::t_2185dcf29e3141 1-9
+minos.sh
+  s_1c16936042807f::t_dda3fd49e64d6c 1-13
+serve.mjs
+  s_1c16936042807f::t_c5be51de4c078b 1-9
+upgrade.mjs
+  s_1c16936042807f::t_6353ff0e74d47c 1-510
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "89a31ecf8821956d0fbc6a9329790055143f545a",
+  "prompts": {},
+  "sessions": {
+    "s_1c16936042807f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9ca38a5-f524-48eb-9fde-c8f012237424",
+        "model": "unknown"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
