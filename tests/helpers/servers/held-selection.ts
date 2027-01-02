@@ -34,6 +34,8 @@ mock.module("@zigtorrent/sdk", () => ({
     return {
       data: {
         ...engine,
+        start: async (...input: Parameters<typeof engine.start>) =>
+          refusal("start") ?? (await engine.start(...input)),
         set_file_priorities: async (...input: Parameters<typeof engine.set_file_priorities>) =>
           refusal("set_file_priorities") ?? (await engine.set_file_priorities(...input)),
         set_upload_mode: async (handle: number, enabled: boolean) =>
