@@ -55,8 +55,8 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: native/tailscale/go.mod
-          cache-dependency-path: native/tailscale/go.sum
+          go-version-file: apps/desktop/native/tailscale/go.mod
+          cache-dependency-path: apps/desktop/native/tailscale/go.sum
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -69,8 +69,8 @@ jobs:
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .cache/hutch
-          key: tofu-hutch-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'furin.config.ts') }}
+          path: apps/desktop/.cache/hutch
+          key: tofu-hutch-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/desktop/furin.config.ts') }}
 
       - name: Install Linux desktop runtime dependencies
         if: runner.os == 'Linux'
@@ -83,6 +83,7 @@ jobs:
       - run: bun run build
 
       - run: bunx --bun tsc --noEmit
+        working-directory: apps/desktop
 
       # Integration tests spawn real servers; limit contention on Windows runners, where process
       # startup and file I/O run about twice as slowly, so the default test budget doubles there.

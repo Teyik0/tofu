@@ -1,18 +1,15 @@
-preload = ["@teyik0/furin-electrobun/preload"]
-
 [run]
 bun = true
 
-[serve.static]
-plugins = ["bun-plugin-tailwind", "@teyik0/furin/strip-plugin"]
-env = "FURIN_PUBLIC_*"
+[install]
+linker = "isolated"
 
 [fmt]
 printWidth = 100
 sortImports = true
 ignorePatterns = [
-  "src/db/drizzle/**/snapshot.json",
-  "src/api/modules/anilist/graphql/schema.graphql",
-  "src/api/modules/anilist/graphql/generated.ts",
+  "apps/desktop/src/db/drizzle/**/snapshot.json",
+  "apps/desktop/src/api/modules/anilist/graphql/schema.graphql",
+  "apps/desktop/src/api/modules/anilist/graphql/generated.ts",
   "docs/remote-servers/design/ui-prototype.html",
 ]

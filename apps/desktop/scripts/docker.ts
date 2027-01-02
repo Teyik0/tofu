@@ -5,9 +5,9 @@ import { join } from "node:path";
 
 import { treaty } from "@elysia/eden";
 
-import type { Api } from "../../src/api";
-import { downloadFrom, peer } from "../../tests/helpers/peer";
-import { waitFor } from "../../tests/helpers/poll";
+import type { Api } from "../src/api";
+import { downloadFrom, peer } from "../tests/helpers/peer";
+import { waitFor } from "../tests/helpers/poll";
 
 const image = process.env.TOFU_IMAGE ?? "tofu";
 const name = "tofu-test";

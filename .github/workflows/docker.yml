@@ -6,18 +6,19 @@ on:
   pull_request:
     paths:
       - .dockerignore
-      - .github/scripts/docker.ts
+      - apps/desktop/scripts/**
       - .github/workflows/docker.yml
       - bun.lock
       - docker/**
       - Dockerfile
-      - furin.config.ts
-      - native/**
+      - apps/desktop/bunfig.toml
+      - apps/desktop/furin.config.ts
+      - apps/desktop/native/**
+      - apps/desktop/package.json
+      - apps/desktop/src/api/lib/instance.ts
+      - apps/desktop/src/api/modules/access/**
+      - apps/desktop/src/server.ts
       - package.json
-      - scripts/**
-      - src/api/lib/instance.ts
-      - src/api/modules/access/**
-      - src/server.ts
 
 permissions:
   contents: read
@@ -46,4 +47,4 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts
 
       # The image is only built and tested here; nothing is published.
-      - run: bun .github/scripts/docker.ts
+      - run: bun apps/desktop/scripts/docker.ts

@@ -1,4 +1,4 @@
-<img src="public/tofu-icon.png" alt="Tofu" width="128" height="128">
+<img src="apps/desktop/public/tofu-icon.png" alt="Tofu" width="128" height="128">
 
 # Tofu
 
@@ -7,6 +7,8 @@ A desktop torrent client with a clean interface, real transfer stats, and built-
 ![All torrents, with live transfer details for the selected download](.github/assets/tofu-torrents.webp)
 
 ![Browsing anime with the AniList plugin](.github/assets/tofu-anilist.webp)
+
+[Website and downloads](https://teyik0.github.io/tofu/)
 
 Built with **Bun · React · Furin · Electrobun · zigtorrent**, using **shadcn + Base UI**.
 
@@ -132,8 +134,10 @@ bun run dev          # native app + browser; --web for http://localhost:3000 onl
 ```sh
 bun run fix          # format and lint (Biome + GritQL rules in lint/)
 bun check            # codegen, route types, tsc
-bun run test         # integration tests in tests/
-bun run build        # packaged app in .furin/electrobun/
+bun run test         # integration tests in apps/desktop/tests/
+bun run build        # packaged app in apps/desktop/.furin/electrobun/
 ```
+
+The repository is a Bun workspace: the app lives in `apps/desktop` and its website in `apps/landing` (`bun run dev:landing`).
 
 [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE.md)

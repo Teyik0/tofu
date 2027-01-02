@@ -54,8 +54,8 @@ jobs:
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: native/tailscale/go.mod
-          cache-dependency-path: native/tailscale/go.sum
+          go-version-file: apps/desktop/native/tailscale/go.mod
+          cache-dependency-path: apps/desktop/native/tailscale/go.sum
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -65,8 +65,8 @@ jobs:
         with:
           path: |
             ~/.bun/install/cache
-            .cache/hutch
-          key: tofu-${{ runner.os }}-${{ runner.arch }}-bun-1.5.0-${{ hashFiles('bun.lock', 'furin.config.ts') }}
+            apps/desktop/.cache/hutch
+          key: tofu-${{ runner.os }}-${{ runner.arch }}-bun-1.5.0-${{ hashFiles('bun.lock', 'apps/desktop/furin.config.ts') }}
 
       - name: Install Linux desktop runtime dependencies
         if: runner.os == 'Linux'
@@ -76,7 +76,8 @@ jobs:
 
       - name: Configure optional Apple signing
         if: runner.os == 'macOS'
-        run: bun .github/scripts/release.ts signing
+        working-directory: apps/desktop
+        run: bun scripts/release.ts signing
         env:
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -90,8 +91,9 @@ jobs:
           ELECTROBUN_DEVELOPER_ID: ${{ secrets.ELECTROBUN_DEVELOPER_ID || '-' }}
 
       - name: Validate version and architecture
+        working-directory: apps/desktop
         run: |
-          bun .github/scripts/release.ts validate
+          bun scripts/release.ts validate
           bun -e 'const { version } = await Bun.file("package.json").json(); if (process.env.RELEASE_TAG !== `v${version}`) throw new Error("The release tag must match package.json");'
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -102,6 +104,7 @@ jobs:
       - run: bunx --bun ultracite check
 
       - name: Build release and prepare the Hutch SDK
+        working-directory: apps/desktop
         run: |
           bun run codegen
           bun --bun furin-electrobun build --env=stable
@@ -109,21 +112,24 @@ jobs:
           NODE_ENV: production
 
       - name: Prepare release artifacts
-        run: bun .github/scripts/release.ts artifacts
+        working-directory: apps/desktop
+        run: bun scripts/release.ts artifacts
 
       - run: bunx --bun tsc --noEmit
+        working-directory: apps/desktop
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tofu-${{ matrix.platform }}-${{ matrix.arch }}
-          path: .furin/electrobun/artifacts/*
+          path: apps/desktop/.furin/electrobun/artifacts/*
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
 
       - name: Remove signing files
         if: always() && runner.os == 'macOS'
-        run: bun .github/scripts/release.ts cleanup
+        working-directory: apps/desktop
+        run: bun scripts/release.ts cleanup
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -161,11 +167,12 @@ jobs:
         with:
           pattern: tofu-*
           merge-multiple: true
-          path: .furin/electrobun/artifacts
+          path: apps/desktop/.furin/electrobun/artifacts
 
       - run: bun install --frozen-lockfile
 
       - name: Publish GitHub release
-        run: bun .github/scripts/release.ts publish
+        working-directory: apps/desktop
+        run: bun scripts/release.ts publish
         env:
           GH_TOKEN: ${{ github.token }}
