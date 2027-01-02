@@ -1,5 +1,6 @@
 import type { BigIntStats, Stats } from "node:fs";
 import { lstatSync, statfsSync } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { lstat, stat } from "node:fs/promises";
 
 export interface FileNumber {
@@ -43,6 +44,11 @@ export async function exactStat(path: string): Promise<ExactStats> {
   return rounded(stats) ? withNumber(stats, await stat(path, { bigint: true })) : stats;
 }
 
+export async function exactHandleStat(handle: FileHandle): Promise<ExactStats> {
+  const stats = await handle.stat();
+  return rounded(stats) ? withNumber(stats, await handle.stat({ bigint: true })) : stats;
+}
+
 export function fileNumber({ exactIno, ino }: FileNumber): FileNumber {
   return exactIno === undefined ? { ino } : { exactIno, ino };
 }
@@ -64,6 +70,10 @@ export function sameNumber(one: FileNumber, other: FileNumber) {
 
 export function sameIdentity(one: FileIdentity, other: FileIdentity) {
   return one.dev === other.dev && sameNumber(one, other);
+}
+
+export function identityKey(file: FileIdentity) {
+  return `${file.dev}:${file.exactIno ?? file.ino}`;
 }
 
 const fatVolumes = new Set([0x4d_44, 0x20_11_ba_b0]);

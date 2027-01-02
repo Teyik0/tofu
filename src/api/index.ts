@@ -26,11 +26,13 @@ import {
 } from "./modules/player";
 import { pluginsPlugin } from "./modules/plugins";
 import { pluginRegistryPlugin } from "./modules/plugins/plugin";
+import { qbittorrentImportPlugin } from "./modules/qbittorrent-import";
 import { remoteServersApiPlugin } from "./modules/remote-servers";
 import { remoteServersPlugin } from "./modules/remote-servers/plugin";
 import { telemetryPlugin } from "./modules/telemetry";
 import { torrentPlugin } from "./modules/torrents";
 import { torrentServicePlugin } from "./modules/torrents/plugin";
+import { completionWebhookPlugin } from "./modules/torrents/routes/completion-webhook";
 import { transmissionPlugin } from "./modules/transmission";
 import { updatesPlugin } from "./modules/updates";
 
@@ -59,7 +61,9 @@ export const apiPlugin = new Elysia({
       .use(healthPlugin)
       .use(dashboardPlugin)
       .use(torrentPlugin)
+      .use(completionWebhookPlugin)
       .use(transmissionPlugin)
+      .use(qbittorrentImportPlugin)
       .use(destinationsPlugin)
       .use(storageRootsPlugin)
       .use(anilistPlugin)

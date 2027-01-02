@@ -13,7 +13,7 @@ import { waitFor } from "./poll";
 const portRange = 20_000 + ((Number(process.env.BUN_TEST_WORKER_ID ?? "1") - 1) % 8) * 1500;
 const issuedPorts = new Set<number>();
 
-function availablePort() {
+export function availablePort() {
   // bind(0) can hand a just-released port to the parallel test process before the child listens.
   // Ports below the ephemeral ranges (Linux 32768, macOS and Windows 49152) are never assigned so.
   for (let attempt = 0; attempt < 50; attempt += 1) {
@@ -22,7 +22,9 @@ function availablePort() {
       continue;
     }
     try {
-      Bun.listen({ hostname: "127.0.0.1", port, socket: { data: () => undefined } }).stop();
+      for (const hostname of ["127.0.0.1", "0.0.0.0"]) {
+        Bun.listen({ hostname, port, socket: { data: () => undefined } }).stop();
+      }
       issuedPorts.add(port);
       return port;
     } catch (error) {
@@ -65,6 +67,7 @@ export async function application(options?: {
     downloadPath,
     async start(listen?: {
       desktop?: boolean;
+      env?: Record<string, string>;
       port?: number;
       onMessage?: (message: unknown) => void;
     }) {
@@ -92,6 +95,7 @@ export async function application(options?: {
             TOFU_TEST_DESKTOP: listen?.desktop ? "1" : undefined,
             TOFU_TEST_PROVIDER: options?.provider,
             TOFU_TEST_SHUTDOWN: process.platform === "win32" ? shutdownPath : undefined,
+            ...listen?.env,
           },
           ipc: listen?.onMessage,
           stderr: "pipe",
@@ -142,6 +146,11 @@ export async function application(options?: {
           clearTimeout(deadline);
         }
       }
+      async function kill() {
+        stopped = true;
+        child.kill("SIGKILL");
+        await child.exited;
+      }
       try {
         const url = await waitFor(
           async () => {
@@ -169,7 +178,7 @@ export async function application(options?: {
             }
           },
         }).api;
-        return { child, client, stop, url };
+        return { child, client, kill, stop, url };
       } catch (error) {
         if (child.exitCode === null && process.platform === "win32") {
           // A startup that never listens prints no error: report every native thread stack.

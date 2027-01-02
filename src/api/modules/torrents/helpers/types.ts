@@ -1,9 +1,6 @@
-import type * as v from "valibot";
-
 import type { Destination } from "../../destinations/model";
-import type { torrentSeedingSchema } from "../model";
 import type { TorrentTransport } from "./network";
-import type { Settings } from "./settings-model";
+import type { SeedingRule, Settings } from "./settings-model";
 
 export type TorrentStatus =
   | "metadata"
@@ -70,6 +67,7 @@ export interface PeerStats {
 export interface TorrentSummary {
   addedAt: number;
   autoManaged: boolean;
+  awaitingVerification?: boolean;
   categoryId: string | null;
   completedAt: number | null;
   destinationId: string;
@@ -81,6 +79,7 @@ export interface TorrentSummary {
   /** Number of files in the torrent, 0 until its metadata is known. */
   fileCount: number;
   firstLastPriority: boolean;
+  folderIds: string[];
   forceStart: boolean;
   id: string;
   length: number;
@@ -94,6 +93,7 @@ export interface TorrentSummary {
   received: number;
   seedLimitReached: "ratio" | "time" | "inactive" | null;
   seeds: number;
+  selected: { downloaded: number; length: number };
   sharedData?: boolean;
   status: TorrentStatus;
   storageIssue: TorrentStorageIssue | null;
@@ -105,17 +105,23 @@ export interface TorrentSummary {
   uploaded: number;
   uploadLimit: number;
   uploadSpeed: number;
+  verificationError?: string | null;
   waitingToSeed?: boolean;
 }
 
 /** The file list replaces the summary's derived `fileCount`. */
-export interface TorrentDetail extends Omit<TorrentSummary, "fileCount" | "localName"> {
+export interface TorrentDetail extends Omit<
+  TorrentSummary,
+  "fileCount" | "folderIds" | "localName"
+> {
   activeSeconds: number;
   comment: string;
   createdBy: string;
   files: FileStats[];
+  finalPath: string | null;
   lastTransferAt: number | null;
   magnet: string;
+  moveError: string | null;
   payloadUploaded: number;
   peerList: PeerStats[];
   pieceLength: number;
@@ -124,7 +130,7 @@ export interface TorrentDetail extends Omit<TorrentSummary, "fileCount" | "local
   private: boolean;
   savePath: string;
   seedIdleSeconds: number;
-  seeding: v.InferOutput<typeof torrentSeedingSchema>;
+  seeding: SeedingRule;
   seedSeconds: number;
   trackers: TrackerStats[];
   verifiedPieces: number | null;
@@ -161,6 +167,28 @@ export interface DashboardState {
   session: SessionStats;
   settings: Settings;
   torrents: TorrentSummary[];
+}
+
+export interface LimitRemoval {
+  folder: string;
+  id: string;
+  name: string;
+  reason: NonNullable<TorrentSummary["seedLimitReached"]>;
+  removedAt: number;
+  rule: { from: "torrent" | "tracker" | "category" | "server"; name: string | null };
+}
+
+export interface TorrentCompletion {
+  category: string | null;
+  completedAt: number;
+  contentPath: string;
+  files: number;
+  infoHash: string;
+  name: string;
+  pendingMoveTo: string | null;
+  savePath: string;
+  size: number;
+  tags: string[];
 }
 
 export interface EngineChange {

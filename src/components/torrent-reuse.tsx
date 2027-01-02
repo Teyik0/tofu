@@ -10,7 +10,9 @@ import type { LiveState } from "../api/modules/torrents/helpers/projection";
 import type { ReuseProgress } from "../api/modules/torrents/model";
 import { reusePreviewFormSchema, reuseTorrentSchema } from "../api/modules/torrents/model";
 import { useAsyncAction } from "../hooks/use-async-action";
+import { randomId } from "../lib/browser";
 import { api } from "../lib/client";
+import { holdsEveryFile } from "../lib/library-sort";
 import { sessionAtom } from "../state/workspace";
 import { bytes } from "./format";
 import { TorrentFileInput } from "./torrent-file-input";
@@ -59,7 +61,7 @@ export function TorrentReuseModal({
   done: (id: string | null, destinationId: string | null) => Promise<void>;
 }) {
   const session = useAtomValue(sessionAtom);
-  const owner = session?.caller.kind === "owner";
+  const owner = session?.capabilities.owner === true;
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [running, setRunning] = useState(false);
   const { error, run, setError } = useAsyncAction("Unable to inspect existing data");
@@ -72,7 +74,7 @@ export function TorrentReuseModal({
   const torrentFile = useField(form, { path: ["torrentFile"] });
   const preview = useMutation(api.torrents.reuse.preview.post);
   const sources = data.torrents.filter(
-    (torrent) => torrent.progress === 1 && !torrent.storageIssue,
+    (torrent) => holdsEveryFile(torrent) && !torrent.storageIssue,
   );
   const items = [
     ...sources.map((torrent) => ({ label: torrent.name, value: torrent.id })),
@@ -222,7 +224,7 @@ function ReuseConfirmation({
         index: file.index,
         sourcePath: file.suggested,
       })),
-      operationId: crypto.randomUUID(),
+      operationId: randomId(),
       paused: false,
     },
     schema: reuseTorrentSchema,

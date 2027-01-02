@@ -97,6 +97,7 @@ export async function completedLibrary(
         queuePosition: index + 1,
         verifiedPieces: pieces,
       });
+      value.openedFiles = undefined;
       Object.assign(value.detail.files[0], { downloaded: file.size, length: file.size });
       Object.assign(value.storageFiles[0], {
         dev,

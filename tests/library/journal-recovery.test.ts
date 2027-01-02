@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { advanceClock, controlMoves, moveServer, openDigests } from "../helpers/interrupted-move";
 import {
-  committedDetach,
+  interruptedDetach,
   interruptedMove,
   journalStatuses,
   markShared,
@@ -15,6 +16,7 @@ import {
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { provisionalReuse } from "../helpers/reuse-recovery";
+import { torrentFile } from "../helpers/torrent-files";
 
 type Application = Awaited<ReturnType<typeof application>>;
 type Server = Awaited<ReturnType<Application["start"]>>;
@@ -49,7 +51,10 @@ const exists = (path: string) => Bun.file(path).exists();
 
 async function expectHeld({ client }: Server, { filename, id }: Peer) {
   const torrent = client.torrents({ id });
-  const { error, status, storageIssue } = success(await torrent.get());
+  const { error, status, storageIssue } = await waitFor(
+    async () => success(await torrent.get()),
+    (current) => current.status !== "moving",
+  );
   expect(status).toBe("error");
   expect(error).not.toBeNull();
   expect(storageIssue).not.toBeNull();
@@ -108,6 +113,86 @@ test("a committed move whose old source changed holds only its torrent until it 
   expect(journalStatuses(app.directory)).toEqual(["done"]);
 }, 60_000);
 
+test("a torrent that only lists the path of a moved file is not held by the unfinished move", async () => {
+  await using moved = await peer();
+  const listing = await torrentFile(moved.filename);
+  await using app = await application();
+  await downloaded(app, [moved]);
+  let server = await app.start();
+  success(
+    await server.client.torrents.file.post({
+      downloadPath: join(app.directory, "moved"),
+      file: listing.file,
+      paused: "true",
+    }),
+  );
+  await server.stop();
+  const [kept] = await interruptedMove(app.directory, [moved.id]);
+  if (!kept) {
+    throw new Error("The move must relocate the torrent");
+  }
+  await replacedByStranger(kept.source);
+  server = await app.start();
+  await expectHeld(server, moved);
+  expect(success(await server.client.torrents({ id: listing.id }).get()).storageIssue).toBeNull();
+}, 60_000);
+
+test("bulk actions refuse a held torrent with its reason, keep its files and change the others", async () => {
+  await using blocked = await peer();
+  await using other = await peer(undefined, "Example - 02.mkv");
+  await using app = await application();
+  await downloaded(app, [blocked, other]);
+  const [kept, finished] = await interruptedMove(app.directory, [blocked.id, other.id]);
+  if (!(kept && finished)) {
+    throw new Error("The move must relocate both torrents");
+  }
+  await replacedByStranger(kept.source);
+
+  const server = await app.start();
+  await seeding(server, other);
+  const { client } = server;
+  const { bulk, torrents } = client;
+  const ids = [blocked.id, other.id];
+  const [held, free] = await Promise.all(
+    ids.map(async (id) => success(await torrents({ id }).get())),
+  );
+  if (!(held && free)) {
+    throw new Error("Both torrents must be in the library");
+  }
+  const refused = {
+    detail: expect.stringContaining("Its details explain what to do"),
+    id: blocked.id,
+    outcome: "failed" as const,
+    status: 409,
+  };
+
+  expect((await bulk.post({ action: "resume", ids })).data?.results).toEqual([
+    refused,
+    { id: other.id, outcome: "done" },
+  ]);
+  expect((await bulk.post({ action: "verify", ids })).data?.results).toEqual([
+    refused,
+    { id: other.id, outcome: "started" },
+  ]);
+  expect(success(await torrents({ id: blocked.id }).get())).toMatchObject({
+    awaitingVerification: false,
+    verificationError: null,
+  });
+  const removed = await bulk.post({
+    action: "remove",
+    deleteFiles: true,
+    torrents: [held, free].map(({ addedAt, id }) => ({ addedAt, id })),
+  });
+  expect(removed.data?.results).toEqual([refused, { id: other.id, outcome: "done" }]);
+  await expectHeld(server, blocked);
+  expect(await exists(kept.source)).toBe(true);
+  expect(await exists(kept.target)).toBe(true);
+  expect(await exists(finished.target)).toBe(false);
+  expect(success(await bulk.post({ action: "pause", ids: [blocked.id] })).results).toEqual([
+    { id: blocked.id, outcome: "done" },
+  ]);
+}, 60_000);
+
 test("removing a held torrent keeps both copies, even once the rest of its move finishes", async () => {
   await using removed = await peer();
   await using other = await peer(undefined, "Example - 02.mkv");
@@ -140,7 +225,7 @@ test("removing the last torrent held by an operation closes it without deleting 
   await using source = await peer();
   await using app = await application();
   await downloaded(app, [source]);
-  const { source: shared, target } = await committedDetach(app.directory, source.id);
+  const { source: shared, target } = await interruptedDetach(app.directory, source.id);
   await replacedByStranger(shared);
 
   let server = await app.start();
@@ -338,7 +423,7 @@ test("a separation interrupted after its last deletion finishes at the next star
   await using source = await peer();
   await using app = await application();
   await downloaded(app, [source]);
-  const { source: shared, target } = await committedDetach(app.directory, source.id);
+  const { source: shared, target } = await interruptedDetach(app.directory, source.id);
   await rm(shared);
 
   const server = await app.start();
@@ -347,17 +432,68 @@ test("a separation interrupted after its last deletion finishes at the next star
   expect(journalStatuses(app.directory)).toEqual(["done"]);
 }, 60_000);
 
-test("a database failure stops the recovery instead of holding a torrent", async () => {
+test("a database failure delays the recovery instead of holding a torrent", async () => {
   await using source = await peer();
-  await using app = await application();
+  await using app = await application({ entry: moveServer });
   await downloaded(app, [source]);
   await interruptedMove(app.directory, [source.id]);
   receiptUpdates(app.directory, false);
-  await expect(app.start()).rejects.toThrow("refused by the test");
+  const server = await app.start();
+  await Bun.sleep(1500);
+  expect(success(await server.client.torrents({ id: source.id }).get())).toMatchObject({
+    error: null,
+    status: "moving",
+  });
+  expect(journalStatuses(app.directory)).toEqual(["pending"]);
 
   receiptUpdates(app.directory, true);
-  const server = await app.start();
+  await advanceClock(app, 2);
   await seeding(server, source);
+  expect(journalStatuses(app.directory)).toEqual(["done"]);
+}, 60_000);
+
+test("the app opens and quits while it still compares the copies of an interrupted move", async () => {
+  await using resources = new AsyncDisposableStack();
+  const sources: Peer[] = [];
+  for (const episode of [1, 2, 3, 4, 5]) {
+    // biome-ignore lint/performance/noAwaitInLoops: The peers share one engine.
+    sources.push(resources.use(await peer(undefined, `Example - 0${episode}.mkv`)));
+  }
+  await using app = await application({ entry: moveServer });
+  await downloaded(app, sources);
+  const [other, ...interrupted] = sources;
+  if (!other) {
+    throw new Error("The test requires a torrent outside the move");
+  }
+  const files = await interruptedMove(
+    app.directory,
+    interrupted.map(({ id }) => id),
+  );
+  await controlMoves(app, ["digest"]);
+  let server = await app.start();
+  await seeding(server, other);
+  await waitFor(
+    async () => await openDigests(app),
+    (count) => count === 2,
+  );
+  const { client } = server;
+  await Bun.sleep(500);
+  expect(await openDigests(app)).toBe(2);
+  const { torrents } = success(await client.state.get());
+  expect(torrents.filter(({ status }) => status === "moving")).toHaveLength(interrupted.length);
+  const stopping = Date.now();
+  await server.stop();
+  expect(Date.now() - stopping).toBeLessThan(5000);
+  expect(await Promise.all(files.map((file) => exists(file.source)))).not.toContain(false);
+  expect(journalStatuses(app.directory)).toEqual(["pending"]);
+
+  await controlMoves(app, []);
+  server = await app.start();
+  for (const source of sources) {
+    // biome-ignore lint/performance/noAwaitInLoops: Each torrent is checked on its own.
+    await seeding(server, source);
+  }
+  expect(await Promise.all(files.map((file) => exists(file.source)))).not.toContain(true);
   expect(journalStatuses(app.directory)).toEqual(["done"]);
 }, 60_000);
 
@@ -367,7 +503,7 @@ test("interrupted operations finish on a volume that returned with another devic
   await using app = await application();
   await downloaded(app, [moving, separating]);
   const [moved] = await interruptedMove(app.directory, [moving.id]);
-  const separated = await committedDetach(app.directory, separating.id);
+  const separated = await interruptedDetach(app.directory, separating.id);
   if (!moved) {
     throw new Error("The move must relocate the torrent");
   }
@@ -455,10 +591,11 @@ test("a settled move clears a shared mark left by its own copies and keeps a rea
   expect((await seeding(server, leftover)).sharedData).toBe(false);
   expect((await seeding(server, shared)).sharedData).toBe(true);
   const torrent = server.client.torrents({ id: missing.id });
-  expect(success(await torrent.get())).toMatchObject({
-    sharedData: false,
-    storageIssue: { kind: "missing-files" },
-  });
+  const missed = await waitFor(
+    async () => success(await torrent.get()),
+    ({ storageIssue }) => storageIssue !== null,
+  );
+  expect(missed).toMatchObject({ sharedData: false, storageIssue: { kind: "missing-files" } });
   success(await torrent.repair.post());
   await seeding(server, missing);
   expect(journalStatuses(app.directory)).toEqual(["done"]);
@@ -496,6 +633,10 @@ test("unpublished operations wait for a disconnected folder without holding thei
   await rename(disconnected, app.downloadPath);
   server = await app.start();
   expect(await exists(linked)).toBe(false);
+  await waitFor(
+    () => journalStatuses(app.directory),
+    (statuses) => !statuses.includes("pending"),
+  );
   expect(await exists(moved.target)).toBe(false);
   expect(await exists(moved.source)).toBe(true);
   expect(journalStatuses(app.directory)).toEqual(["failed", "failed"]);
@@ -510,7 +651,7 @@ test.skipIf(process.platform === "win32")(
     const folder = join(app.downloadPath, "Locked");
     const extra = join("Locked", "extra.bin");
     await Bun.write(join(folder, "extra.bin"), "shared");
-    await committedDetach(app.directory, source.id, [extra]);
+    await interruptedDetach(app.directory, source.id, { extra: [extra] });
     await chmod(folder, 0);
     const server = await app.start();
     await expectHeld(server, source);

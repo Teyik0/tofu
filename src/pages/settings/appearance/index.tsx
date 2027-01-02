@@ -81,9 +81,9 @@ export const route = defineRoute("/settings/appearance/")
   });
 
 const themeOptions = [
-  { label: "System (default)", value: "system" },
+  { label: "Dark (default)", value: "dark" },
   { label: "Light", value: "light" },
-  { label: "Dark", value: "dark" },
+  { label: "System", value: "system" },
 ] satisfies { label: string; value: ThemePreference }[];
 const detailPositionOptions = [
   { label: "Right (default)", value: "right" },

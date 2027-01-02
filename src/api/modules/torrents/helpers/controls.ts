@@ -1,59 +1,79 @@
-import { existsSync } from "node:fs";
-import { readdir, rm } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { rm } from "node:fs/promises";
 
 import { and, eq, inArray } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 import parseTorrent, { toMagnetURI } from "parse-torrent";
-import type * as v from "valibot";
+import * as v from "valibot";
 
 import { operationReceipts, torrentRecords } from "../../../../db/schema";
+import { settled, settledOrLogged } from "../../../lib/db";
 import type { torrentOptionsSchema } from "../model";
+import { torrentOrganizationSchema } from "../model";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail, trackerStats, trackerUrls } from "./entries";
 import type { TorrentMoves } from "./moves";
 import type { TorrentPersistence } from "./persistence";
+import { torrentLabel } from "./projection";
 import type { TorrentQueue } from "./queue";
+import { pruneRenameDirectories } from "./renames";
 import type { TorrentStart } from "./start";
 import { watchTrackers } from "./stats";
 import { storageRoot } from "./storage";
 import type { StorageInspection } from "./storage-inspection";
-import type { StoragePaths } from "./storage-paths";
-import { mayOwnPartsFile, ownsPartsFile, storagePath } from "./storage-paths";
+import type { FileEvidence, StoragePaths, StorageReservations } from "./storage-paths";
+import {
+  acceptLateShareDates,
+  changedFileMessage,
+  changedSince,
+  claimFiles,
+  deletionEvidence,
+  enginePartsFiles,
+  foreignFile,
+  foreignFileMessage,
+  foreignSelection,
+  hasOwnFolder,
+  parentDirectories,
+  recordedAbsent,
+  recordedFiles,
+  rememberChange,
+  sameFileKeys,
+  storagePath,
+} from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
-import type { FilePriority } from "./types";
+import type { FilePriority, FileStats } from "./types";
 
-async function removeEngineLeftovers(savePath: string, id: string, paths: { path: string }[]) {
-  const folders = new Set<string>();
-  for (const { path } of paths) {
-    for (let folder = dirname(path); relative(savePath, folder); folder = dirname(folder)) {
-      folders.add(folder);
-    }
+function changeAdvice({ storageIssue }: Entry["detail"], { priority }: FileStats) {
+  if (storageIssue) {
+    return "Repair the download to replace it, or remove the torrent and keep its files.";
   }
-  const listed = await Promise.all(
-    [savePath, ...folders]
-      .filter((folder) => existsSync(folder))
-      .map(async (folder) => ({ folder, names: await readdir(folder) })),
-  );
-  await Promise.all(
-    listed.flatMap(({ folder, names }) =>
-      names
-        .filter((name) => mayOwnPartsFile(name, id))
-        .map(async (name) => {
-          if (await ownsPartsFile(join(folder, name), id)) {
-            await rm(join(folder, name), { force: true });
-          }
-        }),
-    ),
-  );
-  for (const folder of [...folders].sort((a, b) => b.length - a.length)) {
-    // biome-ignore lint/performance/noAwaitInLoops: Deepest folders go first so a parent left empty by its children is removed too.
-    if (existsSync(folder) && (await readdir(folder)).length === 0) {
-      await rm(folder, { force: true, recursive: true });
-    }
+  return priority === "skip"
+    ? "Move it to another folder, or remove the torrent and keep its files."
+    : "Verify the torrent and try again, or remove it and keep its files.";
+}
+
+function deletionDoubt(
+  detail: Entry["detail"],
+  file: FileStats,
+  { evidence, other }: { evidence: FileEvidence; other: Entry | undefined },
+) {
+  if (other) {
+    return `The file ${file.path} may belong to another torrent: ${torrentLabel(other.detail)}. Remove that torrent and keep its files, or remove this one and keep its files.`;
   }
+  if (evidence === "unreadable") {
+    return `The file ${file.path} cannot be read. Restore access to it, or remove the torrent and keep its files.`;
+  }
+  return evidence === "changed"
+    ? `The file ${file.path} changed since this torrent used it. ${changeAdvice(detail, file)}`
+    : null;
+}
+
+async function removeEngineLeftovers({ files: listed, id, savePath }: Entry["detail"]) {
+  const files = listed.map(({ path }) => path);
+  const leftovers = await enginePartsFiles(savePath, id, files);
+  await Promise.all(leftovers.map((path) => rm(path, { force: true })));
+  await Effect.runPromise(pruneRenameDirectories(parentDirectories(savePath, files, false)));
 }
 
 /** Per-torrent commands: pause, resume, options, priorities, trackers, peers and removal. */
@@ -72,13 +92,14 @@ export function torrentControls(
 ) {
   const { db, settings: engineSettings, state } = ctx;
   const { get, save } = parts.persistence;
-  const { storageKey, storageReservations } = parts.paths;
-  const { dropStagedCopies } = parts.moves;
+  const { releaseJournal, storageReservations } = parts.paths;
+  const { dropStagedCopies, journalEntries } = parts.moves;
   const { reconcileQueue, startTorrent } = parts.queue;
   const { recordFinished } = parts.start;
   const { inspectStorage } = parts.storage;
   const { changed } = parts.telemetry;
-  const { applyRuntimeOptions, heldProblem, selectFiles, serial, stop } = parts.transfers;
+  const { applyRuntimeOptions, heldProblem, recordOpened, selectFiles, serial, stop } =
+    parts.transfers;
 
   async function pause(id: string) {
     const entry = get(id);
@@ -99,7 +120,7 @@ export function torrentControls(
     if (paused instanceof ElysiaStatus) {
       return paused;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -118,6 +139,13 @@ export function torrentControls(
           detail: "Resolve the storage problem or repair the download before resuming",
         });
       }
+      const [foreign] = foreignSelection(entry);
+      if (foreign) {
+        return problem(409, { detail: foreignFileMessage(foreign.path) });
+      }
+      if (entry.imported) {
+        entry.imported = entry.imported.checked ? undefined : { checked: false, running: false };
+      }
       entry.paused = false;
       entry.requested = !entry.torrent;
       if (entry.torrent) {
@@ -129,7 +157,7 @@ export function torrentControls(
     if (resumed instanceof ElysiaStatus) {
       return resumed;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
@@ -176,11 +204,61 @@ export function torrentControls(
     if (updated instanceof ElysiaStatus) {
       return updated;
     }
-    const reconciled = await reconcileQueue();
+    const reconciled = await reconcileQueue(id);
     if (reconciled instanceof ElysiaStatus) {
       return reconciled;
     }
     return { ok: true };
+  }
+
+  async function editTags(id: string, input: { add: string[]; remove: string[] }) {
+    const entry = get(id);
+    if (entry instanceof ElysiaStatus) {
+      return entry;
+    }
+    const edited = await serial(entry, () => {
+      const kept = entry.detail.tags.filter((tag) => !input.remove.includes(tag));
+      const tags = [...new Set([...kept, ...input.add])];
+      if (!v.is(torrentOrganizationSchema.entries.tags, tags)) {
+        return problem(409, { detail: "A torrent can have at most 64 tags" });
+      }
+      entry.detail.tags = tags;
+    });
+    if (edited instanceof ElysiaStatus) {
+      return edited;
+    }
+    return { ok: true };
+  }
+
+  async function tickFile(entry: Entry, ticked: FileStats, priority: FilePriority) {
+    await rememberChange(entry, ticked);
+    const file = entry.detail.files[ticked.index] ?? ticked;
+    const lost = recordedAbsent(entry, recordedFiles(entry).get(file.path));
+    const running = entry.torrent !== null;
+    claimFiles(entry, ({ index }) => index === file.index);
+    entry.storageFiles = entry.storageFiles.filter(({ path }) => path !== file.path);
+    entry.reselected = new Map(entry.reselected).set(file.path, Date.now());
+    file.priority = priority;
+    if (!lost) {
+      selectFiles(entry);
+      return;
+    }
+    await stop(entry);
+    entry.detail.files = entry.detail.files.map((current) =>
+      current.index === file.index ? { ...current, downloaded: 0, progress: 0 } : current,
+    );
+    if (running && !entry.paused) {
+      await startTorrent(entry);
+    }
+  }
+
+  function tickProblem(entry: Entry, file: FileStats) {
+    if (foreignFile(entry, file)) {
+      return problem(409, { detail: foreignFileMessage(file.path) });
+    }
+    return changedSince(entry, recordedFiles(entry).get(file.path))
+      ? problem(409, { detail: changedFileMessage(file.path) })
+      : null;
   }
 
   async function setFilePriority(id: string, index: number, priority: FilePriority) {
@@ -188,10 +266,23 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
-    const prioritized = await serial(entry, () => {
+    const prioritized = await serial(entry, async () => {
       const file = buildDetail(entry).files[index];
       if (!file) {
         return problem(404, { detail: "File not found" });
+      }
+      recordOpened(entry);
+      const ticked = file.priority === "skip" && priority !== "skip";
+      const refused = ticked ? tickProblem(entry, file) : null;
+      if (refused) {
+        return refused;
+      }
+      if (ticked) {
+        await tickFile(entry, file, priority);
+        return;
+      }
+      if (priority === "skip" && file.priority !== "skip") {
+        entry.reselected = new Map(entry.reselected).set(file.path, Date.now());
       }
       file.priority = priority;
       selectFiles(entry);
@@ -290,6 +381,7 @@ export function torrentControls(
     for (const row of entry.detail.trackers) {
       row.status = "announcing";
     }
+    changed("state");
     return { ok: true };
   }
 
@@ -333,8 +425,41 @@ export function torrentControls(
       .run();
   }
 
+  function deletableFiles(entry: Entry, shared: StorageReservations) {
+    const { files, savePath } = entry.detail;
+    const paths: { path: string; shared: boolean }[] = [];
+    const recorded = recordedFiles(entry);
+    const keysOf = sameFileKeys(shared);
+    for (const file of files) {
+      const key = shared.key(savePath, file.path);
+      if (key instanceof ElysiaStatus) {
+        return key;
+      }
+      const path = storagePath(savePath, file.path);
+      if (path instanceof ElysiaStatus) {
+        return path;
+      }
+      const evidence = deletionEvidence(entry, file, recorded.get(file.path), path);
+      if (evidence === "none") {
+        continue;
+      }
+      const keys = keysOf(key);
+      const kept = keys.some((held) => shared.has(held));
+      const other = keys.map((held) => shared.unconfirmed(held)).find((held) => held);
+      const doubt = kept ? null : deletionDoubt(entry.detail, file, { evidence, other });
+      if (doubt) {
+        return problem(409, { detail: doubt });
+      }
+      paths.push({ path, shared: kept });
+    }
+    return paths;
+  }
+
   /** Deletes the torrent's files that no other torrent claims. */
-  async function deleteOwnedFiles(entry: Entry) {
+  async function ownedFiles(entry: Entry) {
+    if (!entry.storageClaimed && entry.detail.pieces === 0) {
+      return null;
+    }
     const root = await Effect.runPromise(
       Effect.result(Effect.tryPromise(() => storageRoot(entry.detail.savePath, entry.storageRoot))),
     );
@@ -344,40 +469,40 @@ export function torrentControls(
           "The original storage is unavailable. Reconnect it before deleting files, or remove the torrent while keeping its data.",
       });
     }
+    await Effect.runPromise(
+      Effect.ignore(Effect.tryPromise(async () => await acceptLateShareDates(entry))),
+    );
     const shared = storageReservations(new Set([entry]));
     if (shared instanceof ElysiaStatus) {
       return shared;
     }
-    const paths: { key: string; path: string }[] = [];
-    for (const file of entry.detail.files) {
-      const key = storageKey(entry.detail.savePath, file.path);
-      if (key instanceof ElysiaStatus) {
-        return key;
-      }
-      const path = storagePath(entry.detail.savePath, file.path);
-      if (path instanceof ElysiaStatus) {
-        return path;
-      }
-      paths.push({ key, path });
+    return deletableFiles(entry, shared);
+  }
+
+  async function deleteOwnedFiles(entry: Entry) {
+    await settled(db);
+    const paths = await ownedFiles(entry);
+    if (!paths || paths instanceof ElysiaStatus) {
+      return paths;
     }
     await Promise.all(
-      paths.map(async ({ key, path }) => {
-        if (!shared.has(key)) {
-          await rm(path, { force: true });
-        }
-      }),
+      paths.filter((file) => !file.shared).map(({ path }) => rm(path, { force: true })),
     );
-    await removeEngineLeftovers(entry.detail.savePath, entry.detail.id, paths);
+    await removeEngineLeftovers(entry.detail);
   }
 
   /** Removes the entry and its record, retaining its file identities when data is kept. */
   function forget(entry: Entry, deleteFiles: boolean, operationKey?: string) {
     const { id } = entry.detail;
     state.entries.delete(id);
-    const stillHeld = new Set(
-      [...state.entries.values()].flatMap((other) => other.hold?.operationIds ?? []),
+    const abandoned = (entry.hold?.operationIds ?? []).filter(
+      (held) =>
+        journalEntries(held).size === 0 &&
+        ![...state.entries.values()].some((other) => other.hold?.operationIds.includes(held)),
     );
-    const abandoned = entry.hold?.operationIds.filter((held) => !stillHeld.has(held)) ?? [];
+    for (const held of abandoned) {
+      releaseJournal(held);
+    }
     state.dirtyEntries.delete(entry);
     state.clockedEntries.delete(entry);
     state.persistedEntries.delete(entry);
@@ -424,7 +549,23 @@ export function torrentControls(
     changed("state");
   }
 
-  async function remove(id: string, deleteFiles: boolean, operationKey?: string) {
+  async function removalProblem(entry: Entry, deleteFiles: boolean, wanted?: () => boolean) {
+    if (deleteFiles && entry.hold) {
+      return heldProblem();
+    }
+    if (wanted && !wanted()) {
+      return problem(409, { detail: "This torrent changed before its removal" });
+    }
+    const owned = deleteFiles ? await ownedFiles(entry) : null;
+    return owned instanceof ElysiaStatus ? owned : null;
+  }
+
+  async function remove(
+    id: string,
+    deleteFiles: boolean,
+    operationKey?: string,
+    wanted?: () => boolean,
+  ) {
     if (state.reuseTransition) {
       return problem(409, { detail: "Wait for shared data verification to finish" });
     }
@@ -438,6 +579,12 @@ export function torrentControls(
     if (entry instanceof ElysiaStatus) {
       return entry;
     }
+    if (deleteFiles && entry.imported?.checked === false) {
+      return problem(409, {
+        detail:
+          "Tofu has not checked the files of this imported torrent yet. Verify them before deleting them, or remove the torrent and keep its files.",
+      });
+    }
     using attempt = new DisposableStack();
     if (operationKey) {
       beginRemoval(entry, deleteFiles, operationKey);
@@ -447,21 +594,31 @@ export function torrentControls(
     const removed = await serial(
       entry,
       async () => {
-        if (deleteFiles && entry.hold) {
-          return heldProblem(entry);
+        const refused = await removalProblem(entry, deleteFiles, wanted);
+        if (refused) {
+          return refused;
         }
         await stop(entry);
-        if (deleteFiles && entry.storageClaimed) {
+        if (deleteFiles) {
           const deleted = await deleteOwnedFiles(entry);
           if (deleted instanceof ElysiaStatus) {
             return deleted;
           }
-        }
-        if (!deleteFiles) {
+        } else {
           await recordFinished(entry);
         }
         await dropStagedCopies(entry);
         forget(entry, deleteFiles, operationKey);
+        if (deleteFiles) {
+          await Effect.runPromise(settledOrLogged(db));
+        }
+        if (
+          entry.detail.finalPath !== null &&
+          hasOwnFolder(entry.detail) &&
+          (deleteFiles || !entry.storageClaimed)
+        ) {
+          await Effect.runPromise(pruneRenameDirectories([entry.detail.savePath]));
+        }
       },
       { allowHeld: true },
     );
@@ -471,9 +628,35 @@ export function torrentControls(
     return { ok: true };
   }
 
+  function importedTorrents() {
+    const imported = [...state.entries.values()].filter((entry) => entry.imported);
+    const failed = imported.flatMap(({ detail }) => {
+      const reason = detail.verificationError ?? detail.error;
+      return reason ? [{ id: detail.id, name: detail.name, reason }] : [];
+    });
+    const failures = new Set(failed.map(({ id }) => id));
+    return {
+      failed,
+      resumable: imported
+        .filter(
+          (entry) =>
+            entry.imported?.checked &&
+            entry.imported.running &&
+            entry.paused &&
+            !failures.has(entry.detail.id),
+        )
+        .map(({ detail }) => detail.id),
+      waiting: imported.filter(
+        (entry) => entry.awaitingVerification === true || entry.verifying !== undefined,
+      ).length,
+    };
+  }
+
   return {
     addPeer,
+    editTags,
     failPendingRemoval,
+    importedTorrents,
     pause,
     reannounce,
     remove,
@@ -483,3 +666,5 @@ export function torrentControls(
     updateOptions,
   };
 }
+
+export type TorrentControls = ReturnType<typeof torrentControls>;

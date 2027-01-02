@@ -10,23 +10,39 @@ import type {
   OpenOptions as TorrentNetworkOptions,
 } from "./native";
 import type { TorrentTransport } from "./network";
+import type { TorrentNetworkConfig } from "./network-model";
 import type { Settings } from "./settings-model";
 import { peers } from "./stats";
 import type { StorageIdentity, StoredFileIdentity } from "./storage";
 import { verifiedFileBytes } from "./storage";
 import type {
   EngineChange,
+  FilePriority,
   FileStats,
+  LimitRemoval,
   SpeedSample,
+  TorrentCompletion,
   TorrentDetail,
   TorrentStorageIssue,
   TrackerStats,
 } from "./types";
 
+export type CompletionState = "pending" | "reached" | "announced";
+
 interface OperationHold {
   error: string | null;
   operationIds: string[];
   storageIssue: TorrentStorageIssue | null;
+}
+
+export interface StorageClaim {
+  paths: string[];
+  savePath: string;
+}
+
+export interface ImportState {
+  checked: boolean;
+  running: boolean;
 }
 
 export interface FinishedFile {
@@ -36,22 +52,39 @@ export interface FinishedFile {
 }
 
 export interface Entry {
+  awaitingVerification?: boolean;
+  checkOrder?: number;
+  completion: CompletionState;
   datedAt?: number;
   detail: TorrentDetail;
   filePaths: Record<string, string>;
-  finished?: Promise<FinishedFile[]>;
+  finalRoot: StorageIdentity | null;
+  finished?: { at: number; files: Promise<FinishedFile[]> };
   flushing?: Promise<unknown>;
   hold?: OperationHold;
+  imported?: ImportState;
+  lastReadAt?: number;
+  locating?: boolean;
   metadata: string | null;
+  moveRetry?: { at: number; failures: number; finalPath: string };
   moving?: boolean;
+  oldPartsFile?: boolean;
+  openedFiles?: (string | null)[];
   operation: Promise<void>;
+  otherClaim?: StorageClaim;
   paused: boolean;
+  placed?: boolean[];
   provenBytes?: (number | null)[];
   queued?: boolean;
   readOnly?: boolean;
   recording?: Promise<void>;
+  recordingAt?: number;
+  redate?: () => void;
+  removalRetryAt?: number;
   requested?: boolean;
+  reselected?: Map<string, number>;
   reuseOperationId?: string;
+  seen?: Map<string, Promise<Map<string, FinishedFile>> | null>;
   source: string;
   storageClaimed: boolean;
   storageFiles: StoredFileIdentity[];
@@ -63,18 +96,26 @@ export interface Entry {
 }
 
 export type StoredEntry = Pick<Entry, "source" | "paused" | "detail"> & {
+  checkOrder?: number;
+  completion?: CompletionState;
+  finalRoot?: StorageIdentity | null;
   readOnly?: boolean;
   reuseOperationId?: string;
   filePaths?: Record<string, string>;
   hold?: OperationHold;
+  imported?: ImportState;
+  openedFiles?: (string | null)[];
+  placed?: boolean[];
   provenBytes?: (number | null)[];
   storageClaimed?: boolean;
   storageRoot?: StorageIdentity | null;
   storageFiles?: StoredFileIdentity[];
+  validateRetained?: boolean;
 };
 
 export interface EngineOpenOptions {
   dataDir: string;
+  defaultNetwork: Partial<TorrentNetworkConfig>;
   downloadPath: string;
   mode: "desktop" | "server";
   network: TorrentNetworkOptions;
@@ -83,6 +124,7 @@ export interface EngineOpenOptions {
 export interface TorrentAddOptions {
   /** Internal creation import: register existing data paused; verify it before allowing transfer. */
   claimExisting?: boolean;
+  currentPath?: string;
   destinationId?: string;
   downloadPath?: string;
   operationKey?: string;
@@ -92,6 +134,23 @@ export interface TorrentAddOptions {
   reuseOperationId?: string;
   reuseRoot?: string;
   trackers?: string[];
+}
+
+export interface AdoptedFile {
+  local: string;
+  priority: FilePriority;
+}
+
+export interface AdoptedTorrent {
+  checkedFirst: boolean;
+  complete: boolean;
+  details: Partial<TorrentDetail>;
+  downloadPath: string;
+  files: Map<string, AdoptedFile>;
+  finalPath: string | null;
+  metadata: Uint8Array;
+  running: boolean;
+  trackers: string[];
 }
 
 /** Mutable engine state, owned by the engine and shared with each of its parts. */
@@ -104,6 +163,9 @@ export interface EngineState {
   clockedEntries: Set<Entry>;
   closed: boolean;
   closing: PromiseWithResolvers<void>;
+  completionListener: ((completion: TorrentCompletion) => void) | null;
+  completionMove: AbortController | null;
+  completionOperation: Promise<void> | null;
   /** The running destination move or rename; other storage operations wait for it. */
   destinationOperation: Promise<unknown> | null;
   destinations: Map<string, Destination>;
@@ -132,6 +194,8 @@ export interface EngineState {
   readAhead: Map<string, { id: string; release: () => void; timer: ReturnType<typeof setTimeout> }>;
   ready: boolean;
   received: number;
+  recovery: Promise<void> | null;
+  removalListener: ((removals: LimitRemoval[]) => void) | null;
   /** The running shared data operation; it blocks other storage and network changes. */
   reuseTransition: {
     id: string;
@@ -141,12 +205,13 @@ export interface EngineState {
   } | null;
   sampledReceived: number;
   sampledUploaded: number;
+  shutdown: AbortController;
   startedAt: number;
   stateRevision: number;
   storageCheck: Promise<void> | null;
   telemetryRevision: number;
   telemetryTimer: ReturnType<typeof setTimeout> | null;
-  telemetryValues: number[];
+  telemetryValues: (number | string)[];
   timer: ReturnType<typeof setInterval>;
   trafficDirty: boolean;
   transport: TorrentTransport | null;
@@ -221,6 +286,9 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   if (!entry.torrent?.ready) {
     return entry.torrent?.metadata ? "checking" : "metadata";
   }
+  if (entry.torrent.rechecking) {
+    return "checking";
+  }
   // biome-ignore lint/suspicious/noUnnecessaryConditions: Native callbacks change this field after construction.
   if (entry.torrent.done) {
     return "seeding";
@@ -228,31 +296,80 @@ export function entryStatus(entry: Entry): TorrentDetail["status"] {
   return entry.torrent.downloadSpeed > 0 ? "downloading" : "idle";
 }
 
+function selectedBytes<File extends { downloaded: number | null; length: number }>(
+  { downloaded, length }: TorrentDetail,
+  files: File[],
+  skipped: (file: File) => boolean,
+) {
+  if (files.length === 0) {
+    return { downloaded: downloaded ?? 0, length };
+  }
+  const selected = { downloaded: 0, length: 0 };
+  for (const file of files) {
+    if (!skipped(file)) {
+      selected.downloaded += file.downloaded ?? 0;
+      selected.length += file.length;
+    }
+  }
+  return selected;
+}
+
+const savedSelection = (detail: TorrentDetail) =>
+  selectedBytes(detail, detail.files, (file) => file.priority === "skip");
+
+const liveSelection = (detail: TorrentDetail, torrent: Torrent) =>
+  selectedBytes(detail, torrent.files, (file) => file.priority === 0);
+
+function progressOf(detail: TorrentDetail, selected: TorrentDetail["selected"]) {
+  if (selected.length > 0) {
+    return selected.downloaded / selected.length;
+  }
+  return detail.length > 0 ? (detail.downloaded ?? 0) / detail.length : 0;
+}
+
+export function savedProgress(detail: TorrentDetail) {
+  return progressOf(detail, savedSelection(detail));
+}
+
 function summarizeTransfer(detail: TorrentDetail, torrent: Torrent) {
   detail.name = torrent.name;
   detail.length = torrent.length;
   detail.downloaded = torrent.downloaded;
-  detail.progress = detail.length > 0 ? detail.downloaded / detail.length : 0;
+  detail.selected = liveSelection(detail, torrent);
+  detail.progress = progressOf(detail, detail.selected);
+  const { downloaded, length } = detail.selected;
   detail.eta =
-    detail.downloadSpeed > 0 ? (detail.length - detail.downloaded) / detail.downloadSpeed : null;
+    detail.downloadSpeed > 0 && length > 0 ? (length - downloaded) / detail.downloadSpeed : null;
   detail.seeds = torrent.peers.filter((peer) => peer.progress === 1).length;
+}
+
+function waitsToSeed(entry: Entry) {
+  const { queued, torrent } = entry;
+  return queued
+    ? downloadComplete(entry)
+    : torrent?.waiting === true && torrent.ready && torrent.done;
 }
 
 export function summarizeTorrent(entry: Entry): TorrentDetail {
   const { torrent, detail } = entry;
+  detail.awaitingVerification = entry.awaitingVerification === true;
   detail.missingPieceLayers = torrent?.missingPieceLayers === true;
   detail.sharedData = entry.readOnly === true;
   detail.status = entryStatus(entry);
-  detail.waitingToSeed =
-    detail.status === "queued" && torrent?.waiting === true && torrent.ready && torrent.done;
+  detail.waitingToSeed = detail.status === "queued" && waitsToSeed(entry);
   detail.downloadSpeed = torrent?.downloadSpeed ?? 0;
   detail.uploadSpeed = torrent?.uploadSpeed ?? 0;
   detail.peers = torrent?.numPeers ?? 0;
   if (torrent?.ready) {
     summarizeTransfer(detail, torrent);
-  } else if (torrent && !detail.missingPieceLayers && detail.status === "checking") {
-    // While the engine hashes existing data, its progress counts the bytes verified so far.
-    detail.progress = torrent.progress;
+  } else {
+    detail.selected = savedSelection(detail);
+    if (torrent && !detail.missingPieceLayers && detail.status === "checking") {
+      const verifiedSoFar = liveSelection(detail, torrent);
+      detail.progress = progressOf(detail, verifiedSoFar);
+    } else if (!torrent && detail.progress !== null) {
+      detail.progress = progressOf(detail, detail.selected);
+    }
   }
   const seeds = detail.trackers.flatMap((row) => (row.seeds === null ? [] : [row.seeds]));
   const leeches = detail.trackers.flatMap((row) => (row.leeches === null ? [] : [row.leeches]));

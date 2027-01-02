@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { lstat, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { Effect } from "effect";
 
+import { exactLstat, fileIdentity } from "./file-identity";
 import { parseMetainfo } from "./metainfo";
 import { ReadonlyStore } from "./readonly-store";
 
@@ -13,7 +14,7 @@ const drivePath = /^[a-z]:/iu;
 const inspect = (path: string) =>
   Effect.tryPromise({
     catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
-    try: () => lstat(path),
+    try: () => exactLstat(path),
   });
 
 export const inspectReuseFile = Effect.fn("Torrent.reuse.inspectFile")(function* (
@@ -43,8 +44,7 @@ export const inspectReuseFile = Effect.fn("Torrent.reuse.inspectFile")(function*
     return yield* Effect.fail(new Error("The selected source is not a regular file"));
   }
   return {
-    dev: observed.dev,
-    ino: observed.ino,
+    ...fileIdentity(observed),
     mtimeMs: observed.mtimeMs,
     path,
     size: observed.size,

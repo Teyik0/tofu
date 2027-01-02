@@ -12,6 +12,7 @@ import type { Destination } from "../../destinations/model";
 import type { EngineContext, Entry, StoredEntry } from "./entries";
 import { databaseFullMessage } from "./entries";
 import type { Settings } from "./settings-model";
+import { foldedPath } from "./storage-paths";
 import type { EngineTelemetry } from "./telemetry";
 
 /** Durable torrent records, destinations and settings, with the periodic checkpoint. */
@@ -55,10 +56,12 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
       downloadLimit: detail.downloadLimit,
       error: detail.error,
       files: detail.files.map((file) => [file.path, file.priority]),
+      finalPath: detail.finalPath,
       firstLastPriority: detail.firstLastPriority,
       forceStart: detail.forceStart,
       id: detail.id,
       magnet: detail.magnet,
+      moveError: detail.moveError,
       moving: entry.moving ?? false,
       name: detail.name,
       paused: entry.paused,
@@ -78,25 +81,39 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
   }
 
   function save(entry: Entry, connection?: DatabaseConnection) {
+    const settled = state.persistedEntries.get(entry);
+    if (entry.locating && settled !== undefined) {
+      return settled;
+    }
     const database = connection ?? db;
     const { detail, metadata } = entry;
     const value = JSON.stringify({
+      checkOrder: entry.checkOrder,
+      completion: entry.completion,
       detail,
       filePaths: entry.filePaths,
+      finalRoot: entry.finalRoot,
       hold: entry.hold,
+      imported: entry.imported,
+      openedFiles: entry.openedFiles,
       provenBytes: entry.provenBytes,
       paused: entry.paused,
+      placed: entry.placed,
       readOnly: entry.readOnly,
       reuseOperationId: entry.reuseOperationId,
       source: entry.source,
       storageClaimed: entry.storageClaimed,
       storageFiles: entry.storageFiles,
       storageRoot: entry.storageRoot,
+      validateRetained: entry.validateRetained,
     } satisfies StoredEntry);
     const metadataSaved =
       state.persistedMetadata.has(entry) && state.persistedMetadata.get(entry) === metadata;
     if (metadataSaved && state.persistedEntries.get(entry) === value) {
       return value;
+    }
+    if (!connection) {
+      state.dirtyEntries.add(entry);
     }
     database
       .insert(torrentRecords)
@@ -139,21 +156,28 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     return destination;
   }
 
-  function destinationForPath(downloadPath: string) {
+  function plannedDestination(downloadPath: string): Destination {
+    const key = foldedPath(downloadPath);
     return (
       [...state.destinations.values()].find(
-        (destination) => destination.downloadPath === downloadPath,
-      ) ??
-      storeDestination({
+        (destination) => foldedPath(destination.downloadPath) === key,
+      ) ?? {
         autoAddTorrentFilesSince: null,
         deleteTorrentFileAfterAdd: null,
         downloadPath,
         icon: "folder",
         id: crypto.randomUUID(),
+        incompletePath: null,
         name: basename(downloadPath) || "Downloads",
         pinned: false,
-      })
+        seeding: null,
+      }
     );
+  }
+
+  function destinationForPath(downloadPath: string) {
+    const destination = plannedDestination(downloadPath);
+    return state.destinations.get(destination.id) ?? storeDestination(destination);
   }
 
   function pauseDownloadsOnDatabaseVolume() {
@@ -247,7 +271,16 @@ export function torrentPersistence(ctx: EngineContext, telemetry: EngineTelemetr
     state.trafficDirty = false;
   }
 
-  return { checkpoint, config, destinationForPath, get, save, storeDestination, writeDestination };
+  return {
+    checkpoint,
+    config,
+    destinationForPath,
+    get,
+    plannedDestination,
+    save,
+    storeDestination,
+    writeDestination,
+  };
 }
 
 export type TorrentPersistence = ReturnType<typeof torrentPersistence>;

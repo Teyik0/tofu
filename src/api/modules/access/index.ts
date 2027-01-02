@@ -17,6 +17,7 @@ import {
   assistantSchema,
   connectionsUpdateSchema,
   deviceChangeSchema,
+  downloaderSchema,
   invitationSchema,
   pairSchema,
   reconnectionClaimSchema,
@@ -100,6 +101,12 @@ export const accessRoutesPlugin = new Elysia({
     ({ access, body, caller, cookie, log, request, set }) => {
       set.headers["cache-control"] = "no-store";
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
+      if (access.connected(request, origin)) {
+        return problem(409, {
+          detail:
+            "This browser is already connected. Open Tofu here, or use the link in another browser",
+        });
+      }
       const transferred = access.redeemSessionTransfer(body.secret, origin);
       if (transferred instanceof ElysiaStatus) {
         return transferred;
@@ -124,9 +131,15 @@ export const accessRoutesPlugin = new Elysia({
   .post(
     "/auth/reconnections/claim",
     { body: reconnectionClaimSchema, idempotent: false, public: true },
-    ({ body, caller, devices, request, set }) => {
+    ({ access, body, caller, devices, request, set }) => {
       set.headers["cache-control"] = "no-store";
       const origin = caller.kind === "in-process" ? new URL(request.url).origin : caller.origin;
+      if (access.connected(request, origin)) {
+        return problem(409, {
+          detail:
+            "This browser is already connected. Open Tofu here, or scan the code with another browser",
+        });
+      }
       return devices.claimReconnection(body.secret, body.browserSecret, body.label, origin);
     },
   )
@@ -157,22 +170,27 @@ export const accessRoutesPlugin = new Elysia({
       return { connected: true as const };
     },
   )
-  .post("/auth/logout", { idempotent: false, personal: true }, ({ access, caller, cookie }) => {
-    const result = access.signOut(caller);
-    if (result instanceof ElysiaStatus) {
+  .post(
+    "/auth/logout",
+    { idempotent: false, personal: true },
+    ({ access, caller, cookie, invitations }) => {
+      const result = access.signOut(caller);
+      if (result instanceof ElysiaStatus) {
+        return result;
+      }
+      invitations.inviteOwner({ starting: false });
+      const secure = caller.origin.startsWith("https:");
+      cookie[cookieName(access.identity().serverId, secure)]?.set({
+        httpOnly: true,
+        maxAge: 0,
+        path: "/",
+        sameSite: "strict",
+        secure,
+        value: "",
+      });
       return result;
-    }
-    const secure = caller.origin.startsWith("https:");
-    cookie[cookieName(access.identity().serverId, secure)]?.set({
-      httpOnly: true,
-      maxAge: 0,
-      path: "/",
-      sameSite: "strict",
-      secure,
-      value: "",
-    });
-    return result;
-  })
+    },
+  )
   .post("/auth/window-sessions", { idempotent: false, personal: true }, ({ access, caller }) => {
     const session = access.createWindowSession(caller);
     if (session instanceof ElysiaStatus) {
@@ -234,18 +252,30 @@ export const accessRoutesPlugin = new Elysia({
     { body: assistantSchema, noStore: true },
     ({ body, caller, devices }) => devices.createAssistant(caller, body),
   )
+  .post(
+    "/access/downloaders",
+    { body: downloaderSchema, noStore: true },
+    ({ body, caller, devices }) => devices.createDownloader(caller, body),
+  )
   .get("/access/devices", ({ devices }) => devices.list())
   .patch("/access/devices/:id", { body: deviceChangeSchema }, ({ body, caller, devices, params }) =>
     devices.update(caller, params.id, body),
   )
-  .delete("/access/devices/:id", ({ caller, devices, params }) => devices.revoke(caller, params.id))
+  .delete("/access/devices/:id", ({ caller, devices, invitations, params }) => {
+    const revoked = devices.revoke(caller, params.id);
+    invitations.inviteOwner({ starting: false });
+    return revoked;
+  })
   .post("/access/devices/revoke-others", ({ caller, devices }) => devices.revokeOthers(caller))
-  .get("/connections", ({ access, tailscale }) => {
+  .get("/connections", ({ access, caller, tailscale }) => {
     const identity = access.identity();
     return {
       /** Local network HTTPS origins the ingress serves now; each is covered by the certificate. */
-      addresses: access.lanOrigins(),
+      addresses: instance.container
+        ? [...new Set([...access.policy().proxiedOrigins, caller.origin])]
+        : access.lanOrigins(),
       config: access.sharing(),
+      container: instance.container,
       enabled: access.policy().enabled,
       exposures: access.exposures(tailscale.running()),
       listening: { hostname: "127.0.0.1" as const, port: access.port() },
@@ -380,6 +410,11 @@ export const accessRoutesPlugin = new Elysia({
     "/connections",
     { body: connectionsUpdateSchema },
     async ({ access, body, caller, cookie, desktop, updateRemoteAccess }) => {
+      if (instance.container) {
+        return problem(409, {
+          detail: "The published port and TOFU_PUBLIC_URL decide how others reach a container",
+        });
+      }
       const updated = await Effect.runPromise(updateRemoteAccess(body, caller.kind === "owner"));
       if (updated instanceof ElysiaStatus) {
         return updated;
@@ -395,7 +430,7 @@ export const accessRoutesPlugin = new Elysia({
         previous.lan.enabled || previous.proxy.enabled || previous.tailscale.enabled;
       // A headless owner on loopback loses implicit access once others may connect; keep this
       // browser signed in as an administrator device instead of locking it out.
-      if (caller.kind === "owner" && !desktop && shared && !wasShared) {
+      if (caller.principal === "local-window" && !desktop && shared && !wasShared) {
         const device = access.adoptOwnerBrowser();
         const secure = caller.origin.startsWith("https:");
         cookie[cookieName(access.identity().serverId, secure)]?.set({

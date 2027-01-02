@@ -1,307 +1,283 @@
 import { expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
-import { mkdir, rename } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { application } from "../helpers/app";
 import { success } from "../helpers/assert";
+import { versionedPeer } from "../helpers/hybrid-peer";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
+import { torrentFile } from "../helpers/torrent-files";
 
-type Application = Awaited<ReturnType<typeof application>>;
-type Client = Awaited<ReturnType<Application["start"]>>["client"];
-type Source = Awaited<ReturnType<typeof peer>>;
+type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 
-const length = 256 * 1024;
-const piece = 16_384;
-const packLength = 4 * piece;
+const episodes = {
+  "Episode 1.mkv": Buffer.alloc(70_000, 5),
+  "Episode 2.mkv": Buffer.alloc(70_000, 6),
+};
+const first = "Episode 1.mkv";
+const second = "Episode 2.mkv";
+const foreign = Buffer.alloc(60_000, 9);
+const refusal = {
+  error: { status: 409, value: { detail: expect.stringContaining(`Season/${second}`) } },
+};
 
-async function detailOf(client: Client, id: string) {
-  return success(await client.torrents({ id }).get());
-}
+const detailOf = async (client: Client, id: string) => success(await client.torrents({ id }).get());
 
-async function addPaused(client: Client, torrent: Uint8Array | File) {
-  const file =
-    torrent instanceof File ? torrent : new File([new Uint8Array(torrent)], "source.torrent");
-  success(await client.torrents.file.post({ file, paused: "true" }));
-}
+const prioritize = async (client: Client, id: string, index: number, priority: "normal" | "skip") =>
+  await client
+    .torrents({ id })
+    .files({ index: String(index) })
+    .put({ priority });
 
-async function prioritize(client: Client, id: string, index: string, priority: "normal" | "skip") {
-  success(
-    await waitFor(
-      async () => await client.torrents({ id }).files({ index }).put({ priority }),
-      ({ status }) => status !== 409,
-    ),
-  );
-}
-
-async function blocked(client: Client, id: string, kind?: string) {
-  return await waitFor(
+const downloaded = async (client: Client, id: string, index: number) =>
+  await waitFor(
     async () => await detailOf(client, id),
-    (torrent) =>
-      torrent.storageIssue !== null && (kind === undefined || torrent.storageIssue.kind === kind),
+    ({ files }) => files[index]?.progress === 1,
   );
+
+async function replaceFile(path: string, bytes: Uint8Array) {
+  await Bun.write(`${path}.new`, bytes);
+  await rename(`${path}.new`, path);
 }
 
-function strangerBytes(source: Uint8Array, size: number) {
-  return Buffer.alloc(
-    size,
-    source.map((byte) => 255 - byte),
-  );
-}
+const contentOf = async (path: string) => Buffer.from(await Bun.file(path).bytes());
 
-function addressOf({ magnet }: Source) {
-  return new URL(magnet).searchParams.get("x.pe") ?? "";
-}
-
-async function complete(client: Client, id: string, address: string) {
-  await waitFor(
-    async () => (await client.torrents({ id }).peers.post({ peer: address })).status,
-    (status) => status === 200,
-    10_000,
-  );
-  return await waitFor(
-    async () => await detailOf(client, id),
-    (torrent) => torrent.status === "seeding" || torrent.storageIssue !== null,
-    30_000,
-  );
-}
-
-async function unpackedPack(
-  app: Application,
-  seed: Application,
-  firstLength: number,
-  secondLength: number,
-) {
-  const first = randomBytes(firstLength);
-  const second = randomBytes(secondLength);
-  const season = await seededSeason(
-    seed,
-    { "Episode 1.mkv": first, "Episode 2.mkv": second },
-    "16384",
-  );
-  const { client } = await app.start();
-  await addPaused(client, season.file);
-  await prioritize(client, season.id, "1", "skip");
-  success(await client.torrents({ id: season.id }).resume.post());
-  await season.connect(client);
-  await waitFor(
-    async () => await detailOf(client, season.id),
-    (torrent) => torrent.status === "seeding" && torrent.files[0]?.progress === 1,
-    30_000,
-  );
-  await season.disconnect();
-  success(await client.torrents({ id: season.id }).pause.post());
-  await prioritize(client, season.id, "1", "normal");
-  await waitFor(
-    async () => await detailOf(client, season.id),
-    (torrent) =>
-      torrent.files[0]?.progress === 1 &&
-      torrent.files[1]?.priority === "normal" &&
-      (firstLength % piece !== 0 ||
-        secondLength % piece !== 0 ||
-        torrent.files[1]?.downloaded === 0),
-    10_000,
-  );
-  return {
-    client,
-    first,
-    folder: join(app.downloadPath, "Season"),
-    season,
-    second,
-  };
-}
-
-test.each([
-  { size: "same", bytes: length },
-  { size: "smaller", bytes: length / 2 },
-  { size: "larger", bytes: length * 2 },
-])(
-  "Locate and Verify keep a user's file of $size size untouched",
-  async ({ size, bytes }) => {
-    await using source = await peer(length, "Foreign.mkv");
-    await using app = await application();
-    const { client } = await app.start();
-    await addPaused(client, source.torrentFile);
-    const folder = join(app.directory, "foreign");
-    await mkdir(folder, { recursive: true });
-    const path = join(folder, source.filename);
-    const userBytes = strangerBytes(source.bytes, bytes);
-    await Bun.write(path, userBytes);
-    const torrent = () => client.torrents({ id: source.id });
-
-    const located = await torrent().locate.post({ downloadPath: folder });
-    if (size !== "larger") {
-      success(located);
-    }
-    await blocked(client, source.id, "modified-files");
-    expect((await torrent().resume.post()).status).toBe(409);
-    await Bun.sleep(2500);
-    expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(userBytes));
-
-    const verified = await torrent().verify.post();
-    if (size !== "larger") {
-      success(verified);
-    }
-    await blocked(client, source.id, "modified-files");
-    expect((await torrent().resume.post()).status).toBe(409);
-    expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(userBytes));
-
-    if (size === "same") {
-      const moved = join(app.directory, "moved.mkv");
-      await rename(path, moved);
-      success(await torrent().verify.post());
-      expect(await detailOf(client, source.id)).toMatchObject({
-        error: null,
-        storageIssue: null,
-      });
-      success(await torrent().resume.post());
-      expect(await complete(client, source.id, addressOf(source))).toMatchObject({
-        error: null,
-        progress: 1,
-        status: "seeding",
-        storageIssue: null,
-      });
-      expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(source.bytes));
-      expect(await Bun.file(moved).bytes()).toEqual(new Uint8Array(userBytes));
-      return;
-    }
-    if (size === "larger") {
-      return;
-    }
-    success(await torrent().repair.post());
-    success(await torrent().resume.post());
-    expect(await complete(client, source.id, addressOf(source))).toMatchObject({
-      error: null,
-      progress: 1,
-      status: "seeding",
-      storageIssue: null,
-    });
-    expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(source.bytes));
-  },
-  90_000,
-);
-
-test("Locate to an empty folder continues without Repair", async () => {
-  await using source = await peer(length, "Empty.mkv");
+test("ticking a file never writes over one that Tofu did not create", async () => {
+  await using seed = await application();
+  const source = await seededSeason(seed, episodes);
   await using app = await application();
   const { client } = await app.start();
-  await addPaused(client, source.torrentFile);
-  const folder = join(app.directory, "empty");
-  await mkdir(folder);
-  const torrent = () => client.torrents({ id: source.id });
-  success(await torrent().locate.post({ downloadPath: folder }));
-  expect(await detailOf(client, source.id)).toMatchObject({ error: null, storageIssue: null });
-  success(await torrent().resume.post());
-  expect(await complete(client, source.id, addressOf(source))).toMatchObject({
-    error: null,
-    progress: 1,
-    status: "seeding",
-    storageIssue: null,
-  });
-  expect(await Bun.file(join(folder, source.filename)).bytes()).toEqual(
-    new Uint8Array(source.bytes),
-  );
+  const path = join(app.downloadPath, "Season", second);
+  success(await client.torrents.file.post({ file: source.file, paused: "true" }));
+  success(await prioritize(client, source.id, 1, "skip"));
+  success(await client.torrents({ id: source.id }).resume.post());
+  await source.connect(client);
+  await downloaded(client, source.id, 0);
+  await replaceFile(path, foreign);
+
+  expect(await prioritize(client, source.id, 1, "normal")).toMatchObject(refusal);
+  success(await client.torrents({ id: source.id }).verify.post());
+  expect(await prioritize(client, source.id, 1, "normal")).toMatchObject(refusal);
+  expect((await detailOf(client, source.id)).files[1]?.priority).toBe("skip");
+  expect(await contentOf(path)).toEqual(foreign);
+
+  await replaceFile(path, episodes[second].subarray(0, 60_000));
+  expect(await prioritize(client, source.id, 1, "normal")).toMatchObject(refusal);
+  success(await client.torrents({ id: source.id }).verify.post());
+  success(await prioritize(client, source.id, 1, "normal"));
+  await source.connect(client);
+  await downloaded(client, source.id, 1);
+  expect(await contentOf(path)).toEqual(episodes[second]);
 }, 60_000);
 
-test.each([{ foreign: true }, { foreign: false }])(
-  "Locate keeps a pack stopped when a user's file takes an empty file (foreign: $foreign)",
-  async ({ foreign }) => {
-    await using seed = await application();
-    await using app = await application();
-    const { client, first, second, season, folder } = await unpackedPack(
-      app,
-      seed,
-      packLength,
-      packLength,
-    );
-    const moved = join(app.directory, "found");
-    const movedFolder = join(moved, "Season");
-    await mkdir(movedFolder, { recursive: true });
-    await rename(join(folder, "Episode 1.mkv"), join(movedFolder, "Episode 1.mkv"));
-    const userPath = join(movedFolder, "Episode 2.mkv");
-    const userBytes = strangerBytes(second, packLength);
-    const torrent = () => client.torrents({ id: season.id });
-    if (foreign) {
-      await Bun.write(userPath, userBytes);
-    }
-    success(await torrent().locate.post({ downloadPath: moved }));
-    if (foreign) {
-      await blocked(client, season.id, "modified-files");
-      expect((await torrent().resume.post()).status).toBe(409);
-      await Bun.sleep(2500);
-      expect(await Bun.file(userPath).bytes()).toEqual(new Uint8Array(userBytes));
-      return;
-    }
-    expect(await detailOf(client, season.id)).toMatchObject({ error: null, storageIssue: null });
-    success(await torrent().resume.post());
-    await season.connect(client);
-    const completed = await waitFor(
-      async () => await detailOf(client, season.id),
-      ({ status, storageIssue }) => status === "seeding" || storageIssue !== null,
-      30_000,
-    );
-    expect(completed).toMatchObject({
-      error: null,
-      progress: 1,
-      status: "seeding",
-      storageIssue: null,
-    });
-    expect(await Bun.file(join(movedFolder, "Episode 1.mkv")).bytes()).toEqual(
-      new Uint8Array(first),
-    );
-    expect(await Bun.file(join(movedFolder, "Episode 2.mkv")).bytes()).toEqual(
-      new Uint8Array(second),
-    );
-  },
-  90_000,
-);
-
-test("Locate keeps a pack stopped when its files share a piece", async () => {
-  await using seed = await application();
+test("Verify accepts the unticked file of a hybrid torrent only when its own data matches", async () => {
+  await using source = await versionedPeer("hybrid", {
+    "a.bin": 40_000,
+    "b.bin": 10_000,
+    "c.bin": 20_000,
+  });
+  const { id } = source;
   await using app = await application();
-  const firstLength = 3 * piece + piece / 2;
-  const secondLength = 2 * piece + piece / 4;
-  const { client, second, season, folder } = await unpackedPack(
-    app,
-    seed,
-    firstLength,
-    secondLength,
+  const { client } = await app.start();
+  const { bytes = foreign, path = "" } = source.files[1] ?? {};
+  const target = join(app.downloadPath, path);
+  const other = Buffer.alloc(bytes.length, 9);
+  const refused = {
+    error: { status: 409, value: { detail: expect.stringContaining(path) } },
+  };
+  success(await client.torrents.file.post({ file: source.file, paused: "true" }));
+  success(await prioritize(client, id, 1, "skip"));
+  success(await client.torrents({ id }).resume.post());
+  success(await client.torrents({ id }).peers.post({ peer: source.address }));
+  await downloaded(client, id, 0);
+  await downloaded(client, id, 2);
+
+  await replaceFile(target, other);
+  success(await client.torrents({ id }).verify.post());
+  expect(await prioritize(client, id, 1, "normal")).toMatchObject(refused);
+  expect(await contentOf(target)).toEqual(other);
+
+  success(await client.torrents({ id }).pause.post());
+  await replaceFile(target, bytes);
+  expect(await prioritize(client, id, 1, "normal")).toMatchObject(refused);
+  success(await client.torrents({ id }).verify.post());
+  success(await prioritize(client, id, 1, "normal"));
+  success(await client.torrents({ id }).resume.post());
+  success(await client.torrents({ id }).peers.post({ peer: source.address }));
+  await downloaded(client, id, 1);
+  for (const file of source.files) {
+    // biome-ignore lint/performance/noAwaitInLoops: One file is compared at a time.
+    expect(await contentOf(join(app.downloadPath, file.path))).toEqual(Buffer.from(file.bytes));
+  }
+}, 60_000);
+
+test("a file that Tofu opened is ticked again without a question", async () => {
+  await using seed = await application();
+  const source = await seededSeason(seed, episodes);
+  await using app = await application();
+  let { client, stop } = await app.start();
+  const path = join(app.downloadPath, "Season", second);
+  success(await client.torrents.file.post({ file: source.file, paused: "false" }));
+  await waitFor(
+    () => existsSync(path),
+    (exists) => exists,
   );
-  const moved = join(app.directory, "found");
-  const movedFolder = join(moved, "Season");
-  await mkdir(movedFolder, { recursive: true });
-  await rename(join(folder, "Episode 1.mkv"), join(movedFolder, "Episode 1.mkv"));
-  const userPath = join(movedFolder, "Episode 2.mkv");
-  const userBytes = strangerBytes(second, secondLength);
-  await Bun.write(userPath, userBytes);
-  const torrent = () => client.torrents({ id: season.id });
-  success(await torrent().locate.post({ downloadPath: moved }));
-  await blocked(client, season.id, "modified-files");
-  expect((await torrent().resume.post()).status).toBe(409);
-  await Bun.sleep(2500);
-  expect(await Bun.file(userPath).bytes()).toEqual(new Uint8Array(userBytes));
-}, 90_000);
+  await waitFor(
+    async () => await prioritize(client, source.id, 1, "skip"),
+    ({ error }) => error === null,
+  );
+  success(await prioritize(client, source.id, 1, "normal"));
+  await source.connect(client);
+  await downloaded(client, source.id, 1);
+  success(await prioritize(client, source.id, 1, "skip"));
+  await stop();
+  ({ client, stop } = await app.start());
+  success(await prioritize(client, source.id, 1, "normal"));
+  await waitFor(
+    async () => await detailOf(client, source.id),
+    ({ error, status }) => error === null && status !== "paused",
+  );
+  await downloaded(client, source.id, 1);
+  expect(await contentOf(join(app.downloadPath, "Season", first))).toEqual(episodes[first]);
+  expect(await contentOf(path)).toEqual(episodes[second]);
+}, 60_000);
 
-test("Verify keeps a pack stopped when a user's file lies at its empty file", async () => {
+test("starting a torrent never writes over a file that Tofu did not create", async () => {
   await using seed = await application();
+  const source = await seededSeason(seed, episodes);
   await using app = await application();
-  const { client, first, season } = await unpackedPack(app, seed, packLength, packLength);
-  const folder = join(app.downloadPath, "Season");
-  const firstPath = join(folder, "Episode 1.mkv");
-  const secondPath = join(folder, "Episode 2.mkv");
-  const away = join(app.directory, "first.away");
-  const torrent = () => client.torrents({ id: season.id });
-  await rename(firstPath, away);
-  expect((await torrent().resume.post()).status).toBe(409);
-  await blocked(client, season.id, "missing-files");
-  await rename(away, firstPath);
-  const userBytes = strangerBytes(first, packLength);
-  await Bun.write(secondPath, userBytes);
-  success(await torrent().verify.post());
-  await blocked(client, season.id);
-  expect((await torrent().resume.post()).status).toBe(409);
-  await Bun.sleep(2500);
-  expect(await Bun.file(secondPath).bytes()).toEqual(new Uint8Array(userBytes));
-}, 90_000);
+  let { client, stop } = await app.start();
+  const path = join(app.downloadPath, "Season", second);
+  success(await client.torrents.file.post({ file: source.file, paused: "false" }));
+  await waitFor(
+    () => existsSync(path),
+    (exists) => exists,
+  );
+  success(await client.torrents({ id: source.id }).pause.post());
+  await replaceFile(path, foreign);
+  expect(await client.torrents({ id: source.id }).resume.post()).toMatchObject(refusal);
+  expect(await contentOf(path)).toEqual(foreign);
+
+  await rename(path, `${path}.kept`);
+  success(await client.torrents({ id: source.id }).resume.post());
+  await waitFor(
+    () => existsSync(path),
+    (exists) => exists,
+  );
+  await stop();
+  await replaceFile(path, foreign);
+  ({ client, stop } = await app.start());
+  expect(
+    await waitFor(
+      async () => await detailOf(client, source.id),
+      ({ storageIssue }) => storageIssue !== null,
+    ),
+  ).toMatchObject({
+    error: expect.stringContaining("Tofu did not create the file"),
+    storageIssue: { kind: "modified-files" },
+  });
+  expect(await contentOf(path)).toEqual(foreign);
+
+  success(await client.torrents({ id: source.id }).repair.post());
+  await source.connect(client);
+  await downloaded(client, source.id, 1);
+  expect(await contentOf(path)).toEqual(episodes[second]);
+}, 60_000);
+
+const watchFolder = async (client: Client, downloadPath: string) =>
+  success(
+    await client.destinations({ id: "default" }).put({
+      autoAddTorrentFiles: true,
+      deleteTorrentFileAfterAdd: true,
+      downloadPath,
+      name: "Downloads",
+    }),
+  );
+
+const added = async (client: Client, id: string) =>
+  await waitFor(
+    async () => await client.torrents({ id }).get(),
+    ({ error }) => error === null,
+    20_000,
+  );
+
+test("a downloaded .torrent file that belongs to the library is added but not deleted", async () => {
+  const inner = await torrentFile("Inner.mkv");
+  const bytes = Buffer.from(await inner.file.arrayBuffer());
+  await using source = await peer(undefined, "Inner.torrent", { bytes });
+  await using app = await application();
+  const { client } = await app.start();
+  await watchFolder(client, app.downloadPath);
+  success(
+    await client.torrents.post({ destinationId: "default", paused: false, source: source.magnet }),
+  );
+  await added(client, inner.id);
+  await Bun.sleep(1000);
+  expect(existsSync(join(app.downloadPath, "Inner.torrent"))).toBe(true);
+}, 60_000);
+
+test("a .torrent file is deleted after adding, unless another file took its place", async () => {
+  const [same, replaced] = await Promise.all([torrentFile("Same.mkv"), torrentFile("Other.mkv")]);
+  await using app = await application({
+    entry: "tests/helpers/servers/replaced-source-server.ts",
+  });
+  const { client } = await app.start();
+  await watchFolder(client, app.downloadPath);
+  const deleted = join(app.downloadPath, "Same.torrent");
+  const kept = join(app.downloadPath, "Replaced.torrent");
+  await Promise.all([Bun.write(deleted, same.file), Bun.write(kept, replaced.file)]);
+  await Promise.all([added(client, same.id), added(client, replaced.id)]);
+  await waitFor(
+    () => existsSync(deleted),
+    (exists) => !exists,
+  );
+  await Bun.sleep(1000);
+  expect(await Bun.file(kept).text()).toBe("Another file of the user");
+}, 60_000);
+
+test("an opened .torrent file is deleted after adding, unless it changed or is in the library", async () => {
+  const [same, replaced, inner] = await Promise.all([
+    torrentFile("Same.mkv"),
+    torrentFile("Other.mkv"),
+    torrentFile("Inner.mkv"),
+  ]);
+  const bytes = Buffer.from(await inner.file.arrayBuffer());
+  await using source = await peer(undefined, "Inner.torrent", { bytes });
+  await using app = await application({
+    entry: "tests/helpers/servers/opened-torrent-server.ts",
+  });
+  const replies: unknown[] = [];
+  const { child, client } = await app.start({ onMessage: (message) => replies.push(message) });
+  const request = async (message: { accept: string } | { stage: string }) => {
+    const count = replies.length;
+    child.send(message);
+    await waitFor(
+      () => replies.length,
+      (length) => length > count,
+    );
+    return String(replies.at(-1));
+  };
+  const open = async (path: string) => await request({ stage: pathToFileURL(path).href });
+  success(await client.settings.patch({ deleteTorrentFileAfterAdd: true }));
+  success(await client.torrents.post({ paused: false, source: source.magnet }));
+  await downloaded(client, source.id, 0);
+  const owned = join(app.downloadPath, "Inner.torrent");
+  const deleted = join(app.directory, "Same.torrent");
+  const kept = join(app.directory, "Replaced.torrent");
+  await Promise.all([Bun.write(deleted, same.file), Bun.write(kept, replaced.file)]);
+
+  await request({ accept: await open(deleted) });
+  const opened = await open(kept);
+  await replaceFile(kept, Buffer.from("Another file of the user"));
+  await request({ accept: opened });
+  await request({ accept: await open(owned) });
+
+  await Promise.all([same, replaced, inner].map(async ({ id }) => await detailOf(client, id)));
+  expect(existsSync(deleted)).toBe(false);
+  expect(await Bun.file(kept).text()).toBe("Another file of the user");
+  expect(await contentOf(owned)).toEqual(bytes);
+}, 60_000);

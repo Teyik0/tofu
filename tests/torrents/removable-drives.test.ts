@@ -157,6 +157,104 @@ test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
   120_000,
 );
 
+test.each(
+  fatFileSystems.flatMap((fileSystem) => [
+    { count: 64, ending: "Pause", fileSystem },
+    { count: 64, ending: "a restart", fileSystem },
+    { count: 100, ending: "Pause", fileSystem },
+    { count: 100, ending: "a restart", fileSystem },
+  ]),
+)(
+  "a pack of $count files on a $fileSystem drive downloads to the end after $ending halfway",
+  async ({ count, ending, fileSystem }) => {
+    await using seed = await application();
+    const source = await seededSeason(
+      seed,
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => [
+          `Episode ${index + 1}.mkv`,
+          Buffer.alloc(finishedLength / 2, index + 1),
+        ]),
+      ),
+    );
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    const torrent = async () => success(await server.client.torrents({ id: source.id }).get());
+    await useFolder(server.client, join(drive.path, "library"));
+    success(await server.client.settings.patch({ downloadLimit: finishedLength }));
+    success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(server.client);
+    const half = await waitFor(
+      torrent,
+      ({ error, progress }) => error !== null || (progress ?? 0) > 0.7,
+      90_000,
+    );
+    expect(half).toMatchObject({ error: null, storageIssue: null });
+    if (ending === "Pause") {
+      success(await server.client.torrents({ id: source.id }).pause.post());
+      await Bun.sleep(12_000);
+      success(await server.client.torrents({ id: source.id }).resume.post());
+    } else {
+      await server.stop();
+      server = await app.start();
+    }
+    await source.connect(server.client);
+    const ended = await waitFor(
+      torrent,
+      ({ error, status }) => error !== null || status === "seeding",
+      90_000,
+    );
+    expect(ended).toMatchObject(healthy);
+  },
+  240_000,
+);
+
+test.each(
+  fatFileSystems.flatMap((fileSystem) => [
+    { ending: "Pause", fileSystem },
+    { ending: "a restart", fileSystem },
+  ]),
+)(
+  "a pack on a $fileSystem drive continues after $ending right after its first file finished",
+  async ({ ending, fileSystem }) => {
+    await using seed = await application();
+    const source = await seededSeason(seed, {
+      "Episode 1.mkv": Buffer.alloc(6 * finishedLength, 1),
+      "Episode 2.mkv": Buffer.alloc(18 * finishedLength, 2),
+    });
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    const torrent = () => server.client.torrents({ id: source.id });
+    await useFolder(server.client, join(drive.path, "library"));
+    success(await server.client.settings.patch({ downloadLimit: finishedLength }));
+    success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(server.client);
+    await waitFor(
+      async () => success(await torrent().get()),
+      ({ files }) => files.some(({ progress }) => progress === 1),
+      60_000,
+    );
+    if (ending === "Pause") {
+      success(await torrent().pause.post());
+    } else {
+      await server.stop();
+    }
+    expect(recordsOf(app.directory, source.id)).toMatchObject([{ complete: true }]);
+    await Bun.sleep(20_000);
+    if (ending === "Pause") {
+      success(await torrent().resume.post());
+    } else {
+      server = await app.start();
+    }
+    success(await server.client.settings.patch({ downloadLimit: 0 }));
+    await source.connect(server.client);
+    expect(await settled(server.client, source.id)).toMatchObject(healthy);
+  },
+  120_000,
+);
+
 test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
   "a paused download continues when its $fileSystem drive was unplugged and returns",
   async ({ fileSystem }) => {
@@ -325,3 +423,110 @@ test("another file with the same size and date on the computer's own drive stops
     storageIssue: { kind: "modified-files" },
   });
 });
+
+test.each(
+  fatFileSystems.flatMap((fileSystem) => [
+    { fileSystem, outcome: "can be ticked", replaced: false },
+    { fileSystem, outcome: "stays as it is when it was replaced", replaced: true },
+  ]),
+)(
+  "an unticked file on a returned $fileSystem drive $outcome",
+  async ({ fileSystem, replaced }) => {
+    await using seed = await application();
+    const episodes = {
+      "Episode 1.mkv": Buffer.alloc(finishedLength, 1),
+      "Episode 2.mkv": Buffer.alloc(finishedLength, 2),
+    };
+    const source = await seededSeason(seed, episodes);
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    await useFolder(server.client, join(drive.path, "library"));
+    success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(server.client);
+    expect(await settled(server.client, source.id)).toMatchObject(healthy);
+    await waitFor(
+      () => recordsOf(app.directory, source.id),
+      (records) => records.length === 2 && records.every(({ complete }) => complete),
+      30_000,
+    );
+    const second = () => server.client.torrents({ id: source.id }).files({ index: "1" });
+    const torrent = async () => success(await server.client.torrents({ id: source.id }).get());
+    for (const priority of ["skip", "normal", "skip"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: Each change follows the previous one.
+      await Bun.sleep(4000);
+      success(await second().put({ priority }));
+      await Bun.sleep(12_000);
+      expect(await torrent()).toMatchObject(healthy);
+    }
+    await server.stop();
+    const path = join(drive.path, "library", "Season", "Episode 2.mkv");
+    const foreign = Buffer.alloc(finishedLength, 9);
+    if (replaced) {
+      await rm(path);
+      await Bun.sleep(3000);
+      await Bun.write(path, foreign);
+    }
+    await drive.disconnect();
+    drive.connect();
+
+    server = await app.start();
+    expect(await settled(server.client, source.id)).toMatchObject(healthy);
+    expect((await second().put({ priority: "normal" })).status).toBe(replaced ? 409 : 200);
+    const kept = replaced ? foreign : episodes["Episode 2.mkv"];
+    expect(kept.equals(await Bun.file(path).bytes())).toBe(true);
+    await Bun.sleep(12_000);
+    expect(await torrent()).toMatchObject(healthy);
+    await damageFile(join(drive.path, "library", "Season", "Episode 1.mkv"), 1);
+    const edited = await waitFor(torrent, ({ storageIssue }) => storageIssue !== null, 40_000);
+    expect(edited.storageIssue?.kind).toBe("modified-files");
+  },
+  240_000,
+);
+
+test.each(fatFileSystems.map((fileSystem) => ({ fileSystem })))(
+  "a file of an unfinished pack on a $fileSystem drive can be unticked and ticked after a restart without new data",
+  async ({ fileSystem }) => {
+    await using seed = await application();
+    const source = await seededSeason(seed, {
+      "Episode 1.mkv": Buffer.alloc(finishedLength, 1),
+      "Episode 2.mkv": Buffer.alloc(finishedLength, 2),
+      "Episode 3.mkv": Buffer.alloc(24 * finishedLength, 3),
+    });
+    await using drive = await smallVolume({ fileSystem, hardLinks: false });
+    await using app = await application();
+    let server = await app.start();
+    const torrent = async () => success(await server.client.torrents({ id: source.id }).get());
+    await useFolder(server.client, join(drive.path, "library"));
+    success(await server.client.settings.patch({ downloadLimit: 4 * finishedLength }));
+    success(await server.client.torrents.file.post({ file: source.file, paused: "false" }));
+    await source.connect(server.client);
+    await waitFor(
+      torrent,
+      ({ files }) => files[0]?.progress === 1 && files[1]?.progress === 1,
+      60_000,
+    );
+    await source.disconnect();
+    await waitFor(
+      () => recordsOf(app.directory, source.id).filter(({ complete }) => complete),
+      (records) => records.length === 2,
+      30_000,
+    );
+    await server.stop();
+    server = await app.start();
+    const { received } = await torrent();
+    for (const priority of ["skip", "normal", "skip", "normal"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: Each change follows the previous one.
+      await Bun.sleep(4000);
+      const first = server.client.torrents({ id: source.id }).files({ index: "0" });
+      success(await first.put({ priority }));
+      await Bun.sleep(12_000);
+      expect(await torrent()).toMatchObject({ error: null, received, storageIssue: null });
+    }
+    await server.stop();
+    server = await app.start();
+    await Bun.sleep(12_000);
+    expect(await torrent()).toMatchObject({ error: null, received, storageIssue: null });
+  },
+  240_000,
+);

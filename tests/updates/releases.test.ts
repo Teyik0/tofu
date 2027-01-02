@@ -6,6 +6,7 @@ import { version } from "../../package.json";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { expectBytes, success } from "../helpers/assert";
+import { container, containerServer, pairWith } from "../helpers/container";
 import { waitFor } from "../helpers/poll";
 import { updatesProvider } from "../helpers/updates-provider";
 
@@ -43,6 +44,28 @@ test("update checks publish releases, download installers and reject untrusted r
   upstream.state.missing = true;
   expect(success(await client.updates.check.post()).status).toBe("no-release");
   expect((await client.updates.download.get()).status).toBe(409);
+});
+
+test("a container finds a new version by itself without offering an installer", async () => {
+  await using upstream = updatesProvider();
+  await using app = await application({ entry: containerServer, provider: upstream.url });
+  const tofu = container(app);
+  const { url } = await tofu.start();
+  const { client } = await pairWith(url, await tofu.nextCode(1));
+
+  const found = await waitFor(
+    async () => success(await client.updates.get()),
+    ({ status }) => status === "available",
+  );
+  expect(found).toMatchObject({
+    container: true,
+    downloadName: null,
+    error: null,
+    latestVersion: "99.0.0",
+    status: "available",
+  });
+  expect((await client.updates.download.get()).status).toBe(409);
+  expect((await client.updates.prepare.post()).status).toBe(409);
 });
 
 test("installer streams release their upstream connection on cancellation and shutdown", async () => {

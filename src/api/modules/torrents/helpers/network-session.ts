@@ -70,7 +70,7 @@ export function networkSession(
   const { config, get } = parts.persistence;
   const { applyBandwidth, reconcileQueue } = parts.queue;
   const { changed } = parts.telemetry;
-  const { stop } = parts.transfers;
+  const { interruptVerifications, stop } = parts.transfers;
 
   /** Creates a native client and resolves once it listens; resources own its teardown. */
   function listen(
@@ -237,9 +237,14 @@ export function networkSession(
         await closeNetwork();
       }
     });
+    interruptVerifications();
+    const connected = state.client !== null;
+    if (connected) {
+      state.completionMove?.abort();
+      await Promise.allSettled([state.destinationOperation]);
+    }
     await Promise.allSettled([
       state.queueOperation,
-      state.destinationOperation,
       ...[...state.entries.values()].map((entry) => entry.operation),
     ]);
     await Promise.all([...state.entries.values()].map((entry) => stop(entry)));

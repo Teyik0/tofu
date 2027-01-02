@@ -19,12 +19,15 @@ import { librariesLayer } from "../modules/linked-libraries/service";
 import { mediaLinksLayer } from "../modules/player/services/links";
 import { playbackPositionsLayer } from "../modules/player/services/positions";
 import { pluginsLayer } from "../modules/plugins/service";
+import { qbittorrentImportLayer } from "../modules/qbittorrent-import/service";
 import { remoteServersLayer } from "../modules/remote-servers/service";
 import { telemetryLayer } from "../modules/telemetry/service";
 import { torrentClientLayer } from "../modules/torrents/service";
+import { torrentCompletionsLayer } from "../modules/torrents/services/completions";
 import { torrentCreationLayer } from "../modules/torrents/services/creation";
 import { torrentFoldersLayer } from "../modules/torrents/services/folders";
 import { zigTorrentLayer } from "../modules/torrents/services/zigtorrent";
+import { transmissionRpcLayer } from "../modules/transmission-rpc/service";
 import { transmissionLayer } from "../modules/transmission/service";
 import { updatesLayer } from "../modules/updates/service";
 import { databaseLayer as rawDatabaseLayer } from "./db";
@@ -62,6 +65,8 @@ export const servicesLayer = Layer.mergeAll(
   updatesLayer,
   openingsLayer.pipe(Layer.provide(torrents)),
   playbackPositionsLayer.pipe(Layer.provide(databaseLayer)),
+  torrentCompletionsLayer.pipe(Layer.provide(torrents)),
+  qbittorrentImportLayer.pipe(Layer.provide(torrents)),
   torrentCreationLayer.pipe(Layer.provide(torrents)),
   librariesLayer.pipe(Layer.provideMerge(access)),
   mediaLinksLayer.pipe(Layer.provideMerge(torrents)),
@@ -69,4 +74,5 @@ export const servicesLayer = Layer.mergeAll(
   stateJournalsLayer.pipe(Layer.provide(Layer.mergeAll(plugins, torrents, remoteServersLayer))),
   telemetryLayer.pipe(Layer.provide(databaseLayer)),
   transmissionLayer.pipe(Layer.provideMerge(plugins)),
+  transmissionRpcLayer.pipe(Layer.provide(storageRoots)),
 ).pipe(Layer.provide(FetchHttpClient.layer));

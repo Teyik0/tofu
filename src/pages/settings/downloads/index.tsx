@@ -5,13 +5,14 @@ import { FolderIcon } from "lucide-react";
 import { startTransition } from "react";
 import * as v from "valibot";
 
-import { rowClass, SettingsGroup, SettingsRow } from "../-settings-row";
+import { pathRowClass, rowClass, SettingsGroup, SettingsRow } from "../-settings-row";
 import type { HostState, LibraryTorrent } from "../../../api/modules/torrents/helpers/projection";
 import {
   bandwidthInputSchema,
   settingsSchema,
 } from "../../../api/modules/torrents/helpers/settings-model";
 import { AccessRequired, SettingsSkeleton } from "../../../components/access-required";
+import { TrackerSeeding } from "../../../components/tracker-seeding";
 import { TransferSettings } from "../../../components/transfer-settings";
 import { Alert, AlertDescription } from "../../../components/ui/alert";
 import {
@@ -33,6 +34,9 @@ import { ToggleGroup, ToggleGroupItem } from "../../../components/ui/toggle-grou
 import { useAutosaveField } from "../../../hooks/use-autosave-field";
 import { useSettingsAction } from "../../../hooks/use-settings-action";
 import { dashboardAtom, sessionAtom } from "../../../state/workspace";
+import { CompletionSettings } from "./-completion-settings";
+import { IncompleteFolder } from "./-incomplete-folder";
+import { QbittorrentImport } from "./-qbittorrent-import";
 
 export const route = defineRoute("/settings/downloads/")
   .config({ mode: "ssr" })
@@ -112,9 +116,9 @@ function DownloadSettings({
     (torrent) => torrent.status === "checking" || torrent.status === "moving",
   );
   return (
-    <div aria-busy={busy}>
+    <div aria-busy={busy} className="[&_[data-slot=field-set]>[data-slot=field-description]]:px-5">
       <SettingsGroup legend="Storage">
-        <Field className="border-border items-stretch gap-6 px-5 py-[22px] not-first:border-t max-[760px]:flex-wrap max-[760px]:gap-4 max-[760px]:px-4 max-[760px]:py-[18px] [&_[data-slot=field-content]]:min-w-0 [&_[data-slot=field-content]]:gap-2 max-[760px]:[&_[data-slot=field-content]]:basis-full [&>input]:w-[150px] [&>input]:shrink-0">
+        <Field className={pathRowClass}>
           <FieldContent>
             <FieldLabel htmlFor="destination-path">Download folder</FieldLabel>
             <FieldDescription id="download-folder-description">
@@ -156,6 +160,7 @@ function DownloadSettings({
             )}
           </InputGroup>
         </Field>
+        <IncompleteFolder disabled={busy || !owner} save={saveSettings} settings={host.settings} />
         {owner && torrents.length > 0 && (
           <SettingsRow
             description={
@@ -185,6 +190,14 @@ function DownloadSettings({
           </AlertDescription>
         </Alert>
       )}
+      {owner ? (
+        <CompletionSettings
+          disabled={busy}
+          hostNative={hostNative}
+          save={saveSettings}
+          settings={host.settings}
+        />
+      ) : null}
       <SettingsGroup legend="Bandwidth">
         {(
           [
@@ -262,6 +275,8 @@ function DownloadSettings({
         ])}
         settings={host.settings}
       />
+      <TrackerSeeding save={saveSettings} settings={host.settings} />
+      {owner ? <QbittorrentImport /> : null}
       {error !== null && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>

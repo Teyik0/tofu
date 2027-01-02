@@ -4,14 +4,20 @@ import { DrizzleQueryError } from "drizzle-orm";
 import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
+import { settledOrLogged } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
 import type { Unsettled } from "./interrupted-files";
 import { interruptedFileReasons } from "./interrupted-files";
+import type { NativeTorrent } from "./native";
 import type { TorrentPersistence } from "./persistence";
-import { closingFiles } from "./storage-paths";
+import { claimFiles, closingFiles, recordUnseenFiles } from "./storage-paths";
 import type { TorrentStorageIssue } from "./types";
+
+export const recordingTimeout = 60_000;
+export const recordingMessage =
+  "The downloaded files are still being written to their drive. Try again later.";
 
 /** Per-torrent operation queue and the native transfer primitives every operation shares. */
 export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersistence) {
@@ -38,13 +44,46 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
   }
 
-  async function stop(entry: Entry) {
+  function interruptVerifications() {
+    for (const entry of state.entries.values()) {
+      entry.verifying?.abort();
+    }
+  }
+
+  function claimOpened(entry: Entry, { accepted, placed }: NativeTorrent, placedOnly = false) {
+    const { openedFiles, storageClaimed, validateRetained } = entry;
+    if (storageClaimed && !validateRetained) {
+      claimFiles(entry, ({ index, priority }) => {
+        const opened = placedOnly
+          ? priority !== "skip" && placed?.[index] === true
+          : priority !== "skip" || accepted.has(index);
+        return opened && !openedFiles?.[index];
+      });
+    }
+  }
+
+  function recordOpened(entry: Entry, placedOnly = entry.torrent?.placing) {
+    const { torrent } = entry;
+    const writing = torrent !== null && !torrent.paused && !torrent.verifying;
+    if (writing) {
+      claimOpened(entry, torrent, placedOnly);
+    }
+    return writing;
+  }
+
+  async function stop(entry: Entry): Promise<void> {
     cancelRanges(entry.detail.id);
     const { torrent } = entry;
     if (!torrent) {
       return;
     }
+    const placed = await torrent.placement();
+    if (entry.torrent !== torrent) {
+      return await stop(entry);
+    }
+    entry.placed = placed;
     buildDetail(entry);
+    const writing = recordOpened(entry);
     entry.unwatch?.();
     const redate = closingFiles(entry);
     entry.torrent = null;
@@ -57,13 +96,15 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       );
       redate();
     }
+    if (writing) {
+      claimOpened(entry, torrent);
+    }
+    await Effect.runPromise(
+      Effect.ignore(Effect.tryPromise(async () => await recordUnseenFiles(entry))),
+    );
   }
 
-  async function serial<Outcome>(
-    entry: Entry,
-    action: () => Outcome,
-    options?: { allowHeld?: boolean; checkpoint?: boolean },
-  ) {
+  function busyProblem(entry: Entry) {
     if (state.reuseTransition || state.networkOperation) {
       return problem(409, {
         detail: "Wait for the network or shared data operation to finish before changing a torrent",
@@ -71,6 +112,22 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     }
     if (entry.moving) {
       return problem(409, { detail: "This torrent's files are being moved. Try again afterward." });
+    }
+    if (entry.verifying && !entry.verifying.signal.aborted) {
+      return problem(409, {
+        detail: "Wait for the verification to finish, or pause the torrent to stop it",
+      });
+    }
+  }
+
+  async function serial<Outcome>(
+    entry: Entry,
+    action: () => Outcome,
+    options?: { allowHeld?: boolean; checkpoint?: boolean },
+  ) {
+    const busy = busyProblem(entry);
+    if (busy) {
+      return busy;
     }
     const previous = entry.operation;
     const reserved = Promise.withResolvers<void>();
@@ -82,7 +139,7 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       return problem(404, { detail: "Torrent not found" });
     }
     if (entry.hold && !options?.allowHeld) {
-      return heldProblem(entry);
+      return heldProblem();
     }
     const result = await action();
     if (result instanceof ElysiaStatus) {
@@ -102,18 +159,17 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     const recorded = await Promise.race([
       Promise.all(entries.map(({ recording }) => recording)),
       state.closing.promise,
-      Bun.sleep(60_000),
+      Bun.sleep(recordingTimeout),
     ]);
     if (!recorded) {
-      return problem(409, {
-        detail: "The downloaded files are still being written to their drive. Try again later.",
-      });
+      return problem(409, { detail: recordingMessage });
     }
   }
 
-  function heldProblem({ detail }: Entry) {
+  function heldProblem() {
     return problem(409, {
-      detail: `An interrupted file operation is not finished for this torrent. ${detail.error}`,
+      detail:
+        "An interrupted file operation is not finished for this torrent. Its details explain what to do.",
     });
   }
 
@@ -141,10 +197,17 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
       entry.hold = { error, operationIds, storageIssue };
     } else {
       entry.hold = undefined;
+      entry.moveRetry = undefined;
       entry.detail.error = error;
       entry.detail.storageIssue = storageIssue;
     }
     save(entry);
+  }
+
+  function releaseAll(operationId: string) {
+    for (const entry of state.entries.values()) {
+      release(entry, operationId);
+    }
   }
 
   async function settleJournal(
@@ -172,10 +235,13 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     const refused = Result.isFailure(settled)
       ? problem(409, { detail: interruptedFileReasons.storage })
       : settled.success;
+    if (Result.isFailure(settled) && state.closed) {
+      return refused;
+    }
+    await Effect.runPromise(settledOrLogged(ctx.db));
     if (!refused) {
-      for (const entry of state.entries.values()) {
-        release(entry, operationId);
-      }
+      releaseAll(operationId);
+      await Effect.runPromise(settledOrLogged(ctx.db));
       return;
     }
     const { detail } = refused.response;
@@ -225,6 +291,10 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
   function selectFiles(entry: Entry) {
     if (!entry.torrent?.ready) {
       return;
+    }
+    const written = entry.torrent.received > 0 || entry.reselected !== undefined;
+    if (process.platform === "win32" && written) {
+      entry.redate = closingFiles(entry);
     }
     entry.torrent.setPriorities(
       entry.detail.files.map((file) => file.priority),
@@ -276,7 +346,9 @@ export function torrentTransfers(ctx: EngineContext, persistence: TorrentPersist
     cancelRange,
     cancelRanges,
     heldProblem,
+    interruptVerifications,
     markStorageIssue,
+    recordOpened,
     recordingProblem,
     selectFiles,
     serial,

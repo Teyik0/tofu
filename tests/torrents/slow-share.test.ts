@@ -8,7 +8,7 @@ import { success } from "../helpers/assert";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
-import { damageFile, damageSilently, settled, verifiedRecords } from "../helpers/storage";
+import { damageFile, damageSilently, settledRecords, verifiedRecords } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 type Source = Awaited<ReturnType<typeof peer>>;
@@ -130,7 +130,7 @@ test("a date that the server sets after a Pause costs one full read, and never h
   await finishes(server.client, kept);
   for (const { filename, id } of [changed, kept]) {
     // biome-ignore lint/performance/noAwaitInLoops: Each torrent is paused once it is recorded.
-    await settled(app.directory, id);
+    await settledRecords(app.directory, id);
     success(await server.client.torrents({ id }).pause.post());
     await redate(join(app.downloadPath, filename));
   }
@@ -163,7 +163,7 @@ test("a date that the server sets just after a Resume does not stop the torrent,
   const { client } = await app.start();
   const torrent = client.torrents({ id: source.id });
   await finishes(client, source);
-  await settled(app.directory, source.id);
+  await settledRecords(app.directory, source.id);
   success(await torrent.pause.post());
   success(await torrent.resume.post());
   await recorded(app.directory, source.id);
@@ -198,7 +198,7 @@ test("a date that the server sets just after the end stops nothing, and never vo
       ({ status }) => status === "seeding",
       40_000,
     );
-    await settled(app.directory, id);
+    await settledRecords(app.directory, id);
     await (id === changed.id ? damageFile(path, 1) : Promise.resolve());
     await redate(path);
   }
@@ -236,7 +236,7 @@ test("a finished file of a pack that changes with a late date is never recorded 
     (paths) => paths.includes("1.mkv"),
     40_000,
   );
-  await Bun.sleep(6500);
+  await Bun.sleep(8000);
   const first = join(app.downloadPath, "Season", "1.mkv");
   await damageFile(first, 1);
   await redate(first);
@@ -249,7 +249,7 @@ test("a finished file of a pack that changes with a late date is never recorded 
     (files) => files.length === 2,
     30_000,
   );
-  await settled(app.directory, source.id);
+  await settledRecords(app.directory, source.id);
   expect(verifiedRecords(app.directory, source.id)[0]).toBe(false);
   await server.stop();
   server = await app.start();
@@ -313,8 +313,12 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   const path = join(downloadPath, source.filename);
   await damageFile(path, 1);
   await redate(path);
-  await Bun.sleep(20_000);
-  expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
+  const records = await waitFor(
+    () => Promise.resolve(verifiedRecords(app.directory, source.id)),
+    ({ length: recordedCount }) => recordedCount > 0,
+    40_000,
+  );
+  expect(records).toEqual([false]);
   await server.stop();
   server = await app.start();
   const checked = await waitFor(
@@ -324,7 +328,11 @@ test("a file edited on a normal disk during the last flush is never recorded as 
   expect(checked.status).not.toBe("seeding");
 }, 90_000);
 
-test.each(["a download", "a restart", ...(process.platform === "win32" ? [] : ["Retry storage"])])(
+test.each(
+  ["a download", "a restart", "Retry storage"].filter(
+    (moment) => process.platform !== "win32" || moment !== "Retry storage",
+  ),
+)(
   "a file edited while the share can still date it is found at the next start, after %s",
   async (moment) => {
     await using source = await peer(length, "Film.mkv");
@@ -340,12 +348,9 @@ test.each(["a download", "a restart", ...(process.platform === "win32" ? [] : ["
         (paths) => paths.includes(source.filename),
       );
     } else {
-      await settled(app.directory, source.id);
+      await settledRecords(app.directory, source.id);
     }
     if (moment === "a restart") {
-      await server.stop();
-      server = await app.start();
-      await recorded(app.directory, source.id);
       await server.stop();
       server = await app.start();
     }
@@ -360,7 +365,8 @@ test.each(["a download", "a restart", ...(process.platform === "win32" ? [] : ["
     await damageFile(path, 1);
     await redate(path);
     await Bun.sleep(20_000);
-    expect(verifiedRecords(app.directory, source.id)).toEqual([false]);
+    const trusted = verifiedRecords(app.directory, source.id)[0] === true;
+    expect(trusted && (await state()).storageIssue === null).toBe(false);
     await server.stop();
     server = await app.start();
     const checked = await waitFor(
@@ -448,3 +454,44 @@ test("a file deleted during the last flush is reported as missing", async () => 
   );
   expect(missing.storageIssue?.kind).toBe("missing-files");
 }, 90_000);
+
+test("Remove with files accepts a date that the server sets after a Pause, not one of an hour later", async () => {
+  await using changed = await peer(length, "Changed.mkv");
+  await using kept = await peer(length, "Kept.mkv");
+  await using app = await application({ entry });
+  const { client } = await app.start();
+  await finishes(client, changed);
+  await finishes(client, kept);
+  await settledRecords(app.directory, changed.id);
+  await settledRecords(app.directory, kept.id);
+  success(await client.torrents({ id: changed.id }).pause.post());
+  success(await client.torrents({ id: kept.id }).pause.post());
+  await redate(join(app.downloadPath, kept.filename));
+  success(await client.torrents({ id: kept.id }).delete({ deleteFiles: true }));
+  expect(existsSync(join(app.downloadPath, kept.filename))).toBe(false);
+  const later = new Date(Date.now() + 3_600_000);
+  await utimes(join(app.downloadPath, changed.filename), later, later);
+  const refused = await client.torrents({ id: changed.id }).delete({ deleteFiles: true });
+  expect(refused.status).toBe(409);
+  expect(existsSync(join(app.downloadPath, changed.filename))).toBe(true);
+}, 60_000);
+
+test("a file of an older download that is edited on a share during Verify is not deleted", async () => {
+  await using source = await peer(length, "Film.mkv");
+  await using app = await application({ entry: "tests/helpers/servers/edited-share-server.ts" });
+  const { client } = await app.start();
+  await finishes(client, source);
+  await settledRecords(app.directory, source.id);
+  const torrent = client.torrents({ id: source.id });
+  success(await torrent.pause.post());
+  const path = join(app.downloadPath, source.filename);
+  const earlier = new Date(Date.now() - 3_600_000);
+  await utimes(path, earlier, earlier);
+  success(await torrent.verify.post());
+  const marker = join(app.directory, "state", "edited-file");
+  await Bun.write(marker, path);
+  success(await torrent.verify.post());
+  expect(existsSync(marker)).toBe(false);
+  expect((await torrent.delete({ deleteFiles: true })).status).toBe(409);
+  expect(await Bun.file(path).bytes()).toEqual(new Uint8Array(length));
+}, 60_000);

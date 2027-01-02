@@ -13,6 +13,7 @@ import {
   pluginConfigurationSchema,
   pluginCredentialPages,
   rssSourceSchema,
+  torznabSourceSchema,
 } from "./model";
 
 export const pluginsPlugin = new Elysia({
@@ -27,6 +28,7 @@ export const pluginsPlugin = new Elysia({
   .use(httpPolicyPlugin)
   .guard({ administration: true })
   .get("/plugins/rss", { noStore: true }, ({ plugins }) => plugins.rssSources())
+  .get("/plugins/torznab", { noStore: true }, ({ plugins }) => plugins.torznabSources())
   .post(
     "/plugins/:id/credentials/open",
     { idempotent: false },
@@ -54,6 +56,7 @@ export const pluginsPlugin = new Elysia({
   .onBeforeHandle(({ invalidate }) => {
     invalidate("/api/automation");
     invalidate("/api/plugins/rss");
+    invalidate("/api/plugins/torznab");
     invalidate({ path: "/", type: "layout" });
     invalidate({ path: "/settings/plugins", type: "page" });
     invalidate({ path: "/anilist", type: "page" });
@@ -65,16 +68,33 @@ export const pluginsPlugin = new Elysia({
     plugins.saveRss(params.id, body),
   )
   .delete("/plugins/rss/:id", ({ plugins, params }) => plugins.removeRss(params.id))
-  .post("/plugins/:id/test", async ({ anilist, releaseAutomation, plugins, params }) => {
-    const tested =
-      params.id === "anilist"
-        ? await Effect.runPromise(anilist.list())
-        : await Effect.runPromise(plugins.test(params.id));
-    if (tested instanceof ElysiaStatus) {
-      return tested;
-    }
-    return releaseAutomation.snapshot();
+  .post("/plugins/torznab", { body: torznabSourceSchema }, ({ body, plugins, request, server }) => {
+    server?.timeout(request, 0);
+    return Effect.runPromise(plugins.saveTorznab(null, body));
   })
+  .put(
+    "/plugins/torznab/:id",
+    { body: torznabSourceSchema },
+    ({ body, params, plugins, request, server }) => {
+      server?.timeout(request, 0);
+      return Effect.runPromise(plugins.saveTorznab(params.id, body));
+    },
+  )
+  .delete("/plugins/torznab/:id", ({ plugins, params }) => plugins.removeTorznab(params.id))
+  .post(
+    "/plugins/:id/test",
+    async ({ anilist, releaseAutomation, plugins, params, request, server }) => {
+      server?.timeout(request, 0);
+      const tested =
+        params.id === "anilist"
+          ? await Effect.runPromise(anilist.list())
+          : await Effect.runPromise(plugins.test(params.id));
+      if (tested instanceof ElysiaStatus) {
+        return tested;
+      }
+      return releaseAutomation.snapshot();
+    },
+  )
   .post(
     "/plugins/:id/connect",
     { body: pluginConfigurationSchema },

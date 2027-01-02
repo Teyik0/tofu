@@ -5,6 +5,7 @@ import type {
   LibraryTorrentDetail,
 } from "../../api/modules/torrents/helpers/projection";
 import { AddTorrentModal } from "./add-torrent-modal";
+import { CategoryModal } from "./category-modal";
 import { DestinationModal } from "./destination-modal";
 import { DropTorrentModal } from "./drop-torrent-modal";
 import { LocateTorrentModal } from "./locate-torrent-modal";
@@ -13,6 +14,7 @@ import { OpenTorrentModal } from "./open-torrent-modal";
 import { PeerModal } from "./peer-modal";
 import { RemoveTorrentModal } from "./remove-torrent-modal";
 import { RenameTorrentModal } from "./rename-torrent-modal";
+import { TagsModal } from "./tags-modal";
 import { TrackersModal } from "./trackers-modal";
 
 export function Modal(props: ModalProps) {
@@ -35,6 +37,10 @@ export function Modal(props: ModalProps) {
       return <RenameTorrentModal {...props} modal={props.modal} />;
     case "remove":
       return <RemoveTorrentModal {...props} modal={props.modal} />;
+    case "category":
+      return <CategoryModal {...props} modal={props.modal} />;
+    case "tags":
+      return <TagsModal {...props} modal={props.modal} />;
     default:
       return null;
   }
@@ -45,7 +51,9 @@ export type FormModalKind =
   | { type: "drop"; files: File[] }
   | { type: "open"; torrent: OpenedTorrent }
   | { type: "destination"; destination: Destination | null }
-  | { type: "remove"; torrent: LibraryTorrent }
+  | { type: "remove"; torrents: LibraryTorrent[] }
+  | { type: "category"; categoryId?: string | null; torrents: LibraryTorrent[] }
+  | { type: "tags"; torrents: LibraryTorrent[] }
   | { type: "rename"; torrent: LibraryTorrent; path: string }
   | { type: "trackers"; torrent: LibraryTorrentDetail }
   | { type: "locate"; torrent: LibraryTorrentDetail }

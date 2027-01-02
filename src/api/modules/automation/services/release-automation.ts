@@ -106,6 +106,11 @@ const make = Effect.gen(function* () {
         ? [""]
         : [...new Map(titles.map((title) => [normalizeTitle(title), title])).values()].slice(0, 2);
     const queries = mapping ? mappedAnimeQueries(mapping, baseQueries) : baseQueries;
+    const { season } = draft;
+    const indexerQueries =
+      mapping || draft.matchMode === "pattern" || season === null
+        ? queries
+        : [...queries.map((query) => `${query} S${String(season).padStart(2, "0")}`), ...queries];
     const mapped = (found: FeedRelease[]) =>
       mapping && anime
         ? found
@@ -115,7 +120,12 @@ const make = Effect.gen(function* () {
     const result = yield* collectSourceQueries({
       active: (source) => !serviceLifecycle.closed && plugins.plugin(source).enabled,
       enough: (found) => serviceHasAutomationMatch(draft, mapped(found)),
-      queries: (source) => (source === "tsundere" ? queries.slice(0, 1) : queries),
+      queries: (source) => {
+        if (source.startsWith("torznab.")) {
+          return indexerQueries;
+        }
+        return source === "tsundere" ? queries.slice(0, 1) : queries;
+      },
       search: (query, source) => discovery.search(query, [source]),
       sources: draft.sources,
     });
@@ -335,7 +345,7 @@ const make = Effect.gen(function* () {
       }
       const { torrents } = engine.snapshot(null, false);
       const current = torrents.find((torrent) => torrent.id === decision.torrentId);
-      if (current?.progress !== 1 || current.error) {
+      if (current?.progress !== 1 || current.downloaded !== current.length || current.error) {
         continue;
       }
       const oldId = decision.supersedes.torrentId;

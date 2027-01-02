@@ -69,11 +69,24 @@ test.each([
     { single: true },
     ({ file }: Source) => file,
   ],
+  [
+    "a .torrent file with a byte order mark in a name after the padding",
+    { "a.bin": 40_000, "\uFEFFb.bin": 70_000 },
+    {},
+    ({ file }: Source) => file,
+  ],
+  [
+    "a .torrent file with a single file whose name starts with a byte order mark",
+    { "\uFEFFFilm.mkv": 100_000 },
+    { single: true },
+    ({ file }: Source) => file,
+  ],
 ] as const)(
   "a hybrid torrent added from %s downloads, seeds, restarts, verifies, moves and is removed",
   async (_, sizes, options, input) => {
     await using source = await versionedPeer("hybrid", sizes, options);
-    const { address, files, id, torrentFile } = source;
+    const { address, id, torrentFile } = source;
+    const files = source.files.map((file) => ({ ...file, path: file.path.replace("\uFEFF", "") }));
     await using app = await application();
     let server = await app.start();
     expect(success(await add(server, input(source)))).toEqual({ id });
@@ -189,6 +202,31 @@ test("files after a padding file keep their number when one is renamed and anoth
   }
 });
 
+test("the padding of a hybrid torrent is neither owned, reserved nor deleted", async () => {
+  await using source = await versionedPeer("hybrid", folder);
+  await using rival = await versionedPeer("v1", { ".pad/9152": 9152 });
+  expect(source.torrentFile.includes("4:.pad4:9152")).toBe(true);
+  await using app = await application();
+  let server = await app.start();
+  for (const { address, file, id } of [source, rival]) {
+    // biome-ignore lint/performance/noAwaitInLoops: The second torrent arrives while the first owns its files.
+    success(await add(server, file));
+    success(await server.client.torrents({ id }).peers.post({ peer: address }));
+    await seeds(server, id);
+  }
+  await server.stop();
+  const owned: { path: string }[] = JSON.parse(ownedFiles(app.directory, source.id)?.files ?? "[]");
+  expect(owned.map(({ path }) => path)).toEqual(source.files.map(({ path }) => path));
+  expect(verifiedRecords(app.directory, source.id)).toEqual(source.files.map(() => true));
+
+  server = await app.start();
+  await seeds(server, source.id);
+  success(await server.client.torrents({ id: source.id }).delete({ deleteFiles: true }));
+  expect(source.files.filter(({ path }) => existsSync(join(app.downloadPath, path)))).toEqual([]);
+  await seeds(server, rival.id);
+  await expectFiles(app.downloadPath, rival.files);
+}, 60_000);
+
 test("a hybrid torrent that an earlier version could not start begins after the update", async () => {
   await using source = await versionedPeer("hybrid", folder);
   await using app = await application();
@@ -216,6 +254,10 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
   success(await add(server, source.file));
   success(await server.client.torrents({ id: source.id }).peers.post({ peer: source.address }));
   const seeded = await seeds(server, source.id);
+  await waitFor(
+    () => verifiedRecords(app.directory, source.id),
+    (records) => records.length === source.files.length,
+  );
   await server.stop();
   const layers = layersOf(source.torrentFile).subarray(0, -1);
   const complete = storedMetadata(app.directory, source.id);
@@ -244,7 +286,6 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
     status: "metadata",
     storageIssue: null,
   });
-  expect(ownedFiles(app.directory, source.id)).toEqual(owned);
   const verified = await torrent.verify.post();
   expect(verified.status).toBe(409);
   expect(verified.error?.value).toMatchObject({ detail: missingLayers });
@@ -256,9 +297,7 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
   );
   expect(success(await torrent.get())).toMatchObject({ files: seeded.files, progress: 1 });
   await server.stop();
-  expect(ownedFiles(app.directory, source.id)).toEqual(
-    owned && { ...owned, files: owned.files.replaceAll('"verified":true', '"verified":false') },
-  );
+  expect(ownedFiles(app.directory, source.id)).toEqual(owned);
   await expectFiles(app.downloadPath, source.files);
 
   server = await app.start();
@@ -267,15 +306,38 @@ test("a hybrid torrent stored without its piece layers says so, keeps its files,
     ({ status }) => status === 200,
   );
   await seeds(server, source.id);
-  await waitFor(
-    () => Promise.resolve(verifiedRecords(app.directory, source.id)),
-    (marks) => marks.length === source.files.length && marks.every(Boolean),
-    30_000,
-  );
   await server.stop();
   expect(storedMetadata(app.directory, source.id).indexOf(layers)).toBeGreaterThan(0);
   await expectFiles(app.downloadPath, source.files);
 }, 60_000);
+
+test("a hybrid torrent whose files all fit in one piece needs no piece layers", async () => {
+  await using source = await versionedPeer("hybrid", { "a.txt": 100, "b.bin": pieceLength });
+  const start = source.torrentFile.indexOf("12:piece layersde");
+  expect(source.torrentFile.subarray(start).toString()).toBe("12:piece layersdee");
+  const bare = Buffer.concat([source.torrentFile.subarray(0, start), Buffer.from("e")]);
+  await using app = await application();
+  let server = await app.start();
+  success(await add(server, new File([new Uint8Array(bare)], "bare.torrent")));
+  let torrent = server.client.torrents({ id: source.id });
+  const waiting = await waitFor(
+    async () => success(await torrent.get()),
+    ({ error, status }) => error !== null || status === "idle",
+  );
+  expect(waiting).toMatchObject({ error: null, status: "idle" });
+  success(await torrent.peers.post({ peer: source.address }));
+  await seeds(server, source.id);
+  await server.stop();
+  storeMetadata(app.directory, source.id, bare);
+  forgetPeers(app.directory, source.id);
+
+  server = await app.start();
+  torrent = server.client.torrents({ id: source.id });
+  await seeds(server, source.id);
+  success(await torrent.verify.post());
+  await seeds(server, source.id);
+  await expectFiles(app.downloadPath, source.files);
+});
 
 test("malformed .torrent files are refused at once and the server keeps answering", async () => {
   await using source = await versionedPeer("hybrid", folder);

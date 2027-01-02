@@ -90,3 +90,10 @@ export async function provisionalReuse(
     .run(`reuse:${operationId}`, Date.now(), target, JSON.stringify(journal));
   return { linked, operationId, root };
 }
+
+export function markShared(directory: string, id: string) {
+  using database = new Database(join(directory, "state", "tofu.sqlite"));
+  database
+    .query("UPDATE torrents SET value = json_set(value, '$.readOnly', json('true')) WHERE id = ?")
+    .run(id);
+}

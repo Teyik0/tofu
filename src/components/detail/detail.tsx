@@ -13,9 +13,10 @@ import {
   repairLabel,
   speed,
   torrentStatusLabel,
-  waitingToSeedReason,
+  waitingReason,
 } from "../format";
 import { Icon } from "../icon";
+import { limitOrigin } from "../seeding-rule-fields";
 import { TorrentMenuItems } from "../torrent-menu";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -52,14 +53,16 @@ export const Detail = memo(function DetailView({
   );
   const marker = RELEASE_MARKER.exec(torrent.name);
   const split = marker && marker.index > 0 ? marker.index : torrent.name.length;
-  const ratioLimit = torrent.seeding.ratio ?? data.host?.settings.seeding.ratio ?? -1;
+  const goal = host?.seedingGoal ?? null;
+  const ratioLimit = goal?.ratio.value ?? -1;
   const remaining = torrent.files.reduce(
     (sum, file) => (file.priority === "skip" ? sum : sum + file.length - (file.downloaded ?? 0)),
     0,
   );
+  const waiting = waitingReason(torrent);
   const outlook = seeding
     ? ratioLimit >= 0 && !torrent.forceStart
-      ? `stops at ${ratio(ratioLimit)}`
+      ? `${goal?.action.value === "remove" ? "leaves the list" : "stops"} at ${ratio(ratioLimit)}${goal ? ` (${limitOrigin(goal.ratio)})` : ""}`
       : null
     : complete || torrent.downloaded === null
       ? null
@@ -105,10 +108,22 @@ export const Detail = memo(function DetailView({
               </span>
             </h2>
             <p className="text-muted-foreground mt-0.5 text-[12px]">
-              {bytes(torrent.length)} · {torrent.files.length} file
+              {torrent.selected.length === torrent.length
+                ? bytes(torrent.length)
+                : `${bytes(torrent.selected.length)} of ${bytes(torrent.length)} selected`}{" "}
+              · {torrent.files.length} file
               {torrent.files.length === 1 ? "" : "s"} · {destination?.name ?? "Downloads"}
             </p>
           </div>
+          {torrent.verificationError === null ? null : (
+            <Alert
+              className="border-transparent bg-(--danger-soft) text-[12px]"
+              variant="destructive"
+            >
+              <AlertTitle>Verification failed</AlertTitle>
+              <AlertDescription>{torrent.verificationError}</AlertDescription>
+            </Alert>
+          )}
           {torrent.error === null ? null : (
             <Alert
               className="border-transparent bg-(--danger-soft) text-[12px]"
@@ -116,7 +131,11 @@ export const Detail = memo(function DetailView({
             >
               <AlertTitle>{torrentStatusLabel(torrent)}</AlertTitle>
               <AlertDescription className="[&_p]:mb-0!">
-                <p>{torrent.error}</p>
+                <p>
+                  {unfinished && !manage
+                    ? "An interrupted file operation is not finished for this torrent. The files to check are named on a device that manages Tofu."
+                    : torrent.error}
+                </p>
                 {manage && host?.storageIssue ? (
                   <ul
                     aria-label={unfinished ? "Listed files" : undefined}
@@ -144,6 +163,15 @@ export const Detail = memo(function DetailView({
               </AlertDescription>
             </Alert>
           )}
+          {host?.moveError && torrent.status !== "moving" ? (
+            <Alert className="text-[12px]">
+              <AlertTitle>Move postponed</AlertTitle>
+              <AlertDescription className="text-[12px] [&_p]:mb-0!">
+                <p>{host.moveError}</p>
+                <p>The download stays in its current folder. Tofu tries again automatically.</p>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {torrent.status === "error" && !torrent.progress ? null : (
             <div className="flex flex-col gap-1.5">
               <div className="flex items-baseline justify-between gap-3">
@@ -158,9 +186,7 @@ export const Detail = memo(function DetailView({
                 </span>
               </div>
               <PieceStrip torrent={torrent} />
-              {torrent.waitingToSeed ? (
-                <p className="text-muted-foreground text-[12px]">{waitingToSeedReason}</p>
-              ) : null}
+              {waiting ? <p className="text-muted-foreground text-[12px]">{waiting}</p> : null}
             </div>
           )}
           {stopped ? null : (
@@ -324,6 +350,7 @@ export const Detail = memo(function DetailView({
                 <DetailTransferControls
                   act={act}
                   busy={busy}
+                  goal={goal}
                   key={`${torrent.id}:${JSON.stringify(torrent.seeding)}`}
                   torrent={torrent}
                 />

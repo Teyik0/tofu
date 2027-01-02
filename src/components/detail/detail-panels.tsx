@@ -11,6 +11,7 @@ import { sessionAtom } from "../../state/workspace";
 import { ActionTooltip } from "../action-tooltip";
 import { bytes, date, duration, percent, ratio, speed, useDateZone } from "../format";
 import { Icon } from "../icon";
+import { TruncatedText } from "../truncated-text";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -65,8 +66,8 @@ export function DetailFiles({
       ) : (
         <ol className="m-0 list-none p-0">
           {files.map((file) => {
-            const play =
-              (file.progress === 1 || torrent.status !== "paused") && playable.test(file.name);
+            const arriving = file.priority !== "skip" && torrent.status !== "paused";
+            const play = (file.progress === 1 || arriving) && playable.test(file.name);
             const path = host?.files[file.index]?.path;
             const folder = path?.split("/").slice(1, -1).join("/");
             const manage = capabilities?.manage === true;
@@ -95,17 +96,15 @@ export function DetailFiles({
                   </span>
                 )}
                 <span className="min-w-0 flex-1">
-                  <span
+                  <TruncatedText
                     className={cn(
                       "block truncate text-[12.5px]/[18px] font-medium",
                       file.priority === "skip" && "text-muted-foreground line-through",
                     )}
-                    title={path ?? file.name}
-                  >
-                    {file.name}
-                  </span>
+                    text={file.name}
+                  />
                   <span className={cn(META, "flex items-center gap-2 whitespace-nowrap")}>
-                    {folder ? <span className="min-w-0 truncate">{folder}</span> : null}
+                    {folder ? <TruncatedText className="min-w-0 truncate" text={folder} /> : null}
                     {bytes(file.length)}
                     {file.progress === 1 ? null : (
                       <>
@@ -390,6 +389,7 @@ export function DetailInformation({
   const stats = [
     ["Torrent hash", torrent.id],
     host ? ["Folder", host.savePath] : null,
+    host?.finalPath ? ["Folder once complete", host.finalPath] : null,
     ["Downloaded", bytes(torrent.downloaded)],
     ["Uploaded", bytes(torrent.uploaded)],
     ["Ratio", ratio(torrent.ratio)],

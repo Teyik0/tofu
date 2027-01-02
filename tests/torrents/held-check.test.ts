@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { closeSync, existsSync, openSync, writeSync } from "node:fs";
-import { stat, utimes } from "node:fs/promises";
+import { rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
@@ -9,7 +9,7 @@ import { success } from "../helpers/assert";
 import { changeStored, storedTorrent } from "../helpers/double-claim";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
-import { settled, verifiedRecords } from "../helpers/storage";
+import { settledRecords, verifiedRecords } from "../helpers/storage";
 
 type Client = Awaited<ReturnType<Awaited<ReturnType<typeof application>>["start"]>>["client"];
 type Source = Awaited<ReturnType<typeof peer>>;
@@ -174,7 +174,7 @@ test.each(["before", "during"] as const)(
     }
     success(await client.settings.patch({ downloadLimit: -1 }));
     await seeds(client, source.id);
-    await settled(app.directory, source.id);
+    await settledRecords(app.directory, source.id);
     expect(recordOf(app.directory, source.id, "1 Unwritten.mkv")?.verified).toBe(false);
     await server.stop();
     server = await app.start();
@@ -207,7 +207,7 @@ test("a finished file whose first flush failed is read once at the next start an
   await Bun.sleep(7000);
   success(await client.settings.patch({ downloadLimit: -1 }));
   await seeds(client, source.id);
-  await settled(app.directory, source.id);
+  await settledRecords(app.directory, source.id);
   expect(recordOf(app.directory, source.id, "1 Unwritten.mkv")?.verified).toBe(false);
   await server.stop();
   server = await app.start();
@@ -366,6 +366,8 @@ test.each(["paused", "quit"] as const)(
     const edited = editedCopy(first, 1);
     writeAt(firstPath, 1, edited.readUInt8(1));
     await redate(firstPath);
+    const longCheck = join(app.directory, "state", "long-check");
+    await Bun.write(longCheck, "");
     success(await torrent().resume.post());
     await waitFor(
       async () => success(await torrent().get()),
@@ -376,9 +378,11 @@ test.each(["paused", "quit"] as const)(
       success(await torrent().pause.post());
       const paused = success(await torrent().get());
       expect(paused).toMatchObject({ status: "paused", storageIssue: null });
+      await rm(longCheck);
       success(await torrent().resume.post());
     } else {
       await server.stop();
+      await rm(longCheck);
       server = await app.start();
       ({ client } = server);
     }

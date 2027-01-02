@@ -1,6 +1,6 @@
 {
   "name": "tofu",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "private": true,
   "description": "Torrent client powered by Bun, Furin, Elysia and Electrobun",
   "bugs": {
@@ -39,7 +39,7 @@
     "@teyik0/furin": "0.9.0-alpha.18",
     "@teyik0/furin-electrobun": "0.5.0",
     "@valibot/to-json-schema": "1.8.1",
-    "@zigtorrent/sdk": "0.1.5",
+    "@zigtorrent/sdk": "0.1.7",
     "bun-plugin-tailwind": "0.1.2",
     "class-variance-authority": "0.7.1",
     "cn": "^0.5.2",

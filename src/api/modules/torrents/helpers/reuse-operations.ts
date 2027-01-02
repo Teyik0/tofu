@@ -1,5 +1,5 @@
-import { lstatSync } from "node:fs";
-import { link, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { link, mkdir, mkdtemp } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve as resolvePath } from "node:path";
 
 import { eq } from "drizzle-orm";
@@ -7,19 +7,30 @@ import { Effect, Result } from "effect";
 import { ElysiaStatus, problem } from "elysia";
 
 import { operationReceipts } from "../../../../db/schema";
+import { settled } from "../../../lib/db";
 import { logOperation } from "../../../lib/logger.plugin";
 import type { ReuseJournal, ReuseSource, ReuseTorrentInput } from "../model";
 import type { TorrentAdd } from "./add";
 import type { EngineContext, Entry } from "./entries";
 import { buildDetail } from "./entries";
+import { exactLstatSync, identityKey, sameIdentity, sameNumber } from "./file-identity";
+import type { ExactStats } from "./file-identity";
 import type { Unsettled } from "./interrupted-files";
+import { deleteProvenFile, observedFile } from "./interrupted-files";
 import type { TorrentPersistence } from "./persistence";
 import type { TorrentQueue } from "./queue";
 import { pruneRenameDirectories } from "./renames";
 import { inspectReuse, inspectReuseFile, verifyReuse } from "./reuse";
 import { storageRoot } from "./storage";
 import type { StoragePaths } from "./storage-paths";
-import { missingPath, parentDirectories, storagePath, storedFile } from "./storage-paths";
+import {
+  missingPath,
+  parentDirectories,
+  realFolder,
+  sharesFiles,
+  storagePath,
+} from "./storage-paths";
+import type { EngineTelemetry } from "./telemetry";
 import type { TorrentTransfers } from "./transfers";
 
 type ReusePlan = Effect.Success<ReturnType<typeof inspectReuse>>;
@@ -46,7 +57,7 @@ function selectedSources(input: ReuseTorrentInput, plan: ReusePlan) {
     ) {
       return problem(400, { detail: "Each target must use a source file with the same size" });
     }
-    const identity = `${candidate.dev}:${candidate.ino}`;
+    const identity = identityKey(candidate);
     if (identities.has(identity)) {
       return problem(400, { detail: "Choose a distinct source file for every target" });
     }
@@ -54,6 +65,17 @@ function selectedSources(input: ReuseTorrentInput, plan: ReusePlan) {
     selected.push({ ...candidate, path: target.path, sourcePath: mapping.sourcePath });
   }
   return { identities, selected };
+}
+
+function ownsFile({ detail }: Entry, selected: (stored: ExactStats) => boolean) {
+  return detail.files.some((file) => {
+    const path = storagePath(detail.savePath, file.path);
+    if (path instanceof ElysiaStatus) {
+      return false;
+    }
+    const observed = exactLstatSync(path);
+    return observed !== undefined && selected(observed);
+  });
 }
 
 /** Shared data: reusing verified files of another torrent or folder through hard links. */
@@ -64,15 +86,17 @@ export function reuseOperations(
     paths: StoragePaths;
     persistence: TorrentPersistence;
     queue: TorrentQueue;
+    telemetry: EngineTelemetry;
     transfers: TorrentTransfers;
   },
 ) {
   const { db, options: engineOptions, state } = ctx;
   const { add } = parts.add;
-  const { libraryFiles } = parts.paths;
+  const { claimed } = parts.paths;
   const { get, save } = parts.persistence;
   const { reconcileQueue } = parts.queue;
-  const { recordingProblem, settleJournal, stop } = parts.transfers;
+  const { changed } = parts.telemetry;
+  const { interruptVerifications, recordingProblem, settleJournal, stop } = parts.transfers;
 
   function reuseSource(input: ReuseSource) {
     if (Boolean(input.sourceId) === Boolean(input.sourceDirectory)) {
@@ -93,7 +117,7 @@ export function reuseOperations(
           detail: "Complete and verify the source torrent before reusing its files",
         });
       }
-      return { directory: detail.savePath, paths: detail.files.map((file) => file.path) };
+      return { directory: realFolder(entry), paths: detail.files.map((file) => file.path) };
     }
     if (!(input.sourceDirectory && isAbsolute(input.sourceDirectory))) {
       return problem(400, { detail: "Choose an absolute source folder on this host" });
@@ -159,12 +183,22 @@ export function reuseOperations(
         detail: "A provisional file changed; it was preserved for owner review",
       });
     }
-    if (current.success.ino !== file.ino) {
+    if (!sameNumber(current.success, file)) {
       return problem(409, {
         detail: "A provisional file was replaced; it was preserved for owner review",
       });
     }
-    await rm(join(root, file.path));
+    const path = join(root, file.path);
+    const observed = await observedFile(path);
+    if (
+      observed &&
+      (!sameNumber(observed, file) ||
+        (await deleteProvenFile({ observed, path }, "linked", claimed)) !== "deleted")
+    ) {
+      return problem(409, {
+        detail: "A provisional file changed; it was preserved for owner review",
+      });
+    }
   }
 
   /** Removes the provisional links of an uncommitted operation, preserving any that changed. */
@@ -178,15 +212,14 @@ export function reuseOperations(
       ),
     );
     if (Result.isFailure(root)) {
-      if (!(missingPath(root.failure) && (await storedFile(dirname(journal.root))))) {
+      if (!(missingPath(root.failure) && existsSync(dirname(journal.root)))) {
         return problem(409, {
           detail: "Restore the original shared data folder before recovering the operation",
         });
       }
       return;
     }
-    const library = libraryFiles();
-    for (const file of journal.files.filter(({ path }) => !library.has(join(journal.root, path)))) {
+    for (const file of journal.files.filter(({ path }) => !claimed(join(journal.root, path)))) {
       // biome-ignore lint/performance/noAwaitInLoops: Reconcile ownership before removing each provisional link.
       const removed = await removeProvisionalLink(journal.root, file);
       if (removed instanceof ElysiaStatus) {
@@ -238,6 +271,25 @@ export function reuseOperations(
     markVerified(entry, entry.detail.length, journal.progress.total, journal.files);
   }
 
+  function clearSharedMarks({ files }: ReuseJournal) {
+    for (const entry of state.entries.values()) {
+      const unshared = Effect.runSync(
+        Effect.result(
+          Effect.try(
+            () =>
+              entry.readOnly &&
+              ownsFile(entry, (stored) => files.some((file) => sameNumber(file, stored))) &&
+              !sharesFiles(entry),
+          ),
+        ),
+      );
+      if (Result.isSuccess(unshared) && unshared.success) {
+        entry.readOnly = false;
+        save(entry);
+      }
+    }
+  }
+
   /** Reconcile only recorded links and their empty parent directories. */
   async function reconcileReuse(id: string, unfinished: Map<Entry, Unsettled[]>) {
     const receipt = db.select().from(operationReceipts).where(eq(operationReceipts.id, id)).get();
@@ -258,6 +310,7 @@ export function reuseOperations(
       if (removed instanceof ElysiaStatus) {
         return removed;
       }
+      clearSharedMarks(journal);
     }
     if (committed) {
       journal.progress.stage = "done";
@@ -301,26 +354,13 @@ export function reuseOperations(
         });
   }
 
-  /** Marks torrents that own a selected file, including physical aliases, as shared data. */
-  function claimAliases(identities: Set<string>) {
-    const affected: Entry[] = [];
+  function sourceOwners(identities: Set<string>) {
+    const owners: Entry[] = [];
     for (const entry of state.entries.values()) {
       // An unreadable path of another torrent prevents establishing who owns the files.
       const matching = Effect.runSync(
         Effect.result(
-          Effect.try(() =>
-            entry.detail.files.some((file) => {
-              const path = storagePath(entry.detail.savePath, file.path);
-              if (path instanceof ElysiaStatus) {
-                return false;
-              }
-              const observed = Effect.runSync(Effect.result(Effect.try(() => lstatSync(path))));
-              return (
-                Result.isSuccess(observed) &&
-                identities.has(`${observed.success.dev}:${observed.success.ino}`)
-              );
-            }),
-          ),
+          Effect.try(() => ownsFile(entry, (stored) => identities.has(identityKey(stored)))),
         ),
       );
       if (Result.isFailure(matching)) {
@@ -332,12 +372,10 @@ export function reuseOperations(
             detail: "A source file belongs to an incomplete or damaged torrent",
           });
         }
-        entry.readOnly = true;
-        save(entry);
-        affected.push(entry);
+        owners.push(entry);
       }
     }
-    return affected;
+    return owners;
   }
 
   /** Hard-links each selected source into the provisional root, checking identities on both sides. */
@@ -359,8 +397,7 @@ export function reuseOperations(
       }
       const current = yield* inspectReuseFile(directory, file.sourcePath);
       if (
-        current.dev !== file.dev ||
-        current.ino !== file.ino ||
+        !sameIdentity(current, file) ||
         current.size !== file.size ||
         current.mtimeMs !== file.mtimeMs
       ) {
@@ -369,9 +406,12 @@ export function reuseOperations(
         });
       }
       yield* Effect.tryPromise(() => mkdir(dirname(target), { recursive: true }));
-      yield* Effect.tryPromise(() => link(join(directory, file.sourcePath), target));
+      yield* Effect.tryPromise({
+        catch: (cause) => cause,
+        try: () => link(join(directory, file.sourcePath), target),
+      });
       const linked = yield* inspectReuseFile(root, file.path);
-      if (linked.dev !== file.dev || linked.ino !== file.ino) {
+      if (!sameIdentity(linked, file)) {
         return problem(409, {
           detail: "Source identity changed while creating shared links",
         });
@@ -430,8 +470,7 @@ export function reuseOperations(
     for (const file of selected) {
       const current = yield* inspectReuseFile(journal.root, file.path);
       if (
-        current.dev !== file.dev ||
-        current.ino !== file.ino ||
+        !sameIdentity(current, file) ||
         current.size !== file.size ||
         current.mtimeMs !== file.mtimeMs
       ) {
@@ -486,13 +525,14 @@ export function reuseOperations(
       controller: AbortController;
       directory: string;
       fingerprint: string;
+      owners: Entry[];
       plan: ReusePlan;
       progress: { journal: ReuseJournal | null };
       selected: SelectedSource[];
     },
     downloadPath: string,
   ) {
-    const { controller, directory, plan, progress, selected } = request;
+    const { controller, directory, owners, plan, progress, selected } = request;
     const root = yield* Effect.tryPromise(() => mkdtemp(join(downloadPath, ".tofu-seed-")));
     const rootIdentity = yield* Effect.tryPromise(() => storageRoot(root, null));
     const journal: ReuseJournal = {
@@ -519,6 +559,12 @@ export function reuseOperations(
         target: plan.id,
       })
       .run();
+    for (const entry of owners) {
+      entry.readOnly = true;
+      save(entry);
+    }
+    yield* Effect.tryPromise(() => Promise.all(owners.map((entry) => stop(entry))));
+    yield* Effect.tryPromise(() => settled(db));
     const linked = yield* linkSources(root, directory, selected, journal, controller.signal);
     if (linked instanceof ElysiaStatus) {
       return linked;
@@ -559,6 +605,20 @@ export function reuseOperations(
     if (sources instanceof ElysiaStatus) {
       return sources;
     }
+    const root = await Effect.runPromise(
+      Effect.result(Effect.tryPromise(() => storageRoot(destination.downloadPath, null))),
+    );
+    if (Result.isFailure(root)) {
+      return problem(409, {
+        detail: "The destination folder is unavailable. Connect its drive or choose another one.",
+      });
+    }
+    if (sources.selected.some((file) => file.dev !== root.success.dev)) {
+      return problem(409, {
+        detail:
+          "The files are on another drive than the destination. Choose a destination on the same drive.",
+      });
+    }
     return { destination, directory: source.directory, plan, ...sources };
   }
 
@@ -584,26 +644,36 @@ export function reuseOperations(
     return problem(409, { detail: message });
   }
 
+  function reuseBlocked() {
+    return state.reuseTransition ||
+      state.networkOperation ||
+      state.destinationOperation ||
+      state.recovery ||
+      state.closed
+      ? problem(409, { detail: "Wait for the current storage or network operation to finish" })
+      : null;
+  }
+
+  async function recordedSources(input: ReuseTorrentInput) {
+    const planned = await reusePlan(input);
+    if (planned instanceof ElysiaStatus) {
+      return planned;
+    }
+    const owners = sourceOwners(planned.identities);
+    return owners instanceof ElysiaStatus ? owners : await recordingProblem(owners);
+  }
+
   async function startReuse(input: ReuseTorrentInput) {
     const id = `reuse:${input.operationId}`;
     const fingerprint = new Bun.CryptoHasher("sha256").update(JSON.stringify(input)).digest("hex");
-    const unrecorded = await recordingProblem([...state.entries.values()]);
-    if (unrecorded) {
-      return unrecorded;
-    }
-    const previous = previousReuse(id, fingerprint);
-    if (previous) {
-      return previous;
-    }
-    if (
-      state.reuseTransition ||
-      state.networkOperation ||
-      state.destinationOperation ||
-      state.closed
-    ) {
-      return problem(409, {
-        detail: "Wait for the current storage or network operation to finish",
-      });
+    const refused =
+      previousReuse(id, fingerprint) ??
+      reuseBlocked() ??
+      (await recordedSources(input)) ??
+      previousReuse(id, fingerprint) ??
+      reuseBlocked();
+    if (refused) {
+      return refused;
     }
     const completed = Promise.withResolvers<void>();
     const transition = {
@@ -618,6 +688,7 @@ export function reuseOperations(
     cleanup.defer(async () => {
       state.reuseTransition = null;
       completed.resolve();
+      changed("state");
       if (!state.closed) {
         await reconcileQueue();
       }
@@ -628,6 +699,7 @@ export function reuseOperations(
       }
       await finishReuseJournal(id);
     });
+    interruptVerifications();
     await Promise.allSettled([
       state.queueOperation,
       state.storageCheck,
@@ -639,11 +711,10 @@ export function reuseOperations(
       return planned;
     }
     // Include physical aliases outside the selected torrent, while unrelated transfers keep running.
-    const affected = claimAliases(planned.identities);
-    if (affected instanceof ElysiaStatus) {
-      return affected;
+    const owners = sourceOwners(planned.identities);
+    if (owners instanceof ElysiaStatus) {
+      return owners;
     }
-    await Promise.all(affected.map((entry) => stop(entry)));
     // Link and hashing failures are reported in the journal and returned as a conflict.
     const result = await Effect.runPromise(
       Effect.result(
@@ -654,6 +725,7 @@ export function reuseOperations(
             controller: transition.controller,
             directory: planned.directory,
             fingerprint,
+            owners,
             plan: planned.plan,
             progress,
             selected: planned.selected,

@@ -102,6 +102,8 @@ export async function findEpisodeSources(
             status = "unavailable";
           } else if (file.progress === 1) {
             status = "playable";
+          } else if (file.priority === "skip") {
+            status = "unavailable";
           } else if (torrent.status === "paused") {
             status = "paused";
           }

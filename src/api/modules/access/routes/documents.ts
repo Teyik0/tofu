@@ -10,6 +10,10 @@ export const publicDocumentsPlugin = new Elysia({
   allowUnsafeValidationDetails: true,
 })
   .use(accessPlugin)
+  .get("/health", { public: true }, ({ set }) => {
+    set.headers["cache-control"] = "no-store";
+    return "ok";
+  })
   .get("/.well-known/tofu", { public: true }, ({ access, set }) => {
     set.headers["cache-control"] = "no-store";
     return access.descriptor(version);

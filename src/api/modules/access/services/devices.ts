@@ -8,9 +8,10 @@ import type { InferOutput } from "valibot";
 
 import { authorizedDevices, deviceSessions } from "../../../../db/schema";
 import { Database } from "../../../lib/db";
-import { grantsOf, holds } from "../helpers/grants";
+import { deviceOf, grantsOf, holds } from "../helpers/grants";
+import { deviceGrants, isOwnerDevice } from "../helpers/owners";
 import { hash, randomToken } from "../helpers/tokens";
-import type { assistantSchema, DeviceRole } from "../model";
+import type { assistantSchema, DeviceKind, DeviceRole, downloaderSchema } from "../model";
 import type { Caller, Device } from "../service";
 
 export class AuthorizedDevices extends Context.Service<
@@ -62,13 +63,20 @@ const make = Effect.gen(function* () {
       .from(deviceSessions)
       .where(eq(deviceSessions.deviceId, device.id))
       .all();
+    const issuer = db
+      .select({ label: authorizedDevices.label, revokedAt: authorizedDevices.revokedAt })
+      .from(authorizedDevices)
+      .where(eq(authorizedDevices.id, device.issuer))
+      .get();
     return {
+      addedBy: issuer ? { label: issuer.label, removed: issuer.revokedAt !== null } : null,
       canDeleteFiles: device.canDeleteFiles,
       expiresAt: sessions.reduce((latest, session) => Math.max(latest, session.expiresAt), 0),
       id: device.id,
       kind: device.kind,
       label: device.label,
       lastSeenAt: device.lastSeenAt,
+      owner: isOwnerDevice(device),
       pairedAt: device.pairedAt,
       profileId: device.profileId,
       role: device.role,
@@ -89,11 +97,7 @@ const make = Effect.gen(function* () {
     if (!(grants && device)) {
       return problem(404, { detail: "Device not found" });
     }
-    if (
-      editor.kind === "device" &&
-      editor.device.id === id &&
-      (change.role || change.canDeleteFiles !== undefined)
-    ) {
+    if (deviceOf(editor)?.id === id && (change.role || change.canDeleteFiles !== undefined)) {
       return problem(403, { detail: "You cannot change your own permissions" });
     }
     const next = {
@@ -105,8 +109,14 @@ const make = Effect.gen(function* () {
         detail: "Deleting files requires Management or Administration access",
       });
     }
-    if (!(holds(grants, device) && holds(grants, next))) {
+    if (!(holds(grants, deviceGrants(device)) && holds(grants, next))) {
       return problem(403, { detail: "You can grant only permissions you hold" });
+    }
+    if (
+      isOwnerDevice(device) &&
+      (change.role || change.canDeleteFiles !== undefined || change.profileId)
+    ) {
+      return problem(403, { detail: "An owner always has full access. Revoke it instead" });
     }
     const label = change.label?.trim();
     if (label !== undefined && (!label || label.length > 64)) {
@@ -152,17 +162,46 @@ const make = Effect.gen(function* () {
     if (!label) {
       return problem(400, { detail: "Enter an assistant name of 64 characters or fewer" });
     }
+    const device = serviceNewDevice(editor, "assistant", { ...input, label });
+    const { token } = db.transaction((tx) => {
+      tx.insert(authorizedDevices).values(device).run();
+      return access.issueSession(device.id, "mcp");
+    });
+    return { device: serviceSummary(device), token };
+  }
+  function serviceCreateDownloader(editor: Caller, input: InferOutput<typeof downloaderSchema>) {
+    const requested = {
+      canDeleteFiles: input.canDeleteFiles,
+      label: input.userName,
+      role: "management" as const,
+    };
+    const grants = grantsOf(editor);
+    if (!(grants && holds(grants, requested))) {
+      return problem(403, { detail: "You can grant only permissions you hold" });
+    }
+    const device = serviceNewDevice(editor, "downloader", requested);
+    const password = db.transaction((tx) => {
+      tx.insert(authorizedDevices).values(device).run();
+      return access.issueRpcSession(device.id, input.userName);
+    });
+    return { device: serviceSummary(device), password };
+  }
+  function serviceNewDevice(
+    editor: Caller,
+    kind: DeviceKind,
+    input: InferOutput<typeof assistantSchema>,
+  ): Device {
     const now = Date.now();
     const id = crypto.randomUUID();
-    const device: Device = {
+    return {
       canDeleteFiles: input.canDeleteFiles,
       createdAt: now,
       grantVersion: 1,
       id,
       invitationId: null,
-      issuer: editor.kind === "device" ? editor.device.id : "owner",
-      kind: "assistant",
-      label,
+      issuer: deviceOf(editor)?.id ?? "owner",
+      kind,
+      label: input.label,
       lastSeenAt: now,
       pairedAt: now,
       profileId: id,
@@ -170,11 +209,6 @@ const make = Effect.gen(function* () {
       revokedAt: null,
       role: input.role,
     };
-    const { token } = db.transaction((tx) => {
-      tx.insert(authorizedDevices).values(device).run();
-      return access.issueSession(id, "mcp");
-    });
-    return { device: serviceSummary(device), token };
   }
   function serviceRevoke(editor: Caller, id: string) {
     const grants = grantsOf(editor);
@@ -182,7 +216,7 @@ const make = Effect.gen(function* () {
     if (!(grants && device)) {
       return problem(404, { detail: "Device not found" });
     }
-    if (!holds(grants, device)) {
+    if (!holds(grants, deviceGrants(device))) {
       return problem(403, { detail: "You can revoke only devices within your permissions" });
     }
     return access.revoke(id);
@@ -194,7 +228,7 @@ const make = Effect.gen(function* () {
   ) {
     const device = serviceFind(id);
     const grants = grantsOf(editor);
-    if (!(device && grants && holds(grants, device))) {
+    if (!(device && grants && holds(grants, deviceGrants(device)))) {
       return problem(403, { detail: "You can reconnect only devices within your permissions" });
     }
     if (device.kind !== "browser") {
@@ -236,7 +270,7 @@ const make = Effect.gen(function* () {
     if (!device || device.grantVersion !== request.device.grantVersion) {
       return problem(410, { detail: "This device's access changed. Generate a new QR code" });
     }
-    if (request.editor.kind === "device") {
+    if ("device" in request.editor) {
       const editor = serviceFind(request.editor.device.id);
       const session = db
         .select()
@@ -250,7 +284,7 @@ const make = Effect.gen(function* () {
         !session ||
         session.expiresAt <= now ||
         session.idleExpiresAt <= now ||
-        !holds(editor, device)
+        !holds(deviceGrants(editor), deviceGrants(device))
       ) {
         return problem(410, { detail: "The approving connection is no longer authorized" });
       }
@@ -266,8 +300,8 @@ const make = Effect.gen(function* () {
       editor.kind === "anonymous" ||
       request.device.id !== id ||
       request.editor.principal !== editor.principal ||
-      (editor.kind === "device" &&
-        request.editor.kind === "device" &&
+      ("device" in editor &&
+        "device" in request.editor &&
         editor.session.id !== request.editor.session.id)
     ) {
       return problem(403, { detail: "Open this request in the connection that generated it" });
@@ -352,7 +386,9 @@ const make = Effect.gen(function* () {
       grantVersion: 1,
       id: deviceId,
       invitationId: null,
-      issuer: request.editor.kind === "owner" ? "owner" : request.editor.device.id,
+      issuer: isOwnerDevice(request.device)
+        ? request.device.issuer
+        : (deviceOf(request.editor)?.id ?? "owner"),
       label: request.label ?? "New browser",
       lastSeenAt: now,
       pairedAt: now,
@@ -377,7 +413,7 @@ const make = Effect.gen(function* () {
       .from(authorizedDevices)
       .where(isNull(authorizedDevices.revokedAt))
       .all()) {
-      if (!(editor.kind === "device" && editor.device.id === device.id) && holds(grants, device)) {
+      if (deviceOf(editor)?.id !== device.id && holds(grants, deviceGrants(device))) {
         access.revoke(device.id);
         revoked += 1;
       }
@@ -389,6 +425,7 @@ const make = Effect.gen(function* () {
     claimReconnection: serviceClaimReconnection,
     completeReconnection: serviceCompleteReconnection,
     createAssistant: serviceCreateAssistant,
+    createDownloader: serviceCreateDownloader,
     createReconnection: serviceCreateReconnection,
     decideReconnection: serviceDecideReconnection,
     list: serviceList,

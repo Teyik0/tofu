@@ -8,6 +8,8 @@ import { ElysiaStatus, problem } from "elysia";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { TorrentClient } from "../service";
+import { exactHandleStat, sameIdentity } from "./file-identity";
+import type { FileIdentity } from "./file-identity";
 
 const CHUNK = 256 * 1024;
 const RANGE_LIMIT = 4 * 1024 * 1024;
@@ -59,7 +61,7 @@ export const mediaReaders = new MediaReaders();
 export async function openMediaStream(options: {
   end: number;
   minimumSize: number;
-  identity: { dev: number; ino: number };
+  identity: FileIdentity;
   beforeRead?: (start: number, end: number) => Promise<boolean>;
   path: string;
   release: () => void;
@@ -71,11 +73,9 @@ export async function openMediaStream(options: {
   // biome-ignore lint/suspicious/noBitwiseOperators: The OS open flags must include O_NOFOLLOW to reject substituted symbolic links.
   const handle = await open(options.path, constants.O_RDONLY | constants.O_NOFOLLOW);
   startup.defer(() => handle.close());
-  const stats = await handle.stat();
+  const stats = await exactHandleStat(handle);
   if (
-    !stats.isFile() ||
-    stats.dev !== options.identity.dev ||
-    stats.ino !== options.identity.ino ||
+    !(stats.isFile() && sameIdentity(stats, options.identity)) ||
     stats.size < options.minimumSize
   ) {
     return null;
@@ -258,7 +258,7 @@ export async function streamTorrentFile(options: {
   const end = options.range ? Math.min(requestedEnd, start + RANGE_LIMIT - 1) : requestedEnd;
   const initialEnd = options.range ? end : Math.min(end, start + CHUNK - 1);
   let path: string;
-  let identity: { dev: number; ino: number };
+  let identity: FileIdentity;
   if (complete) {
     const found = await engine.file(id, index);
     if (found instanceof ElysiaStatus) {
@@ -318,11 +318,7 @@ export async function streamTorrentFile(options: {
               void cancel();
             }
             const ready = await waiting;
-            return (
-              !(ready instanceof ElysiaStatus) &&
-              ready.identity.dev === identity.dev &&
-              ready.identity.ino === identity.ino
-            );
+            return !(ready instanceof ElysiaStatus) && sameIdentity(ready.identity, identity);
           },
     end,
     identity,

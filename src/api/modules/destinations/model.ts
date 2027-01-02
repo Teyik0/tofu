@@ -1,5 +1,8 @@
 import * as v from "valibot";
 
+import { seedingRuleSchema } from "../torrents/helpers/settings-model";
+import type { SeedingRule } from "../torrents/helpers/settings-model";
+
 export const destinationIconNames = [
   "folder",
   "film",
@@ -20,9 +23,11 @@ export const updateDestinationSchema = v.strictObject({
   deleteTorrentFileAfterAdd: v.optional(v.nullable(v.boolean())),
   downloadPath: v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
   icon: v.optional(v.picklist(destinationIconNames)),
+  incompletePath: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(4096)))),
   moveFiles: v.optional(v.boolean()),
   name: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
   pinned: v.optional(v.boolean()),
+  seeding: v.optional(v.nullable(seedingRuleSchema)),
 });
 
 export const createDestinationSchema = v.omit(updateDestinationSchema, ["moveFiles"]);
@@ -56,8 +61,10 @@ export interface Destination {
   downloadPath: string;
   icon: DestinationIconName;
   id: string;
+  incompletePath: string | null;
   name: string;
   pinned: boolean;
+  seeding: SeedingRule | null;
 }
 
 export type DestinationInput = v.InferOutput<typeof updateDestinationSchema>;

@@ -24,7 +24,7 @@ export function engineSettingsUpdate(
   },
 ) {
   const { settings: engineSettings, state } = ctx;
-  const { saveDestination } = parts.moves;
+  const { prepareIncompleteFolder, saveDestination } = parts.moves;
   const { reconfigureNetwork } = parts.network;
   const { config } = parts.persistence;
   const { applyBandwidth, reconcileQueue } = parts.queue;
@@ -64,11 +64,17 @@ export function engineSettingsUpdate(
         settings.downloadPath === undefined
           ? engineSettings.downloadPath
           : resolvePath(settings.downloadPath),
+      incompletePath:
+        settings.incompletePath === undefined
+          ? engineSettings.incompletePath
+          : settings.incompletePath && resolvePath(settings.incompletePath),
+      notifyOnCompletion: settings.notifyOnCompletion ?? engineSettings.notifyOnCompletion,
       queue: settings.queue ?? engineSettings.queue,
       runInBackground: settings.runInBackground ?? engineSettings.runInBackground,
       seeding: settings.seeding ?? engineSettings.seeding,
       seedingConnectionMode: settings.seedingConnectionMode ?? engineSettings.seedingConnectionMode,
       theme: settings.theme ?? engineSettings.theme,
+      trackerSeeding: settings.trackerSeeding ?? engineSettings.trackerSeeding,
       uploadLimit: settings.uploadLimit ?? engineSettings.uploadLimit,
     });
   }
@@ -85,9 +91,17 @@ export function engineSettingsUpdate(
     }
   }
 
-  async function updateSettings(settings: SettingsInput) {
+  async function invalidFolder(settings: SettingsInput) {
     if (settings.downloadPath !== undefined && !isAbsolute(settings.downloadPath)) {
       return problem(400, { detail: "The folder must be an absolute path" });
+    }
+    return await prepareIncompleteFolder(settings.incompletePath);
+  }
+
+  async function updateSettings(settings: SettingsInput) {
+    const invalid = await invalidFolder(settings);
+    if (invalid) {
+      return invalid;
     }
     const requested = requestedNetwork(settings);
     const resolvedNetwork = requested ? resolveTorrentNetwork(requested) : null;

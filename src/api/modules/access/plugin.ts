@@ -4,6 +4,7 @@ import { Elysia, ElysiaStatus, problem } from "elysia";
 
 import { databasePlugin, services } from "../../lib/services-runtime";
 import { rank } from "./helpers/grants";
+import type { SessionKind } from "./model";
 import type { AccessService, Caller } from "./service";
 import { callers } from "./service";
 import { Access } from "./services/access";
@@ -18,7 +19,7 @@ function member(request: Request, access: AccessService) {
   if (caller.kind === "anonymous") {
     return problem(401, { detail: "Sign in to this server" });
   }
-  if (caller.kind === "owner") {
+  if (!("device" in caller)) {
     return caller;
   }
   return access.current(caller) ?? problem(401, { detail: "Your access to this server ended" });
@@ -87,14 +88,28 @@ export const accessPlugin = new Elysia({
       },
     },
     playback: {
-      derive({ request }) {
-        const caller = callers.get(request);
-        if (caller?.kind === "anonymous") {
-          return problem(401, { detail: "Sign in to this server" });
+      derive({ access, request }) {
+        const caller = callers.has(request)
+          ? member(request, access)
+          : ({ kind: "in-process" } as const);
+        if (caller instanceof ElysiaStatus) {
+          return caller;
         }
-        return { caller: caller ?? ({ kind: "in-process" } as const) };
+        return { caller };
       },
     },
+    session: (kind: SessionKind) => ({
+      derive({ access, request }) {
+        const caller = member(request, access);
+        if (caller instanceof ElysiaStatus) {
+          return caller;
+        }
+        if (caller.kind !== "device" || caller.session.kind !== kind) {
+          return problem(401, { detail: "Use a connection created for this endpoint" });
+        }
+        return { caller };
+      },
+    }),
     public: {
       derive({ request }) {
         return { caller: callers.get(request) ?? ({ kind: "in-process" } as const) };

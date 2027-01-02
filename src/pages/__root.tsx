@@ -6,8 +6,14 @@ import { defineRootRoute, HeadContent, Scripts } from "@teyik0/furin";
 
 import { WorkspaceLayout } from "../components/workspace-layout";
 import { api } from "../lib/client";
+import { parseLibrarySort } from "../lib/library-sort";
 import type { DevicePreferences } from "../state/workspace";
-import { anilistViewCookie, detailPositionCookie, libraryViewCookie } from "../state/workspace";
+import {
+  anilistViewCookie,
+  detailPositionCookie,
+  librarySortCookie,
+  libraryViewCookie,
+} from "../state/workspace";
 import { PageError } from "./-error";
 
 export const route = defineRootRoute()
@@ -19,7 +25,8 @@ export const route = defineRootRoute()
     const preferences: DevicePreferences = {
       anilistView: anilistView === "compact" || anilistView === "list" ? anilistView : "cards",
       detailPosition: cookie[detailPositionCookie]?.value === "bottom" ? "bottom" : "right",
-      libraryView: cookie[libraryViewCookie]?.value === "list" ? "list" : "tree",
+      librarySort: parseLibrarySort(cookie[librarySortCookie]?.value),
+      libraryView: cookie[libraryViewCookie]?.value === "tree" ? "tree" : "list",
     };
     if (["/pair", "/signed-out", "/session-transfer", "/reconnect"].includes(path)) {
       return { dashboard: null, preferences };
@@ -31,7 +38,7 @@ export const route = defineRootRoute()
     return { dashboard: data, preferences };
   })
   .layout(({ children, dashboard, preferences, path }) => (
-    <html data-theme={dashboard?.appearance.theme ?? "system"} lang="en">
+    <html data-theme={dashboard?.appearance.theme ?? "dark"} lang="en">
       <head>
         <link href="/favicon.ico" rel="icon" sizes="16x16 32x32 48x48" />
         <link href="/public/icon.png" rel="icon" sizes="256x256" type="image/png" />

@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -7,6 +6,7 @@ import { treaty } from "@elysia/eden";
 import type { Api } from "../../src/api";
 import { application } from "../helpers/app";
 import { sessionCookie, success } from "../helpers/assert";
+import { openDatabase } from "../helpers/database";
 import { peer } from "../helpers/peer";
 import { waitFor } from "../helpers/poll";
 import { remoteRelay } from "../helpers/remote-relay";
@@ -228,6 +228,25 @@ test("saved servers keep their threads and permissions independent when one goes
       name: source.filename,
     }),
   );
+
+  const other = "c".repeat(40);
+  const remoteIds = async () => {
+    const state = success(
+      await desktop.client.desktop.servers({ id: firstFixture.identity.id }).state.get(),
+    );
+    return state.snapshot?.torrents.map((torrent) => torrent.id).toSorted();
+  };
+  success(
+    await firstFixture.owner.torrents.post({
+      paused: true,
+      source: `magnet:?xt=urn:btih:${other}`,
+    }),
+  );
+  await waitFor(remoteIds, (ids) => ids?.includes(other) === true);
+  expect(await remoteIds()).toEqual([source.id, other].toSorted());
+  success(await firstFixture.owner.torrents({ id: other }).delete({ deleteFiles: false }));
+  await waitFor(remoteIds, (ids) => ids?.includes(other) === false);
+  expect(await remoteIds()).toEqual([source.id]);
   const serialized = JSON.stringify(updated.snapshot);
   expect(serialized).not.toContain(firstApp.directory);
   expect(serialized).not.toContain(firstFixture.connection.token);
@@ -408,7 +427,7 @@ test("saved servers keep their threads and permissions independent when one goes
   expect(beforeResponse.status).toBe(200);
   const before = (await beforeResponse.json()) as { cursor: string };
   {
-    using database = new Database(join(desktopApp.directory, "state", "tofu.sqlite"));
+    using database = openDatabase(desktopApp.directory);
     database.exec("BEGIN IMMEDIATE");
     using transaction = new DisposableStack();
     transaction.defer(() => database.exec("ROLLBACK"));

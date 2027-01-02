@@ -1,5 +1,7 @@
 import type { PluginState } from "../../plugins/model";
+import type { TorrentChanges } from "./library-changes";
 import { missingPieceLayersMessage } from "./metainfo";
+import type { SeedingGoal } from "./policy";
 import type { DashboardState, TorrentDetail, TorrentSummary } from "./types";
 
 // Absolute POSIX or Windows paths embedded in engine messages.
@@ -14,11 +16,16 @@ export function localName(files: { path: string }[], name: string) {
   return files[0]?.path.split("/")[0] ?? name;
 }
 
+export function torrentLabel({ files, id, name }: TorrentDetail) {
+  return `${localName(files, name)} (${id.slice(0, 8)})`;
+}
+
 /** Explicit allowlist projection of a torrent summary; new engine fields stay private. */
-export function libraryTorrent(torrent: TorrentSummary) {
+export function libraryTorrent(torrent: Omit<TorrentSummary, "folderIds">) {
   return {
     addedAt: torrent.addedAt,
     autoManaged: torrent.autoManaged,
+    awaitingVerification: torrent.awaitingVerification === true,
     categoryId: torrent.categoryId,
     completedAt: torrent.completedAt,
     destinationId: torrent.destinationId,
@@ -42,6 +49,7 @@ export function libraryTorrent(torrent: TorrentSummary) {
     received: torrent.received,
     seedLimitReached: torrent.seedLimitReached,
     seeds: torrent.seeds,
+    selected: torrent.selected,
     sharedData: torrent.sharedData === true,
     status: torrent.status,
     storageIssue: torrent.storageIssue
@@ -55,6 +63,7 @@ export function libraryTorrent(torrent: TorrentSummary) {
     uploaded: torrent.uploaded,
     uploadLimit: torrent.uploadLimit,
     uploadSpeed: torrent.uploadSpeed,
+    verificationError: redactPaths(torrent.verificationError ?? null),
     waitingToSeed: torrent.waitingToSeed === true,
   };
 }
@@ -89,13 +98,16 @@ export function libraryDetail(detail: TorrentDetail) {
   };
 }
 
-export function hostDetail(detail: TorrentDetail) {
+export function hostDetail(detail: TorrentDetail, seedingGoal: SeedingGoal) {
   return {
     files: detail.files.map((file) => ({ index: file.index, path: file.path })),
+    finalPath: detail.finalPath,
     id: detail.id,
     magnet: detail.magnet,
+    moveError: detail.moveError,
     peerList: detail.peerList,
     savePath: detail.savePath,
+    seedingGoal,
     storageIssue: detail.storageIssue,
     trackers: detail.trackers,
   };
@@ -105,6 +117,10 @@ export function libraryState(
   state: DashboardState,
   detail: TorrentDetail | null,
   server: { id: string; name: string },
+  changes: (torrents: LibraryTorrent[]) => {
+    torrentChanges: TorrentChanges;
+    torrents: LibraryTorrent[];
+  },
 ) {
   return {
     appearance: { theme: state.settings.theme },
@@ -129,7 +145,12 @@ export function libraryState(
       uploaded: state.session.uploaded,
       uploadSpeed: state.session.uploadSpeed,
     },
-    torrents: state.torrents.map(libraryTorrent),
+    ...changes(
+      state.torrents.map((torrent) => ({
+        ...libraryTorrent(torrent),
+        folderIds: torrent.folderIds,
+      })),
+    ),
   };
 }
 
@@ -142,7 +163,7 @@ export function hostState(state: DashboardState, plugins: PluginState[]) {
   };
 }
 
-export type LibraryTorrent = ReturnType<typeof libraryTorrent>;
+export type LibraryTorrent = ReturnType<typeof libraryTorrent> & Pick<TorrentSummary, "folderIds">;
 
 export type LibraryTorrentDetail = ReturnType<typeof libraryDetail>;
 

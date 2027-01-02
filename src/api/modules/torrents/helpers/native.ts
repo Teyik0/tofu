@@ -5,13 +5,20 @@ import { isIP } from "node:net";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, posix } from "node:path";
 
-import type { Alert, Engine, IpFilterRule, SdkError, TorrentStatus } from "@zigtorrent/sdk";
+import type {
+  Alert,
+  Engine,
+  FilePolicySnapshot,
+  IpFilterRule,
+  SdkError,
+  TorrentStatus,
+} from "@zigtorrent/sdk";
 import { alert_mask } from "@zigtorrent/sdk";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Result } from "effect";
 import { toMagnetURI } from "parse-torrent";
 
 import type { Metainfo } from "./metainfo";
-import { encodeMetainfo, isPadding, parseMetainfo } from "./metainfo";
+import { encodeMetainfo, hasRepeatedPadding, originalPaths, parseMetainfo } from "./metainfo";
 import type { FilePriority } from "./types";
 
 /** Session options resolved by the torrent network service. */
@@ -54,6 +61,7 @@ export interface TorrentOptions {
   oldPartsFile?: boolean;
   path: string;
   paused?: boolean;
+  placed?: boolean[];
   priorities?: FilePriority[];
   readOnly?: boolean;
   strategy?: "rarest" | "sequential";
@@ -117,8 +125,10 @@ export interface SessionSnapshot {
 const signaling = /^wss?:\/\//iu;
 const engineTrackersMax = 16;
 const seedModePiecesMax = 65_536;
-const checkRestartsMax = 5;
+const lastStatusTimeout = 500;
 export const activeTransfersMax = process.platform === "win32" ? 32 : 256;
+export const transfersMax = 4096;
+export const startedTransfersMax = transfersMax - 256;
 const reservedTransfers = activeTransfersMax / 8;
 const managedTransfersMax = activeTransfersMax - reservedTransfers;
 const checksMax = (reservedTransfers * 3) / 4;
@@ -609,7 +619,7 @@ export class NativeClient extends EventEmitter {
         return null;
       }
       this.handles.delete(handle);
-      const removed = await this.engine.remove(handle);
+      const removed = await this.release(handle, torrent);
       return removed.error && removed.error.code !== "InvalidTransferHandle"
         ? engineError(removed.error)
         : null;
@@ -627,6 +637,11 @@ export class NativeClient extends EventEmitter {
       },
     });
     torrent.emit("close");
+  }
+
+  private async release(handle: number, torrent: NativeTorrent) {
+    await torrent.countLast(handle);
+    return await this.engine.remove(handle);
   }
 
   setRateLimits(limits: { downloadLimit?: number; uploadLimit?: number }) {
@@ -677,7 +692,7 @@ export class NativeClient extends EventEmitter {
         await Effect.runPromise(
           Effect.result(Effect.tryPromise(() => this.opened).pipe(Effect.timeout(5000))),
         );
-        const handles = [...this.handles.keys()];
+        const handles = [...this.handles];
         for (const torrent of this.torrents.values()) {
           torrent.destroyed = true;
           torrent.emit("close");
@@ -685,7 +700,7 @@ export class NativeClient extends EventEmitter {
         this.torrents.clear();
         this.handles.clear();
         await Promise.all([
-          ...handles.map((handle) => this.engine.remove(handle)),
+          ...handles.map(([handle, torrent]) => this.release(handle, torrent)),
           ...this.removals.values(),
         ]);
         if (this.services.dht) {
@@ -722,12 +737,12 @@ export class NativeTorrent extends EventEmitter {
   paused: boolean;
   /** One check of the existing data is published through `ready` before the torrent goes on. */
   verifying = false;
-  checkWaiting = false;
   held: boolean;
   /** The next client tick refreshes this torrent even when the engine posts no update. */
   due = true;
   metadata = false;
   missingPieceLayers: boolean;
+  repeatedPadding = false;
   torrentFile = Buffer.alloc(0);
   name = "";
   length = 0;
@@ -762,14 +777,19 @@ export class NativeTorrent extends EventEmitter {
   private readonly recorded: boolean;
   private seeding = false;
   private parked = false;
-  private checkPaused = false;
-  private checkRestarts = 0;
+  rechecking = false;
   private forced = false;
   private lastError: string | null = null;
   private counted = { handle: -1, received: 0, uploaded: 0 };
   private verifiedPieces = -1;
-  private wantedDone = -1n;
+  private fileProgressPieces = -1;
   private trackersDue = true;
+  private pendingSelections = 0;
+  placing = false;
+  private reopened = false;
+  accepted = new Set<number>();
+  placed: boolean[] | undefined;
+  moved = false;
 
   constructor(client: NativeClient, parsed: Metainfo, options: TorrentOptions) {
     super();
@@ -782,6 +802,7 @@ export class NativeTorrent extends EventEmitter {
     this.magnet = toMagnetURI({
       ...parsed,
       announce: parsed.announce.filter((url) => !signaling.test(url)),
+      ...(this.held ? { peerAddresses: [] } : {}),
       ...(this.held && parsed.hybrid ? { urlList: [] } : {}),
     });
     this.signaling = parsed.announce.filter((url) => signaling.test(url));
@@ -789,6 +810,7 @@ export class NativeTorrent extends EventEmitter {
     this.recorded = options.trusted === true && (parsed.pieces?.length ?? 0) <= seedModePiecesMax;
     this.longCheck = !this.recorded && (parsed.length ?? 0) > shortCheckBytesMax;
     this.priorities = options.priorities?.map((priority) => priorityValues[priority]);
+    this.placed = options.placed;
     this.missingPieceLayers = parsed.hybrid?.pieceLayers === null;
     if (parsed.infoBuffer && !this.missingPieceLayers) {
       this.metadata = true;
@@ -828,10 +850,7 @@ export class NativeTorrent extends EventEmitter {
     const output = root
       ? join(this.options.path, contained ? inside : (local[0] ?? root))
       : join(tmpdir(), `tofu-metadata-${this.infoHash}`);
-    const entries: { attr?: Uint8Array; path: Uint8Array[] }[] = parsed?.info?.files ?? [];
-    const names = entries
-      .filter((file) => !(parsed?.hybrid && isPadding(file)))
-      .map(({ path }) => path.map((part) => Buffer.from(part).toString()).join("/"));
+    const names = parsed?.info ? originalPaths(parsed) : [];
     const mappings = contained
       ? local.flatMap((path, index) =>
           path === files[index]?.path.split("\\").join("/") && !names[index]?.includes("\uFEFF")
@@ -840,8 +859,8 @@ export class NativeTorrent extends EventEmitter {
         )
       : [];
     const ownMappings =
-      names[0] !== undefined && mappings.length === 0 && !this.options.oldPartsFile
-        ? [{ file_index: 0, path: names[0] }]
+      folder && mappings.length === 0 && !this.options.oldPartsFile
+        ? [{ file_index: 0, path: names[0] ?? "" }]
         : mappings;
     // parse-torrent always writes an announce-list, which the engine rejects when it is empty.
     const text = (value: string | Buffer) =>
@@ -920,13 +939,19 @@ export class NativeTorrent extends EventEmitter {
             ? {
                 // Verification never creates files: missing ones are skipped until a resume.
                 file_priorities: files.map((_, index) => {
+                  const priority = this.priorities?.[index] ?? 4;
                   const missing =
-                    this.verifying &&
+                    (this.verifying || priority === 0) &&
                     !existsSync(
                       contained ? join(output, posix.relative(inside, local[index] ?? "")) : output,
                     );
-                  this.masked ||= missing;
-                  return missing ? 0 : (this.priorities?.[index] ?? 4);
+                  this.masked ||= this.verifying && missing;
+                  if (missing) {
+                    return 0;
+                  }
+                  const placed = this.placed?.[index] ?? priority > 0;
+                  this.placing ||= placed !== priority > 0;
+                  return placed ? priority || 4 : 0;
                 }),
               }
             : {}),
@@ -948,22 +973,21 @@ export class NativeTorrent extends EventEmitter {
     }
     this.handle = handle;
     this.client.handles.set(handle, this);
+    if (this.placing) {
+      this.client.command("upload mode", engine.set_upload_mode(handle, true));
+    }
     if (this.limits) {
       this.client.command("torrent rate limits", engine.set_rate_limits(this.limits, handle));
     }
-    if (this.paused && this.seeding && this.verifying) {
-      this.due = true;
-      const status = await engine.torrent_status(handle);
-      if (status.data && !this.destroyed) {
-        await this.holdCheck(handle, status.data);
-      }
-    } else if (this.paused) {
+    if (this.paused) {
       this.pause();
     } else {
       if (!this.seeding) {
         this.client.command("queue", engine.set_auto_managed(handle, true));
       }
-      this.connectPeers(handle, this.manualPeers);
+      if (!(this.held || this.placing)) {
+        this.connectPeers(handle, this.manualPeers);
+      }
     }
     if (torrent) {
       await this.loadMetadata(handle);
@@ -971,26 +995,6 @@ export class NativeTorrent extends EventEmitter {
     // Seeds own verified storage already; they still publish metadata to Tofu's admission checks.
     this.admitted = this.seeding;
     return null;
-  }
-
-  private async holdCheck(handle: number, current: TorrentStatus) {
-    this.checkWaiting = this.checkPending(current);
-    if (!this.checkWaiting) {
-      if (!this.checkPaused) {
-        this.checkPaused = true;
-        this.pause();
-      }
-      return;
-    }
-    this.due = true;
-    if (this.checkPaused && this.checkRestarts < checkRestartsMax) {
-      const restarted = await this.client.engine.force_recheck(handle, 0);
-      this.checkRestarts += restarted.error ? 0 : 1;
-    }
-  }
-
-  private checkPending({ num_pieces, pieces_verified, state }: TorrentStatus) {
-    return this.seeding && this.verifying && state === "seeding" && pieces_verified < num_pieces;
   }
 
   private async loadMetadata(handle: number) {
@@ -1008,6 +1012,7 @@ export class NativeTorrent extends EventEmitter {
       this.missingPieceLayers = false;
     }
     const parsed = await parseMetainfo(this.torrentFile);
+    this.repeatedPadding = !this.seeding && hasRepeatedPadding(parsed);
     this.name = metadata.data.name;
     this.length = Number(metadata.data.length_bytes);
     this.pieceLength = Number(metadata.data.piece_length_bytes);
@@ -1066,7 +1071,7 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     this.admitted = true;
-    if (this.verifying || this.held) {
+    if (this.verifying || this.held || this.placing) {
       return;
     }
     // Admission restarts the transfer, which drops the contacts from the magnet link.
@@ -1075,10 +1080,17 @@ export class NativeTorrent extends EventEmitter {
 
   release() {
     this.held = false;
-    if (this.handle !== null) {
-      this.client.command("upload mode", this.client.engine.set_upload_mode(this.handle, false));
-      this.connectPeers(this.handle);
+    if (this.handle !== null && !this.placing) {
+      this.client.command("upload mode", this.openTransfer(this.handle));
     }
+  }
+
+  private async openTransfer(handle: number) {
+    const opened = await this.client.engine.set_upload_mode(handle, false);
+    if (opened.error === null && this.current(handle)) {
+      this.connectPeers(handle);
+    }
+    return opened;
   }
 
   private connectPeers(
@@ -1097,7 +1109,10 @@ export class NativeTorrent extends EventEmitter {
     // Metadata and lifecycle alerts only mark the torrent for refresh; statuses carry the state.
     if (alert.type.startsWith("tracker_") || alert.type === "scrape_reply") {
       this.trackersDue = true;
-    } else if (["file_error", "metadata_failed"].includes(alert.type)) {
+    } else if (
+      ["file_error", "metadata_failed"].includes(alert.type) &&
+      alert.error !== "HardLinkUnsupported"
+    ) {
       this.fail(engineError(alert.error ?? alert.type));
     }
     // torrent_error also reports recoverable tracker and proxy failures; the status error decides.
@@ -1121,6 +1136,7 @@ export class NativeTorrent extends EventEmitter {
       return;
     }
     const { engine } = this.client;
+    const { placing, reopened } = this;
     this.due = false;
     const status = await engine.torrent_status(handle);
     if (status.error || this.handle !== handle || this.destroyed) {
@@ -1128,11 +1144,8 @@ export class NativeTorrent extends EventEmitter {
     }
     const current = status.data;
     this.parked = current.paused && !this.paused;
-    if (this.paused && this.seeding && this.verifying) {
-      await this.holdCheck(handle, current);
-    }
     const piecesChanged = current.pieces_verified !== this.verifiedPieces;
-    const filesChanged = current.total_wanted_done_bytes !== this.wantedDone;
+    const filesChanged = current.pieces_verified !== this.fileProgressPieces;
     const [availability, progress, peers, trackers] = await Promise.all([
       this.admitted && piecesChanged ? engine.availability(handle) : null,
       this.admitted && filesChanged && this.files.length ? engine.file_progress(handle) : null,
@@ -1153,26 +1166,7 @@ export class NativeTorrent extends EventEmitter {
       });
       return;
     }
-    if (current.error && this.lastError !== current.error) {
-      this.lastError = current.error;
-      // The status error also carries recoverable tracker and proxy failures; only a failed transfer stops.
-      const transfer = await engine.snapshot(handle);
-      if (transfer.data?.state === "failed") {
-        this.fail(engineError(transfer.data.error ?? current.error));
-        return;
-      }
-    }
-    const received = Number(current.total_download_bytes);
-    const uploaded = Number(current.total_upload_bytes);
-    // Counters restart with each engine handle; deltas never count a previous handle twice.
-    const deltas =
-      this.counted.handle === handle
-        ? { received: received - this.counted.received, uploaded: uploaded - this.counted.uploaded }
-        : { received, uploaded };
-    this.counted = { handle, received, uploaded };
-    this.received += Math.max(0, deltas.received);
-    this.uploaded += Math.max(0, deltas.uploaded);
-    this.downloaded = Number(current.total_wanted_done_bytes);
+    const deltas = this.count(handle, current);
     this.progress = current.progress;
     this.numPeers = current.num_peers;
     this.uploadSpeed = current.upload_rate_bytes_s;
@@ -1188,14 +1182,29 @@ export class NativeTorrent extends EventEmitter {
       this.pieces = pieces;
       this.verifiedPieces = current.pieces_verified;
     }
+    const completed: number[] = [];
     if (progress && progress.error === null) {
       for (const [index, bytes] of progress.data.entries()) {
         const file = this.files[index];
         if (file) {
-          file.downloaded = Number(bytes);
+          const downloaded = Number(bytes);
+          if (downloaded === file.length && file.downloaded !== downloaded) {
+            completed.push(index);
+          }
+          file.downloaded = downloaded;
         }
       }
-      this.wantedDone = current.total_wanted_done_bytes;
+      this.downloaded = Number(progress.data.reduce((sum, bytes) => sum + bytes, 0n));
+      this.fileProgressPieces = current.pieces_verified;
+    }
+    if (current.error && this.lastError !== current.error) {
+      this.lastError = current.error;
+      // The status error also carries recoverable tracker and proxy failures; only a failed transfer stops.
+      const transfer = await engine.snapshot(handle);
+      if (transfer.data?.state === "failed") {
+        this.fail(engineError(transfer.data.error ?? current.error));
+        return;
+      }
     }
     if (peers && peers.error === null) {
       this.peers = peers.data.map((peer) => ({
@@ -1253,7 +1262,6 @@ export class NativeTorrent extends EventEmitter {
       this.admitted &&
       !this.ready &&
       !checkInterruptedByQueue &&
-      !this.checkPending(current) &&
       ["downloading", "finished", "seeding"].includes(current.state)
     ) {
       this.ready = true;
@@ -1263,28 +1271,64 @@ export class NativeTorrent extends EventEmitter {
         if (this.seeding || this.forced) {
           this.queue(handle);
         }
-        if (!this.held) {
+        if (!(this.held || this.placing)) {
           this.connectPeers(handle);
         }
       }
       this.emit("ready");
     }
-    if (deltas.received > 0) {
-      this.emit("download", deltas.received);
-    }
-    if (deltas.uploaded > 0) {
-      this.emit("upload", deltas.uploaded);
-    }
+    this.reportTraffic(deltas);
     if (newlyVerified) {
       this.emit("verified");
     }
+    if (completed.length) {
+      this.emit("completed", completed);
+    }
     // The engine reports a finished selection only after its physical flush.
-    const finished = this.ready && current.is_finished && !this.masked;
+    this.rechecking = this.ready && current.state === "checking_files";
+    const finished =
+      this.ready && current.is_finished && !(this.masked || this.rechecking || placing || reopened);
     if (finished && !this.done) {
       this.done = true;
       this.emit("done");
     } else if (!finished) {
       this.done = false;
+    }
+  }
+
+  private count(handle: number, current: TorrentStatus) {
+    const received = Number(current.total_download_bytes);
+    const uploaded = Number(current.total_upload_bytes);
+    // Counters restart with each engine handle; deltas never count a previous handle twice.
+    const deltas =
+      this.counted.handle === handle
+        ? { received: received - this.counted.received, uploaded: uploaded - this.counted.uploaded }
+        : { received, uploaded };
+    this.counted = { handle, received, uploaded };
+    this.received += Math.max(0, deltas.received);
+    this.uploaded += Math.max(0, deltas.uploaded);
+    return deltas;
+  }
+
+  private reportTraffic({ received, uploaded }: { received: number; uploaded: number }) {
+    if (received > 0) {
+      this.emit("download", received);
+    }
+    if (uploaded > 0) {
+      this.emit("upload", uploaded);
+    }
+  }
+
+  async countLast(handle: number) {
+    const status = await Effect.runPromise(
+      Effect.result(
+        Effect.tryPromise(() => this.client.engine.torrent_status(handle)).pipe(
+          Effect.timeout(lastStatusTimeout),
+        ),
+      ),
+    );
+    if (Result.isSuccess(status) && status.success.error === null) {
+      this.reportTraffic(this.count(handle, status.success.data));
     }
   }
 
@@ -1342,6 +1386,10 @@ export class NativeTorrent extends EventEmitter {
   }
 
   setPriorities(priorities: FilePriority[], firstLast: boolean) {
+    const reopened = this.files.some(
+      ({ downloaded, index, length, priority }) =>
+        priority === 0 && priorities[index] !== "skip" && downloaded < length,
+    );
     this.priorities = priorities.map((priority) => priorityValues[priority]);
     for (const file of this.files) {
       file.priority = this.priorities[file.index] ?? file.priority;
@@ -1350,26 +1398,110 @@ export class NativeTorrent extends EventEmitter {
     if (this.handle === null || this.destroyed || this.seeding || !this.admitted) {
       return;
     }
-    this.client.command("file priorities", this.applyPriorities(this.handle));
+    this.reopened ||= reopened;
+    this.client.command("file priorities", this.selectFiles(this.handle));
+  }
+
+  get selecting() {
+    return this.pendingSelections > 0;
+  }
+
+  private async selectFiles(handle: number) {
+    const settled = await this.settlePriorities(handle);
+    if (this.reopened && !this.selecting) {
+      this.reopened = false;
+      this.done = false;
+      this.due = true;
+    }
+    if (settled.error && this.current(handle)) {
+      this.accepted.clear();
+      if (this.placing) {
+        this.fail(engineError(settled.error));
+      }
+    }
+    if (settled.error === null && !this.selecting && this.current(handle)) {
+      this.emit("selected");
+      this.accepted = new Set(this.placed?.flatMap((placed, index) => (placed ? [index] : [])));
+    }
+    return settled;
+  }
+
+  private current(handle: number) {
+    return this.handle === handle && !this.destroyed && !this.client.destroyed;
+  }
+
+  private async settlePriorities(handle: number): Promise<{ error: SdkError | null }> {
+    using selection = new DisposableStack();
+    this.pendingSelections += 1;
+    selection.defer(() => {
+      this.pendingSelections -= 1;
+    });
+    const applied = await this.applyPriorities(handle);
+    if (applied.error) {
+      return applied;
+    }
+    while (this.current(handle)) {
+      // biome-ignore lint/performance/noAwaitInLoops: Each attempt asks whether the engine still moves data between its files.
+      const policy = await this.client.engine.file_policy(handle);
+      if (policy.error) {
+        return policy;
+      }
+      if (!(policy.data.pending || policy.data.applying)) {
+        return await this.placeFiles(handle, policy.data);
+      }
+      await Bun.sleep(100);
+    }
+    return applied;
+  }
+
+  private async placeFiles(
+    handle: number,
+    { applied_priorities, error }: Pick<FilePolicySnapshot, "applied_priorities" | "error">,
+  ) {
+    if (error) {
+      return { error };
+    }
+    this.placed = applied_priorities.map((priority) => priority > 0);
+    if (!this.placing) {
+      return { error };
+    }
+    this.moved = true;
+    if (this.held) {
+      this.placing = false;
+      this.due = true;
+      return { error };
+    }
+    const opened = await this.openTransfer(handle);
+    this.placing = opened.error !== null;
+    this.due = true;
+    return opened;
+  }
+
+  async placement() {
+    if (this.handle === null || this.seeding || !this.admitted) {
+      return this.placed;
+    }
+    const policy = await this.client.engine.file_policy(this.handle);
+    return policy.data?.applied_priorities.map((priority) => priority > 0) ?? this.placed;
   }
 
   /** The engine applies one priority change at a time and refuses the next until it settles. */
   private async applyPriorities(handle: number) {
-    const deadline = Date.now() + 10_000;
     while (true) {
       // Read the current priorities on every attempt so a delayed change never overwrites a newer one.
+      const priorities = this.files.map((file) => this.priorities?.[file.index] ?? file.priority);
       // biome-ignore lint/performance/noAwaitInLoops: Each attempt waits for the previous change to settle.
-      const applied = await this.client.engine.set_file_priorities(
-        handle,
-        this.files.map((file) => this.priorities?.[file.index] ?? file.priority),
-        { first_last: this.firstLast },
-      );
-      if (
-        applied.error?.code !== "FilePolicyBusy" ||
-        this.handle !== handle ||
-        this.destroyed ||
-        Date.now() > deadline
-      ) {
+      const applied = await this.client.engine.set_file_priorities(handle, priorities, {
+        first_last: this.firstLast,
+      });
+      if (!applied.error) {
+        for (const [index, priority] of priorities.entries()) {
+          if (priority > 0) {
+            this.accepted.add(index);
+          }
+        }
+      }
+      if (applied.error?.code !== "FilePolicyBusy" || !this.current(handle)) {
         return applied;
       }
       await Bun.sleep(25);
@@ -1437,7 +1569,9 @@ export class NativeTorrent extends EventEmitter {
       return false;
     }
     this.manualPeers.add(address);
-    if (this.handle !== null && (this.admitted || this.placeholder) && !this.paused) {
+    const reachable =
+      (this.admitted || this.placeholder) && !(this.paused || this.held || this.placing);
+    if (this.handle !== null && reachable) {
       this.client.command("connect peer", this.client.engine.connect_peer(this.handle, address));
     }
     return true;
@@ -1474,8 +1608,14 @@ export class NativeTorrent extends EventEmitter {
     if (this.destroyed || this.handle === null) {
       return false;
     }
-    this.trackersDue = true;
     const result = await this.client.engine.reannounce(this.handle);
+    for (const [url, signature] of this.trackerStates) {
+      if (signature.startsWith("0:0:")) {
+        this.trackerStates.delete(url);
+      }
+    }
+    this.trackersDue = true;
+    this.due = true;
     return result.error === null;
   }
 
@@ -1546,7 +1686,9 @@ export class NativeTorrent extends EventEmitter {
           this.due = true;
         }
         // Resuming drops the contacts from the magnet link.
-        this.connectPeers(handle);
+        if (!(this.held || this.placing)) {
+          this.connectPeers(handle);
+        }
         if (this.seeding && !this.ready) {
           return { error: null };
         }

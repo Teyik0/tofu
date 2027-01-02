@@ -1,0 +1,14 @@
+*
+!bun.lock
+!bunfig.toml
+!drizzle.config.ts
+!evlog.config.ts
+!furin.config.ts
+!LICENSE.md
+!native
+!package.json
+!public
+!scripts
+!src
+!tsconfig.json
+!docker/entrypoint.sh

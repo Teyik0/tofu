@@ -157,6 +157,26 @@ test.skipIf(!windows)(
   120_000,
 );
 
+test.skipIf(!windows)(
+  "two torrents with the same file name keep their own folder when its number rounds to the same value",
+  async () => {
+    await using source = await peer();
+    await using other = await peer();
+    await using app = await application();
+    const { recorded, stranger } = await twinFolders(app.directory);
+    const server = await app.start();
+    await addStarted(server, source, app.directory, recorded);
+    await addStarted(server, other, app.directory, stranger);
+    expect(await download(server, source)).toMatchObject({ error: null, status: "seeding" });
+    expect(await download(server, other)).toMatchObject({ error: null, status: "seeding" });
+    success(await server.client.torrents({ id: source.id }).delete({ deleteFiles: true }));
+    expect(await Bun.file(join(recorded, source.filename)).exists()).toBe(false);
+    expect(await Bun.file(join(stranger, other.filename)).exists()).toBe(true);
+    expect(await settled(server, other.id)).toMatchObject({ error: null, status: "seeding" });
+  },
+  120_000,
+);
+
 test.skipIf(!windows).each([
   { committed: false, name: "before its commit" },
   { committed: true, name: "after its commit" },

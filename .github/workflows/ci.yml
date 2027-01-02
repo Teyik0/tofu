@@ -29,16 +29,27 @@ jobs:
       - name: No new comments
         if: github.event_name == 'pull_request'
         env:
-          COMMENTS_BASE: origin/${{ github.base_ref }}
+          COMMENTS_BASE: HEAD^1
         run: bun run lint:comments
 
   check:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-26, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [macos-26, ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - runner: windows-2025
+            shard: 1/5
+          - runner: windows-2025
+            shard: 2/5
+          - runner: windows-2025
+            shard: 3/5
+          - runner: windows-2025
+            shard: 4/5
+          - runner: windows-2025
+            shard: 5/5
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -75,4 +86,5 @@ jobs:
 
       # Integration tests spawn real servers; limit contention on Windows runners, where process
       # startup and file I/O run about twice as slowly, so the default test budget doubles there.
-      - run: bun run test ${{ runner.os == 'Windows' && '--parallel=2 --timeout 60000' || '' }}
+      # A failure must not hide the tests after it, so CI does not stop at the first one.
+      - run: bun run test --bail=1000 ${{ runner.os == 'Windows' && format('--parallel=2 --timeout 60000 --shard={0}', matrix.shard) || '' }}

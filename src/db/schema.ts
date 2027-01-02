@@ -2,6 +2,7 @@ import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite
 
 import type { DeviceKind, DeviceRole, SessionKind } from "../api/modules/access/model";
 import type { Destination } from "../api/modules/destinations/model";
+import type { SeedingRule } from "../api/modules/torrents/helpers/settings-model";
 
 export const torrentConfig = sqliteTable("config", {
   key: text().primaryKey(),
@@ -21,8 +22,10 @@ export const torrentDestinations = sqliteTable("destinations", {
   downloadPath: text().notNull(),
   icon: text().$type<Destination["icon"]>().notNull().default("folder"),
   id: text().primaryKey(),
+  incompletePath: text(),
   name: text().notNull(),
   pinned: integer({ mode: "boolean" }).notNull().default(false),
+  seeding: text({ mode: "json" }).$type<SeedingRule>(),
 });
 
 export const watchedTorrentFiles = sqliteTable("watched_files", {
@@ -208,6 +211,11 @@ export const transmissionServers = sqliteTable("transmission_servers", {
   username: text(),
 });
 
+export const transmissionRpcTorrents = sqliteTable("transmission_rpc_torrents", {
+  addedAt: integer().notNull(),
+  torrentId: text().primaryKey(),
+});
+
 /** Durable receipts for torrent worker side effects, reconciled at startup. */
 export const operationReceipts = sqliteTable("operation_receipts", {
   completedAt: integer(),
@@ -241,5 +249,6 @@ export const schema = {
   torrentConfig,
   torrentDestinations,
   torrentRecords,
+  transmissionRpcTorrents,
   transmissionServers,
 };
