@@ -379,9 +379,10 @@ test.each([
     await Bun.write(held, second.id);
     const torrents = await selected(owner, [first.id, second.id, third.id]);
     const deletion = phone.bulk.post({ action: "remove", deleteFiles: true, torrents });
+    const reached = Bun.file(join(app.directory, "state", "reached-removal"));
     await waitFor(
-      async () => success(await owner.state.get()).torrents,
-      (library) => library.every((torrent) => torrent.id !== first.id),
+      async () => (await reached.exists()) && (await reached.text()),
+      (id) => id === second.id,
     );
     await stopAccess(paired);
     await Bun.write(held, "");

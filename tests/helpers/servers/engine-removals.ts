@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { instance } from "../../../src/api/lib/instance";
@@ -15,6 +15,9 @@ NativeClient.prototype.remove = new Proxy(NativeClient.prototype.remove, {
       id,
       options,
       async (error?: Error | null) => {
+        if (controlled("held-removal", id)) {
+          writeFileSync(join(instance.dataDir, "reached-removal"), id);
+        }
         while (controlled("held-removal", id)) {
           // biome-ignore lint/performance/noAwaitInLoops: The test decides when the engine answers.
           await Bun.sleep(20);
