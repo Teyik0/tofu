@@ -40,7 +40,7 @@
     "graphql-request": "7.4.0",
     "jotai": "3.1.1",
     "libvlc-wasm": "0.2.1",
-    "lucide-react": "1.95.0",
+    "lucide-react": "1.97.0",
     "parse-torrent": "11.0.24",
     "react": "catalog:",
     "react-dom": "catalog:",
