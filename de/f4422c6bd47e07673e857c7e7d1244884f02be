@@ -1,0 +1,21 @@
+apps/landing/src/components/film.tsx
+  s_db1aec1d512c59::t_d12c0e1f809e29 1-39
+apps/landing/src/components/hero.tsx
+  s_db1aec1d512c59::t_b9765f65957cf7 3,5,48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "def4422c6bd47e07673e857c7e7d1244884f02be",
+  "prompts": {},
+  "sessions": {
+    "s_db1aec1d512c59": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8e806464-51e4-446c-8521-864a5d827d63",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "teyik0 <teyik0.fr@icloud.com>"
+    }
+  }
+}
