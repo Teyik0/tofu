@@ -9,6 +9,7 @@ import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
 import { damageFile, ownedFiles } from "../helpers/storage";
 
+const editFound = /modified or truncated|changed after its download/u;
 const size = 262_144 + 5000;
 const second = "Episode 2.mkv";
 const episodes = { "Episode 1.mkv": Buffer.alloc(size, 5), [second]: Buffer.alloc(size, 6) };
@@ -347,7 +348,7 @@ test.each([
     );
     if (killed && finished.error !== null) {
       expect(finished.status).toBe("error");
-      expect(finished.error).toContain("modified or truncated");
+      expect(finished.error).toMatch(editFound);
       const kept = storedRecords(app.directory, source.id);
       expect(kept.find((file) => file.path === "Season/2.mkv")?.verified).not.toBe(true);
       return;

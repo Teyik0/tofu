@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, handleSubmit, useField, useForm } from "@formisch/react";
 import { CheckIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
@@ -644,7 +646,7 @@ export function NetworkAccess({
                 <TextField
                   description="Your reverse proxy terminates HTTPS and forwards to this server on this computer. It must pass cookies and Range requests and stream responses without buffering."
                   disabled={busy}
-                  field={proxyOriginField}
+                  field={{ ...proxyOriginField }}
                   id="proxy-origin"
                   inputMode="url"
                   label="HTTPS address"
@@ -693,7 +695,7 @@ export function NetworkAccess({
                 <TextField
                   description={`Other devices use this HTTPS port. Tofu itself listens only on this computer, at port ${state.listening.port}.`}
                   disabled={busy}
-                  field={lanPortField}
+                  field={{ ...lanPortField }}
                   id="lan-port"
                   inputMode="numeric"
                   label="Local network port"

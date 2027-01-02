@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { useCallback, useState } from "react";
 import * as v from "valibot";

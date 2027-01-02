@@ -26,7 +26,7 @@ export const route = defineRootRoute()
       anilistView: anilistView === "compact" || anilistView === "list" ? anilistView : "cards",
       detailPosition: cookie[detailPositionCookie]?.value === "bottom" ? "bottom" : "right",
       librarySort: parseLibrarySort(cookie[librarySortCookie]?.value),
-      libraryView: cookie[libraryViewCookie]?.value === "list" ? "list" : "tree",
+      libraryView: cookie[libraryViewCookie]?.value === "tree" ? "tree" : "list",
     };
     if (["/pair", "/signed-out", "/session-transfer", "/reconnect"].includes(path)) {
       return { dashboard: null, preferences };
@@ -38,7 +38,7 @@ export const route = defineRootRoute()
     return { dashboard: data, preferences };
   })
   .layout(({ children, dashboard, preferences, path }) => (
-    <html data-theme={dashboard?.appearance.theme ?? "system"} lang="en">
+    <html data-theme={dashboard?.appearance.theme ?? "dark"} lang="en">
       <head>
         <link href="/favicon.ico" rel="icon" sizes="16x16 32x32 48x48" />
         <link href="/public/icon.png" rel="icon" sizes="256x256" type="image/png" />

@@ -219,12 +219,22 @@ export function torrentVerification(
     return proven.map((bytes, index) => bytes && Math.max(0, bytes - (shared[index] ?? 0)));
   }
 
-  function keptSelection(entry: Entry, proven: (number | null)[]) {
-    return unfinishedSelection(entry).every((file) => {
+  async function keptSelection(entry: Entry, proven: (number | null)[]) {
+    for (const file of unfinishedSelection(entry)) {
       const before = proven[file.index] ?? null;
       const verified = file.downloaded ?? 0;
-      return before ? verified >= before : before === 0 && verified === 0;
-    });
+      if (before === null || verified < before) {
+        return false;
+      }
+      if (before === 0) {
+        const path = storagePath(entry.detail.savePath, file.path);
+        // biome-ignore lint/performance/noAwaitInLoops: bound filesystem work within a torrent.
+        if (verified > 0 || path instanceof ElysiaStatus || (await storedFile(path))?.size) {
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   function reportVerification(entry: Entry, failure: unknown) {
@@ -306,7 +316,7 @@ export function torrentVerification(
       entry.detail.storageIssue = damagedIssue(entry.detail, invalid);
       entry.detail.error = entry.detail.storageIssue.message;
     }
-    if (keptSelection(entry, proven)) {
+    if (await keptSelection(entry, proven)) {
       entry.detail.storageIssue = null;
       entry.detail.error = null;
     }
@@ -1012,7 +1022,7 @@ export function torrentVerification(
       if (verified instanceof ElysiaStatus) {
         return verified;
       }
-      if (keptSelection(entry, proven)) {
+      if (await keptSelection(entry, proven)) {
         entry.detail.storageIssue = null;
         entry.detail.error = null;
       } else {

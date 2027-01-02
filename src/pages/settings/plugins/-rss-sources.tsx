@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, reset, useField, useForm } from "@formisch/react";
 import { useMutation, useQuery } from "@teyik0/furin/client";
 

@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Form, getDeepError, useField, useForm } from "@formisch/react";
 import { cn } from "cn";
 import {
@@ -543,17 +545,17 @@ function DeviceDialog({
                     ? "A new name does not change the user name it signs in with."
                     : undefined
                 }
-                field={labelField}
+                field={{ ...labelField }}
                 id="device-label"
                 label="Device name"
                 maxLength={64}
               />
               {device?.owner ? null : (
                 <GrantFields
-                  canDeleteFiles={deleteField}
+                  canDeleteFiles={{ ...deleteField }}
                   fixedRole={device?.kind === "downloader"}
                   invitation={false}
-                  role={roleField}
+                  role={{ ...roleField }}
                   session={session}
                 />
               )}
@@ -773,15 +775,15 @@ function PairDeviceDialog({
         ) : (
           <Form className="flex flex-col gap-4" id="pair-device-form" of={form} onSubmit={create}>
             <TextField
-              field={labelField}
+              field={{ ...labelField }}
               id="invitation-label"
               label="Device name"
               maxLength={64}
             />
             <GrantFields
-              canDeleteFiles={deleteField}
+              canDeleteFiles={{ ...deleteField }}
               invitation
-              role={roleField}
+              role={{ ...roleField }}
               session={session}
             />
             <Field>
@@ -1108,11 +1110,11 @@ function AssistantDialog({
               await onCreated();
             }}
           >
-            <TextField field={labelField} id="assistant-label" label="Name" maxLength={64} />
+            <TextField field={{ ...labelField }} id="assistant-label" label="Name" maxLength={64} />
             <GrantFields
-              canDeleteFiles={deleteField}
+              canDeleteFiles={{ ...deleteField }}
               invitation
-              role={roleField}
+              role={{ ...roleField }}
               session={session}
             />
           </Form>

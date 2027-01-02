@@ -1,3 +1,5 @@
+"use no memo";
+
 import { Field as FormField, Form, getDeepError, useField, useForm } from "@formisch/react";
 import { CheckIcon } from "lucide-react";
 import type { ComponentProps } from "react";
