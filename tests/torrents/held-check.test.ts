@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { closeSync, existsSync, openSync, writeSync } from "node:fs";
-import { stat, utimes } from "node:fs/promises";
+import { rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { StoredEntry } from "../../src/api/modules/torrents/helpers/entries";
@@ -366,6 +366,8 @@ test.each(["paused", "quit"] as const)(
     const edited = editedCopy(first, 1);
     writeAt(firstPath, 1, edited.readUInt8(1));
     await redate(firstPath);
+    const longCheck = join(app.directory, "state", "long-check");
+    await Bun.write(longCheck, "");
     success(await torrent().resume.post());
     await waitFor(
       async () => success(await torrent().get()),
@@ -376,9 +378,11 @@ test.each(["paused", "quit"] as const)(
       success(await torrent().pause.post());
       const paused = success(await torrent().get());
       expect(paused).toMatchObject({ status: "paused", storageIssue: null });
+      await rm(longCheck);
       success(await torrent().resume.post());
     } else {
       await server.stop();
+      await rm(longCheck);
       server = await app.start();
       ({ client } = server);
     }
