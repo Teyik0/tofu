@@ -7,7 +7,7 @@ import { createLogger } from "evlog";
 
 import { logOperation } from "../../../lib/logger.plugin";
 import type { EngineContext, Entry, FinishedFile } from "./entries";
-import { buildDetail, canonicalPath } from "./entries";
+import { buildDetail, canonicalPath, refreshFiles } from "./entries";
 import { exactLstatSync, fileIdentity, sameNumber } from "./file-identity";
 import type { Metainfo } from "./metainfo";
 import { hasPadding, parseMetainfo, repeatedPaddingMessage } from "./metainfo";
@@ -44,6 +44,7 @@ import {
   reopenRecords,
   sameFileState,
   settleClosedFiles,
+  sharesFiles,
   storagePath,
   storedFile,
   unselectedRecords,
@@ -54,7 +55,7 @@ import type { TorrentTransfers } from "./transfers";
 import type { FileStats } from "./types";
 
 const exactSourceLimit = 8 * 1024 * 1024;
-const damagedData = new Set<unknown>(["FileLengthMismatch", "HashMismatch"]);
+const damagedData = new Set<unknown>(["FileLengthMismatch", "HardLinkUnsupported", "HashMismatch"]);
 const closedFileKeptMs = 1500;
 const openedDatesLimitMs = 10_000;
 
@@ -375,6 +376,20 @@ export function torrentStart(
     save(entry);
   }
 
+  function reportDamage(entry: Entry) {
+    const { detail } = entry;
+    const selected = detail.files.filter((file) => file.priority !== "skip");
+    const unfinished = selected.filter((file) => file.progress !== 1);
+    const issue = damagedIssue(detail, unfinished.length ? unfinished : selected);
+    if (unfinished.length) {
+      detail.storageIssue = issue;
+      detail.error = issue.message;
+      save(entry);
+    } else {
+      markStorageIssue(entry, issue);
+    }
+  }
+
   function failTorrent(entry: Entry, torrent: Torrent, error: Error | string) {
     if (entry.torrent !== torrent) {
       return;
@@ -397,16 +412,10 @@ export function torrentStart(
     entry.torrent = null;
     entry.unwatch?.();
     if (entry.readOnly && damagedData.has(engineCode(error))) {
-      const selected = detail.files.filter((file) => file.priority !== "skip");
-      const unfinished = selected.filter((file) => file.progress !== 1);
-      const issue = damagedIssue(detail, unfinished.length ? unfinished : selected);
-      if (unfinished.length) {
-        detail.storageIssue = issue;
-        detail.error = issue.message;
-        save(entry);
-      } else {
-        markStorageIssue(entry, issue);
+      if (engineCode(error) === "HardLinkUnsupported") {
+        refreshFiles(entry, torrent);
       }
+      reportDamage(entry);
       return;
     }
     const issue = storageFailure(
@@ -772,16 +781,7 @@ export function torrentStart(
     }: { checking: boolean; files?: Map<string, StoredFileIdentity>; inTurn: boolean },
   ) {
     // Hard links mark shared data, which the native store must never write.
-    const sharing = Effect.runSync(
-      Effect.result(
-        Effect.try(() =>
-          entry.detail.files.some((file) => {
-            const path = storagePath(entry.detail.savePath, file.path);
-            return !(path instanceof ElysiaStatus) && lstatSync(path).nlink > 1;
-          }),
-        ),
-      ),
-    );
+    const sharing = Effect.runSync(Effect.result(Effect.try(() => sharesFiles(entry))));
     if (Result.isSuccess(sharing) && sharing.success) {
       entry.readOnly = true;
     }

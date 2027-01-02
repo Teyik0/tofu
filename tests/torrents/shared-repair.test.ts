@@ -18,7 +18,7 @@ import { success } from "../helpers/assert";
 import { interruptedDetach, journalStatuses, markShared } from "../helpers/journal-recovery";
 import { waitFor } from "../helpers/poll";
 import { seededSeason } from "../helpers/season";
-import { damageFile, verifiedRecords } from "../helpers/storage";
+import { damageFile, damageFilesSilently, verifiedRecords } from "../helpers/storage";
 
 const pack = {
   "Episode 1.mkv": Buffer.alloc(1_053_576, 1),
@@ -147,60 +147,87 @@ test("Retry storage never copies a hard-linked pack whose unselected file is abs
   const shared = await linkedPack(seed, app, "Notes.nfo");
   const before = await shared.facts();
   await shared.restart();
-  await waitFor(
+  const restarted = await waitFor(
     shared.detail,
     ({ status, storageIssue }) => status === "seeding" || storageIssue !== null,
   );
+  expect(restarted).toMatchObject({ error: null, status: "seeding", storageIssue: null });
 
-  await shared.torrent().repair.post();
-  await shared.torrent().repair.post();
+  success(await shared.torrent().repair.post());
+  success(await shared.torrent().verify.post());
+  const verified = await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
+  expect(verified).toMatchObject({ error: null, storageIssue: null });
+  expect(verified.files.filter(({ priority }) => priority !== "skip")).toEqual([
+    expect.objectContaining({ progress: 1 }),
+    expect.objectContaining({ progress: 1 }),
+  ]);
   expect(await shared.savePath()).toBe(app.downloadPath);
   expect(await shared.privateFolders()).toEqual([]);
   expect(await shared.facts()).toEqual(before);
   expect((await lstat(join(shared.folder, "Episode 1.mkv"))).nlink).toBe(2);
-}, 60_000);
 
-test("Repair names the absent unselected file that prevents it, and works once that file is selected", async () => {
-  await using seed = await application();
-  await using app = await application();
-  const shared = await linkedPack(seed, app, "Notes.nfo");
-  await damageFile(join(shared.folder, "Episode 2.mkv"), 500_000);
-  await waitFor(
-    shared.detail,
-    ({ storageIssue }) => storageIssue?.kind === "modified-files",
-    30_000,
-  );
-  const before = await shared.facts();
-
-  const refused = await shared.torrent().repair.post();
-  expect(refused).toMatchObject({
-    error: { value: { detail: expect.stringContaining("Notes.nfo is not selected") } },
-    status: 409,
-  });
-  const blocked = await shared.detail();
-  expect(blocked.storageIssue?.kind).toBe("modified-files");
-  expect(blocked.error).toContain("Notes.nfo is not selected");
-  expect(await shared.privateFolders()).toEqual([]);
-
-  const { index } = blocked.files.find(({ name }) => name === "Notes.nfo") ?? {};
+  const { index } = verified.files.find(({ name }) => name === "Notes.nfo") ?? {};
   success(
     await shared
       .torrent()
       .files({ index: `${index}` })
       .put({ priority: "normal" }),
   );
-  success(await shared.torrent().repair.post());
   await shared.connect();
-  await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
-  const savePath = await shared.savePath();
-  const intact = await Promise.all(
-    Object.entries(pack).map(async ([name, bytes]) =>
-      bytes.equals(await readFile(join(savePath, "Season", name))),
-    ),
+  await waitFor(
+    shared.detail,
+    ({ files, status }) => status === "seeding" && files.every(({ progress }) => progress === 1),
+    30_000,
   );
-  expect(intact).toEqual([true, true, true]);
+  expect(pack["Notes.nfo"].equals(await readFile(join(shared.folder, "Notes.nfo")))).toBe(true);
+  expect(await shared.privateFolders()).toEqual([]);
   expect(await shared.facts()).toEqual(before);
-}, 90_000);
+}, 60_000);
+
+test.each([false, true])(
+  "Repair gives a damaged pack its own copy while an unselected file is absent, same date: %s",
+  async (dated) => {
+    await using seed = await application();
+    await using app = await application();
+    const shared = await linkedPack(seed, app, "Notes.nfo");
+    const path = join(shared.folder, "Episode 2.mkv");
+    if (dated) {
+      await shared.restart(
+        async () =>
+          await damageFilesSilently(app.directory, shared.id, [
+            { path, position: 500_000, record: "Season/Episode 2.mkv" },
+          ]),
+      );
+    } else {
+      await damageFile(path, 500_000);
+      await waitFor(
+        shared.detail,
+        ({ storageIssue }) => storageIssue?.kind === "modified-files",
+        30_000,
+      );
+    }
+    const before = await shared.facts();
+
+    success(await shared.torrent().verify.post());
+    const checked = await shared.detail();
+    expect(checked.storageIssue?.kind).toBe("modified-files");
+    expect(checked.files.filter(({ progress }) => progress === 1).map(({ name }) => name)).toEqual([
+      "Episode 1.mkv",
+    ]);
+    success(await shared.torrent().repair.post());
+    await shared.connect();
+    await waitFor(shared.detail, ({ status }) => status === "seeding", 30_000);
+    const savePath = await shared.savePath();
+    expect(savePath).not.toBe(app.downloadPath);
+    for (const name of ["Episode 1.mkv", "Episode 2.mkv"] as const) {
+      // biome-ignore lint/performance/noAwaitInLoops: Two small files.
+      expect(pack[name].equals(await readFile(join(savePath, "Season", name)))).toBe(true);
+    }
+    expect(await Bun.file(join(savePath, "Season", "Notes.nfo")).exists()).toBe(false);
+    expect(await shared.facts()).toEqual(before);
+  },
+  90_000,
+);
 
 test("Retry storage reports damaged shared data and only Repair separates it", async () => {
   await using seed = await application();

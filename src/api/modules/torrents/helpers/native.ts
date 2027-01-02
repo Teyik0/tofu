@@ -777,6 +777,7 @@ export class NativeTorrent extends EventEmitter {
   private readonly recorded: boolean;
   private seeding = false;
   private parked = false;
+  rechecking = false;
   private forced = false;
   private lastError: string | null = null;
   private counted = { handle: -1, received: 0, uploaded: 0 };
@@ -900,7 +901,8 @@ export class NativeTorrent extends EventEmitter {
     this.seeding = Boolean(
       torrent &&
       (!this.client.proxied || this.client.socks) &&
-      (this.options.readOnly || (this.options.complete && !this.verifying)),
+      ((this.options.readOnly && !this.priorities?.includes(0)) ||
+        (this.options.complete && !this.verifying)),
     );
     // shortcut: read-only shared data restarts as a seed, so an incomplete shared torrent fails verification; add an upload-only download path if that case appears.
     const trusted = !this.verifying && this.recorded;
@@ -1108,7 +1110,10 @@ export class NativeTorrent extends EventEmitter {
     // Metadata and lifecycle alerts only mark the torrent for refresh; statuses carry the state.
     if (alert.type.startsWith("tracker_") || alert.type === "scrape_reply") {
       this.trackersDue = true;
-    } else if (["file_error", "metadata_failed"].includes(alert.type)) {
+    } else if (
+      ["file_error", "metadata_failed"].includes(alert.type) &&
+      alert.error !== "HardLinkUnsupported"
+    ) {
       this.fail(engineError(alert.error ?? alert.type));
     }
     // torrent_error also reports recoverable tracker and proxy failures; the status error decides.
@@ -1162,15 +1167,6 @@ export class NativeTorrent extends EventEmitter {
       });
       return;
     }
-    if (current.error && this.lastError !== current.error) {
-      this.lastError = current.error;
-      // The status error also carries recoverable tracker and proxy failures; only a failed transfer stops.
-      const transfer = await engine.snapshot(handle);
-      if (transfer.data?.state === "failed") {
-        this.fail(engineError(transfer.data.error ?? current.error));
-        return;
-      }
-    }
     const deltas = this.count(handle, current);
     this.progress = current.progress;
     this.numPeers = current.num_peers;
@@ -1201,6 +1197,15 @@ export class NativeTorrent extends EventEmitter {
       }
       this.downloaded = Number(progress.data.reduce((sum, bytes) => sum + bytes, 0n));
       this.fileProgressPieces = current.pieces_verified;
+    }
+    if (current.error && this.lastError !== current.error) {
+      this.lastError = current.error;
+      // The status error also carries recoverable tracker and proxy failures; only a failed transfer stops.
+      const transfer = await engine.snapshot(handle);
+      if (transfer.data?.state === "failed") {
+        this.fail(engineError(transfer.data.error ?? current.error));
+        return;
+      }
     }
     if (peers && peers.error === null) {
       this.peers = peers.data.map((peer) => ({
@@ -1281,7 +1286,9 @@ export class NativeTorrent extends EventEmitter {
       this.emit("completed", completed);
     }
     // The engine reports a finished selection only after its physical flush.
-    const finished = this.ready && current.is_finished && !(this.masked || placing || reopened);
+    this.rechecking = this.ready && current.state === "checking_files";
+    const finished =
+      this.ready && current.is_finished && !(this.masked || this.rechecking || placing || reopened);
     if (finished && !this.done) {
       this.done = true;
       this.emit("done");

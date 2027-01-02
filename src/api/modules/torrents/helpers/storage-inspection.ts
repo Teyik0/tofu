@@ -54,6 +54,12 @@ import type { FileStats, TorrentDetail } from "./types";
 
 const retriedStorageCodes = new Set(["ENOENT", "ENODEV", "EIO"]);
 
+const refusedChecks = new Map<unknown, "damaged" | "in-use" | "oversized">([
+  ["FileTooLarge", "oversized"],
+  ["HardLinkUnsupported", "damaged"],
+  ["WouldBlock", "in-use"],
+]);
+
 function verificationOutcome(
   torrent: Torrent,
   interruption: AbortSignal | undefined,
@@ -471,30 +477,28 @@ export function storageInspection(
       catch: (cause) => cause,
       try: () => verificationOutcome(torrent, entry.verifying?.signal, progressOfEveryCheck),
     }).pipe(
-      Effect.catchIf(
-        (cause) => engineCode(cause) === "FileTooLarge",
-        () => Effect.succeed("oversized" as const),
-      ),
-      Effect.catchIf(
-        (cause) => engineCode(cause) === "WouldBlock",
-        () => Effect.succeed("in-use" as const),
-      ),
+      Effect.catch((cause) => {
+        const refusal = refusedChecks.get(engineCode(cause));
+        return refusal ? Effect.succeed(refusal) : Effect.fail(cause);
+      }),
     );
     if (outcome !== "ready") {
       yield* Effect.promise(() => stop(entry));
       const { downloaded, length } = entry.detail;
       entry.detail.progress =
         downloaded === null || length === 0 ? null : savedProgress(entry.detail);
-      if (outcome === "oversized") {
-        return oversizedProblem(entry);
+      switch (outcome) {
+        case "closed":
+          return interruptedProblem();
+        case "damaged":
+          return;
+        case "in-use":
+          return filesInUseProblem(entry);
+        case "oversized":
+          return oversizedProblem(entry);
+        default:
+          return stalledProblem();
       }
-      if (outcome === "in-use") {
-        return filesInUseProblem(entry);
-      }
-      if (outcome === "closed") {
-        return interruptedProblem();
-      }
-      return stalledProblem();
     }
     buildDetail(entry);
     const inspected = yield* Effect.tryPromise({

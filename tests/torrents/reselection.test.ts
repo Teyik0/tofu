@@ -92,6 +92,32 @@ const recorded = (mtimeMs: number) => [
   { complete: true, mtimeMs, path: "Season/Episode 1.mkv", verified: true },
 ];
 
+test("a finished file of an unfinished pack of 65 files is unticked and ticked again", async () => {
+  await using seed = await application();
+  const episodes = Array.from({ length: 65 }, (_, position) => [
+    `Episode ${position + 1}.mkv`,
+    Buffer.alloc(position < 64 ? 16_384 : 5 * size, position + 1),
+  ]);
+  const season = await seededSeason(seed, Object.fromEntries(episodes));
+  await using app = await application();
+  const { client } = await app.start();
+  const torrent = client.torrents({ id: season.id });
+  const detail = async () => success(await torrent.get());
+  success(await client.settings.patch({ downloadLimit: size / 2 }));
+  success(await client.torrents.file.post({ file: season.file, paused: "false" }));
+  await season.connect(client);
+  const { files } = await waitFor(detail, (pack) =>
+    pack.files.some(({ length, progress }) => length === 16_384 && progress === 1),
+  );
+  const index = `${files.find(({ length, progress }) => length === 16_384 && progress === 1)?.index}`;
+  success(await torrent.files({ index }).put({ priority: "skip" }));
+  success(await torrent.files({ index }).put({ priority: "normal" }));
+  expect(await detail()).toMatchObject({ completedAt: null, error: null });
+  success(await client.settings.patch({ downloadLimit: 0 }));
+  const finished = await waitFor(detail, ({ status }) => status === "seeding", 60_000);
+  expect(finished).toMatchObject({ error: null, progress: 1 });
+}, 90_000);
+
 test.each([
   { fill: 111, paused: false, state: "runs" },
   { fill: 113, paused: true, state: "is paused" },
@@ -109,15 +135,13 @@ test.each([
     if (paused) {
       success(await download.torrent().resume.post());
     }
-    if (!paused) {
-      await waitFor(download.modified, (time) => time !== before);
-    }
     expect(await download.settled()).toMatchObject({ error: null, status: "seeding" });
     expect(await download.playPrepared()).toBe(206);
     expect(await download.settled()).toMatchObject({ error: null, status: "seeding" });
     await waitFor(download.records, (files) => files.length === 1);
     await download.stop();
-    expect(download.records()).toMatchObject(recorded(download.modified()));
+    expect(download.modified()).toBe(before);
+    expect(download.records()).toMatchObject(recorded(before));
 
     await Bun.write(download.path, Buffer.alloc(size, 9));
     await download.restart();
@@ -200,11 +224,9 @@ test.each([
   async ({ changed, ending, fill }) => {
     await using seed = await application();
     await using download = await finishedDownload(seed, fill);
-    const before = download.modified();
     await download.untick();
     await download.hold();
     await download.prioritize("normal");
-    await waitFor(download.modified, (time) => time !== before);
     await waitFor(download.written, (written) => written);
     await (ending === "killed" ? download.kill() : download.stop());
     expect(download.records()).toEqual(
