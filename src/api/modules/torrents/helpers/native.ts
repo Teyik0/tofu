@@ -901,8 +901,7 @@ export class NativeTorrent extends EventEmitter {
     this.seeding = Boolean(
       torrent &&
       (!this.client.proxied || this.client.socks) &&
-      ((this.options.readOnly && !this.priorities?.includes(0)) ||
-        (this.options.complete && !this.verifying)),
+      (this.options.readOnly || (this.options.complete && !this.verifying)),
     );
     // shortcut: read-only shared data restarts as a seed, so an incomplete shared torrent fails verification; add an upload-only download path if that case appears.
     const trusted = !this.verifying && this.recorded;

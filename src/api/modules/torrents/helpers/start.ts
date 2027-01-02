@@ -838,6 +838,9 @@ export function torrentStart(
       await readOpenedDates(entry.detail.savePath, files);
     }
     const padded = entry.detail.files.some(({ index }) => hasPadding(parsed, index));
+    const everySelected = entry.detail.files.every(
+      ({ index, priority }) => priority !== "skip" || hasPadding(parsed, index),
+    );
     const asSeed = checking && complete && (padded || entry.imported?.checked === false);
     const records = recordedFiles(entry);
     const held =
@@ -861,7 +864,7 @@ export function torrentStart(
               paused: checking || entry.paused,
               placed: entry.placed,
               priorities: entry.detail.files.map((file) => file.priority),
-              readOnly: entry.readOnly === true || asSeed,
+              readOnly: asSeed || (entry.readOnly === true && everySelected),
               strategy: entry.detail.strategy,
               trusted,
               verify: checking,

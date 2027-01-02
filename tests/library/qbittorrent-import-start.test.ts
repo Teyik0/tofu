@@ -439,7 +439,7 @@ test("a container cannot see qBittorrent, so the user confirms that it is closed
   expect((await imported(client)).report?.imported).toBe(1);
 });
 
-test("a tracker address that the engine refuses is reported with its torrent", async () => {
+test("a tracker address that the engine refuses does not stop its torrent", async () => {
   const source = await sources(["Complete.mkv", "Partial.mkv"]);
   const complete = source("Complete.mkv");
   const partial = source("Partial.mkv");
@@ -465,14 +465,18 @@ test("a tracker address that the engine refuses is reported with its torrent", a
     }),
   );
   await imported(client);
-  const { failed, resumable } = await checked(client);
-  expect(resumable).toBe(0);
-  expect(failed).toEqual([
-    {
-      id: partial.id,
-      name: "Partial.mkv",
-      reason: "The torrent engine could not start this torrent: InvalidTrackerUrl",
-    },
+  expect(await checked(client)).toMatchObject({ failed: [], resumable: 1 });
+  success(await client.imports.qbittorrent.resume.post());
+  await waitFor(
+    () => torrent(client, partial),
+    ({ error, status: current }) => error === null && current === "idle",
+  );
+  const host = await waitFor(
+    async () => success(await client.torrents({ id: partial.id }).host.get()),
+    ({ trackers: [tracker] }) => tracker?.status === "error",
+  );
+  expect(host.trackers).toMatchObject([
+    { message: "InvalidTrackerUrl", status: "error", url: "http://127.0.0.1:9/announce?key=1" },
   ]);
   expect(await torrent(client, complete)).toMatchObject({ error: null, status: "seeding" });
 });
